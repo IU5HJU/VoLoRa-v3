@@ -60,6 +60,19 @@ check(d["obj"] == fm.short_id(oid) and d["nome"] == "OFFER_RELAY" and d["rung_sr
 mem = [("IK5XYZ", fm.ADMIT, 0), ("IZ5AAA", fm.ADMIT, 1), ("IW5BBB", fm.RESERVE, 2), ("IU5CCC", fm.EXCLUDE, 3)]
 d = fm.decode(fm.enc_group(oid, fm.CODE_FOUNTAIN, 6, 128, 16, 0xBEEF, 1795000000, mem))
 check(d["nome"] == "GROUP" and d["members"] == mem and d["k"] == 128 and d["rung"] == 6 and d["start"] == 1795000000 and d["seed"] == 0xBEEF, "GRUPPO: membri con stato e turno, codice, parametri, ora di inizio")
+d = fm.decode(fm.enc_group(oid, fm.CODE_SELECTIVE, 6, 128, 16, 0, 1795000000, mem, fm.MODE_PINGPONG, 250, 3))
+check(d["mode"] == fm.MODE_PINGPONG and d["guard_ms"] == 250 and d["rev"] == 3 and d["members"] == mem, "GRUPPO: modalita' ping-pong, guardia 250 ms, revisione 3")
+check(len(fm.enc_group(oid, fm.CODE_SELECTIVE, 6, 128, 16, 0, 1795000000, mem[:2])) == 33, "GRUPPO a due membri: 33 byte (19 + 7 per membro)")
+check(fm.decode(fm.enc_group(oid, 1, 6, 128, 16, 0, 1, mem, guard_ms=255))["guard_ms"] == 260, "guardia arrotondata per eccesso a multipli di 10 ms")
+try:
+    fm.enc_group(oid, 1, 6, 128, 16, 0, 1, mem, rev=256)
+    check(False, "revisione oltre 255 rifiutata")
+except ValueError:
+    check(True, "revisione oltre 255 rifiutata")
+check(fm.group_admit(mem) == ["IK5XYZ", "IZ5AAA"], "membri ammessi nell'ordine dei turni (riserva e esclusi fuori)")
+check([fm.piece_owner(p, 2) for p in range(6)] == [0, 1, 0, 1, 0, 1] and [fm.piece_owner(p, 4) for p in range(8)] == [0, 1, 2, 3, 0, 1, 2, 3], "assegnazione dei pezzi: alternano i gruppi pari/dispari e ruotano nel gruppo")
+check(fm.piece_owner(0, 1) == 0 and fm.piece_owner(5, 1) == 0, "un solo ammesso: tutti i pezzi a lui")
+check(fm.scegli_modalita(3, False) == fm.MODE_PINGPONG and fm.scegli_modalita(2, False) == fm.MODE_TWO_PHASE and fm.scegli_modalita(4, True) == fm.MODE_TWO_PHASE, "regola: ping-pong con almeno 3 ripetitori che non si coprono, altrimenti due fasi")
 d = fm.decode(fm.enc_group_ack(oid, rung=6))
 check(d["nome"] == "GROUP_ACK" and not d["veto"], "CONFERMA")
 d = fm.decode(fm.enc_group_ack(oid, "IW5BBB", 6))

@@ -108,4 +108,11 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 | Caduta di un ripetitore | **Dichiarato caduto dopo 2 finestre senza HAVE**; il GRUPPO riassegna i pezzi (di preferenza a chi li ha già nel gruppo) con un frame di aggiornamento |
 | Durata del turno | **Un frame per slot**, come simulato (guardia 5σ dell'orologio del peggiore dei membri) |
 
-**Conseguenze sul GRUPPO (da fissare):** il frame deve dire (1) la **modalità** (due fasi o ping-pong), (2) la **guardia** in uso, (3) una **revisione** per gli aggiornamenti dopo una caduta. La posizione di ogni membro nell'elenco ADMIT dà il **gruppo** (pari o dispari) e il **proprietario dei pezzi**; i membri RISERVA ascoltano e tengono i pezzi ma non trasmettono finché non entrano. **Proposta di formato: [da approvare]** nel punto 8.
+**Conseguenze sul GRUPPO (da fissare):** il frame deve dire (1) la **modalità** (due fasi o ping-pong), (2) la **guardia** in uso, (3) una **revisione** per gli aggiornamenti dopo una caduta. La posizione di ogni membro nell'elenco ADMIT dà il **gruppo** (pari o dispari) e il **proprietario dei pezzi**; i membri RISERVA ascoltano e tengono i pezzi ma non trasmettono finché non entrano. **Formato deciso:** vedi il punto 8.
+
+## 8. Formato del GRUPPO (deciso il 30/11/2026, fatto nel riferimento Python)
+- Dopo il numero di membri ci sono **3 byte fissi**: **modalità** (0 due fasi, 1 ping-pong), **guardia** in unità di 10 ms (5σ dell'orologio del peggiore dei membri) e **revisione** (0 al primo invio, +1 a ogni aggiornamento). Il GRUPPO passa da **16 + 7n a 19 + 7n byte** (33 con due membri). `tools/frame_mesh.py` (`enc_group`, decodifica), `tests/sim/test_frame_mesh.py`.
+- **Aggiornamento dopo una caduta:** lo stesso frame GRUPPO con **revisione + 1** e lo stato del membro caduto portato a ESCLUSO; chi ha una revisione più vecchia aggiorna. Il destinatario può ancora mettere il veto.
+- **Funzioni di supporto** (stesse regole simulate): `group_admit` (gli AMMESSI nell'ordine dei turni), `piece_owner` (i pezzi alternano i gruppi pari e dispari e ruotano nel gruppo) e `scegli_modalita` (ping-pong con almeno 3 ripetitori ammessi che non si coprono, altrimenti due fasi).
+- **Codici:** il valore 1 del campo codice indica ora la **selettiva coordinata** (pezzi assegnati per posizione); la fontana (2) resta per il CQ.
+- **Non ancora nel firmware C++**, nessuna prova su schede; i frame mesh non hanno ancora vettori di conformità col C++.

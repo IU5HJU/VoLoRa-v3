@@ -19,7 +19,8 @@ T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
 SUB = dict(POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
-ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO
+ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
+MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
 CODE_SELECTIVE, CODE_FOUNTAIN = 1, 2          # maschera dei codici supportati
 PROFILE_SUBGHZ, PROFILE_2G4, PROFILE_2G4_UART = 0, 1, 2   # profilo fisico: 0 = 430-440 MHz (R0-R14, SX1278/SX1262), 1 = 2,4 GHz con radio SPI (SX1280/SX1281; scala da definire), 2 = 2,4 GHz con modulo UART trasparente (tubo opaco, es. Ebyte E28-2G4T27SX)
 BAND_AT_ACK, BAND_AT_UTC = 0, 1               # BAND-SET: il cambio avviene alla fine del BAND-ACK oppure all'ora UTC indicata
@@ -252,12 +253,32 @@ def enc_forza_img(call, origine, richiesta):
     return _mesh("FORZA_IMG", pack_call(call) + struct.pack(">BH", origine & 0xFF, richiesta & 0xFFFF))
 
 
-def enc_group(obj, code, rung, k_symbols, symbol_size, seed, start_utc, members):
-    """members = [(nominativo, stato ADMIT/EXCLUDE/RESERVE, turno 0-63)]. start_utc in secondi Unix (32 bit)."""
-    b = struct.pack(">HBBHBHI", short_id(obj), code, rung, k_symbols, symbol_size, seed, int(start_utc)) + bytes([len(members)])
+def enc_group(obj, code, rung, k_symbols, symbol_size, seed, start_utc, members, mode=MODE_TWO_PHASE, guard_ms=0, rev=0):
+    """members = [(nominativo, stato ADMIT/EXCLUDE/RESERVE, turno 0-63)]. start_utc in secondi Unix (32 bit).
+    Dal 30/11/2026 dopo il numero di membri ci sono 3 byte: modalita' (MODE_TWO_PHASE / MODE_PINGPONG), guardia in unita' di 10 ms (5 sigma dell'orologio del peggiore dei membri) e
+    revisione (0 al primo invio; +1 a ogni aggiornamento, per esempio dopo la caduta di un ripetitore). Il frame passa da 16 + 7n a 19 + 7n byte."""
+    if not 0 <= rev <= 255 or not 0 <= guard_ms <= 2550:
+        raise ValueError("revisione 0-255, guardia 0-2550 ms")
+    b = struct.pack(">HBBHBHI", short_id(obj), code, rung, k_symbols, symbol_size, seed, int(start_utc)) + bytes([len(members), mode & 0xFF, (guard_ms + 9) // 10, rev])
     for call, state, turn in members:
         b += pack_call(call) + bytes([(turn & 63) << 2 | (state & 3)])
     return _mesh("GROUP", b)
+
+
+def group_admit(members):
+    """I membri AMMESSI nell'ordine dei turni: la posizione e' il loro gruppo (pari/dispari) nel ping-pong e il loro numero per l'assegnazione dei pezzi."""
+    return [c for c, st, turn in sorted(members, key=lambda m: m[2]) if st == ADMIT]
+
+
+def piece_owner(p, n_admit):
+    """Posizione (0..n_admit-1) fra gli AMMESSI del membro che rilancia il pezzo p: i pezzi alternano i due gruppi (posizione pari / dispari) e dentro il gruppo ruotano i membri."""
+    mem = [j for j in range(n_admit) if j % 2 == p % 2] or list(range(n_admit))
+    return mem[(p // 2) % len(mem)]
+
+
+def scegli_modalita(n_admit, si_coprono):
+    """Regola dell'autore (30/11/2026): ping-pong se ci sono almeno 3 ripetitori ammessi e nessuna coppia si copre (il frame di S verrebbe coperto), altrimenti due fasi."""
+    return MODE_PINGPONG if n_admit >= 3 and not si_coprono else MODE_TWO_PHASE
 
 
 def enc_group_ack(obj, veto_call=None, rung=0):
@@ -386,9 +407,10 @@ def decode(b):
         elif n == "GROUP":
             d["obj"], d["code"], d["rung"], d["k"], d["symbol_size"], d["seed"], d["start"] = struct.unpack(">HBBHBHI", x[:13])
             cnt = x[13]
-            d["members"] = [(unpack_call(x[14 + 7 * i:20 + 7 * i]), x[20 + 7 * i] & 3, x[20 + 7 * i] >> 2) for i in range(cnt)]
-            if len(x) < 14 + 7 * cnt:
+            d["mode"], d["guard_ms"], d["rev"] = x[14], x[15] * 10, x[16]
+            if len(x) < 17 + 7 * cnt:
                 return None
+            d["members"] = [(unpack_call(x[17 + 7 * i:23 + 7 * i]), x[23 + 7 * i] & 3, x[23 + 7 * i] >> 2) for i in range(cnt)]
         elif n == "REFL_ANNUNCIO":
             cnt = x[0]
             d["entries"] = [(unpack_call(x[1 + 8 * i:7 + 8 * i]), struct.unpack(">H", x[7 + 8 * i:9 + 8 * i])[0]) for i in range(cnt)]
@@ -435,7 +457,7 @@ if __name__ == "__main__":
     pos = {"loc": "JN53ab"}
     esempi = [("BEACON", enc_beacon("IU5HJU")), ("POLL", enc_poll("IU5HJU", "IK5XYZ")), ("POLL-REPLY", enc_poll_reply("IK5XYZ", pos, -118, -7, 0x7FFF, 3, 100)),
               ("RICHIESTA-RIPETITORI", enc_req_relay(oid, "IU5HJU", "IZ5AAA", 20000)), ("OFFERTA", enc_offer_relay(oid, "IK5XYZ", pos, 4, 5, 9, -3, 3, 100)),
-              ("GRUPPO (2 membri)", enc_group(oid, CODE_FOUNTAIN, 6, 128, 16, 1, 1795000000, [("IK5XYZ", ADMIT, 0), ("IZ5AAA", ADMIT, 1)])),
+              ("GRUPPO (2 membri)", enc_group(oid, CODE_SELECTIVE, 6, 128, 16, 1, 1795000000, [("IK5XYZ", ADMIT, 0), ("IZ5AAA", ADMIT, 1)], MODE_PINGPONG, 250, 0)),
               ("CONFERMA", enc_group_ack(oid, rung=6)), ("VETO", enc_group_ack(oid, "IK5XYZ", 6))]
     for nome, f in esempi:
         print(f"{nome:22s} {len(f):3d} byte  {f.hex()}")
