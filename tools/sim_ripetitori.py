@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Studio (30/11/2026): due salti con RIPETITORI IN PARALLELO. Il mittente S e il destinatario D non si sentono; m ripetitori R0..Rm-1 sentono sia S sia D. Una frequenza, un frame per slot.
+Confronta il Mesh di oggi con la sovrapposizione decisa dall'autore il 30/11/2026:
+  due fasi   : fase 1 S manda a finestre di 16 frame finche' TUTTI i ripetitori hanno tutto (HAVE a slot dopo ogni finestra); fase 2 i ripetitori mandano a D a turno, i pezzi assegnati per
+               posizione (selettiva coordinata), STATUS di D dopo ogni finestra;
+  ping-pong  : i ripetitori sono in due gruppi (R_j nel gruppo j mod 2); nello slot t S manda un pezzo il cui ripetitore e' del gruppo che ASCOLTA (t mod 2) mentre UN ripetitore dell'altro
+               gruppo manda a D un pezzo che ha gia': S e un ripetitore parlano insieme (TX e RX scambiati a ogni slot). Se il ripetitore che trasmette si sente da quello che ascolta con piu' di
+               (margine S-R meno cattura) dB, il frame di S si perde lì (`incrocio`).
+Perdite come negli altri studi (sigmoide sul margine + affievolimento 1,5 dB). STUDIO: nessuna misura. Uso: python3 tools/sim_ripetitori.py"""
+import math
+import os
+import random
+import statistics
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import protocollo_immagini as pi  # noqa: E402
+
+RUNG = 9
+WINDOW = 16
+GUARD = 0.15
+FADE = 1.5
+CAPTURE = 6.0
+
+
+def p_ok(margin, nbytes):
+    return (1.0 / (1.0 + math.exp(-margin / 0.8))) ** (max(nbytes, 1) / 64.0)
+
+
+def owners(K, m):
+    """A ogni pezzo il suo ripetitore: i pezzi alternano i due gruppi (un turno ciascuno), dentro il gruppo ruotano i membri."""
+    group = [j % 2 for j in range(m)]
+    out = []
+    for p in range(K):
+        mem = [j for j in range(m) if group[j] == p % 2] or list(range(m))
+        out.append(mem[(p // 2) % len(mem)])
+    return out
+
+
+class Ctx:
+    def __init__(self, m, m_sr, m_rd, cross, size, seed):
+        self.m, self.m_sr, self.m_rd, self.cross = m, m_sr, m_rd, cross
+        self.rng = random.Random(seed)
+        chunk = pi.chunk_size(RUNG)
+        self.K = math.ceil(size / chunk)
+        self.nb = chunk + pi.DATA_HEADER
+        self.tf = pi.frame_airtime_s(RUNG, self.nb)
+        self.ts = pi.frame_airtime_s(RUNG, 24) + GUARD
+        self.frames = 0
+
+    def hear(self, margin, nbytes):
+        return self.rng.random() < p_ok(margin + self.rng.gauss(0, FADE), nbytes)
+
+
+def due_fasi(c, solo_parte=False):
+    """solo_parte=False: ogni ripetitore riceve TUTTO l'oggetto (diversita': chi cade viene sostituito); True: ognuno riceve solo i pezzi che poi rilancia."""
+    K, m = c.K, c.m
+    own = owners(K, m)
+    have = [set() for _ in range(m)]
+    need = [set(range(K)) if not solo_parte else {p for p in range(K) if own[p] == j} for j in range(m)]
+    t = 0.0
+    while any(len(have[j] & need[j]) < len(need[j]) for j in range(m)):                       # fase 1
+        todo = [p for p in range(K) if any(p in need[j] and p not in have[j] for j in range(m))][:WINDOW]
+        for p in todo:
+            for j, h in enumerate(have):
+                if p in need[j] and c.hear(c.m_sr, c.nb):
+                    h.add(p)
+            c.frames += 1
+        t += len(todo) * c.tf + m * c.ts + GUARD
+        # i HAVE dei ripetitori possono perdersi: il mittente li ripetera' (semplificazione: si perde il giro con probabilita' di un HAVE)
+        if any(not c.hear(c.m_sr, 24) for _ in range(m)):
+            t += 0.0
+        if t > 20000:
+            return None, c.frames
+    dst = set()
+    while len(dst) < K:                                        # fase 2: pezzi mancanti assegnati per posizione fra i ripetitori
+        miss = [p for p in range(K) if p not in dst]
+        win = miss[:WINDOW]
+        got = []
+        for i, p in enumerate(win):
+            c.frames += 1
+            if c.hear(c.m_rd, c.nb):
+                got.append(p)
+        t += len(win) * c.tf
+        if c.hear(c.m_rd, 24):                                 # STATUS di D sentito dai ripetitori (se perso si ripete la finestra)
+            dst.update(got)
+        t += c.ts + GUARD
+        if t > 20000:
+            return None, c.frames
+    return t, c.frames
+
+
+def ping_pong(c):
+    K, m = c.K, c.m
+    have = [set() for _ in range(m)]
+    s_know = [set() for _ in range(m)]       # cio' che il mittente sa che ogni ripetitore ha (dagli HAVE)
+    dst, r_know = set(), set()                # D: pezzi che ha; r_know: pezzi che i ripetitori sanno che D ha (dallo STATUS)
+    sent_s, sent_r = set(), set()             # tentati nella finestra corrente
+    t, slot_in_win = 0.0, 0
+    rr = [0, 0]                               # turno fra i ripetitori di ciascun gruppo
+    group = [j % 2 for j in range(m)]
+    owner = owners(K, m)
+    steps, idle = 0, 0
+    overlap = c.cross is None or c.cross <= c.m_sr - CAPTURE      # il GRUPPO conosce i margini fra ripetitori (CONFERMA/VETO): sovrappone solo se non si coprono
+    while len(dst) < K:
+        steps += 1
+        if steps > 40000:
+            return None, c.frames
+        a = slot_in_win % 2                   # gruppo che ascolta S in questo slot
+        # il mittente: un pezzo di un ripetitore del gruppo che ascolta
+        p_s = None
+        for p in range(K):
+            j = owner[p]
+            if group[j] == a and p not in s_know[j] and (p, j) not in sent_s:
+                p_s = p
+                break
+        # un ripetitore dell'altro gruppo manda a D un pezzo della sua parte che ha e D non ha (secondo lui)
+        tx = None
+        cand = [j for j in range(m) if group[j] != a]
+        for k in range(len(cand)):
+            j = cand[(rr[1 - a] + k) % len(cand)]
+            ps = [p for p in sorted(have[j]) if owner[p] == j and p not in r_know and (p, j) not in sent_r]
+            if ps:
+                tx = (j, ps[0])
+                rr[1 - a] = (rr[1 - a] + k + 1) % len(cand)
+                break
+        if not overlap and p_s is not None and tx is not None:
+            if slot_in_win % 4 < 2:
+                tx = None                                      # senza sovrapposizione: o parla S o parla il ripetitore
+            else:
+                p_s = None
+        if p_s is not None:
+            c.frames += 1
+            sent_s.add((p_s, owner[p_s]))
+            for j in range(m):
+                if group[j] != a:
+                    continue
+                m_eff = c.m_sr
+                if tx is not None and c.cross is not None and c.cross > m_eff - CAPTURE:
+                    continue                                  # il frame del ripetitore che trasmette copre quello di S
+                if c.hear(m_eff, c.nb):
+                    have[j].add(p_s)
+        if tx is not None:
+            c.frames += 1
+            sent_r.add((tx[1], tx[0]))
+            if c.hear(c.m_rd, c.nb):
+                dst.add(tx[1])
+        t += c.tf
+        slot_in_win += 1
+        idle = idle + 1 if (p_s is None and tx is None) else 0
+        if slot_in_win >= WINDOW or idle >= 2:
+            # fase di STATUS: HAVE di ogni ripetitore al mittente (m slot) e STATUS di D (1 slot)
+            for j in range(m):
+                if c.hear(c.m_sr, 24):
+                    s_know[j] = set(have[j])
+            if c.hear(c.m_rd, 24):
+                r_know = set(dst)
+            t += (m + 1) * c.ts + GUARD
+            sent_s.clear()
+            sent_r.clear()
+            slot_in_win = 0
+            idle = 0
+    return t + 0.0, c.frames
+
+
+def run(f, m, m_sr, m_rd, cross, size, trials, seed=1):
+    res = []
+    for i in range(trials):
+        res.append(f(Ctx(m, m_sr, m_rd, cross, size, seed * 1000 + i)))
+    ok = [r for r in res if r[0] is not None]
+    return (statistics.median(r[0] for r in ok) if ok else None), (statistics.mean(r[1] for r in res)), len(ok) / trials
+
+
+def table(size=5000, trials=30):
+    print("Due salti con ripetitori in parallelo (S e D non si sentono): oggetto %d B, R%d (frame %.2f s), %d prove per caso. Tempo fino a D.\n" % (size, RUNG, pi.frame_airtime_s(RUNG, pi.chunk_size(RUNG) + pi.DATA_HEADER), trials))
+    print("%-34s %-16s %-26s %-26s %-26s %s" % ("caso", "ripetitori", "due fasi, tutto a tutti", "due fasi, solo la parte", "ping-pong (sovrapposto)", "ping-pong / solo parte"))
+    for (msr, mrd) in ((6.0, 6.0), (3.0, 3.0), (6.0, 3.0)):
+        for cross, cname in ((None, "separati (non si sentono)"), (msr, "vicini (si sentono quanto S)")):
+            for m in (2, 3, 4):
+                a = run(due_fasi, m, msr, mrd, cross, size, trials)
+                a2 = run(lambda c: due_fasi(c, True), m, msr, mrd, cross, size, trials)
+                b = run(ping_pong, m, msr, mrd, cross, size, trials)
+                fa = "%s, %.0f fr, %d %%" % (pi.fmt_time(a[0]), a[1], 100 * a[2]) if a[0] else "-"
+                fb = "%s, %.0f fr, %d %%" % (pi.fmt_time(b[0]), b[1], 100 * b[2]) if b[0] else "-"
+                fa2 = "%s, %.0f fr, %d %%" % (pi.fmt_time(a2[0]), a2[1], 100 * a2[2]) if a2[0] else "-"
+                ratio = ("%.2f" % (b[0] / a2[0])) if a2[0] and b[0] else "-"
+                print("%-34s %-16s %-26s %-26s %-26s %s" % ("S-R %.0f dB, R-D %.0f dB, %s" % (msr, mrd, cname.split(" ")[0]), "%d ripetitori" % m, fa, fa2, fb, ratio))
+        print()
+
+
+if __name__ == "__main__":
+    table()
