@@ -29,6 +29,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import frame_mesh as fm  # noqa: E402
 import limiti_chip as lim  # noqa: E402
 import protocollo_immagini as pi  # noqa: E402
 from img_frames import (F_LAST_OBJECT, F_LAST_WINDOW, F_LAYER_END, F_RETX, OBJ_BLOCK, PROBE_BYTES, T, enc_abort, enc_accept, enc_data, enc_done, enc_hello,  # noqa: E402
@@ -154,6 +155,7 @@ class Receiver:
         self.peer_chip = None
         self.win_max = -1         # indice piu' alto di frame sentito nella finestra (0-15)
         self.win_last = -1        # indice del frame con il flag di ultima finestra, se sentito
+        self.ignored = []         # sessioni destinate ad altri (le ultime 4): non si risponde e non si cambia stato
 
     def mask(self):
         return lim.rung_mask(self.chip, self.tcxo)
@@ -164,9 +166,28 @@ class Receiver:
             return (pi.RENDEZVOUS,)
         return scan_order_for(self.chip, self.mask(), "SX1262" if self.s_caps["chip"] == "SX1262" else "SX1278", self.s_caps["rung_mask"])
 
+    def not_for_me(self, f):
+        """Invio indirizzato (30/11/2026): HELLO e OFFER portano il destinatario (opzione OPT_DEST). Se non e' il mio nominativo ne' CQ la sessione e' di altri: si ricorda e si resta zitti.
+        Senza l'opzione vale come prima (si risponde). I frame delle sessioni ricordate (MODE-SET, PROBE, DATA, DONE...) si ignorano; una sessione mai vista si tratta come prima."""
+        tp, sess = f["tipo"], f["sess"]
+        if (tp == T["HELLO"] and not f["reply"]) or tp == T["OFFER"]:
+            dest = (f.get("opts") or {}).get(fm.OPT_DEST)
+            if dest is not None:
+                d = dest.decode("ascii", "replace").upper()
+                if d not in ("CQ", self.call.upper()):
+                    if sess not in self.ignored:
+                        self.ignored = (self.ignored + [sess])[-4:]
+                    return True
+                if sess in self.ignored:           # ora e' per me: ripristina
+                    self.ignored.remove(sess)
+                return False
+        return sess in self.ignored
+
     def on_frame(self, f, rssi, snr, t, rung, lost):
         """Il ricevitore reagisce a un frame decodificato (sentito con `rssi` e `snr`) all'ora `t`, al gradino `rung`, in ricerca se `lost`."""
         tp = f["tipo"]
+        if self.not_for_me(f):
+            return Reply()
         self.sess = f["sess"]
         if tp == T["HELLO"] and not f["reply"]:
             self.s_caps = f
@@ -256,8 +277,9 @@ class Receiver:
 
 # --------------------------------------------------------------------------------------------------------------------------------- il mittente
 class Sender:
-    def __init__(self, sess, call, chip, tcxo, obj, layer_ends, budget, window, ricerca="calendario", probes_r10=PROBE_COUNT):
+    def __init__(self, sess, call, chip, tcxo, obj, layer_ends, budget, window, ricerca="calendario", probes_r10=PROBE_COUNT, dest=None):
         self.sess, self.call, self.chip, self.tcxo = sess, call, chip, tcxo
+        self.dest_opts = [fm.opt_dest(dest)] if dest else None     # destinatario in HELLO e OFFER (opzione); None = come prima
         self.obj, self.layer_ends, self.budget, self.window, self.ricerca, self.probes_r10 = obj, list(layer_ends), budget, window, ricerca, probes_r10
         self.npieces = math.ceil(len(obj) / pi.PIECE)
         if self.npieces > 4096:
@@ -292,7 +314,7 @@ class Sender:
         return scan_order_for(self.chip, self.mask(), self.peer_chip, self.caps["rung_mask"])
 
     def hello_frame(self):
-        return enc_hello(self.sess, self.call, self.chip, self.mask(), pi.max_frame(10, self.chip), 100)
+        return enc_hello(self.sess, self.call, self.chip, self.mask(), pi.max_frame(10, self.chip), 100, opts=self.dest_opts)
 
     def give_up(self):
         """Tempo senza progressi dopo cui si rinuncia: 15 minuti, o quattro finestre al gradino attuale se sono piu' lunghe."""
@@ -445,7 +467,7 @@ class Sender:
 
     def phase_transfer(self):
         crc_obj = zlib.crc32(self.obj) & 0xFFFFFFFF
-        offer = enc_offer(self.sess, self.call, OBJ_BLOCK, len(self.obj), pi.PIECE, self.npieces, 0, 0, self.layer_ends, crc_obj)
+        offer = enc_offer(self.sess, self.call, OBJ_BLOCK, len(self.obj), pi.PIECE, self.npieces, 0, 0, self.layer_ends, crc_obj, opts=self.dest_opts)
         acc = None
         for attempt in range(4):
             acc = yield ("exchange", offer, T["ACCEPT"], 2)

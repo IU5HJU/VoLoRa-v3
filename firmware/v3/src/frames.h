@@ -3,6 +3,7 @@
 // Differenze volute dal Python: il nominativo e' al massimo di 31 byte; i livelli dell'OFFER sono al massimo 16 (il Python ne accetta di piu'): un frame fuori da questi limiti e' "non valido".
 // STUDIO: non e' stato mai eseguito su una scheda.
 #pragma once
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -12,6 +13,7 @@ namespace img {
 
 constexpr uint8_t kVersion = 3;
 enum Type : uint8_t { HELLO = 0, PROBE = 1, PROBE_REPORT = 2, MODE_SET = 3, MODE_ACK = 4, OFFER = 5, ACCEPT = 6, DATA = 7, STATUS = 8, PARITY = 9, DONE = 10, ABORT = 11, ID = 12, TEST = 15 };
+constexpr uint8_t kOptDest = 5;      // opzione TLV: destinatario dell'oggetto (nominativo ASCII maiuscolo, 1-12 caratteri; "CQ" = tutti), in HELLO e OFFER (30/11/2026)
 constexpr uint8_t F_REPLY = 1, F_MEASURE = 2, F_POS = 16, F_OPT = 128;        // HELLO (OFFER: solo F_POS e F_OPT)
 constexpr uint8_t F_LAST_WINDOW = 1, F_RETX = 2, F_LAST_OBJECT = 4, F_LAYER_END = 8;   // DATA
 constexpr uint8_t F_RELAYED = 16, kHopShift = 5;                              // DATA: bit 4 ritrasmesso da un ripetitore, bit 5-7 numero di salti
@@ -93,6 +95,15 @@ inline bool optsValid(const uint8_t* o, size_t n) {
     i += 2 + o[i + 1];
   }
   return true;
+}
+// cerca un'opzione per tipo: ritorna true e punta al valore se c'e'
+inline bool findOpt(const uint8_t* o, size_t n, uint8_t type, const uint8_t** v, size_t* vn) {
+  size_t i = 0;
+  while (i + 2 <= n && i + 2 + o[i + 1] <= n) {
+    if (o[i] == type) { *v = o + i + 2; *vn = o[i + 1]; return true; }
+    i += 2 + o[i + 1];
+  }
+  return false;
 }
 struct Writer {
   uint8_t* p; size_t cap, n; bool ok;

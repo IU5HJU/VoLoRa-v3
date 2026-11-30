@@ -1,6 +1,6 @@
 # Modalità di invio V3: punto-punto, CQ di gruppo, via nodo (bozza di progetto)
 
-> **Stato (30/11/2026): bozza.** Le tre modalità sono state volute dall'autore (IU5HJU) il 30/11/2026; i punti segnati **[da decidere]** si decidono insieme. **Oggi è realizzata e provata su schede vere solo la prima, e solo fra due schede**; le altre due non sono nel firmware. Il simulatore a due stazioni non ha mai provato tre stazioni sullo stesso canale.
+> **Stato (30/11/2026): bozza, con la prima modalità realizzata sul PC.** Le tre modalità sono volute dall'autore (IU5HJU). **Decisioni del 30/11/2026:** (A) il destinatario viaggia come **opzione in coda a HELLO e OFFER**; (B) CQ con **risposte a turni** (slot dal nominativo); (C) la scelta fra diretto e nodo la fa **il mobile dal rapporto di segnale**. **Fatto sul PC (non provato su schede):** la parte A: opzione 5 (destinatario) in HELLO e OFFER, ricevitori che tacciono se non sono il destinatario né CQ, `tests/sim/test_destinatario.py` e le prove C++ (`test_live`). **Non fatto:** B, C e un simulatore a tre stazioni (il mondo di prova ne ha due: la prova di una terza che ascolta e tace è fatta sul ricevitore, non sul canale).
 
 ## 1. Perché serve separarle
 Il protocollo immagini ([protocollo-immagini.md](protocollo-immagini.md)) è nato **punto-punto**: i frame HELLO, OFFER e DATA portano la sessione e il nominativo del **mittente**, ma **nessun destinatario**. Con due schede in ascolto, **tutte e due** rispondono a ogni richiesta (HELLO, MODE-SET, OFFER, DONE) dopo lo stesso tempo (0,15 s) e le risposte si sovrappongono; il mittente ritrasmette in base a una sola mappa di pezzi. Il campo "destinatario" della pagina del telefono (e `BEGIN` del Bluetooth) c'è già, con **CQ** come valore di partenza, ma **il firmware oggi non lo usa**.
@@ -32,12 +32,12 @@ Due casi, voluti dall'autore:
 2. **Quando conviene il nodo rispetto al diretto:** (a) mittente e destinatario sentono entrambi il nodo **ma non si sentono fra loro**; (b) l'ascolto del nodo è **migliore** di quello diretto (gradino più veloce con 6 dB di margine). La decisione è automatica dal rapporto di segnale scambiato nel polling ([mesh-v3.md](mesh-v3.md), punti 6-7); la ripetizione a più stazioni insieme (gruppo a turni dall'orologio, veto del destinatario) è già disegnata nel punto 8b.
 
 ## 3. Che cosa va fatto, in ordine
-1. **A.** Destinatario in HELLO e OFFER (opzione), controllo nelle stazioni, risposta solo se destinatario o CQ; riferimento Python, vettori, nucleo C++, simulatore a tre stazioni (una non destinataria che tace).
+1. **A.** *Fatto sul PC:* destinatario in HELLO e OFFER (opzione), controllo nelle stazioni, risposta solo se destinatario o CQ; riferimento Python, nucleo C++, ponte Bluetooth (il campo "destinatario" della pagina e dell'app ora conta). *Resta:* simulatore con tre stazioni sul canale, prova su schede vere.
 2. **Misura sul simulatore del caso attuale con due ricevitori** (collisioni delle risposte) per avere i numeri prima/dopo.
 3. **B.** Dopo la scelta della strada sopra, simulatore a N ricevitori e poi firmware.
 4. **C.** Secondo nominativo nell'OFFER, comportamento del nodo (instradamento e broadcast), scelta diretto/nodo; si appoggia al mesh già in bozza.
 
-## 4. Da decidere
-- **A:** il destinatario viaggia come opzione in coda a HELLO e OFFER (proposta), o altro?
-- **B:** puro broadcast, risposte a turni o mista? Gradino scelto sul ricevitore peggiore o sul migliore? Un ricevitore CQ deve poter rifiutare (memoria, dimensione)?
-- **C:** chi sceglie diretto o nodo: il mobile automaticamente dal rapporto di segnale, oppure l'operatore?
+## 4. Decisioni e punti aperti
+- **A (deciso, fatto sul PC):** destinatario come opzione 5 in HELLO e OFFER (nominativo ASCII maiuscolo, 1-12 caratteri; `CQ` = tutti). Una stazione risponde solo se è il destinatario o se è `CQ` (come prima, finché non c'è la consegna a gruppo); senza l'opzione si risponde come prima. Le ultime 4 sessioni destinate ad altri si ricordano e si ignorano (MODE-SET, PROBE, DATA, DONE). **Limite noto:** una stazione che non ha sentito né l'HELLO né l'OFFER e sente solo un MODE-SET di una sessione mai vista risponde ancora (come prima).
+- **B (deciso: risposte a turni, da realizzare):** slot dal nominativo; mittente ritrasmette l'unione dei pezzi mancanti. **[da decidere]:** gradino scelto sul ricevitore peggiore o sul migliore? Un ricevitore CQ può rifiutare (memoria, dimensione)? Quanti ricevitori al massimo (8 slot)?
+- **C (deciso: sceglie il mobile dal rapporto di segnale, da realizzare):** serve il secondo nominativo (destinatario finale) nell'OFFER e il comportamento del nodo (instradamento e broadcast). **[da decidere]:** soglia fra diretto e nodo (di partenza: il nodo se il destinatario non si sente, o se il nodo dà un gradino più veloce con 6 dB di margine).

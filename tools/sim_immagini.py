@@ -116,7 +116,7 @@ class Result:
 class Simulator:
     def __init__(self, obj_size=20000, layers=(0.2, 0.5, 1.0), channel=None, chip_a="SX1278", chip_b="SX1278", budget_s=600.0, seed=1,
                  call_a="IU5HJU", call_b="IK5XYZ", trace=False, window=WINDOW_FRAMES, max_time_s=4 * 3600.0, ricerca="calendario",
-                 incontro="hello", probes_r10=PROBE_COUNT, tcxo_a=False, tcxo_b=False, data=None, layer_pieces=None):
+                 incontro="hello", probes_r10=PROBE_COUNT, tcxo_a=False, tcxo_b=False, data=None, layer_pieces=None, dest=None):
         self.ricerca = ricerca
         self.incontro = incontro            # "hello": la risposta all'HELLO porta la misura; "probe": raffica di PROBE a R10 (vecchio)
         self.rng = random.Random(seed)
@@ -140,7 +140,7 @@ class Simulator:
         self.layer_ends[-1] = self.npieces
         if layer_pieces is not None:        # confini dei livelli gia' in pezzi (immagine vera: tools/immagine_livelli.pezzi)
             self.layer_ends = list(layer_pieces)
-        self.sender = Sender(self.sess, call_a, chip_a, tcxo_a, self.obj, self.layer_ends, budget_s, window, ricerca, probes_r10)
+        self.sender = Sender(self.sess, call_a, chip_a, tcxo_a, self.obj, self.layer_ends, budget_s, window, ricerca, probes_r10, dest)
         self.receiver = Receiver(call_b, chip_b, tcxo_b, window, incontro)
         self.drop_hook = None     # funzione(frame decodificato) -> True per far perdere quel frame (prove)
         self._last_rssi = self._last_snr = 0.0

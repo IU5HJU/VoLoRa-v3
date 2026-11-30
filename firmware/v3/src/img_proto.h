@@ -4,6 +4,7 @@
 // simulatore). Le procedure sono scritte come coroutine a macro (switch/__LINE__) per avere la stessa struttura dei generatori Python: la traduzione resta meccanica e verificabile.
 // STUDIO: mai eseguito su una scheda.
 #pragma once
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -127,8 +128,25 @@ class Receiver {
   uint8_t doneLayers() const { return doneLayers_; }
   uint32_t doneBytes() const { return doneBytes_; }
 
+  // Invio indirizzato (30/11/2026): HELLO e OFFER portano il destinatario (opzione 5). Se non e' il mio nominativo ne' CQ, la sessione e' di altri: si ricorda (le ultime 4) e si resta zitti;
+  // lo stesso vale per i frame successivi di quella sessione. Senza l'opzione vale come prima. Una sessione mai vista si tratta come prima.
+  bool notForMe(const Msg& f) {
+    if ((f.type == HELLO && !f.reply) || f.type == OFFER) {
+      const uint8_t* d; size_t dn;
+      if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptDest, &d, &dn)) {
+        const bool cq = dn == 2 && toupper(d[0]) == 'C' && toupper(d[1]) == 'Q';
+        bool mine = dn == callLen_;
+        for (size_t i = 0; mine && i < dn; i++) mine = toupper(d[i]) == toupper(call_[i]);
+        if (!cq && !mine) { if (!isIgnored(f.sess)) { ignored_[nIgnored_ % 4] = f.sess; nIgnored_++; } return true; }
+        forget(f.sess);
+        return false;
+      }
+    }
+    return isIgnored(f.sess);
+  }
   Reply onFrame(const Msg& f, double rssi, double snr, double t, int rung, bool lost) {
     Reply r;
+    if (notForMe(f)) return r;
     sess_ = f.sess;
     switch (f.type) {
       case HELLO:
@@ -245,6 +263,10 @@ class Receiver {
   uint8_t call_[kMaxCall + 1];
   size_t callLen_ = 0;
   uint16_t sess_ = 0;
+  uint16_t ignored_[4] = {0, 0, 0, 0};
+  int nIgnored_ = 0;
+  bool isIgnored(uint16_t s) const { const int n = nIgnored_ < 4 ? nIgnored_ : 4; for (int i = 0; i < n; i++) if (ignored_[i] == s) return true; return false; }
+  void forget(uint16_t s) { const int n = nIgnored_ < 4 ? nIgnored_ : 4; for (int i = 0; i < n; i++) if (ignored_[i] == s) { ignored_[i] = ignored_[n - 1]; nIgnored_ = n - 1; return; } }
   bool haveCaps_ = false, peerSx1262_ = false;
   uint16_t peerMask_ = 0;
   bool haveOffer_ = false;
@@ -351,6 +373,14 @@ class Sender {
   }
   // posizione (7 byte: tipo + locatore/GPS) da mettere nell'OFFER; senza, l'OFFER non la porta (prove di conformita')
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); hasPos_ = true; }
+  // destinatario (1-12 caratteri ASCII): va in HELLO e OFFER come opzione 5, maiuscolo; vuoto = come prima
+  void setDest(const uint8_t* d, size_t n) {
+    destOptLen_ = 0;
+    if (!d || n == 0 || n > 12) return;
+    destOpt_[0] = kOptDest; destOpt_[1] = static_cast<uint8_t>(n);
+    for (size_t i = 0; i < n; i++) destOpt_[2 + i] = static_cast<uint8_t>(toupper(d[i]));
+    destOptLen_ = n + 2;
+  }
   int nPieces() const { return nPieces_; }
   int piecesAcked() const { int n = 0; for (int i = 0; i < nPieces_; i++) if (acked(i)) n++; return n; }
 
@@ -378,7 +408,7 @@ class Sender {
   Action mkBurst(int n) { Action a; a.kind = Action::Burst; a.count = n; return a; }
   Action mkStatus() { Action a; a.kind = Action::Status; return a; }
   Action mkOffer(uint32_t crc) {
-    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, hasPos_ ? pos_ : nullptr, nullptr, 0);
+    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, hasPos_ ? pos_ : nullptr, destOptLen_ ? destOpt_ : nullptr, destOptLen_);
     return exchange(tx_, txLen_, ACCEPT, 2);
   }
   Action mkDone(int li, uint32_t* nbytes) {
@@ -391,7 +421,7 @@ class Sender {
   }
   Action wait(double s) { Action a; a.kind = Action::Wait; a.seconds = s; return a; }
   Action simple(Action::Kind k) { Action a; a.kind = k; return a; }
-  size_t helloFrame() { return txLen_ = encHello(tx_, sizeof(tx_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, nullptr, 0); }
+  size_t helloFrame() { return txLen_ = encHello(tx_, sizeof(tx_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, destOptLen_ ? destOpt_ : nullptr, destOptLen_); }
   double giveUp() const { const double a = 4.0 * window_ * frameAirtimeS(rung_, kDataHeader + 2 * kPiece); return a > kGiveUpS ? a : kGiveUpS; }
   int predictedBest(double prx, const int* al, int n, double margin) const {
     const double ms[2] = {margin, 3.0};
@@ -701,6 +731,8 @@ class Sender {
   ObjectSource* obj_;
   bool hasPos_ = false;
   uint8_t pos_[7] = {0};
+  uint8_t destOpt_[14] = {0};
+  size_t destOptLen_ = 0;
   size_t objLen_;
   uint8_t objType_;
   uint16_t layerEnds_[kMaxLayers];

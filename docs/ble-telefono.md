@@ -33,7 +33,7 @@ Un solo servizio, **quattro caratteristiche**:
 ## 3. Frame (tutti i numeri in big-endian)
 **Comandi** (`cmd`): `C_HELLO 0x01` (versione); `C_POSITION 0x02` (7 byte di posizione come in [mesh-v3.md](mesh-v3.md) 8c: locatore o GPS assoluta); `C_BEGIN 0x10`; `C_CANCEL 0x12` (oggetto 2); `C_RESUME 0x13` (oggetto 2); `C_RX_ACK 0x14` (oggetto 2).
 
-**BEGIN** `0x10`: oggetto (2), tipo (1: **0 testo**, **1 file**, **2 immagine**), dimensione (3), **CRC32 dell'oggetto intero** (4, lo calcola il telefono e la scheda lo passa all'OFFER radio), larghezza (2), altezza (2), numero di livelli (1), fine di ogni livello (3 ciascuno, al massimo 8), destinatario (1 + ASCII, al massimo 12), nome del file (1 + UTF-8, al massimo 40).
+**BEGIN** `0x10`: oggetto (2), tipo (1: **0 testo**, **1 file**, **2 immagine**), dimensione (3), **CRC32 dell'oggetto intero** (4, lo calcola il telefono e la scheda lo passa all'OFFER radio), larghezza (2), altezza (2), numero di livelli (1), fine di ogni livello (3 ciascuno, al massimo 8), destinatario (1 + ASCII, al massimo 12: **dal 30/11/2026 la scheda lo manda in radio** come opzione in HELLO e OFFER; `CQ` = tutti, un nominativo = solo quella stazione risponde), nome del file (1 + UTF-8, al massimo 40).
 
 **Dati** (`data_in`): oggetto (2), **offset** (3), byte: **solo in risposta a un `E_PULL`**. La scheda scarta ciò che non ha richiesto, o fuori ordine.
 

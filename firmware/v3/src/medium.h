@@ -49,11 +49,12 @@ class Station {
     return startSend(&mem_, len, layerEnds, nl, budgetS, sess, probesR10);
   }
   // Variante con sorgente esterna (per esempio il telefono): `src` deve restare valida fino alla fine dell'invio.
-  bool startSend(ObjectSource* obj, size_t len, const uint16_t* layerEnds, int nl, double budgetS, uint16_t sess, int probesR10 = kProbeCount, uint8_t objType = 0, const uint8_t* pos7 = nullptr) {
+  bool startSend(ObjectSource* obj, size_t len, const uint16_t* layerEnds, int nl, double budgetS, uint16_t sess, int probesR10 = kProbeCount, uint8_t objType = 0, const uint8_t* pos7 = nullptr, const uint8_t* dest = nullptr, size_t destLen = 0) {
     if ((snd_ && !snd_->finished()) || len == 0 || len > 65536 || nl < 1 || nl > kMaxLayers) return false;
     if (snd_) snd_->~Sender();
     snd_ = new (sndMem_) Sender(sess, call_, callLen_, sx1262_, tcxo_, obj, len, layerEnds, nl, budgetS, window_, probesR10, unsupported_, objType, khz_);
     if (pos7) snd_->setPosition(pos7);
+    snd_->setDest(dest, destLen);
     ex_ = Exec();
     ex_.st = Exec::Resume;
     ans_ = Answer();
@@ -92,7 +93,8 @@ class Station {
       return;
     }
     if (isForSender(m)) return;
-    // frame per il ricevitore
+    // frame per il ricevitore; un invio indirizzato a un altro nominativo non si tocca e non si risponde
+    if (rx_.notForMe(m)) return;
     const Reply r = rx_.onFrame(m, rssi, snr, now, link_.rung, link_.lost);
     if (r.hasHold) link_.holdUntil = r.holdUntil;
     if (r.frame) scheduleFrame(r.frame, r.len, now + kGuardS, r.rungAfter);

@@ -116,9 +116,9 @@ struct Rig {
     w.wakeHook = [](double t) { return t + 0.05; };
   }
   void position(LiveBridge& br) { const uint8_t p[] = {C_POSITION, 0, 'J', 'N', '5', '3', 'a', 'b'}; br.onCommand(p, sizeof(p)); }
-  void send(uint16_t id, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends) {
+  void send(uint16_t id, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ") {
     pA.obj = data; pA.objId = id;
-    const std::vector<uint8_t> b = encBegin(id, kind, data, ends);
+    const std::vector<uint8_t> b = encBegin(id, kind, data, ends, dest);
     brA.onCommand(b.data(), b.size());
   }
   void runUntilDone(double maxT = 3 * 3600.0) { g_cond = [this] { return pA.done >= 0; }; w.run(maxT, condStop); }
@@ -294,13 +294,41 @@ int main() {
     // ora B manda ad A
     const std::vector<uint8_t> o2 = randomBytes(900, 102);
     r.pB.obj = o2; r.pB.objId = 17; r.pB.done = -1;
-    const std::vector<uint8_t> b = encBegin(17, kKindText, o2, {900});
+    const std::vector<uint8_t> b = encBegin(17, kKindText, o2, {900}, "IU5HJU");
     r.brB.onCommand(b.data(), b.size());
     g_cond = [&r] { return r.pB.done >= 0; };
     r.w.run(r.w.t + 3 * 3600.0, condStop);
     r.settleA();
     std::printf("andata e ritorno: E_DONE ritorno %d, E_RX su A %d\n", r.pB.done, r.pA.rxEvents);
     CHECK(r.pB.done == DONE_DELIVERED && r.pA.rx == o2, "ritorno: oggetto identico al telefono A (%d)", r.pB.done);
+  }
+  // 10b. invio indirizzato (30/11/2026): CQ e minuscole arrivano, un altro nominativo no (B tace e il mittente non trova nessuno)
+  {
+    Rig r(12, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(400, 121);
+    r.send(30, kKindText, obj, {400}, "cq");
+    r.runUntilDone(2 * 3600.0);
+    r.settleB();
+    CHECK(r.pA.done == DONE_DELIVERED && r.pB.rx == obj, "destinatario CQ (minuscolo): consegnato (%d)", r.pA.done);
+  }
+  {
+    Rig r(13, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(400, 122);
+    r.send(31, kKindText, obj, {400}, "ik5xyz");
+    r.runUntilDone(2 * 3600.0);
+    r.settleB();
+    CHECK(r.pA.done == DONE_DELIVERED && r.pB.rx == obj, "destinatario uguale al nominativo di B (minuscolo): consegnato (%d)", r.pA.done);
+  }
+  {
+    Rig r(14, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(400, 123);
+    r.send(32, kKindText, obj, {400}, "ZZ9ZZ");
+    r.runUntilDone(2 * 3600.0);
+    std::printf("destinatario diverso: E_DONE %d dopo %.0f s, E_RX %d\n", r.pA.done, r.w.t, r.pB.rxEvents);
+    CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "destinatario ZZ9ZZ: B non e' il destinatario, nessuna consegna e nessun E_RX (%d, %d)", r.pA.done, r.pB.rxEvents);
   }
   // 11. canale cattivo con oggetto lungo: le ritrasmissioni rileggono pezzi gia' passati (dalla cache, o richiesti di nuovo al telefono se buttati)
   {

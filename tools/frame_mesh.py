@@ -25,7 +25,7 @@ PROFILE_SUBGHZ, PROFILE_2G4, PROFILE_2G4_UART = 0, 1, 2   # profilo fisico: 0 = 
 BAND_AT_ACK, BAND_AT_UTC = 0, 1               # BAND-SET: il cambio avviene alla fine del BAND-ACK oppure all'ora UTC indicata
 BACK_PROBE_FAILED, BACK_TIMEOUT, BACK_USER = 1, 2, 3
 F_OPT = 128                                   # flag dei frame di controllo: in coda ci sono opzioni TLV
-OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32 = 1, 2, 3, 4    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
+OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST = 1, 2, 3, 4, 5    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
 F_RELAYED, HOP_SHIFT = 16, 5                  # flag del frame DATA: bit 4 = ritrasmesso da un ripetitore, bit 5-7 = numero di salti (0-7)
 
 _CH = "\0" + "0123456789" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "/-"
@@ -130,6 +130,14 @@ def opt_profiles(profiles):
 
 def parse_profiles(v):
     return [struct.unpack(">BH", v[i:i + 3]) for i in range(0, len(v) - len(v) % 3, 3)]
+
+
+def opt_dest(call):
+    """Destinatario dell'oggetto (30/11/2026): nominativo ASCII maiuscolo, al massimo 12 caratteri; "CQ" = tutti. Senza questa opzione vale come prima (risponde chiunque)."""
+    c = call.strip().upper().encode("ascii")
+    if not 1 <= len(c) <= 12:
+        raise ValueError("destinatario da 1 a 12 caratteri")
+    return (OPT_DEST, c)
 
 
 def opt_id32(obj32):

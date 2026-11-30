@@ -274,6 +274,7 @@ class LiveBridge : public img::ObjectSource {
     const size_t dl = b[p];
     if (p + 1 + dl >= n) return false;
     if (!detail::ascii(b + p + 1, dl)) return false;
+    const uint8_t* destPtr = b + p + 1;     // destinatario scelto dall'operatore (CQ o un nominativo)
     p += 1 + dl;
     const size_t nm = b[p];
     if (n != p + 1 + nm) return false;
@@ -304,7 +305,7 @@ class LiveBridge : public img::ObjectSource {
     have_ = true;
     beganAt_ = now_;
     { char line[96]; snprintf(line, sizeof(line), "inizio invio obj %u: tipo %u, %u byte, %u livelli", static_cast<unsigned>(obj), kind, static_cast<unsigned>(size), nl_); sink_->log(line); }
-    if (!st_->startSend(this, size, endPieces, nl_, kLiveBudgetS, obj, img::kProbeCount, kind, pos_)) { have_ = false; err(obj, ERR_BUSY); return true; }
+    if (!st_->startSend(this, size, endPieces, nl_, kLiveBudgetS, obj, img::kProbeCount, kind, pos_, destPtr, dl)) { have_ = false; err(obj, ERR_BUSY); return true; }
     updateGate();
     const double eta = estimateSeconds(size, st_->link().rung, sx1262_);
     uint8_t o[9];
