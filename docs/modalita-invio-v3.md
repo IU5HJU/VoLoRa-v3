@@ -1,6 +1,6 @@
 # Modalità di invio V3: punto-punto, CQ di gruppo, via nodo (bozza di progetto)
 
-> **Stato (30/11/2026): bozza, con la prima modalità realizzata sul PC.** Le tre modalità sono volute dall'autore (IU5HJU). **Decisioni del 30/11/2026:** (A) il destinatario viaggia come **opzione in coda a HELLO e OFFER**; (B) CQ con **risposte a turni** (slot dal nominativo); (C) la scelta fra diretto e nodo la fa **il mobile dal rapporto di segnale**. **Fatto sul PC (non provato su schede):** la parte A: opzione 5 (destinatario) in HELLO e OFFER, ricevitori che tacciono se non sono il destinatario né CQ, `tests/sim/test_destinatario.py` e le prove C++ (`test_live`). **Non fatto:** B, C e un simulatore a tre stazioni (il mondo di prova ne ha due: la prova di una terza che ascolta e tace è fatta sul ricevitore, non sul canale).
+> **Stato (30/11/2026): bozza, con la prima modalità realizzata sul PC.** Le tre modalità sono volute dall'autore (IU5HJU). **Decisioni del 30/11/2026:** (A) il destinatario viaggia come **opzione in coda a HELLO e OFFER**; (B) CQ con **risposte a turni** (slot dal nominativo); (C) la scelta fra diretto e nodo la fa **il mobile dal rapporto di segnale**. **Fatto sul PC (non provato su schede):** la parte A: opzione 5 (destinatario) in HELLO e OFFER, ricevitori che tacciono se non sono il destinatario né CQ, `tests/sim/test_destinatario.py` e le prove C++ (`test_live`). **Simulatore a tre stazioni fatto** (`tools/sim_immagini3.py`, risultati in [simulatore-immagini.md](simulatore-immagini.md)): oggi due ricevitori alla pari non consegnano mai; con il destinatario indicato la terza stazione non disturba. **Non fatto:** B, C, il terminale nascosto nel simulatore.
 
 ## 1. Perché serve separarle
 Il protocollo immagini ([protocollo-immagini.md](protocollo-immagini.md)) è nato **punto-punto**: i frame HELLO, OFFER e DATA portano la sessione e il nominativo del **mittente**, ma **nessun destinatario**. Con due schede in ascolto, **tutte e due** rispondono a ogni richiesta (HELLO, MODE-SET, OFFER, DONE) dopo lo stesso tempo (0,15 s) e le risposte si sovrappongono; il mittente ritrasmette in base a una sola mappa di pezzi. Il campo "destinatario" della pagina del telefono (e `BEGIN` del Bluetooth) c'è già, con **CQ** come valore di partenza, ma **il firmware oggi non lo usa**.
@@ -16,7 +16,7 @@ Il protocollo immagini ([protocollo-immagini.md](protocollo-immagini.md)) è nat
 ### A. Punto-punto (come funziona ora, più il destinatario)
 Il comportamento di oggi **non cambia**: incontro a R10, scelta del gradino, finestre, ritrasmissione selettiva, DONE. Si aggiunge **solo il controllo del destinatario**:
 - l'operatore inserisce il **CALL del destinatario**; HELLO e OFFER lo portano (proposta: come **opzione in coda**, flag 128 già previsto, tipo nuovo; una stazione V3 vecchia la ignora);
-- una stazione risponde **solo se il destinatario è il suo nominativo** (o `CQ`); le altre **tacciono** ma possono ascoltare in modo passivo;
+- una stazione risponde **solo se il destinatario è il suo nominativo** (o `CQ`); le altre **tacciono** (e oggi non memorizzano niente: la copia passiva da parte di chi ascolta sarebbe una funzione della consegna a gruppo, punto B);
 - nessun cambio ai frame DATA (a R14 ogni byte costa tempo in aria).
 
 ### B. CQ di gruppo
@@ -32,7 +32,7 @@ Due casi, voluti dall'autore:
 2. **Quando conviene il nodo rispetto al diretto:** (a) mittente e destinatario sentono entrambi il nodo **ma non si sentono fra loro**; (b) l'ascolto del nodo è **migliore** di quello diretto (gradino più veloce con 6 dB di margine). La decisione è automatica dal rapporto di segnale scambiato nel polling ([mesh-v3.md](mesh-v3.md), punti 6-7); la ripetizione a più stazioni insieme (gruppo a turni dall'orologio, veto del destinatario) è già disegnata nel punto 8b.
 
 ## 3. Che cosa va fatto, in ordine
-1. **A.** *Fatto sul PC:* destinatario in HELLO e OFFER (opzione), controllo nelle stazioni, risposta solo se destinatario o CQ; riferimento Python, nucleo C++, ponte Bluetooth (il campo "destinatario" della pagina e dell'app ora conta). *Resta:* simulatore con tre stazioni sul canale, prova su schede vere.
+1. **A.** *Fatto sul PC:* destinatario in HELLO e OFFER (opzione), controllo nelle stazioni, risposta solo se destinatario o CQ; riferimento Python, nucleo C++, ponte Bluetooth (il campo "destinatario" della pagina e dell'app ora conta). *Fatto:* simulatore con tre stazioni sul canale. *Resta:* prova su schede vere.
 2. **Misura sul simulatore del caso attuale con due ricevitori** (collisioni delle risposte) per avere i numeri prima/dopo.
 3. **B.** Dopo la scelta della strada sopra, simulatore a N ricevitori e poi firmware.
 4. **C.** Secondo nominativo nell'OFFER, comportamento del nodo (instradamento e broadcast), scelta diretto/nodo; si appoggia al mesh già in bozza.

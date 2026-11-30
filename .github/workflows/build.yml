@@ -52,6 +52,8 @@ jobs:
         run: python3 tests/sim/test_pdf_modi.py
       - name: Prove invio indirizzato (destinatario)
         run: python3 tests/sim/test_destinatario.py
+      - name: Prove simulatore a tre stazioni
+        run: python3 tests/sim/test_sim_tre_stazioni.py
       - name: Prove nodo a scheda singola
         run: python3 tests/sim/test_nodo_semplice.py
       - name: Prove configurazione del nodo

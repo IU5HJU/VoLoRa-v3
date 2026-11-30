@@ -101,6 +101,22 @@ Problema (punto 6): con la raffica di 8 PROBE a R10 (circa 2 s l'una) l'incontro
 
 Con segnale forte l'incontro passa da circa 21 s a circa 5 s, senza perdere affidabilità (a -136, -138 dBm, con l'onda e con il salto di -10 dB le riuscite sono uguali). Costo: **una misura sola è rumorosa** (affievolimento di 1,5 dB nel modello): in un caso il primo livello veniva respinto per budget perché la misura era 2 dB più bassa del vero. Per questo il mittente respinge il primo livello solo se **non entra nel budget neppure al gradino migliore che la misura lascia sperare (margine 3 dB)**; poi, dopo le prime finestre, può salire di gradino con le STATUS.
 
+## Tre stazioni sullo stesso canale (30/11/2026): `tools/sim_immagini3.py`
+Il simulatore a due stazioni non poteva dire cosa succede con **due ricevitori**. `Simulator3` lo estende senza cambiarlo (con zero ricevitori in più è **identico** all'altro in 30 scenari: `tests/sim/test_sim_tre_stazioni.py`) con: un livello proprio per ogni ricevitore (offset in dB), **risposte che partono insieme** come nel firmware (tutti rispondono dopo 0,15 s) e una **sovrapposizione con cattura**: se la risposta più forte supera la seconda di `capture_db` (6 dB di partenza) si sente solo quella, altrimenti si perdono tutte. Un ricevitore che non è il destinatario (invio indirizzato) **tace e non memorizza niente**. `python3 tools/sim_immagini3.py` stampa la tabella; 20 prove per caso, oggetto 5000 B, destinatario a -100 dBm:
+
+| Caso | Al destinatario | Il mittente crede riuscito | Al 2° ricevitore | Tempo mediano | Collisioni (media) |
+|---|---|---|---|---|---|
+| **oggi**, 2 ricevitori alla pari | 0/20 | 0/20 | 0/20 | 11 min | 23,9 |
+| oggi, 2° ricevitore 6 dB più forte | 5/20 | 16/20 | 16/20 | 7 min | 34,6 |
+| oggi, 2° ricevitore 10 dB più forte | **0/20** | **20/20** | 20/20 | 8 s | 11,9 |
+| oggi, 2° ricevitore 6 dB più debole | 12/20 | 12/20 | 3/20 | 5 min | 24,6 |
+| **con destinatario**, 2° alla pari | 20/20 | 20/20 | 0/20 | 9 s | 0 |
+| con destinatario, 2° 10 dB più forte | 20/20 | 20/20 | 0/20 | 9 s | 0 |
+| con destinatario, 2° 6 dB più debole | 20/20 | 20/20 | 0/20 | 9 s | 0 |
+
+(A -125 dBm stesse conclusioni: alla pari 0/20 senza destinatario; 20/20 con destinatario in circa 1 minuto.)
+**Cosa mostrano.** Senza destinatario, con due ricevitori alla pari **non si consegna mai** (le risposte si sovrappongono sempre). Con un ricevitore molto più forte il **mittente crede di aver consegnato, ma il destinatario non ha l'oggetto**: ha risposto l'altro, e il mittente ha ritrasmesso in base alla sua mappa (conferma dell'ipotesi fatta leggendo il codice). Con il destinatario indicato il secondo ricevitore non disturba in nessun caso. **Limiti:** il modello della sovrapposizione (cattura a soglia fissa, nessun ritardo parziale fra i frame) è semplice e **non confrontato con misure**; i ricevitori hanno livelli fissi e indipendenti; il caso del terminale nascosto (i due ricevitori non si sentono fra loro) e la consegna a gruppo (CQ a turni) non sono ancora simulati.
+
 ## Prove automatiche (`tests/sim/test_sim_immagini.py`)
 Codifica e decodifica di tutti i frame (dimensioni: DATA con intestazione di 6 byte, STATUS di 18, PROBE di 32), frame con versione 2 scartati, **determinismo** (stesso seme, stesso risultato), consegna con CRC giusto a -100, -118 e -128 dBm, tempo crescente al calare del segnale, **budget** (livelli che non entrano non partono, primo livello obbligatorio, rinuncia se non entra), **assenza di collegamento** (13 HELLO, rinuncia dopo circa 10 minuti), **ricerca a calendario** contro solo R10 (8 semi, scenario senza R10), **MODE-ACK perso** (disallineamento e recupero), **STATUS persi**, **gradino di -9 dB** a metà trasferimento, segnale ondulato con ritrasmissioni, confronto con la stima della tabella (a -100 dBm 20 kB: 13 s simulati e 13 s stimati).
 
