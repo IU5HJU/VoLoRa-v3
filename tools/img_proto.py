@@ -311,6 +311,9 @@ class Sender:
         self.group = group                # CQ di gruppo (30/11/2026): numero di slot di risposta (al massimo 8); None = invio punto-punto
         self.members = []                 # CQ di gruppo: partecipanti {call, alive, silent, acked}; la posizione nell'elenco e' lo slot di risposta
         self.offer_sent = False
+        self.cover = {}                   # CQ di gruppo: nominativo -> RSSI con cui e' stato sentito all'incontro (la copertura)
+        self.outside = []                 # CQ di gruppo: nominativi sentiti ma lasciati fuori dalla media
+        self.done_got = set()             # CQ di gruppo: posizioni dei partecipanti che hanno confermato il DONE
         if group:
             dest = "CQ"
         self.dest_opts = [fm.opt_dest(dest)] if dest else None     # destinatario in HELLO e OFFER (opzione); None = come prima
@@ -398,7 +401,7 @@ class Sender:
             res = yield ("gexchange", enc_hello(self.sess, self.call, self.chip, self.mask(), pi.max_frame(10, self.chip), 100, opts=opts), T["HELLO"], 1, n)
             new = 0
             for slot, r in sorted(res, key=lambda x: x[0]):
-                if r["call"].upper() not in found and len(found) < 8:
+                if r["call"].upper() not in found and len(found) < self.group:
                     found[r["call"].upper()] = r
                     new += 1
             rnd_no += 1
@@ -411,21 +414,75 @@ class Sender:
                 wait = min(60.0, wait * 2)
                 if self.t - t0 > 600.0:
                     raise Failure("nessun incontro (HELLO senza risposta)")
-        reps = list(found.values())
+        heard = list(found.values())
+        self.cover = {r["call"].upper(): r.get("rssi") for r in heard}
+        mask_all = 0xFFFF
+        for r in heard:
+            mask_all &= r["rung_mask"]
+        if {r["chip"] for r in heard} != {self.chip}:
+            mask_all &= ~(1 << 3)                   # l'SF6 non e' compatibile fra i due chip: R3 solo se sono tutti uguali
+        allowed = [r for r in range(len(pi.RUNGS)) if lim.common_mask(self.chip, self.mask(), "SX1278" if any(x["chip"] == "SX1278" for x in heard) else "SX1262", mask_all) >> r & 1] or [pi.RENDEZVOUS]
+        reps, rung_g = self.weighted_split(heard, allowed)
+        self.outside = [r["call"].upper() for r in heard if r not in reps]
         chips = {r["chip"] for r in reps}
         mask = 0xFFFF
         for r in reps:
             mask &= r["rung_mask"]
         if chips != {self.chip}:
-            mask &= ~(1 << 3)                       # l'SF6 non e' compatibile fra i due chip: R3 solo se sono tutti uguali
+            mask &= ~(1 << 3)
         self.peer_chip = "SX1278" if "SX1278" in chips else "SX1262"        # il piu' restrittivo per la lunghezza dei frame
         self.caps = {"chip": self.peer_chip, "rung_mask": mask}
         ms = [(r["rssi"], r["snr"]) for r in reps if "rssi" in r]
-        if ms:
-            self.hello_metrics = (min(m[0] for m in ms), min(m[1] for m in ms))          # il piu' debole decide
+        if ms and rung_g is not None:
+            self.hello_metrics = (pi.sensitivity_dbm(rung_g) + MARGIN_UP_DB, min(m[1] for m in ms))      # il gradino della media: la negoziazione parte da li'
+        elif ms:
+            self.hello_metrics = (min(m[0] for m in ms), min(m[1] for m in ms))
         self.members = [dict(call=r["call"], alive=True, silent=0, acked=[False] * self.npieces) for r in reps]
         self.k_now = self.k_for(pi.RENDEZVOUS)
         self.t_hello = self.t - t0
+
+    # parametri della media ponderata (decisioni del 30/11/2026: pesi sul margine, dentro con almeno 6 dB, ritentativo alla migliore e alla peggiore)
+    GROUP_WEIGHT = "margine"       # "margine": chi ha piu' margine pesa di piu' | "uguali" | "debole": chi ha meno margine pesa di piu' | "peggiore": decide la stazione piu' debole (prima versione del gruppo)
+    GROUP_INSIDE_DB = MARGIN_UP_DB   # margine minimo al gradino del gruppo per restare dentro
+    RETRY_ALL = False              # False: solo migliore e peggiore fra le rimaste; True: tutte le rimaste, dalla migliore
+
+    def weighted_split(self, heard, allowed):
+        """Media ponderata (decisione del 30/11/2026): per ogni gradino, dal piu' veloce, il margine medio del gruppo (RSSI meno sensibilita') pesato (di base sul margine:
+        chi ha piu' margine pesa di piu'). Il gradino del gruppo e' il piu' veloce con media >= MARGIN_UP_DB; restano fuori le stazioni con meno di GROUP_INSIDE_DB di margine
+        a quel gradino (si servono dopo). Senza misura (RSSI) nell'HELLO: tutte dentro. Ritorna (dentro, gradino)."""
+        if not all("rssi" in r for r in heard):
+            return heard, None
+        chosen = allowed[-1]
+        for rid in allowed:
+            ms = [r["rssi"] - pi.sensitivity_dbm(rid) for r in heard]
+            if self.GROUP_WEIGHT == "uguali":
+                ws = [1.0] * len(ms)
+            elif self.GROUP_WEIGHT == "debole":
+                ws = [1.0 / (max(m, 0.0) + 1.0) for m in ms]
+            else:
+                ws = [max(m, 0.0) + 1.0 for m in ms]
+            if (min(ms) if self.GROUP_WEIGHT == "peggiore" else sum(w * m for w, m in zip(ws, ms)) / sum(ws)) >= MARGIN_UP_DB:
+                chosen = rid
+                break
+        inside = [r for r in heard if r["rssi"] - pi.sensitivity_dbm(chosen) >= self.GROUP_INSIDE_DB]
+        if not inside:
+            inside = [max(heard, key=lambda r: r["rssi"])]
+        return inside, chosen
+
+    def leftover(self):
+        """Stazioni sentite che NON hanno completato (fuori dalla media, uscite o senza conferma del DONE), dalla copertura migliore alla peggiore: [(nominativo, RSSI)]."""
+        out = [(c, self.cover.get(c)) for c in self.outside]
+        for i, m in enumerate(self.members):
+            if not (m["alive"] and i in self.done_got):
+                out.append((m["call"].upper(), self.cover.get(m["call"].upper())))
+        return sorted(out, key=lambda x: -(x[1] if x[1] is not None else -999))
+
+    def retry_targets(self):
+        """Le due stazioni da riprovare, nell'ordine: la copertura migliore e la peggiore fra quelle rimaste senza oggetto (una sola se ne resta una)."""
+        lo = self.leftover()
+        if self.RETRY_ALL:
+            return lo
+        return [] if not lo else ([lo[0]] if len(lo) == 1 else [lo[0], lo[-1]])
 
     def offer_group(self):
         """OFFER con l'elenco dei partecipanti (a R10, prima del cambio di gradino): chi e' nell'elenco risponde nel suo slot; chi non conferma esce dal gruppo."""
@@ -782,6 +839,7 @@ class Sender:
                 got |= {slot for slot, r in res if self.members[slot]["alive"]}
                 if got >= set(self.alive()):
                     break
+            self.done_got = set(got)
             rf = True if got else None
         else:
             rf = yield ("exchange", done, T["STATUS"], 4)

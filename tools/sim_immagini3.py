@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import protocollo_immagini as pi  # noqa: E402
 import sim_immagini as sim  # noqa: E402
-from img_proto import GUARD_S, PROBE_COUNT, Receiver, Sender  # noqa: E402
+from img_proto import GUARD_S, MARGIN_UP_DB, PROBE_COUNT, Receiver, Sender  # noqa: E402
 from sim_immagini import F_RETX, T, decode, noise_floor_dbm  # noqa: E402
 
 
@@ -351,6 +351,7 @@ def run_group(n, prx, seeds, size=5000, capture_db=6.0, budget=900.0, spread=0.0
     """CQ di gruppo con n ricevitori (il primo e' IK5XYZ); `spread` dB: i livelli si distribuiscono da 0 a -spread."""
     out = []
     calls = ["IZ5FSN", "IW5ABC", "IK5DEF", "IU5GHI", "IZ5JKL", "IW5MNO", "IK5PQR"]
+    Sender.GROUP_INSIDE_DB, Sender.GROUP_WEIGHT = -1e9, "peggiore"      # misura del meccanismo a slot (prima versione: decide la piu' debole): nessuno resta fuori dalla media (la media ponderata si prova con run_group_retry)
     for sd in range(seeds):
         ch = sim.Channel(prx, "costante", rng=random.Random(sd + 1))
         extra = [(calls[i], -spread * (i + 1) / max(1, n - 1), "SX1278") for i in range(n - 1)]
@@ -358,6 +359,7 @@ def run_group(n, prx, seeds, size=5000, capture_db=6.0, budget=900.0, spread=0.0
         r = s.run()
         d = s.delivered()
         out.append(dict(ok=r.ok and r.layers_delivered == 3, t=r.time_s, n_ok=sum(d), n=n, coll=s.collisions, members=len([m for m in s.sender.members if m["alive"]]), t_hello=r.t_hello))
+    Sender.GROUP_INSIDE_DB, Sender.GROUP_WEIGHT = MARGIN_UP_DB, "margine"
     return out
 
 
@@ -378,6 +380,61 @@ def main_gruppo(a):
                       f"{pi.fmt_time(statistics.median(r['t_hello'] for r in rows)):>16} {pi.fmt_time(n * statistics.median(one)):>12}")
 
 
+def run_group_retry(levels, seed, size=5000, capture_db=6.0, budget=900.0, confirm=True):
+    """Gruppo di 4 con media ponderata e poi ritentativo (migliore, poi peggiore fra quelle rimaste senza oggetto). levels: livello di ogni stazione in dBm.
+    Ritorna un dizionario: chi ha l'oggetto dopo il gruppo e dopo il ritentativo, tempi, ordine dei ritentativi."""
+    calls = ["IK5XYZ", "IZ5FSN", "IW5ABC", "IK5DEF"][:len(levels)]
+    ch = sim.Channel(levels[0], "costante", rng=random.Random(seed))
+    extra = [(calls[i], levels[i] - levels[0], "SX1278") for i in range(1, len(levels))]
+    s = Simulator3(size, (1 / 3, 2 / 3, 1.0), ch, "SX1278", "SX1278", budget, seed, extra=extra, capture_db=capture_db, group=4)
+    r = s.run()
+    have = s.delivered()
+    out = dict(after_group=list(have), t_group=r.time_s, group_ok=r.ok, targets=[], t_retry=0.0, inside=[m["call"].upper() for m in s.sender.members if m["alive"]],
+               outside=list(s.sender.outside), rung=r.rung_changes[-1][3] if r.rung_changes else None)
+    if r.ok:
+        targets = s.sender.retry_targets()
+    else:
+        targets = [(c, s.sender.cover.get(c)) for c in calls if c not in [m["call"].upper() for m in s.sender.members]][:2]
+    targets = [t for t in targets if not have[calls.index(t[0])]] if all(t[0] in calls for t in targets) else targets
+    out["targets"] = [t[0] for t in targets]
+    final = list(have)
+    if confirm:
+        for call, _ in targets:
+            i = calls.index(call)
+            ch2 = sim.Channel(levels[i], "costante", rng=random.Random(seed + 50 + i))
+            s2 = sim.Simulator(size, (1 / 3, 2 / 3, 1.0), ch2, "SX1278", "SX1278", budget, seed + 50 + i, call_b=call, dest=call)
+            r2 = s2.run()
+            out["t_retry"] += r2.time_s
+            final[i] = final[i] or (r2.ok and r2.layers_delivered == 3)
+    out["final"] = final
+    return out
+
+
+def main_media(a):
+    print(f"Gruppo di 4 con media ponderata e ritentativo (migliore, poi peggiore): oggetto {a.size} B, cattura {a.capture:g} dB, {a.seeds} prove; livelli a caso fra {a.lo:g} e {a.hi:g} dBm")
+    rng = random.Random(7)
+    rows = []
+    for sd in range(a.seeds):
+        lv = sorted((rng.uniform(a.lo, a.hi) for _ in range(4)), reverse=True)
+        res = run_group_retry(lv, sd + 1, a.size, a.capture)
+        # confronto: 4 invii punto-punto di fila
+        seq_t, seq_ok = 0.0, 0
+        for i, l in enumerate(lv):
+            c2 = sim.Channel(l, "costante", rng=random.Random(sd + 200 + i))
+            r2 = sim.Simulator(a.size, (1 / 3, 2 / 3, 1.0), c2, "SX1278", "SX1278", 900.0, sd + 200 + i, dest="IK5XYZ").run()
+            seq_t += r2.time_s
+            seq_ok += r2.ok and r2.layers_delivered == 3
+        rows.append((res, seq_t, seq_ok))
+    n = len(rows)
+    print(f"{'':36} {'servite (media su 4)':>22} {'tutte e 4':>10} {'tempo mediano':>14}")
+    g = [sum(r["after_group"]) for r, _, _ in rows]
+    f_ = [sum(r["final"]) for r, _, _ in rows]
+    print(f"{'solo gruppo':36} {statistics.mean(g):>22.2f} {sum(x == 4 for x in g):>7}/{n:<2} {pi.fmt_time(statistics.median(r['t_group'] for r, _, _ in rows)):>14}")
+    print(f"{'gruppo + ritentativo (migliore, peggiore)':36} {statistics.mean(f_):>22.2f} {sum(x == 4 for x in f_):>7}/{n:<2} {pi.fmt_time(statistics.median(r['t_group'] + r['t_retry'] for r, _, _ in rows)):>14}")
+    print(f"{'4 invii punto-punto di fila':36} {statistics.mean(x[2] for x in rows):>22.2f} {sum(x[2] == 4 for x in rows):>7}/{n:<2} {pi.fmt_time(statistics.median(x[1] for x in rows)):>14}")
+    print(f"escluse dalla media in media: {statistics.mean(len(r['outside']) for r, _, _ in rows):.2f} stazioni; ritentativi proposti in media: {statistics.mean(len(r['targets']) for r, _, _ in rows):.2f}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=20)
@@ -385,7 +442,13 @@ def main():
     ap.add_argument("--capture", type=float, default=6.0)
     ap.add_argument("--size", type=int, default=5000)
     ap.add_argument("--gruppo", action="store_true", help="tabella del CQ di gruppo (risposte a turni)")
+    ap.add_argument("--media", action="store_true", help="gruppo di 4 con media ponderata e ritentativo")
+    ap.add_argument("--lo", type=float, default=-132.0)
+    ap.add_argument("--hi", type=float, default=-95.0)
     a = ap.parse_args()
+    if a.media:
+        main_media(a)
+        return
     if a.gruppo:
         main_gruppo(a)
         return
