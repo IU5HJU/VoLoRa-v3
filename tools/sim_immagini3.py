@@ -351,6 +351,7 @@ def run_group(n, prx, seeds, size=5000, capture_db=6.0, budget=900.0, spread=0.0
     """CQ di gruppo con n ricevitori (il primo e' IK5XYZ); `spread` dB: i livelli si distribuiscono da 0 a -spread."""
     out = []
     calls = ["IZ5FSN", "IW5ABC", "IK5DEF", "IU5GHI", "IZ5JKL", "IW5MNO", "IK5PQR"]
+    saved = (Sender.GROUP_INSIDE_DB, Sender.GROUP_WEIGHT)
     Sender.GROUP_INSIDE_DB, Sender.GROUP_WEIGHT = -1e9, "peggiore"      # misura del meccanismo a slot (prima versione: decide la piu' debole): nessuno resta fuori dalla media (la media ponderata si prova con run_group_retry)
     for sd in range(seeds):
         ch = sim.Channel(prx, "costante", rng=random.Random(sd + 1))
@@ -359,7 +360,7 @@ def run_group(n, prx, seeds, size=5000, capture_db=6.0, budget=900.0, spread=0.0
         r = s.run()
         d = s.delivered()
         out.append(dict(ok=r.ok and r.layers_delivered == 3, t=r.time_s, n_ok=sum(d), n=n, coll=s.collisions, members=len([m for m in s.sender.members if m["alive"]]), t_hello=r.t_hello))
-    Sender.GROUP_INSIDE_DB, Sender.GROUP_WEIGHT = MARGIN_UP_DB, "margine"
+    Sender.GROUP_INSIDE_DB, Sender.GROUP_WEIGHT = saved
     return out
 
 

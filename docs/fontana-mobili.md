@@ -41,10 +41,10 @@ A gradini **veloci** la fontana non guadagna niente (i frame costano poco, pesa 
 - **Formato:** il DATA porta un offset di pezzo, non un ESI; serve un **frame nuovo** (probabilmente un sottotipo del frame 14, 1-63 mesh) che porta generazione, ESI e simbolo.
 - **Adattamento:** con la fontana si perde la mappa dei pezzi dello STATUS: il gradino si adatta solo dalla perdita complessiva.
 
-## 6. Raccomandazione (da confermare)
+## 6. Raccomandazione (confermata dall'autore il 30/11/2026)
 - **Non** usare la fontana fra mobili in punto-punto né nel gruppo da 4 (resta la selettiva).
 - **Riservarla** al lato nodo: trasmissione dei **nodi ISO verso le mobili** (più nodi che servono la stessa zona, mobile in movimento fra due coperture) e ai gruppi di ripetitori già previsti, **sistematica** e per **generazioni**.
-- **Prima di decidere** costruire il modello che manca: **mobile in movimento** che passa fra due nodi isofrequenza, con perdite che cambiano nel tempo e tempi di arrivo diversi, e misurare il costo di Gauss sull'ESP32.
+- **Prossimo lavoro (deciso il 30/11/2026)**: costruire il modello che manca: **mobile in movimento** che passa fra due nodi isofrequenza, con perdite che cambiano nel tempo e tempi di arrivo diversi, e misurare il costo di Gauss sull'ESP32.
 
 ## 7. Limiti dello studio
 Perdite **indipendenti** (nessuna correlazione tra ricevitori o nel tempo), nessuna collisione degli STATUS, nessuna mobilità, un solo oggetto da 5000 B, ritorno senza perdite; i numeri vengono da 40 prove per caso (carosello 200). Il costo di calcolo sull'ESP32 non è stato misurato.

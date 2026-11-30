@@ -442,8 +442,8 @@ class Sender:
         self.t_hello = self.t - t0
 
     # parametri della media ponderata (decisioni del 30/11/2026: pesi sul margine, dentro con almeno 6 dB, ritentativo alla migliore e alla peggiore)
-    GROUP_WEIGHT = "margine"       # "margine": chi ha piu' margine pesa di piu' | "uguali" | "debole": chi ha meno margine pesa di piu' | "peggiore": decide la stazione piu' debole (prima versione del gruppo)
-    GROUP_INSIDE_DB = MARGIN_UP_DB   # margine minimo al gradino del gruppo per restare dentro
+    GROUP_WEIGHT = "debole"        # "margine": chi ha piu' margine pesa di piu' | "uguali" | "debole": chi ha meno margine pesa di piu' | "peggiore": decide la stazione piu' debole (prima versione del gruppo)
+    GROUP_INSIDE_DB = 3.0          # margine minimo al gradino del gruppo per restare dentro
     RETRY_ALL = False              # False: solo migliore e peggiore fra le rimaste; True: tutte le rimaste, dalla migliore
 
     def weighted_split(self, heard, allowed):

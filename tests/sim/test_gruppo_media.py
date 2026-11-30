@@ -33,7 +33,7 @@ allowed = list(range(0, 15))
 S = snd()
 h = reps([-100.0, -110.0, -120.0, -130.0])
 inside, rid = S.weighted_split(h, allowed)
-check(all(r["rssi"] - pi.sensitivity_dbm(rid) >= 6.0 for r in inside) and len(inside) >= 1, "dentro solo chi ha almeno 6 dB al gradino scelto (R%d, dentro %d su 4)" % (rid, len(inside)))
+check(all(r["rssi"] - pi.sensitivity_dbm(rid) >= S.GROUP_INSIDE_DB for r in inside) and len(inside) >= 1, "dentro solo chi ha almeno %g dB al gradino scelto (R%d, dentro %d su 4)" % (S.GROUP_INSIDE_DB, rid, len(inside)))
 check(inside[0]["call"] == "S0", "la stazione piu' forte e' sempre dentro")
 h = reps([-100.0, -101.0, -102.0, -103.0])
 inside, rid = S.weighted_split(h, allowed)
@@ -41,12 +41,13 @@ check(len(inside) == 4, "quattro stazioni con livelli quasi uguali: tutte dentro
 h = reps([-135.0])
 inside, rid = S.weighted_split(h, allowed)
 check(len(inside) == 1, "una sola stazione debolissima: resta dentro (e' l'unica)")
+check(ip.Sender.GROUP_WEIGHT == "debole" and ip.Sender.GROUP_INSIDE_DB == 3.0 and not ip.Sender.RETRY_ALL, "valori di partenza decisi il 30/11/2026: pesi sul piu' debole, dentro con 3 dB, migliore e peggiore")
 S.GROUP_WEIGHT = "uguali"
 a_in, a_r = S.weighted_split(reps([-100.0, -110.0, -120.0, -130.0]), allowed)
 S.GROUP_WEIGHT = "margine"
 b_in, b_r = S.weighted_split(reps([-100.0, -110.0, -120.0, -130.0]), allowed)
 check(a_r >= b_r, "pesi uguali scelgono un gradino uguale o piu' lento di quello sul margine (R%d contro R%d)" % (a_r, b_r))
-S.GROUP_WEIGHT = "margine"
+S.GROUP_WEIGHT = "debole"
 h = [dict(call="X", chip="SX1278", rung_mask=0x7FFF, snr=0)]
 inside, rid = S.weighted_split(h, allowed)
 check(inside == h and rid is None, "senza misura nell'HELLO: tutte dentro")
@@ -69,28 +70,35 @@ S.done_got = set()
 check([c for c, _ in S.leftover()] == ["A"], "partecipante senza conferma del DONE: resta fra le rimaste")
 
 # ---- simulatore
-rng = random.Random(7)
-rows = []
-for sd in range(10):
-    lv = sorted((rng.uniform(-132.0, -95.0) for _ in range(4)), reverse=True)
-    rows.append((lv, s3.run_group_retry(lv, sd + 1)))
-check(all(r["group_ok"] for _, r in rows), "il gruppo riesce sempre per chi e' dentro (%d/10)" % sum(r["group_ok"] for _, r in rows))
+def prove(n=10):
+    rng = random.Random(7)
+    out = []
+    for sd in range(n):
+        lv = sorted((rng.uniform(-132.0, -95.0) for _ in range(4)), reverse=True)
+        out.append((lv, s3.run_group_retry(lv, sd + 1)))
+    return out
+
+
+calls = ["IK5XYZ", "IZ5FSN", "IW5ABC", "IK5DEF"]
+rows = prove()
+check(all(r["group_ok"] for _, r in rows), "valori di partenza: il gruppo riesce sempre per chi e' dentro (%d/10)" % sum(r["group_ok"] for _, r in rows))
+check(all(sum(r["final"]) == 4 for _, r in rows), "valori di partenza: dopo il ritentativo tutte e 4 le stazioni hanno l'oggetto (%s)" % [sum(r["final"]) for _, r in rows])
+check(sum(sum(r["after_group"]) for _, r in rows) / 10 >= 3.0, "valori di partenza: il gruppo serve in media almeno 3 stazioni su 4 (%.2f)" % (sum(sum(r["after_group"]) for _, r in rows) / 10))
+check(all(not any(r["after_group"][calls.index(c)] for c in r["outside"]) for _, r in rows), "chi e' fuori dalla media non riceve nel gruppo (tace)")
 check(all(sum(r["final"]) >= sum(r["after_group"]) for _, r in rows), "il ritentativo non toglie mai l'oggetto a nessuno")
-check(all(not any(r["after_group"][i] for i, c in enumerate(["IK5XYZ", "IZ5FSN", "IW5ABC", "IK5DEF"]) if c in r["outside"]) for _, r in rows), "chi e' fuori dalla media non riceve nel gruppo (tace)")
-check(all((len(r["targets"]) == 0) or (r["targets"][0] != r["targets"][-1] or len(r["targets"]) == 1) for _, r in rows), "ritentativi senza ripetizioni")
-check(all(r["targets"] == sorted(r["targets"], key=lambda c: ["IK5XYZ", "IZ5FSN", "IW5ABC", "IK5DEF"].index(c)) or len(r["targets"]) == 2 for _, r in rows), "ritentativi in ordine di copertura (i livelli sono ordinati dal migliore: la migliore ha l'indice piu' basso)")
+check(all(r["targets"] == sorted(r["targets"], key=calls.index) for _, r in rows), "ritentativi dalla copertura migliore (i livelli sono ordinati dal migliore)")
+
+# la regola della prima versione (pesi sul margine, dentro con 6 dB): il ritentativo serve, ma lascia indietro le intermedie
+old = (ip.Sender.GROUP_WEIGHT, ip.Sender.GROUP_INSIDE_DB, ip.Sender.RETRY_ALL)
+ip.Sender.GROUP_WEIGHT, ip.Sender.GROUP_INSIDE_DB = "margine", 6.0
+rows = prove()
 mean_g = sum(sum(r["after_group"]) for _, r in rows) / 10
 mean_f = sum(sum(r["final"]) for _, r in rows) / 10
-check(mean_f > mean_g, "il ritentativo serve altre stazioni (%.2f -> %.2f su 4)" % (mean_g, mean_f))
-# variante: ritenta tutte
+check(mean_f > mean_g and mean_f < 4.0, "regola della prima versione: il ritentativo serve altre stazioni (%.2f -> %.2f su 4) ma non tutte" % (mean_g, mean_f))
 ip.Sender.RETRY_ALL = True
-rng = random.Random(7)
-ok_all = 0
-for sd in range(10):
-    lv = sorted((rng.uniform(-132.0, -95.0) for _ in range(4)), reverse=True)
-    ok_all += sum(s3.run_group_retry(lv, sd + 1)["final"]) == 4
-ip.Sender.RETRY_ALL = False
-check(ok_all == 10, "variante 'ritenta tutte le rimaste': tutte e 4 servite in 10 prove su 10 (%d/10)" % ok_all)
+rows = prove()
+check(all(sum(r["final"]) == 4 for _, r in rows), "regola della prima versione, ritenta tutte le rimaste: 4 su 4 in 10 prove su 10")
+ip.Sender.GROUP_WEIGHT, ip.Sender.GROUP_INSIDE_DB, ip.Sender.RETRY_ALL = old
 
 print("FALLITE: %d" % fails if fails else "tutte le prove passate")
 sys.exit(1 if fails else 0)
