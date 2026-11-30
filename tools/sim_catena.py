@@ -67,9 +67,9 @@ def scegli_gradino(positions, absent, m1, d0, margin_min=3.0):
     return None
 
 
-def pipeline(n_st, m1, size, seed, F=3, ack=True, repeat=1, max_slots=20000, capture=CAPTURE_DB, positions=None, absent=(), rung=None, guard=0.0, per_rango=False):
+def pipeline(n_st, m1, size, seed, F=3, ack=True, repeat=1, max_slots=20000, capture=CAPTURE_DB, positions=None, absent=(), rung=None, guard=0.0, per_rango=False, store_forward=False):
     """Turni con riuso F. positions: ascisse delle stazioni (di base a passo 1), absent: indici delle stazioni assenti, rung: gradino (di base R9), guard: tempo di guardia per slot
-    (assorbe l'errore dell'orologio). Completa quando TUTTE le stazioni presenti hanno l'oggetto. Ritorna (tempo, frame trasmessi) o (None, frame)."""
+    (assorbe l'errore dell'orologio). store_forward: ogni stazione aspetta di avere TUTTO l'oggetto prima di rilanciare (per separare l'effetto della sovrapposizione da quello dei turni e dell'ACK implicito). Completa quando TUTTE le stazioni presenti hanno l'oggetto. Ritorna (tempo, frame trasmessi) o (None, frame)."""
     rng = random.Random(seed)
     rung = RUNG if rung is None else rung
     xs = list(positions) if positions is not None else [float(i) for i in range(n_st)]
@@ -97,6 +97,8 @@ def pipeline(n_st, m1, size, seed, F=3, ack=True, repeat=1, max_slots=20000, cap
                     tx[i] = ("ack", frozenset(has[i]))
                 continue
             if ack:
+                if store_forward and i != present[0] and len(has[i]) < K:
+                    continue                                # senza sovrapposizione: la stazione rilancia solo quando ha tutto l'oggetto
                 pend = [p for p in has[i] if p not in acked[i]]
                 if pend:
                     p = min(pend, key=lambda q: (sent[i].get(q, 0), q))

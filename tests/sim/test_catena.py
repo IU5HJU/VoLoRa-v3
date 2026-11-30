@@ -61,5 +61,10 @@ check(all(x is None for x in res), "un buco con 3 dB di margine a R9: la linea s
 res = [c.pipeline(8, 10.0, 5000, s, absent=(3,), rung=10, positions=pos)[0] for s in range(1, 6)]
 check(all(x is not None for x in res), "un buco con 10 dB di margine e gradino piu' lento (R10): arriva (5/5)")
 
+# ---- sovrapposizione (cut-through) contro store-and-forward con gli stessi turni e lo stesso ACK implicito
+sf = [c.pipeline(6, 6.0, 5000, s, store_forward=True)[0] for s in range(1, 6)]
+pl = [c.pipeline(6, 6.0, 5000, s)[0] for s in range(1, 6)]
+check(all(x is not None for x in sf) and statistics.median(sf) > 2.5 * statistics.median(pl), "6 stazioni: senza sovrapposizione (store-and-forward) il tempo e' piu' di 2,5 volte (%.0f s contro %.0f s)" % (statistics.median(sf), statistics.median(pl)))
+
 print("FALLITE: %d" % fails if fails else "tutte le prove passate")
 sys.exit(1 if fails else 0)

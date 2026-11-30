@@ -17,7 +17,7 @@ In breve: l'autore, radioamatore, ha indicato che in Italia i radioamatori posso
 - `docs/compatibilita-v2.md`: **l'infrastruttura v2 non si modifica**; il V3 è retrocompatibile solo per voce, messaggio vocale e testo.
 - `docs/voting-isofrequenza.md`: isofrequenza e voting nella voce, elezione fra due nodi. Regola: **Internet non è affidabile**, annunci e voti vanno via radio.
 - `docs/terminali-nascosti.md`: terminali nascosti e perché il protocollo usa turni dall'orologio e veto del destinatario.
-- `docs/protocollo-immagini.md`, `docs/simulatore-immagini.md`, `docs/scala-modi.md`: protocollo e numeri dei gradini; `docs/modi-radio-v3.md` (pagina `site/modi.html`): guida per tutti ai modi radio; `docs/pdf/modi-e-negoziazione-v3.pdf`: PDF su modi e negoziazione; `docs/modalita-invio-v3.md`: punto-punto, CQ di gruppo, via nodo (decisioni del 30/11/2026); `docs/fontana-mobili.md`: studio della fontana fra mobili e nodi ISO; `docs/studio-cq-immagini.md`: studio delle casistiche CQ e della linea di stazioni.
+- `docs/protocollo-immagini.md`, `docs/simulatore-immagini.md`, `docs/scala-modi.md`: protocollo e numeri dei gradini; `docs/modi-radio-v3.md` (pagina `site/modi.html`): guida per tutti ai modi radio; `docs/pdf/modi-e-negoziazione-v3.pdf`: PDF su modi e negoziazione; `docs/modalita-invio-v3.md`: punto-punto, CQ di gruppo, via nodo (decisioni del 30/11/2026); `docs/fontana-mobili.md`: studio della fontana fra mobili e nodi ISO; `docs/studio-cq-immagini.md`: studio delle casistiche CQ e della linea di stazioni; `docs/allineamento-mesh.md`: differenze fra il Mesh e gli studi del 30/11/2026 e punti di allineamento.
 
 ## Per il resto
 - Lingua dei documenti e dei messaggi: italiano.

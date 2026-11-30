@@ -1,0 +1,75 @@
+# Il mio studio sovrapposto al sistema Mesh: differenze e punti di allineamento (30/11/2026)
+
+> **Stato: analisi sui documenti e sui simulatori del progetto, nessuna misura su schede.** Confronta il sistema Mesh di [mesh-v3.md](mesh-v3.md) con gli studi del 30/11/2026 ([modalita-invio-v3.md](modalita-invio-v3.md), [simulatore-immagini.md](simulatore-immagini.md), [fontana-mobili.md](fontana-mobili.md), [studio-cq-immagini.md](studio-cq-immagini.md)). I numeri vengono dai simulatori e **non** sono confrontabili in assoluto fra le due famiglie (modelli di canale diversi): contano i rapporti.
+
+## 1. La regola nuova dell'autore e che cosa cambia
+**Punto-punto: ogni risorsa in campo collabora alla consegna al destinatario.** Il Mesh di oggi dice l'opposto per le stazioni lente: la regola "**pochi e veloci**" (23/11/2026) **esclude** chi imporrebbe un gradino lento. Le due cose si conciliano distinguendo **tre ruoli** invece di "dentro o fuori":
+
+| Ruolo | Chi | Cosa fa |
+|---|---|---|
+| **Nucleo** | stazioni che reggono il gradino comune | trasmettono a turni al gradino comune (il gruppo di oggi) |
+| **Riserva attiva** | stazioni più lente o più lontane | **non rallentano il nucleo**: ascoltano, tengono i pezzi e **entrano subito** se un membro cade o se il destinatario li sente meglio; possono servire un **tratto** diverso (altro salto, altra zona) con il **proprio** gradino |
+| **Destinatari rimasti** | (CQ) stazioni escluse dalla media | ricevono dopo, con il **ritentativo** alla migliore e alla peggiore |
+
+Così nessuna risorsa è inutile e **nessuna rallenta le altre**: è la parte che il Mesh già chiama RISERVA, resa **attiva**.
+
+## 2. Le due logiche affiancate
+| Aspetto | **Mesh** (mesh-v3.md) | **Il mio studio** (P2P, CQ, linea) | Differenza |
+|---|---|---|---|
+| Scoperta | BEACON, POLL, POLL-REPLY (livello 2) | HELLO a R10 con RSSI; HELLO CQ a slot | stessa idea, frame diversi |
+| Adesione | RICHIESTA-RIPETITORI → OFFERTA a **slot dal nominativo (8)** con ascolto | HELLO CQ a **giri**: slot = `fmix32(CRC32 ^ giro)`, i già sentiti **tacciono** | collisioni gestite in due modi |
+| Elenco dei partecipanti | **GRUPPO**: ordinato, con turno, ora UTC, AMMESSO/ESCLUSO/RISERVA | **OFFER con opzione 7**: ordinato, la **posizione è lo slot** | stessa struttura, due formati |
+| Chi coordina | il **mittente**, con **VETO** del destinatario | il mittente (nessun veto) | il veto manca nello studio |
+| Gradino comune | il membro **più debole**, esclusi i più lenti (N_min 2, T 1) | **media ponderata sul più debole**, dentro con 3 dB; esclusi serviti dopo | il Mesh scarta, lo studio recupera |
+| Soglia di margine | 6 dB per ogni membro | 3 dB per chi sta dentro (gruppo CQ), 3 dB per la linea | **soglie diverse** |
+| Turni | dal GRUPPO, orario UTC, guardia 5σ, turno ≥ 10 guardie (una **raffica**) | un frame per slot, guardia 4σ, **riuso ogni 3 stazioni** | granularità e **riuso spaziale** diversi |
+| Salti | **massimo 2** (deciso 25/11) | fino a 8 in linea | la linea li supera |
+| Passaggio dei pezzi | **due fasi in sequenza** (mittente ai ripetitori, poi al destinatario) | **sovrapposto** (il pezzo si rilancia appena arriva), ACK **implicito** | il Mesh stesso dichiara il limite |
+| Ritrasmissione nel gruppo | **fontana** (ESI = contatore × M + posizione) | **selettiva** con STATUS; fontana solo per il CQ a molti | strade diverse |
+| STATUS | del destinatario in **broadcast** con classifica per stazione | unione dei mancanti (CQ); ACK implicito (linea) | stessa idea |
+| Caduta di un membro | passa uno di **riserva** | 3 finestre senza risposta e **esce**; nessuna riserva | stessa regola, stato diverso |
+| Terminali nascosti | **turni + VETO** del destinatario (provato: 92 % contro 85 % con l'ascolto) | non ancora simulati nel CQ | **da allineare** |
+| Identificativo oggetto | globale (CRC16 origine + contatore; 32 bit in RICHIESTA) | sessione casuale a 16 bit | **da allineare** |
+| Nominativo nei frame | compatto: 6 byte, 6 bit per carattere | ASCII 1-12 caratteri | da allineare |
+
+## 3. Cosa dicono i numeri sui punti che contano per le ritrasmissioni
+**(a) La sovrapposizione fa la differenza, non l'ACK implicito.** Stesso canale, stessi turni (riuso 3), stesso ACK implicito, oggetto 5000 B, tempo fino all'ultima stazione:
+
+| Margine fra vicine | Stazioni | Punto-punto di fila (oggi) | Turni + ACK implicito, **senza** sovrapposizione | **Pipeline sovrapposta** |
+|---|---|---|---|---|
+| 6 dB | 3 | 4 min | 5 min | **2 min** |
+| 6 dB | 6 | 7 min | 12 min | **3 min** |
+| 6 dB | 8 | 11 min | 18 min | **3 min** |
+| 3 dB | 6 | 21 min | 25 min | **4 min** |
+| 3 dB | 8 | 28 min | 35 min | **5 min** |
+
+Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti). **Il Mesh a due fasi si comporta come la colonna centrale**: la sovrapposizione (che il documento del simulatore già indica come limite) vale **da 2 a 6 volte** secondo la lunghezza. Con **2 salti** il vantaggio è circa 2× (anche perché la pipeline evita il giro di HELLO, OFFER e STATUS per ogni salto); cresce con i salti.
+
+**(b) La fontana non serve con un solo destinatario.** Nel Mesh la fase 2 ha **un** destinatario: lì la fontana costa il **3-27 %** in più della selettiva ([fontana-mobili.md](fontana-mobili.md)). Con più trasmettitori la selettiva **coordinata** dal GRUPPO (a ogni membro i pezzi con indice ≡ posizione) manda gli stessi frame di un trasmettitore solo (141 frame contro i 174 della selettiva a caso e i 120 della fontana, 4 ricevitori, R10); la fontana vince di poco **solo con più destinatari**. La decisione del 25/11/2026 ("fontana nei gruppi") nasce dal caso senza coordinamento: **con il GRUPPO il coordinamento c'è già**.
+
+**(c) Il riuso dei turni è il punto fragile.** Riuso 2 non completa mai, riuso 3 sì; con **un buco** nella linea i turni dal numero di installazione possono **bloccare** tutto ([studio-cq-immagini.md](studio-cq-immagini.md), 4b). Il Mesh sa già chi sente chi (CONFERMA/VETO): da lì si può **calcolare** il piano dei turni.
+
+**(d) L'esclusione completa costa, il recupero costa poco.** Gruppo da 4: includere tutti al gradino del più debole costa 4,6 minuti, lasciar fuori i deboli e **ritentarli** costa 2 minuti e serve tutte e 4.
+
+## 4. Dove conviene allinearsi (in ordine di guadagno atteso)
+1. **Una sola struttura per l'elenco dei partecipanti: il GRUPPO.** L'OFFER con opzione 7 e il frame GRUPPO fanno la stessa cosa. Si tiene il **GRUPPO** (ha già turno, ora UTC, AMMESSO/ESCLUSO/RISERVA, VETO) e si dichiara che **P2P con ripetitori, CQ di gruppo e linea** lo usano allo stesso modo. *Guadagno: un solo codice, una sola prova; nessun cambio di comportamento.*
+2. **Passaggio sovrapposto al posto delle due fasi** per le catene **da 3 salti in su** e come **opzione** per 2. Ogni membro rilancia il pezzo **nel proprio turno appena lo ha** (TX subito dopo RX). *Guadagno: da 2 a 6 volte; costo: i turni diventano per frame o per piccola raffica e serve il **piano dei turni** del punto 3.*
+3. **Piano dei turni dal grafo di ascolto**, non dal numero: il destinatario e i membri dicono chi sentono (CONFERMA/VETO + misura RSSI), il mittente calcola le **classi di turno** con **riuso spaziale** (distanza minima 3 stazioni) e le scrive nel GRUPPO. *Evita il blocco con un buco; guadagno diretto dal riuso.*
+4. **Ritrasmissione: selettiva coordinata per il punto-punto, fontana per il CQ.** Assegnazione dei pezzi per posizione nel GRUPPO (nessun doppione), STATUS del destinatario in broadcast, **ACK implicito** ascoltando il membro a valle. Fontana solo dove i ricevitori sono molti o ignoti (CQ, bollettini). *Risparmio: i 1,6 simboli per generazione e il decodificatore su ESP32 per il caso più frequente.*
+5. **Soglie e parametri unici.** Un solo margine per far entrare un membro (proposta: **6 dB** per i ripetitori di una catena, **3 dB** per i ricevitori CQ), guardia **5σ** ovunque (lo studio usava 4σ), **3 finestre di silenzio** = fuori, **isteresi 3 dB** per rientrare. *Meno parametri da tarare sul campo.*
+6. **Riserva attiva** (par. 1): chi è escluso dal nucleo non tace del tutto ma **ascolta e tiene i pezzi**; per i destinatari CQ esclusi vale il ritentativo alla migliore e alla peggiore, con la conferma dell'operatore.
+7. **Identificativi e nominativi.** Un solo **identificativo globale dell'oggetto** (32 bit) in tutti gli invii; nominativo **compatto** (6 byte) nelle opzioni dei frame lunghi a R10 e oltre, ASCII solo dove serve.
+8. **Salti oltre 2 solo con un profilo "linea di emergenza"**, scelto dal mittente; il campo salti (3 bit) arriva a 7. Il limite di 2 resta il predefinito.
+9. **Terminali nascosti nel CQ:** usare gli stessi turni e lo stesso VETO del Mesh (già provati sul simulatore) e simulare il CQ con ricevitori che non si sentono, come studiato per il Mesh.
+
+## 5. Cosa non so ancora
+- La **catena con ripetitori in parallelo** (due membri che si alternano RX/TX per raddoppiare la velocità, il caso del passaggio TX-RX fulmineo) non è ancora simulata: il guadagno vero nel Mesh con più membri allo stesso salto è da misurare.
+- Gli effetti dell'**errore dell'orologio** sul riuso spaziale dei turni sono simulati solo con la guardia (nessuna sovrapposizione parziale).
+- I numeri del confronto (a) usano un canale stimato e un solo oggetto da 5000 B: i rapporti sono più affidabili dei valori assoluti.
+- Nessuna parte è provata su schede.
+
+## 6. Decisioni che servono
+1. Il Mesh **a due fasi** resta per ≤ 2 salti o passa alla sovrapposizione anche lì?
+2. La **fontana** nel gruppo del Mesh: confermi che resta per il CQ e che nel punto-punto si usa la **selettiva coordinata**?
+3. **Riserva attiva** come terzo ruolo: la adottiamo nel GRUPPO (campo di stato già previsto)?
+4. **Soglie:** 6 dB per le catene e 3 dB per i ricevitori CQ, o un valore solo?

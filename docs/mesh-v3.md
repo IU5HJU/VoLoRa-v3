@@ -97,6 +97,7 @@ Il [protocollo immagini](protocollo-immagini.md) indirizza i pezzi per posizione
 - **Integrità:** CRC32 dell'oggetto verificato in fondo, indipendente dalla fonte dei pezzi.
 
 ## 8b. Gruppo di ripetitori a fontana: protocollo comune e regola "pochi e veloci"
+> **Aggiornamento del 30/11/2026:** confronto con gli studi su punto-punto, CQ e linea di stazioni (sovrapposizione dei pezzi, selettiva coordinata, riserva attiva, piano dei turni dal grafo di ascolto): [allineamento-mesh.md](allineamento-mesh.md). Le decisioni di questa pagina restano in vigore finché l'autore non decide.
 Appunto dell'autore del 23/11/2026: (1) le stazioni che trasmettono a fontana devono potersi comunicare **un protocollo comune**; (2) è preferibile **meno stazioni ma più veloci**: una stazione in scarsissima portata, che richiederebbe un protocollo molto lento, va **esclusa** per dare priorità a chi si ascolta meglio; (3) nel pacchetto deve esserci l'**informazione** che permette questa scelta.
 
 ### Il vincolo fisico (e una correzione al ragionamento precedente)
