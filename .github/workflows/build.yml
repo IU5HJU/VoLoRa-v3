@@ -60,6 +60,8 @@ jobs:
         run: python3 tests/sim/test_gruppo_media.py
       - name: Prove studio fontana contro selettiva
         run: python3 tests/sim/test_fontana_mobili.py
+      - name: Prove mobile in movimento fra due nodi ISO
+        run: python3 tests/sim/test_mobile_iso.py
       - name: Prove nodo a scheda singola
         run: python3 tests/sim/test_nodo_semplice.py
       - name: Prove configurazione del nodo

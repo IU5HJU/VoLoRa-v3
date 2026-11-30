@@ -48,3 +48,26 @@ A gradini **veloci** la fontana non guadagna niente (i frame costano poco, pesa 
 
 ## 7. Limiti dello studio
 Perdite **indipendenti** (nessuna correlazione tra ricevitori o nel tempo), nessuna collisione degli STATUS, nessuna mobilità, un solo oggetto da 5000 B, ritorno senza perdite; i numeri vengono da 40 prove per caso (carosello 200). Il costo di calcolo sull'ESP32 non è stato misurato.
+
+## 8. La mobile in movimento fra due nodi ISO (simulatore `tools/sim_mobile_iso.py`, 30/11/2026)
+**Modello.** Due nodi isofrequenza a 60 km con lo stesso oggetto (5000 B); la mobile parte a caso nella zona debole fra i due e percorre 10-40 km a 50 o 100 km/h; perdita logaritmica (n = 3,5, 100 dB a 1 km), ombreggiamento lento indipendente per nodo (σ 6 dB, 20 s), affievolimento veloce, gradino fisso (R10 o R11). 200 percorsi per caso.
+- **selettiva:** sessione con il nodo che si sente meglio (voto dei nodi), finestre da 16 frame con STATUS, se il collegamento cade la mobile rifà l'incontro con il nodo migliore e manda la sua mappa dei pezzi;
+- **fontana a turni:** i due nodi trasmettono simboli (ESI pari e dispari) a turno dall'orologio, senza sessione e senza ritorno;
+- **fontana a nodi liberi:** i due nodi trasmettono sempre; dove la mobile ne sente uno riceve tutto il suo flusso, dove ne sente due simili i frame si sovrappongono (cattura a 6 dB).
+
+| Gradino e percorso | Selettiva: arriva / tempo | Fontana a turni | Fontana a nodi liberi |
+|---|---|---|---|
+| R10, 10 km a 50 km/h | 100 % / 5 min | 100 % / 8 min | 94 % / 8 min |
+| R10, 20 km a 100 km/h | 100 % / 5 min | 100 % / 8 min | 100 % / 8 min |
+| R11, 10 km a 50 km/h | 47 % / 11 min | 2 % | 2 % |
+| R11, 20 km a 50 km/h | 100 % / 13 min | 100 % / 15 min | 98 % / 19 min |
+| R11, 20 km a 100 km/h | 24 % / 12 min | 0 % | 0 % |
+
+**Cosa mostra: l'ipotesi non è confermata.** Con **una sola mobile** la selettiva è **più veloce** (5 minuti contro 8 a R10) e **arriva più spesso** (a R11 su 10 km 47 % contro 2 %). Le ragioni: (1) il nodo che serve la mobile le dà **tutta** la capacità del canale, mentre il carosello a turni ne dà **metà** (l'altro turno è del nodo che la mobile non sente); (2) con i nodi liberi, nella zona in cui i due livelli sono simili **i frame si sovrappongono**; (3) la selettiva, con il voto dei nodi, **non soffre il passaggio da un nodo all'altro**: nel modello rifà l'incontro in media 1,3-1,8 volte e ne esce comunque. **Costo del cambio di nodo non trascurabile ma piccolo.**
+
+**Dove il carosello resta vantaggioso (calcolo, non simulato).** Con **più mobili nella stessa zona** il carosello serve **tutte insieme** con lo stesso tempo (8 minuti a R10), mentre la selettiva le serve **una dopo l'altra** (4 mobili: circa 20 minuti) o in gruppo da 4, che però vale dentro la copertura di **un** nodo. E vale quando **non si sa chi ascolta** (annunci a tutti, bollettini): nessun incontro, nessuna sessione. Il prezzo è il raddoppio del tempo in aria per la certezza (par. 3) e il canale occupato in continuazione dai nodi.
+
+**Limiti.** Gradino fisso (nessuna salita né discesa), perdite non calibrate, nessuna collisione fra mobili, i turni dell'orologio ipotizzati perfetti, un solo oggetto da 5000 B.
+
+## 9. Conclusione aggiornata
+La raccomandazione del par. 6 **resta**, con una correzione: la fontana **non** conviene per servire **una** mobile in movimento fra due nodi (la selettiva con voto dei nodi è migliore). Il suo posto è il **broadcast a molte mobili o a ricevitori ignoti** (bollettini, annunci, oggetti per tutta la zona) e i **ripetitori non coordinati**. Si decide se costruire quel caso (più mobili in una zona, ingressi in momenti diversi) prima di scrivere il formato del frame a fontana.
