@@ -100,3 +100,12 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 
 **Conseguenze da realizzare (nessuna è ancora nel firmware né nei frame):** (1) i turni del GRUPPO diventano per frame o piccola raffica, con ripetitore che passa da RX a TX nel turno successivo; (2) il piano dei turni si calcola dal grafo di ascolto (CONFERMA, VETO e misura); (3) il campo di stato RISERVA del GRUPPO vale "ascolta e tiene i pezzi"; (4) l'assegnazione dei pezzi ai membri è per posizione nel GRUPPO; (5) la decisione del 25/11/2026 "fontana nei gruppi di ripetitori" cambia in "fontana nel CQ".
 **Verificato il 30/11/2026 (punto (e) del par. 3):** il guadagno a 2 salti con ripetitori in parallelo c'è (tempo da 0,52 a 0,74 volte) **solo se i ripetitori non si coprono tra loro e sono almeno 2**; con ripetitori vicini la sovrapposizione va spenta. **Caduta di un ripetitore studiata** (punto (e)): con almeno 3 ripetitori il vantaggio resta (riserva nel gruppo), con 2 si perde: con 2 ripetitori si resta alle due fasi.
+
+## 7. Decisioni sul ping-pong (30/11/2026)
+| Domanda | Risposta |
+|---|---|
+| Chi sceglie fra ping-pong e due fasi | **Il mittente nel GRUPPO**: ping-pong se ci sono **almeno 3 ripetitori che non si coprono** fra loro, altrimenti due fasi; il destinatario può mettere il veto |
+| Caduta di un ripetitore | **Dichiarato caduto dopo 2 finestre senza HAVE**; il GRUPPO riassegna i pezzi (di preferenza a chi li ha già nel gruppo) con un frame di aggiornamento |
+| Durata del turno | **Un frame per slot**, come simulato (guardia 5σ dell'orologio del peggiore dei membri) |
+
+**Conseguenze sul GRUPPO (da fissare):** il frame deve dire (1) la **modalità** (due fasi o ping-pong), (2) la **guardia** in uso, (3) una **revisione** per gli aggiornamenti dopo una caduta. La posizione di ogni membro nell'elenco ADMIT dà il **gruppo** (pari o dispari) e il **proprietario dei pezzi**; i membri RISERVA ascoltano e tengono i pezzi ma non trasmettono finché non entrano. **Proposta di formato: [da approvare]** nel punto 8.
