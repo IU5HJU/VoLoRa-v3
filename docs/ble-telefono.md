@@ -37,7 +37,7 @@ Un solo servizio, **quattro caratteristiche**:
 
 **Dati** (`data_in`): oggetto (2), **offset** (3), byte: **solo in risposta a un `E_PULL`**. La scheda scarta ciò che non ha richiesto, o fuori ordine.
 
-**Eventi** (`evt`): `E_INFO 0x80` (versione, chip, maschera dei gradini, **dimensione del blocco**, tetto, posizione nota, nominativo); `E_BEGIN_OK 0x81` (**tempo stimato di radio** 3 s, gradino 1, blocco 2); `E_ERR 0x82` (codice); **`E_PULL 0x89`** (offset 3, lunghezza 2: "mandami questi byte"); `E_PROGRESS 0x85` (percento, gradino, secondi che mancano); `E_DONE 0x86` (esito 0 consegnato, 1 fallito, 2 annullato); `E_RX 0x87` (oggetto in arrivo dalla radio: tipo, dimensione, CRC, nominativo del mittente).
+**Eventi** (`evt`): `E_INFO 0x80` (versione, chip, maschera dei gradini, **dimensione del blocco**, tetto, posizione nota, nominativo); `E_BEGIN_OK 0x81` (**tempo stimato di radio** 3 s, gradino 1, blocco 2); `E_ERR 0x82` (codice); **`E_PULL 0x89`** (offset 3, lunghezza 2: "mandami questi byte"); `E_PROGRESS 0x85` (percento, gradino, secondi che mancano); `E_DONE 0x86` (esito 0 consegnato, 1 fallito, 2 annullato); `E_RX 0x87` (oggetto in arrivo dalla radio: tipo, dimensione, CRC, nominativo del mittente); **`E_CLOCK 0x8B`** (30/11/2026, risposta a `C_TIME`, 5 byte: adottata 1/0, sorgente attuale della scheda 0-3, incertezza attuale in ms su 2 byte).
 
 **Errori:** 1 BUSY, 2 TOO_BIG, 4 NO_POSITION, 5 BAD_FRAME, 7 BAD_KIND, 8 UNKNOWN_OBJ, 9 NO_CALL (3 NO_MEMORY e 6 CRC sono riservati: con questo modello non servono).
 
