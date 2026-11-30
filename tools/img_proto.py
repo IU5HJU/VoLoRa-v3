@@ -138,8 +138,12 @@ class Reply:
 
 
 class Receiver:
-    def __init__(self, call, chip, tcxo, window, incontro):
+    def __init__(self, call, chip, tcxo, window, incontro, accept=True, max_bytes=None):
         self.call, self.chip, self.tcxo, self.window, self.incontro = call, chip, tcxo, window, incontro
+        self.accept, self.max_bytes = accept, max_bytes        # cancello per le offerte: se non accetta, l'OFFER resta senza risposta (nel gruppo: non si risponde nel proprio slot)
+        self.hello_slot = None                                  # CQ di gruppo: slot di risposta nel giro dell'HELLO (prima di entrare nel gruppo)
+        self.gsess = None                                       # CQ di gruppo: sessione per cui ho risposto all'HELLO (candidato)
+        self.group, self.slot = None, None                      # CQ di gruppo: elenco dei partecipanti e il mio slot (posizione nell'elenco)
         self.sess = 0
         self.s_caps = None
         self.have = []
@@ -183,11 +187,17 @@ class Receiver:
                 return False
         return sess in self.ignored
 
+    def reply_slot(self):
+        """Slot di risposta nel CQ di gruppo (None = invio punto-punto: si risponde subito). Dopo l'OFFER e' la mia posizione nell'elenco; prima, quello dell'HELLO."""
+        return self.slot if self.slot is not None else self.hello_slot
+
     def on_frame(self, f, rssi, snr, t, rung, lost):
         """Il ricevitore reagisce a un frame decodificato (sentito con `rssi` e `snr`) all'ora `t`, al gradino `rung`, in ricerca se `lost`."""
         tp = f["tipo"]
         if self.not_for_me(f):
             return Reply()
+        if self.gsess == f["sess"] and self.group is None and tp not in (T["HELLO"], T["OFFER"]):
+            return Reply()                                      # candidato del CQ di gruppo che non e' nell'elenco (o ha rifiutato): resta zitto
         self.sess = f["sess"]
         if tp == T["HELLO"] and not f["reply"]:
             self.s_caps = f
@@ -195,6 +205,14 @@ class Receiver:
             self.k = min(pi.pieces_per_frame(rung, self.chip), pi.pieces_per_frame(rung, self.peer_chip))
             hold = t + max(60.0, 12.0 * pi.frame_airtime_s(rung, PROBE_BYTES)) if lost else None     # in ricerca: resta qui il tempo di 12 frame, poi riprende il calendario
             kw = dict(rssi=rssi, snr=snr) if self.incontro == "hello" else {}
+            sl = (f.get("opts") or {}).get(fm.OPT_SLOTS)
+            if sl is not None:                                  # CQ di gruppo: rispondo nel mio slot di questo giro
+                known = (f.get("opts") or {}).get(fm.OPT_GROUP)  # nominativi gia' sentiti dal mittente: tacciono
+                if known is not None and self.call.upper() in [c.upper() for c in fm.unpack_group(known)]:
+                    return Reply()
+                self.hello_slot = fm.slot_of(self.call, sl[1], sl[0])
+                self.slot = self.group = None
+                self.gsess = f["sess"]
             return Reply(enc_hello(self.sess, self.call, self.chip, self.mask(), pi.max_frame(pi.RENDEZVOUS, self.chip), 100, reply=True, **kw), hold_until=hold)
         if tp == T["PROBE"]:
             if f["idx"] == 0:
@@ -210,6 +228,17 @@ class Receiver:
             self.k = f["k"]
             return Reply(enc_mode_ack(self.sess, f["rung"]), rung_after=f["rung"])
         if tp == T["OFFER"]:
+            if not self.accept or (self.max_bytes is not None and f["size"] > self.max_bytes):
+                self.ignored = (self.ignored + [f["sess"]])[-4:]
+                return Reply()                                  # non accetta: tace, anche per i frame successivi di questa sessione
+            g = (f.get("opts") or {}).get(fm.OPT_GROUP)
+            if g is not None:                                   # CQ di gruppo: sono nell'elenco? la mia posizione e' il mio slot
+                calls = fm.unpack_group(g)
+                mine = [i for i, c in enumerate(calls) if c.upper() == self.call.upper()]
+                if not mine:
+                    self.ignored = (self.ignored + [f["sess"]])[-4:]
+                    return Reply()
+                self.group, self.slot = calls, mine[0]
             self.info = f
             self.have = [None] * f["npieces"]
             return Reply(enc_accept(self.sess, len(f["layer_ends"]), self.window, 1))
@@ -277,8 +306,13 @@ class Receiver:
 
 # --------------------------------------------------------------------------------------------------------------------------------- il mittente
 class Sender:
-    def __init__(self, sess, call, chip, tcxo, obj, layer_ends, budget, window, ricerca="calendario", probes_r10=PROBE_COUNT, dest=None):
+    def __init__(self, sess, call, chip, tcxo, obj, layer_ends, budget, window, ricerca="calendario", probes_r10=PROBE_COUNT, dest=None, group=None):
         self.sess, self.call, self.chip, self.tcxo = sess, call, chip, tcxo
+        self.group = group                # CQ di gruppo (30/11/2026): numero di slot di risposta (al massimo 8); None = invio punto-punto
+        self.members = []                 # CQ di gruppo: partecipanti {call, alive, silent, acked}; la posizione nell'elenco e' lo slot di risposta
+        self.offer_sent = False
+        if group:
+            dest = "CQ"
         self.dest_opts = [fm.opt_dest(dest)] if dest else None     # destinatario in HELLO e OFFER (opzione); None = come prima
         self.obj, self.layer_ends, self.budget, self.window, self.ricerca, self.probes_r10 = obj, list(layer_ends), budget, window, ricerca, probes_r10
         self.npieces = math.ceil(len(obj) / pi.PIECE)
@@ -322,6 +356,12 @@ class Sender:
 
     # ----- il processo -----
     def proc(self):
+        if self.group:
+            yield from self.phase_hello_group()
+            yield from self.offer_group()
+            yield from self.negotiate()
+            yield from self.phase_transfer()
+            return self.result
         yield from self.phase_hello()
         yield from self.negotiate()
         yield from self.phase_transfer()
@@ -346,9 +386,100 @@ class Sender:
             if self.t - t0 > 600.0:
                 raise Failure("nessun incontro (HELLO senza risposta)")
 
+    # ----- CQ di gruppo (30/11/2026) -----
+    def alive(self):
+        return [i for i, m in enumerate(self.members) if m["alive"]]
+
+    def phase_hello_group(self):
+        """HELLO CQ con n slot: ogni ricevitore risponde nel suo slot (CRC32 del nominativo e del giro). Si ripete per qualche giro finche' non arrivano nuovi partecipanti."""
+        n, wait, t0, found, rnd_no, empty = self.group, 5.0, self.t, {}, 0, 0
+        while True:
+            opts = [fm.opt_dest("CQ"), fm.opt_slots(n, rnd_no % 256)] + ([fm.opt_group(list(found.keys())[:8])] if found else [])      # chi e' gia' stato sentito tace
+            res = yield ("gexchange", enc_hello(self.sess, self.call, self.chip, self.mask(), pi.max_frame(10, self.chip), 100, opts=opts), T["HELLO"], 1, n)
+            new = 0
+            for slot, r in sorted(res, key=lambda x: x[0]):
+                if r["call"].upper() not in found and len(found) < 8:
+                    found[r["call"].upper()] = r
+                    new += 1
+            rnd_no += 1
+            empty = empty + 1 if new == 0 else 0
+            if found and (empty >= 2 or rnd_no >= 8):          # due giri di fila senza novita': chi manca non c'e' (un giro vuoto puo' essere una collisione)
+                break
+            if not found:
+                rnd = yield ("rand",)
+                yield ("wait", wait * (0.8 + 0.4 * rnd))
+                wait = min(60.0, wait * 2)
+                if self.t - t0 > 600.0:
+                    raise Failure("nessun incontro (HELLO senza risposta)")
+        reps = list(found.values())
+        chips = {r["chip"] for r in reps}
+        mask = 0xFFFF
+        for r in reps:
+            mask &= r["rung_mask"]
+        if chips != {self.chip}:
+            mask &= ~(1 << 3)                       # l'SF6 non e' compatibile fra i due chip: R3 solo se sono tutti uguali
+        self.peer_chip = "SX1278" if "SX1278" in chips else "SX1262"        # il piu' restrittivo per la lunghezza dei frame
+        self.caps = {"chip": self.peer_chip, "rung_mask": mask}
+        ms = [(r["rssi"], r["snr"]) for r in reps if "rssi" in r]
+        if ms:
+            self.hello_metrics = (min(m[0] for m in ms), min(m[1] for m in ms))          # il piu' debole decide
+        self.members = [dict(call=r["call"], alive=True, silent=0, acked=[False] * self.npieces) for r in reps]
+        self.k_now = self.k_for(pi.RENDEZVOUS)
+        self.t_hello = self.t - t0
+
+    def offer_group(self):
+        """OFFER con l'elenco dei partecipanti (a R10, prima del cambio di gradino): chi e' nell'elenco risponde nel suo slot; chi non conferma esce dal gruppo."""
+        crc_obj = zlib.crc32(self.obj) & 0xFFFFFFFF
+        calls = [m["call"] for m in self.members]
+        offer = enc_offer(self.sess, self.call, OBJ_BLOCK, len(self.obj), pi.PIECE, self.npieces, 0, 0, self.layer_ends, crc_obj, opts=[fm.opt_dest("CQ"), fm.opt_group(calls)])
+        got = set()
+        for attempt in range(4):
+            res = yield ("gexchange", offer, T["ACCEPT"], 1, len(calls))
+            before = len(got)
+            got |= {slot for slot, r in res if slot < len(calls)}
+            if len(got) == len(calls) or (got and len(got) == before):      # tutti, o nessuna novita': chi manca ha rifiutato o non sente
+                break
+        if not got:
+            raise Failure("OFFER senza ACCEPT")
+        for i, m in enumerate(self.members):
+            m["alive"] = i in got
+        self.offer_sent = True
+
+    def merge_status(self, stl, k):
+        """Unisce gli STATUS dei partecipanti (slot -> STATUS): ogni partecipante ha la sua mappa dei pezzi; un pezzo e' confermato se lo hanno TUTTI i partecipanti vivi.
+        Ritorna un STATUS 'unito' (base, mappa, RSSI e SNR del piu' debole, perdita del peggiore) che il resto del protocollo legge come uno STATUS normale."""
+        for slot, st in stl.items():
+            a = self.members[slot]["acked"]
+            for p in range(min(st["base"], self.npieces)):
+                a[p] = True
+            for i in range(64):
+                if st["bitmap"] >> (63 - i) & 1:
+                    for p in range(st["base"] + i * k, min(st["base"] + (i + 1) * k, self.npieces)):
+                        a[p] = True
+        alive = self.alive()
+        allacked = [all(self.members[i]["acked"][p] for i in alive) for p in range(self.npieces)]
+        base = 0
+        while base < self.npieces and allacked[base]:
+            base += 1
+        bm = 0
+        for i in range(64):
+            lo = base + i * k
+            if lo >= self.npieces:
+                break
+            if all(allacked[lo:lo + k]):
+                bm |= 1 << (63 - i)
+        return dict(base=base, bitmap=bm, rssi=min(s["rssi"] for s in stl.values()), snr=min(s["snr"] for s in stl.values()),
+                    loss_pct=max(s["loss_pct"] for s in stl.values()), layers_done=min(s["layers_done"] for s in stl.values()))
+
     def probe(self):
         """Raffica di PROBE al gradino attuale; ritorna (ricevuti, attesi, rssi, snr) dal report, o None."""
         n = self.probes_r10 if self.rung <= pi.RENDEZVOUS else 4
+        if self.group:
+            res = yield ("gprobe", [enc_probe(self.sess, self.rung, i, n) for i in range(n)], len(self.members))
+            reps = [r for slot, r in res if self.members[slot]["alive"]]
+            if not reps:
+                return None
+            return min(r["received"] for r in reps), reps[0]["expected"], min(r["rssi"] for r in reps), min(r["snr"] for r in reps)     # il partecipante che sente meno decide
         rf = yield ("probe", [enc_probe(self.sess, self.rung, i, n) for i in range(n)])
         if rf is None:
             return None
@@ -357,6 +488,23 @@ class Sender:
     def switch(self, target):
         """MODE-SET (3 volte) al gradino attuale e MODE-ACK; poi entrambe passano al nuovo gradino. True se il mittente ha sentito l'ACK."""
         k = self.k_for(target)
+        if self.group:
+            acked = set()
+            for rep in range(3):
+                res = yield ("gmodeset", enc_mode_set(self.sess, target, k, rep), target, len(self.members))
+                acked |= {slot for slot, r in res if self.members[slot]["alive"]}
+                if acked >= set(self.alive()):
+                    break
+                yield ("wait", pi.frame_airtime_s(self.rung, 8) + 2 * GUARD_S)
+            if not acked:
+                return False
+            for i in self.alive():
+                if i not in acked:
+                    self.members[i]["alive"] = False        # non ha confermato il cambio: resta indietro, fuori dal gruppo
+            yield ("setrung", target)
+            self.k_now = k
+            yield ("wait", GUARD_S)
+            return True
         for rep in range(3):
             ack = yield ("modeset", enc_mode_set(self.sess, target, k, rep), target)
             if ack is not None:
@@ -370,6 +518,8 @@ class Sender:
     def resync(self):
         """Dopo un cambio non confermato o un silenzio le due stazioni possono stare su gradini diversi: il mittente aspetta di essere in ricerca
         come il ricevitore, poi manda HELLO al gradino del calendario in cui si trova finche' il ricevitore risponde."""
+        if self.group:
+            raise Failure("collegamento perso (la ricerca a calendario non e' ancora prevista per il gruppo)")
         yield ("note", f"disallineamento o silenzio (S=R{self.rung}): ricerca")
         t0 = self.t
         yield ("holdclear",)
@@ -469,14 +619,15 @@ class Sender:
         crc_obj = zlib.crc32(self.obj) & 0xFFFFFFFF
         offer = enc_offer(self.sess, self.call, OBJ_BLOCK, len(self.obj), pi.PIECE, self.npieces, 0, 0, self.layer_ends, crc_obj, opts=self.dest_opts)
         acc = None
-        for attempt in range(4):
-            acc = yield ("exchange", offer, T["ACCEPT"], 2)
-            if acc is not None:
-                break
-            yield from self.resync()
-            yield from self.negotiate()
-        if acc is None:
-            raise Failure("OFFER senza ACCEPT")
+        if not self.offer_sent:
+            for attempt in range(4):
+                acc = yield ("exchange", offer, T["ACCEPT"], 2)
+                if acc is not None:
+                    break
+                yield from self.resync()
+                yield from self.negotiate()
+            if acc is None:
+                raise Failure("OFFER senza ACCEPT")
         self.t_transfer0 = self.t
         # il primo livello deve entrare nel budget al gradino migliore che la misura lascia sperare (margine 3 dB): una sola misura e' rumorosa,
         # e dopo le prime finestre il mittente puo' ancora salire di gradino
@@ -531,8 +682,16 @@ class Sender:
             yield ("burst", wire)
             # il ricevitore manda lo STATUS dopo l'ultimo frame, o (a timer) se ne ha sentito qualcuno
             st = None
+            stl = {}
             for attempt in range(STATUS_RETRIES):
-                st = yield ("status",)
+                if self.group:
+                    res = yield ("gstatus", len(self.members))
+                    for slot, r in res:
+                        if self.members[slot]["alive"]:
+                            stl[slot] = r
+                    st = self.merge_status(stl, k) if stl else None
+                else:
+                    st = yield ("status",)
                 if st is not None:
                     break
                 # STATUS perso o nessun frame sentito: il mittente ripete l'ultimo frame con il flag di ultima finestra
@@ -550,6 +709,16 @@ class Sender:
                 if self.t - last_progress > self.give_up():
                     raise Failure("collegamento perso (nessun progresso)")
                 continue
+            if self.group:                      # chi non risponde per 3 finestre di fila esce dal gruppo
+                for i in self.alive():
+                    m = self.members[i]
+                    m["silent"] = 0 if i in stl else m["silent"] + 1
+                    if m["silent"] >= 3:
+                        m["alive"] = False
+                        yield ("note", f"{m['call']} non risponde da 3 finestre: fuori dal gruppo")
+                if not self.alive():
+                    raise Failure("nessun partecipante rimasto nel gruppo")
+                st = self.merge_status(stl, k)  # senza i partecipanti usciti
             # il mittente aggiorna cio' che sa dallo STATUS
             self.rssi_est = st["rssi"]
             for pidx in range(min(st["base"], self.npieces)):
@@ -606,7 +775,16 @@ class Sender:
         end_p = self.layer_ends[li - 1]
         nbytes = min(len(self.obj), end_p * pi.PIECE)
         done = enc_done(self.sess, self.call, li, nbytes, zlib.crc32(self.obj[:nbytes]) & 0xFFFFFFFF)
-        rf = yield ("exchange", done, T["STATUS"], 4)
+        if self.group:
+            got = set()
+            for attempt in range(4):
+                res = yield ("gexchange", done, T["STATUS"], 1, len(self.members))
+                got |= {slot for slot, r in res if self.members[slot]["alive"]}
+                if got >= set(self.alive()):
+                    break
+            rf = True if got else None
+        else:
+            rf = yield ("exchange", done, T["STATUS"], 4)
         if rf is None:
             raise Failure("DONE non confermato")         # il mittente non sa se il ricevitore ha sentito il DONE: lo dichiara non confermato
         self.result = (li, nbytes)

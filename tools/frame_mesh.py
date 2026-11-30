@@ -25,7 +25,7 @@ PROFILE_SUBGHZ, PROFILE_2G4, PROFILE_2G4_UART = 0, 1, 2   # profilo fisico: 0 = 
 BAND_AT_ACK, BAND_AT_UTC = 0, 1               # BAND-SET: il cambio avviene alla fine del BAND-ACK oppure all'ora UTC indicata
 BACK_PROBE_FAILED, BACK_TIMEOUT, BACK_USER = 1, 2, 3
 F_OPT = 128                                   # flag dei frame di controllo: in coda ci sono opzioni TLV
-OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST = 1, 2, 3, 4, 5    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
+OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST, OPT_SLOTS, OPT_GROUP = 1, 2, 3, 4, 5, 6, 7    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
 F_RELAYED, HOP_SHIFT = 16, 5                  # flag del frame DATA: bit 4 = ritrasmesso da un ripetitore, bit 5-7 = numero di salti (0-7)
 
 _CH = "\0" + "0123456789" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "/-"
@@ -138,6 +138,54 @@ def opt_dest(call):
     if not 1 <= len(c) <= 12:
         raise ValueError("destinatario da 1 a 12 caratteri")
     return (OPT_DEST, c)
+
+
+def opt_slots(n_slots, rnd):
+    """CQ di gruppo (30/11/2026), nell'HELLO del mittente: quanti slot di risposta (da 1 a 8) e il numero del giro (0-255): ogni ricevitore risponde nello slot fmix32(CRC32(nominativo) ^ giro * 0x9E3779B1) % n."""
+    if not 1 <= n_slots <= 8 or not 0 <= rnd <= 255:
+        raise ValueError("slot da 1 a 8, giro da 0 a 255")
+    return (OPT_SLOTS, bytes([n_slots, rnd]))
+
+
+def opt_group(calls):
+    """CQ di gruppo, nell'OFFER: i nominativi dei partecipanti, in ordine; la posizione nell'elenco e' lo slot di risposta di ognuno. Al massimo 8."""
+    if not 1 <= len(calls) <= 8:
+        raise ValueError("da 1 a 8 partecipanti")
+    out = b""
+    for c in calls:
+        b = c.strip().upper().encode("ascii")
+        if not 1 <= len(b) <= 12:
+            raise ValueError("nominativo da 1 a 12 caratteri")
+        out += bytes([len(b)]) + b
+    return (OPT_GROUP, out)
+
+
+def unpack_group(v):
+    calls, i = [], 0
+    while i < len(v):
+        n = v[i]
+        if n == 0 or i + 1 + n > len(v):
+            raise ValueError("elenco dei partecipanti troncato")
+        calls.append(v[i + 1:i + 1 + n].decode("ascii"))
+        i += 1 + n
+    return calls
+
+
+def fmix32(x):
+    """Rimescolamento a 32 bit di MurmurHash3 (non lineare): serve perche' il solo CRC32 e' lineare e due nominativi che cadono nello stesso slot ci ricadrebbero a ogni giro."""
+    x &= 0xFFFFFFFF
+    x ^= x >> 16
+    x = (x * 0x85EBCA6B) & 0xFFFFFFFF
+    x ^= x >> 13
+    x = (x * 0xC2B2AE35) & 0xFFFFFFFF
+    x ^= x >> 16
+    return x
+
+
+def slot_of(call, rnd, n):
+    """Slot di risposta di un ricevitore nel giro `rnd` (prima di entrare nel gruppo): fmix32(CRC32 del nominativo maiuscolo ^ giro * 0x9E3779B1) modulo n."""
+    import zlib
+    return fmix32(zlib.crc32(call.strip().upper().encode("ascii")) ^ ((rnd * 0x9E3779B1) & 0xFFFFFFFF)) % n
 
 
 def opt_id32(obj32):

@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import protocollo_immagini as pi  # noqa: E402
 import sim_immagini as sim  # noqa: E402
-from img_proto import GUARD_S, Receiver  # noqa: E402
+from img_proto import GUARD_S, PROBE_COUNT, Receiver, Sender  # noqa: E402
 from sim_immagini import F_RETX, T, decode, noise_floor_dbm  # noqa: E402
 
 
@@ -27,17 +27,21 @@ class Rx:
 
 
 class Simulator3(sim.Simulator):
-    def __init__(self, *args, extra=(), capture_db=6.0, **kw):
+    def __init__(self, *args, extra=(), capture_db=6.0, group=None, accept=None, **kw):
         """extra: elenco di (nominativo, offset_dB, chip) dei ricevitori in piu' (offset rispetto al livello del destinatario). capture_db: soglia di cattura."""
         super().__init__(*args, **kw)
+        if group:                      # CQ di gruppo: il mittente e' un GroupSender (n slot), il destinatario "principale" e' solo il primo ricevitore
+            self.sender = Sender(self.sess, self.call_a, self.S.chip, self.S.tcxo, self.obj, self.layer_ends, self.budget, self.window, self.ricerca, PROBE_COUNT, "CQ", group)
         self.capture_db = capture_db
         self.collisions = 0
         self.reply_frames_lost_to_collision = 0
         seed = kw.get("seed", 1)
         self.rxs = [Rx(self.R, self.receiver, self.ch, 0.0)]
-        for i, (call, off, chip) in enumerate(extra):
+        for i, e in enumerate(extra):
+            call, off, chip = e[:3]
+            rkw = e[3] if len(e) > 3 else {}                      # opzioni del ricevitore (per esempio accept=False)
             ch = sim.Channel(self.ch.prx0 + off, self.ch.scenario, self.ch.extra, self.ch.when, self.ch.span, self.ch.fading, rng=random.Random(seed + 100 + i))
-            self.rxs.append(Rx(sim.Node("R%d" % (i + 2), chip, False), Receiver(call, chip, False, self.window, self.incontro), ch, off))
+            self.rxs.append(Rx(sim.Node("R%d" % (i + 2), chip, False), Receiver(call, chip, False, self.window, self.incontro, **rkw), ch, off))
 
     # ----- mezzo -----
     def tick(self):
@@ -192,6 +196,122 @@ class Simulator3(sim.Simulator):
         self.guard()
         return rf
 
+    # ----- CQ di gruppo: risposte a slot -----
+    SLOT_BYTES = {T["HELLO"]: 30, T["ACCEPT"]: 8, T["MODE_ACK"]: 8, T["PROBE_REPORT"]: 12, T["STATUS"]: 24}
+
+    def slot_phase(self, replies, nslots, kind):
+        """replies: [(k, frame)] dei ricevitori; ognuno risponde nel proprio slot (reply_slot). Lo slot dura il tempo del frame piu' lungo previsto + guardia, per tutti gli `nslots`.
+        Due risposte nello stesso slot si sovrappongono (cattura). Ritorna [(slot, frame decodificato)] di cio' che il mittente sente."""
+        rid = self.S.rung
+        slot_len = pi.frame_airtime_s(rid, self.SLOT_BYTES[kind]) + GUARD_S
+        by = {}
+        for k, fr in replies:
+            sl = self.rxs[k].receiver.reply_slot()
+            by.setdefault(0 if sl is None else sl, []).append((k, fr))
+        t_start = self.t
+        out = []
+        for sl in sorted(by):
+            if sl >= nslots:
+                continue
+            group = by[sl]
+            for k, fr in group:
+                d0 = decode(fr)
+                self.res.frames[d0["nome"] if d0 else "?"] = self.res.frames.get(d0["nome"] if d0 else "?", 0) + 1
+                self.res.rung_time[self.rxs[k].node.rung] = self.res.rung_time.get(self.rxs[k].node.rung, 0.0) + pi.frame_airtime_s(self.rxs[k].node.rung, len(fr))
+            group = [(k, fr) for k, fr in group if self.rxs[k].node.rung == rid]
+            if not group:
+                continue
+            t_at = t_start + sl * slot_len
+            if len(group) == 1:
+                k, fr = group[0]
+                heard, p = self.rxs[k].ch.success(t_at, rid, len(fr))
+                win = (k, fr, p) if heard else None
+            else:
+                self.collisions += 1
+                pw = sorted(((self.rxs[k].ch.prx(t_at), k, fr) for k, fr in group), reverse=True)
+                win = None
+                if pw[0][0] - pw[1][0] >= self.capture_db:
+                    heard, _ = self.rxs[pw[0][1]].ch.success(t_at, rid, len(pw[0][2]))
+                    win = (pw[0][1], pw[0][2], pw[0][0]) if heard else None
+            if win is not None:
+                k, fr, p = win
+                d = decode(fr)
+                self.S.on_heard(t_at, d["tipo"] if d else None, bool(d and d.get("reply")))
+                self._last_rssi, self._last_snr = p, p - noise_floor_dbm(rid)
+                out.append((sl, d))
+        for k, fr in replies:
+            self.rxs[k].node.on_tx(t_start + nslots * slot_len)
+        self.advance(nslots * slot_len)
+        return out
+
+    def gexchange(self, frame, expect, tries, nslots):
+        for _ in range(tries):
+            replies = []
+            for k, d, p in self.air_tx(frame):
+                fr, _ = self.react(k, d, p)
+                if fr is not None:
+                    replies.append((k, fr))
+            self.guard()
+            res = [(sl, d) for sl, d in self.slot_phase(replies, nslots, expect) if d["tipo"] == expect] if replies else []
+            if res:
+                self.guard()
+                return res
+            if not replies:
+                self.advance(pi.frame_airtime_s(self.S.rung, 20) + 2 * GUARD_S)
+            self.guard()
+        return []
+
+    def gprobe(self, frames, nslots):
+        for fr in frames:
+            for k, d, p in self.air_tx(fr):
+                self.react(k, d, p)
+        replies = [(k, rx.receiver.probe_report()) for k, rx in enumerate(self.rxs)]
+        replies = [(k, fr) for k, fr in replies if fr is not None]
+        if not replies:
+            self.advance(2 * GUARD_S)
+            return []
+        self.guard()
+        res = self.slot_phase(replies, nslots, T["PROBE_REPORT"])
+        self.guard()
+        return res
+
+    def gmodeset(self, frame, target, nslots):
+        replies, afters = [], []
+        for k, d, p in self.air_tx(frame):
+            ack, after = self.react(k, d, p)
+            if ack is not None:
+                replies.append((k, ack))
+                afters.append((k, after))
+        if not replies:
+            return []
+        self.guard()
+        res = self.slot_phase(replies, nslots, T["MODE_ACK"])
+        for k, after in afters:
+            if after is not None:
+                self.set_rung(self.rxs[k].node, after)
+        return res
+
+    def gstatus(self, nslots):
+        self.guard()
+        replies = [(k, rx.receiver.status()) for k, rx in enumerate(self.rxs) if rx.receiver.window_heard > 0]
+        if not replies:
+            return []
+        res = self.slot_phase(replies, nslots, T["STATUS"])
+        self.guard()
+        return res
+
+    def perform(self, a):
+        k = a[0]
+        if k == "gexchange":
+            return self.gexchange(a[1], a[2], a[3], a[4])
+        if k == "gprobe":
+            return self.gprobe(a[1], a[2])
+        if k == "gmodeset":
+            return self.gmodeset(a[1], a[2], a[3])
+        if k == "gstatus":
+            return self.gstatus(a[1])
+        return super().perform(a)
+
     def delivered(self):
         """Per ogni ricevitore: ha l'oggetto completo con CRC giusto (il mittente non lo sa)?"""
         return [bool(rx.receiver.done and rx.receiver.done[0]) for rx in self.rxs]
@@ -227,13 +347,48 @@ def summarize(rows):
                 t=statistics.median(r["t"] for r in rows), coll=statistics.mean(r["coll"] for r in rows), fb=statistics.mean(r["fb"] for r in rows))
 
 
+def run_group(n, prx, seeds, size=5000, capture_db=6.0, budget=900.0, spread=0.0):
+    """CQ di gruppo con n ricevitori (il primo e' IK5XYZ); `spread` dB: i livelli si distribuiscono da 0 a -spread."""
+    out = []
+    calls = ["IZ5FSN", "IW5ABC", "IK5DEF", "IU5GHI", "IZ5JKL", "IW5MNO", "IK5PQR"]
+    for sd in range(seeds):
+        ch = sim.Channel(prx, "costante", rng=random.Random(sd + 1))
+        extra = [(calls[i], -spread * (i + 1) / max(1, n - 1), "SX1278") for i in range(n - 1)]
+        s = Simulator3(size, (1 / 3, 2 / 3, 1.0), ch, "SX1278", "SX1278", budget, sd + 1, extra=extra, capture_db=capture_db, group=8)
+        r = s.run()
+        d = s.delivered()
+        out.append(dict(ok=r.ok and r.layers_delivered == 3, t=r.time_s, n_ok=sum(d), n=n, coll=s.collisions, members=len([m for m in s.sender.members if m["alive"]]), t_hello=r.t_hello))
+    return out
+
+
+def main_gruppo(a):
+    print(f"CQ di gruppo (risposte a turni, 8 slot): oggetto {a.size} B, cattura {a.capture:g} dB, {a.seeds} prove per caso; confronto con N invii punto-punto uno dopo l'altro")
+    for prx in a.prx:
+        for spread in (0.0, 10.0):
+            print(f"\nlivello del primo ricevitore {prx:g} dBm, livelli distribuiti su {spread:g} dB")
+            print(f"{'ricevitori':>10} {'tutti serviti':>14} {'serviti (media)':>16} {'tempo gruppo':>13} {'di cui incontro':>16} {'N invii P2P':>12}")
+            for n in (1, 2, 3, 4, 6, 8):
+                rows = run_group(n, prx, a.seeds, a.size, a.capture, spread=spread)
+                one = []
+                for sd in range(a.seeds):
+                    ch = sim.Channel(prx, "costante", rng=random.Random(sd + 1))
+                    ss = sim.Simulator(a.size, (1 / 3, 2 / 3, 1.0), ch, "SX1278", "SX1278", 900.0, sd + 1, dest="IK5XYZ")
+                    one.append(ss.run().time_s)
+                print(f"{n:>10} {sum(r['n_ok'] == n for r in rows):>10}/{a.seeds:<3} {statistics.mean(r['n_ok'] for r in rows):>16.1f} {pi.fmt_time(statistics.median(r['t'] for r in rows)):>13} "
+                      f"{pi.fmt_time(statistics.median(r['t_hello'] for r in rows)):>16} {pi.fmt_time(n * statistics.median(one)):>12}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--prx", type=float, nargs="+", default=[-100.0, -125.0])
     ap.add_argument("--capture", type=float, default=6.0)
     ap.add_argument("--size", type=int, default=5000)
+    ap.add_argument("--gruppo", action="store_true", help="tabella del CQ di gruppo (risposte a turni)")
     a = ap.parse_args()
+    if a.gruppo:
+        main_gruppo(a)
+        return
     for prx in a.prx:
         print(f"\nlivello del destinatario {prx:g} dBm, oggetto {a.size} B, cattura {a.capture:g} dB, {a.seeds} prove per caso")
         print(f"{'caso':44} {'al destinat.':>12} {'mittente crede ok':>18} {'al 2° ricev.':>13} {'tempo mediano':>14} {'collisioni':>11} {'ricerche':>9}")
