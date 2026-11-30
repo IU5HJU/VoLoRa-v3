@@ -39,7 +39,8 @@ def owners(K, m):
 
 
 class Ctx:
-    def __init__(self, m, m_sr, m_rd, cross, size, seed):
+    def __init__(self, m, m_sr, m_rd, cross, size, seed, fail=None):
+        self.fail = fail                                   # (indice del ripetitore, secondo in cui cade) oppure None
         self.m, self.m_sr, self.m_rd, self.cross = m, m_sr, m_rd, cross
         self.rng = random.Random(seed)
         chunk = pi.chunk_size(RUNG)
@@ -48,6 +49,9 @@ class Ctx:
         self.tf = pi.frame_airtime_s(RUNG, self.nb)
         self.ts = pi.frame_airtime_s(RUNG, 24) + GUARD
         self.frames = 0
+
+    def dead(self, j, t):
+        return self.fail is not None and self.fail[0] == j and t >= self.fail[1]
 
     def hear(self, margin, nbytes):
         return self.rng.random() < p_ok(margin + self.rng.gauss(0, FADE), nbytes)
@@ -74,14 +78,21 @@ def due_fasi(c, solo_parte=False):
         if t > 20000:
             return None, c.frames
     dst = set()
+    believed_dead = set()
     while len(dst) < K:                                        # fase 2: pezzi mancanti assegnati per posizione fra i ripetitori
         miss = [p for p in range(K) if p not in dst]
         win = miss[:WINDOW]
         got = []
+        alive_b = [j for j in range(m) if j not in believed_dead]
         for i, p in enumerate(win):
             c.frames += 1
+            j = alive_b[i % len(alive_b)]
+            if c.dead(j, t + i * c.tf):
+                continue                                       # il ripetitore caduto non trasmette: gli altri se ne accorgono dal turno vuoto e lo escludono
             if c.hear(c.m_rd, c.nb):
                 got.append(p)
+        if c.fail is not None and c.dead(c.fail[0], t + len(win) * c.tf):
+            believed_dead.add(c.fail[0])
         t += len(win) * c.tf
         if c.hear(c.m_rd, 24):                                 # STATUS di D sentito dai ripetitori (se perso si ripete la finestra)
             dst.update(got)
@@ -89,6 +100,19 @@ def due_fasi(c, solo_parte=False):
         if t > 20000:
             return None, c.frames
     return t, c.frames
+
+
+def owners_dyn(K, m, alive, group, s_know):
+    """Proprietario di ogni pezzo fra i ripetitori ancora vivi: di preferenza uno del gruppo del pezzo che lo ha gia' (riserva nel gruppo), poi uno del gruppo, poi un altro che lo ha."""
+    out = []
+    for p in range(K):
+        g = p % 2
+        c1 = [j for j in alive if group[j] == g and p in s_know[j]]
+        c2 = [j for j in alive if group[j] == g]
+        c3 = [j for j in alive if p in s_know[j]]
+        cand = c1 or c2 or c3 or list(alive)
+        out.append(cand[(p // 2) % len(cand)] if cand else -1)
+    return out
 
 
 def ping_pong(c):
@@ -100,24 +124,24 @@ def ping_pong(c):
     t, slot_in_win = 0.0, 0
     rr = [0, 0]                               # turno fra i ripetitori di ciascun gruppo
     group = [j % 2 for j in range(m)]
-    owner = owners(K, m)
+    alive_b = set(range(m))                   # i ripetitori che il GRUPPO crede vivi
+    miss = [0] * m
+    owner = owners_dyn(K, m, sorted(alive_b), group, s_know)
     steps, idle = 0, 0
     overlap = c.cross is None or c.cross <= c.m_sr - CAPTURE      # il GRUPPO conosce i margini fra ripetitori (CONFERMA/VETO): sovrappone solo se non si coprono
     while len(dst) < K:
         steps += 1
-        if steps > 40000:
+        if steps > 40000 or not alive_b:
             return None, c.frames
         a = slot_in_win % 2                   # gruppo che ascolta S in questo slot
-        # il mittente: un pezzo di un ripetitore del gruppo che ascolta
         p_s = None
         for p in range(K):
             j = owner[p]
-            if group[j] == a and p not in s_know[j] and (p, j) not in sent_s:
+            if j >= 0 and group[j] == a and p not in s_know[j] and (p, j) not in sent_s:
                 p_s = p
                 break
-        # un ripetitore dell'altro gruppo manda a D un pezzo della sua parte che ha e D non ha (secondo lui)
         tx = None
-        cand = [j for j in range(m) if group[j] != a]
+        cand = [j for j in sorted(alive_b) if group[j] != a]
         for k in range(len(cand)):
             j = cand[(rr[1 - a] + k) % len(cand)]
             ps = [p for p in sorted(have[j]) if owner[p] == j and p not in r_know and (p, j) not in sent_r]
@@ -127,36 +151,49 @@ def ping_pong(c):
                 break
         if not overlap and p_s is not None and tx is not None:
             if slot_in_win % 4 < 2:
-                tx = None                                      # senza sovrapposizione: o parla S o parla il ripetitore
+                tx = None
             else:
                 p_s = None
+        tx_real = tx is not None and not c.dead(tx[0], t)          # il ripetitore caduto non trasmette (il GRUPPO non lo sa ancora)
         if p_s is not None:
             c.frames += 1
             sent_s.add((p_s, owner[p_s]))
             for j in range(m):
-                if group[j] != a:
+                if group[j] != a or c.dead(j, t):
                     continue
-                m_eff = c.m_sr
-                if tx is not None and c.cross is not None and c.cross > m_eff - CAPTURE:
-                    continue                                  # il frame del ripetitore che trasmette copre quello di S
-                if c.hear(m_eff, c.nb):
+                if tx_real and c.cross is not None and c.cross > c.m_sr - CAPTURE:
+                    continue
+                if c.hear(c.m_sr, c.nb):
                     have[j].add(p_s)
         if tx is not None:
-            c.frames += 1
             sent_r.add((tx[1], tx[0]))
-            if c.hear(c.m_rd, c.nb):
-                dst.add(tx[1])
+            if tx_real:
+                c.frames += 1
+                if c.hear(c.m_rd, c.nb):
+                    dst.add(tx[1])
         t += c.tf
         slot_in_win += 1
         idle = idle + 1 if (p_s is None and tx is None) else 0
         if slot_in_win >= WINDOW or idle >= 2:
-            # fase di STATUS: HAVE di ogni ripetitore al mittente (m slot) e STATUS di D (1 slot)
+            # STATUS: HAVE di ogni ripetitore vivo al mittente (m slot) e STATUS di D (1 slot); chi non risponde per 2 finestre e' dichiarato caduto
+            changed = False
             for j in range(m):
-                if c.hear(c.m_sr, 24):
+                if j not in alive_b:
+                    continue
+                if not c.dead(j, t) and c.hear(c.m_sr, 24):
                     s_know[j] = set(have[j])
+                    miss[j] = 0
+                else:
+                    miss[j] += 1
+                    if miss[j] >= 2:
+                        alive_b.discard(j)
+                        changed = True
             if c.hear(c.m_rd, 24):
                 r_know = set(dst)
             t += (m + 1) * c.ts + GUARD
+            if changed:
+                owner = owners_dyn(K, m, sorted(alive_b), group, s_know)       # il GRUPPO riassegna i pezzi (un frame di aggiornamento)
+                t += c.ts
             sent_s.clear()
             sent_r.clear()
             slot_in_win = 0
@@ -164,10 +201,12 @@ def ping_pong(c):
     return t + 0.0, c.frames
 
 
-def run(f, m, m_sr, m_rd, cross, size, trials, seed=1):
+def run(f, m, m_sr, m_rd, cross, size, trials, seed=1, fail_at=None):
+    """fail_at: secondo in cui cade un ripetitore (a caso fra quelli presenti, scelto per prova); None = nessuna caduta."""
     res = []
     for i in range(trials):
-        res.append(f(Ctx(m, m_sr, m_rd, cross, size, seed * 1000 + i)))
+        fl = None if fail_at is None else (random.Random(seed * 77 + i).randrange(m), fail_at)
+        res.append(f(Ctx(m, m_sr, m_rd, cross, size, seed * 1000 + i, fail=fl)))
     ok = [r for r in res if r[0] is not None]
     return (statistics.median(r[0] for r in ok) if ok else None), (statistics.mean(r[1] for r in res)), len(ok) / trials
 

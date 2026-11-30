@@ -62,7 +62,16 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 | 1 ripetitore | 1 | 96 s | 95 s | 1,00 (non può ricevere e trasmettere insieme) |
 
 **Cosa mostra.** (1) Il guadagno è **reale e strutturale**: S e un ripetitore **parlano nello stesso slot** (S non è sentita da D, il ripetitore che trasmette non copre quello che ascolta), quindi il canale è usato due volte e il tempo **si dimezza** con buoni margini; con 3 dB la perdita di frame e i turni di STATUS riducono il guadagno a circa -30 %. (2) **Serve almeno 2 ripetitori che non si coprono**: se si sentono tra loro quanto sentono S (**vicini**) il frame di S viene coperto, la sovrapposizione va **spenta** e il tempo torna a quello delle due fasi. Il GRUPPO conosce già questi margini (CONFERMA, VETO e misura RSSI): **decide lui** se sovrapporre. (3) **Un solo ripetitore** non basta (non riceve e trasmette insieme). (4) "Tutto a tutti" (ogni ripetitore riceve l'oggetto intero) **non costa nulla** nelle due fasi perché S trasmette in broadcast; nel ping-pong un ripetitore sente solo i pezzi del **proprio gruppo**: la **riserva attiva** vale **dentro il gruppo**, non fra i due gruppi.
-**Limiti:** nessuna caduta di ripetitori simulata (la riserva fra gruppi è il punto da studiare), margini fissi, HAVE e STATUS a slot semplificati, perdite indipendenti, nessuna misura su schede.
+**Caduta di un ripetitore** (uno dei m cade a 20 s, il GRUPPO lo dichiara caduto dopo 2 finestre senza HAVE e riassegna i pezzi, preferendo chi li ha già nel gruppo; 6/6 dB, separati, 40 prove). Tempo mediano (due fasi / ping-pong), senza e con caduta:
+
+| Ripetitori | Senza caduta | Con una caduta | Margini 3/3 dB con caduta |
+|---|---|---|---|
+| 2 | 99 / **50 s** | 117 / **127 s** | 145 / 151 s |
+| 3 | 100 / **51 s** | 111 / **89 s** | 152 / **112 s** |
+| 4 | 101 / **51 s** | 110 / **86 s** | 157 / **106 s** |
+
+**Cosa mostra la caduta.** Con **2 ripetitori** il ping-pong perde tutto il vantaggio: il superstite è solo, non può ricevere e trasmettere insieme e **non ha i pezzi dell'altro gruppo** (S deve rimandarli): 127 s contro 117 s delle due fasi, che hanno "tutto a tutti". Con **3 o 4** il vantaggio resta (circa -20 % con 3, -22 % con 4) perché c'è un compagno nello stesso gruppo che **ha già i pezzi** (riserva nel gruppo). Il tempo della caduta (10, 20 o 35 s) cambia poco. **Implicazione per la decisione di adottare la riserva attiva:** nel ping-pong la riserva efficace è **dentro il gruppo**: servono **almeno 3 ripetitori** (2 nello stesso gruppo) perché una caduta non cancelli il guadagno; con 2 conviene restare alle **due fasi**.
+**Limiti:** il rilevamento della caduta è semplice (2 finestre senza HAVE), margini fissi, HAVE e STATUS a slot semplificati, perdite indipendenti, una sola caduta, nessuna misura su schede.
 
 ## 4. Dove conviene allinearsi (in ordine di guadagno atteso)
 1. **Una sola struttura per l'elenco dei partecipanti: il GRUPPO.** L'OFFER con opzione 7 e il frame GRUPPO fanno la stessa cosa. Si tiene il **GRUPPO** (ha già turno, ora UTC, AMMESSO/ESCLUSO/RISERVA, VETO) e si dichiara che **P2P con ripetitori, CQ di gruppo e linea** lo usano allo stesso modo. *Guadagno: un solo codice, una sola prova; nessun cambio di comportamento.*
@@ -76,7 +85,7 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 9. **Terminali nascosti nel CQ:** usare gli stessi turni e lo stesso VETO del Mesh (già provati sul simulatore) e simulare il CQ con ricevitori che non si sentono, come studiato per il Mesh.
 
 ## 5. Cosa non so ancora
-- La **caduta di un ripetitore** nel ping-pong non è simulata: i pezzi del gruppo opposto non ci sono nella riserva.
+- Più cadute insieme, rilevamento della caduta più sottile e riserva fra i due gruppi (rimandare ogni pezzo a entrambi i gruppi dimezzerebbe il vantaggio): non studiati.
 - Gli effetti dell'**errore dell'orologio** sul riuso spaziale dei turni sono simulati solo con la guardia (nessuna sovrapposizione parziale).
 - I numeri del confronto (a) usano un canale stimato e un solo oggetto da 5000 B: i rapporti sono più affidabili dei valori assoluti.
 - Nessuna parte è provata su schede.
@@ -90,4 +99,4 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 | Soglie di margine | **6 dB per le catene di ripetitori, 3 dB per i ricevitori CQ** |
 
 **Conseguenze da realizzare (nessuna è ancora nel firmware né nei frame):** (1) i turni del GRUPPO diventano per frame o piccola raffica, con ripetitore che passa da RX a TX nel turno successivo; (2) il piano dei turni si calcola dal grafo di ascolto (CONFERMA, VETO e misura); (3) il campo di stato RISERVA del GRUPPO vale "ascolta e tiene i pezzi"; (4) l'assegnazione dei pezzi ai membri è per posizione nel GRUPPO; (5) la decisione del 25/11/2026 "fontana nei gruppi di ripetitori" cambia in "fontana nel CQ".
-**Verificato il 30/11/2026 (punto (e) del par. 3):** il guadagno a 2 salti con ripetitori in parallelo c'è (tempo da 0,52 a 0,74 volte) **solo se i ripetitori non si coprono tra loro e sono almeno 2**; con ripetitori vicini la sovrapposizione va spenta. **Da studiare:** la caduta di un ripetitore nel ping-pong (la riserva fra i due gruppi non ha i pezzi).
+**Verificato il 30/11/2026 (punto (e) del par. 3):** il guadagno a 2 salti con ripetitori in parallelo c'è (tempo da 0,52 a 0,74 volte) **solo se i ripetitori non si coprono tra loro e sono almeno 2**; con ripetitori vicini la sovrapposizione va spenta. **Caduta di un ripetitore studiata** (punto (e)): con almeno 3 ripetitori il vantaggio resta (riserva nel gruppo), con 2 si perde: con 2 ripetitori si resta alle due fasi.
