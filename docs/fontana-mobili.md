@@ -12,7 +12,7 @@ Stesso oggetto (5000 B, simboli da 240 B a R6 e da 64 B a R10), stesso canale, *
 - **carosello** (fontana **senza ritorno**): sorgente più una quota di riparazione, nessuno STATUS.
 
 ## 3. Risultati
-**Un ricevitore (mobile-mobile punto-punto).** La fontana costa **da 5 a 27 % in più** (R6: 9 s contro 10 s con perdita 10 %, 12 s contro 14 s al 30 %): il codice casuale ha bisogno di qualche simbolo oltre K e il ritorno non serve. **Nessun vantaggio.**
+**Un ricevitore (mobile-mobile punto-punto).** La fontana costa **da 3 a 27 % in più** (R6: 9 s contro 10 s con perdita 10 %, 12 s contro 14 s al 30 %): il codice casuale ha bisogno di qualche simbolo oltre K e il ritorno non serve. **Nessun vantaggio.**
 
 **Più ricevitori (CQ di gruppo).** Con perdite diverse la selettiva rimanda l'unione dei mancanti, la fontana pochi simboli utili a tutti:
 
