@@ -31,7 +31,7 @@ Un solo servizio, **quattro caratteristiche**:
 **Accoppiamento:** obbligatorio con **codice a 6 cifre mostrato sullo schermo della scheda** (LE Secure Connections, con bonding); niente "Just Works". La chiave dei comandi SYSOP via radio è un'altra cosa e non passa dal BLE.
 
 ## 3. Frame (tutti i numeri in big-endian)
-**Comandi** (`cmd`): `C_HELLO 0x01` (versione); `C_POSITION 0x02` (7 byte di posizione come in [mesh-v3.md](mesh-v3.md) 8c: locatore o GPS assoluta); `C_BEGIN 0x10`; `C_CANCEL 0x12` (oggetto 2); `C_RESUME 0x13` (oggetto 2); `C_RX_ACK 0x14` (oggetto 2).
+**Comandi** (`cmd`): `C_HELLO 0x01` (versione); `C_POSITION 0x02` (7 byte di posizione come in [mesh-v3.md](mesh-v3.md) 8c: locatore o GPS assoluta); **`C_TIME 0x03` (30/11/2026): ora UTC dal telefono**: millisecondi Unix a 48 bit (6 byte), sorgente (1 = ora di sistema del telefono, NTP o GPS del sistema; 2 = ora del fix GPS letta dall'app; 3 riservata alla scheda), incertezza dichiarata in ms (2 byte, 0 = valore di partenza: 100 ms per la sorgente 1, 50 ms per la 2); 10 byte in tutto; `C_BEGIN 0x10`; `C_CANCEL 0x12` (oggetto 2); `C_RESUME 0x13` (oggetto 2); `C_RX_ACK 0x14` (oggetto 2).
 
 **BEGIN** `0x10`: oggetto (2), tipo (1: **0 testo**, **1 file**, **2 immagine**), dimensione (3), **CRC32 dell'oggetto intero** (4, lo calcola il telefono e la scheda lo passa all'OFFER radio), larghezza (2), altezza (2), numero di livelli (1), fine di ogni livello (3 ciascuno, al massimo 8), destinatario (1 + ASCII, al massimo 12: **dal 30/11/2026 la scheda lo manda in radio** come opzione in HELLO e OFFER; `CQ` = tutti, un nominativo = solo quella stazione risponde), nome del file (1 + UTF-8, al massimo 40).
 

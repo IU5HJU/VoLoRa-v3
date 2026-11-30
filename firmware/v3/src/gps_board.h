@@ -32,7 +32,10 @@ class GpsBoard {
     while (Serial1.available() > 0) {
       const char c = static_cast<char>(Serial1.read());
       charsRead_++;
-      if (parser_.feed(c) && parser_.fix().valid) { lastFixMs_ = nowMs; everFixed_ = true; }
+      if (parser_.feed(c)) {
+        if (parser_.fix().valid) { lastFixMs_ = nowMs; everFixed_ = true; }
+        if (parser_.fix().timeValid && parser_.fix().utcMs != lastUtcMs_) { lastUtcMs_ = parser_.fix().utcMs; utcAtMs_ = nowMs; newTime_ = true; }   // nuova ora dalla RMC
+      }
     }
     const bool fix = hasFix(nowMs);
     if (fix != lastHadFix_) {
@@ -59,6 +62,13 @@ class GpsBoard {
     return false;
 #endif
   }
+  // Ora UTC della frase RMC piu' recente, una sola volta per frase: utcMs (Unix, ms) e il millis() della scheda al momento in cui e' stata letta. false se non c'e' niente di nuovo.
+  bool takeTime(uint64_t* utcMs, uint32_t* atMs) {
+    if (!newTime_) return false;
+    newTime_ = false;
+    *utcMs = lastUtcMs_; *atMs = utcAtMs_;
+    return true;
+  }
   bool active() const { return active_; }
   bool hasFix(uint32_t nowMs) const { return active_ && everFixed_ && parser_.fix().valid && static_cast<int32_t>(nowMs - lastFixMs_) <= static_cast<int32_t>(v3::kGpsMaxAgeMs); }
   uint8_t satellites() const { return parser_.fix().sats; }
@@ -68,5 +78,7 @@ class GpsBoard {
  private:
   bool active_ = false, everFixed_ = false, lastHadFix_ = false;
   v3::NmeaParser parser_;
-  uint32_t lastFixMs_ = 0, lastLogMs_ = 0, charsRead_ = 0;
+  uint32_t lastFixMs_ = 0, lastLogMs_ = 0, charsRead_ = 0, utcAtMs_ = 0;
+  uint64_t lastUtcMs_ = 0;
+  bool newTime_ = false;
 };

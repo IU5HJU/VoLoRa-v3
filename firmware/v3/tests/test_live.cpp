@@ -33,6 +33,7 @@ struct Phone : LiveSink {
   std::vector<std::string> logs;
   void log(const char* l) override { logs.push_back(l); }
   std::vector<int> errs;
+  std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
   std::vector<uint8_t> rx;
   uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom;
 
@@ -59,6 +60,7 @@ struct Phone : LiveSink {
     else if (d[0] == E_DONE) done = d[3];
     else if (d[0] == E_ERR) errs.push_back(d[3]);
     else if (d[0] == E_PROGRESS) progress++;
+    else if (d[0] == E_CLOCK) clocks.emplace_back(d, d + n);
     else if (d[0] == E_DIAG && n == 12) { diagWhy = d[3]; diagLayers = d[4]; diagBytes = bd::rd(d + 5, 3); diagRung = d[8]; diagPct = d[9]; diagSecs = static_cast<int>(bd::rd(d + 10, 2)); }
     else if (d[0] == E_RX) {
       rxEvents++;
@@ -329,6 +331,42 @@ int main() {
     r.runUntilDone(2 * 3600.0);
     std::printf("destinatario diverso: E_DONE %d dopo %.0f s, E_RX %d\n", r.pA.done, r.w.t, r.pB.rxEvents);
     CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "destinatario ZZ9ZZ: B non e' il destinatario, nessuna consegna e nessun E_RX (%d, %d)", r.pA.done, r.pB.rxEvents);
+  }
+  // 10c. orologio dal telefono (30/11/2026): C_TIME aggiorna l'orologio UTC della scheda, vince l'incertezza minore
+  {
+    Rig r(15, -100.0);
+    UtcClock clk;
+    r.brA.setClock(&clk);
+    auto tm = [](uint64_t utc, uint8_t src, uint16_t sigma) {
+      std::vector<uint8_t> b(10);
+      b[0] = C_TIME;
+      for (int i = 0; i < 6; i++) b[1 + i] = static_cast<uint8_t>(utc >> (8 * (5 - i)));
+      b[7] = src; b[8] = static_cast<uint8_t>(sigma >> 8); b[9] = static_cast<uint8_t>(sigma);
+      return b;
+    };
+    std::vector<uint8_t> c1 = tm(1795000000000ull, 1, 0);
+    r.brA.onCommand(c1.data(), c1.size());
+    CHECK(r.pA.clocks.size() == 1 && r.pA.clocks[0][1] == 1 && r.pA.clocks[0][2] == 1 && bd::rd(r.pA.clocks[0].data() + 3, 2) == 100, "C_TIME (ora di sistema, incertezza 0 = 100 ms): adottata, sorgente 1, 100 ms");
+    CHECK(clk.valid() && clk.utcMs(0) == 1795000000000ull && clk.source() == ClockSource::Phone, "l'orologio della scheda ha l'ora del telefono");
+    std::vector<uint8_t> c2 = tm(1795000000500ull, 2, 0);
+    r.brA.onCommand(c2.data(), c2.size());
+    CHECK(r.pA.clocks.size() == 2 && r.pA.clocks[1][1] == 1 && r.pA.clocks[1][2] == 2 && bd::rd(r.pA.clocks[1].data() + 3, 2) == 50, "ora del fix GPS del telefono (50 ms): piu' precisa, adottata");
+    std::vector<uint8_t> c3 = tm(1795000001000ull, 1, 0);
+    r.brA.onCommand(c3.data(), c3.size());
+    CHECK(r.pA.clocks.size() == 3 && r.pA.clocks[2][1] == 0 && r.pA.clocks[2][2] == 2, "ora di sistema (100 ms) dopo il GPS (50 ms): non adottata, resta la sorgente GPS");
+    std::vector<uint8_t> c4 = tm(1795000002000ull, 1, 20);
+    r.brA.onCommand(c4.data(), c4.size());
+    CHECK(r.pA.clocks.size() == 4 && r.pA.clocks[3][1] == 1 && bd::rd(r.pA.clocks[3].data() + 3, 2) == 20, "incertezza dichiarata dal telefono (20 ms): adottata");
+    std::vector<uint8_t> bad = tm(1, 3, 0);
+    const size_t before = r.pA.errs.size();
+    r.brA.onCommand(bad.data(), bad.size());
+    std::vector<uint8_t> shortc(bad.begin(), bad.begin() + 9);
+    shortc[7] = 1;
+    r.brA.onCommand(shortc.data(), shortc.size());
+    CHECK(r.pA.errs.size() == before + 2 && r.pA.errs.back() == ERR_BAD_FRAME, "sorgente 3 (riservata) e comando troncato: errore di frame");
+    Rig r2(16, -100.0);
+    r2.brA.onCommand(c1.data(), c1.size());
+    CHECK(r2.pA.clocks.size() == 1 && r2.pA.clocks[0][1] == 0 && r2.pA.clocks[0][2] == 0, "senza orologio collegato: risposta 'non adottata', sorgente nessuna");
   }
   // 11. canale cattivo con oggetto lungo: le ritrasmissioni rileggono pezzi gia' passati (dalla cache, o richiesti di nuovo al telefono se buttati)
   {

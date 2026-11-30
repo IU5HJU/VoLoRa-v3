@@ -21,6 +21,8 @@ struct GpsFix {
   int32_t latE7 = 0;   // decimilionesimi di grado
   int32_t lonE7 = 0;
   uint8_t sats = 0;    // satelliti in uso (dalla frase GGA)
+  bool timeValid = false;  // ora UTC valida (RMC con stato A, ora e data leggibili, anno almeno 2024: i ricevitori vecchi sbagliano la data di 1024 settimane)
+  uint64_t utcMs = 0;  // millisecondi Unix dell'ora della frase RMC (inizio del secondo + eventuali decimi)
 };
 
 class NmeaParser {
@@ -53,6 +55,30 @@ constexpr uint32_t kGpsMaxAgeMs = 15000;
 Position choosePosition(const GpsFix& fix, uint32_t fixAgeMs, const Position& qth);
 
 namespace detail_nmea {
+
+// giorni dal 1/1/1970 per la data civile (algoritmo di Howard Hinnant)
+inline int64_t daysFromCivil(int y, unsigned m, unsigned d) {
+  y -= m <= 2;
+  const int64_t era = (y >= 0 ? y : y - 399) / 400;
+  const unsigned yoe = static_cast<unsigned>(y - era * 400);
+  const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + static_cast<int64_t>(doe) - 719468;
+}
+// "hhmmss" o "hhmmss.ss" e "ddmmyy" -> millisecondi Unix; false se non valido
+inline bool parseUtc(const char* t, const char* d, uint64_t* out) {
+  if (strlen(t) < 6 || strlen(d) != 6) return false;
+  for (int i = 0; i < 6; i++) if (t[i] < '0' || t[i] > '9' || d[i] < '0' || d[i] > '9') return false;
+  const int hh = (t[0] - '0') * 10 + (t[1] - '0'), mm = (t[2] - '0') * 10 + (t[3] - '0'), ss = (t[4] - '0') * 10 + (t[5] - '0');
+  const int dd = (d[0] - '0') * 10 + (d[1] - '0'), mo = (d[2] - '0') * 10 + (d[3] - '0'), yy = (d[4] - '0') * 10 + (d[5] - '0');
+  if (hh > 23 || mm > 59 || ss > 60 || dd < 1 || dd > 31 || mo < 1 || mo > 12) return false;
+  uint32_t frac = 0;
+  if (t[6] == '.') { uint32_t mul = 100; for (const char* p = t + 7; *p >= '0' && *p <= '9' && mul; p++, mul /= 10) frac += (*p - '0') * mul; }
+  const int year = 2000 + yy;
+  if (year < 2024 || year > 2079) return false;     // finestra di validita' degli anni a due cifre (i ricevitori vecchi sbagliano di 1024 settimane)
+  *out = static_cast<uint64_t>(daysFromCivil(year, static_cast<unsigned>(mo), static_cast<unsigned>(dd))) * 86400000ull + static_cast<uint64_t>(hh * 3600 + mm * 60 + ss) * 1000ull + frac;
+  return true;
+}
 
 inline int hexVal(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -194,6 +220,7 @@ inline bool NmeaParser::handle(char* body) {
     if (n < 7) return false;
     if (f[2][0] != 'A') {
       fix_.valid = false;
+      fix_.timeValid = false;
       return true;
     }
     int32_t la, lo;
@@ -202,6 +229,9 @@ inline bool NmeaParser::handle(char* body) {
     fix_.valid = true;
     fix_.latE7 = la;
     fix_.lonE7 = lo;
+    uint64_t ms = 0;
+    fix_.timeValid = n >= 10 && detail_nmea::parseUtc(f[1], f[9], &ms);       // ora e data della frase (campi 1 e 9)
+    if (fix_.timeValid) fix_.utcMs = ms;
     return true;
   }
   return false;

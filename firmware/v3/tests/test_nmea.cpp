@@ -58,6 +58,19 @@ static void testNoFix() {
   // Qualita' 0 e campi vuoti: il fix e' perso, e la scheda lo sa.
   CHECK(feedAll(p, sentence("GPGGA,000010,,,,,0,00,99.99,,,,,,")));
   CHECK(!p.fix().valid && p.fix().sats == 0);
+  // ora UTC dalla RMC (30/11/2026): serve all'orologio dei turni
+  NmeaParser u;
+  CHECK(feedAll(u, sentence("GPRMC,123519.50,A,4807.038,N,01131.000,E,022.4,084.4,301126,003.1,W")));
+  CHECK(u.fix().timeValid && u.fix().utcMs == 1796042119500ull);                                  // 30/11/2026 12:35:19,5 UTC
+  NmeaParser u2;
+  CHECK(feedAll(u2, sentence("GPRMC,000000,A,4807.038,N,01131.000,E,022.4,084.4,290228,003.1,W")));
+  CHECK(u2.fix().timeValid && u2.fix().utcMs == 1835395200000ull);                               // 29/02/2028 (anno bisestile), mezzanotte
+  NmeaParser old;
+  CHECK(feedAll(old, "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n") && old.fix().valid && !old.fix().timeValid);   // data 1994 (ricevitore vecchio): posizione valida, ora scartata
+  NmeaParser u3;
+  CHECK(feedAll(u3, sentence("GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,321126,003.1,W")) && !u3.fix().timeValid);   // giorno 32
+  NmeaParser u4;
+  CHECK(feedAll(u4, sentence("GPRMC,2535,A,4807.038,N,01131.000,E,022.4,084.4,301126,003.1,W")) && !u4.fix().timeValid);     // ora troppo corta
   // RMC non valida (V) senza coordinate.
   CHECK(feedAll(p, sentence("GPGGA,000020,3436.0000,S,05822.5000,W,1,05,1.0,25.0,M,0.0,M,,")));
   CHECK(p.fix().valid && p.fix().sats == 5);

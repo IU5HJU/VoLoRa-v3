@@ -45,6 +45,7 @@ module.exports = `
     const b = new Uint8Array(v.buffer || v); board.log.push(b[0]);
     if (b[0] === 0x01) { const call = Array.from(board.call).map(c => c.charCodeAt(0)); evt.notify(w(0x80, 1, 0, be(0xFFF, 2), be(BLOCK, 3), be(65536, 3), board.pos ? 1 : 0, call.length, call)); }
     else if (b[0] === 0x02) { board.pos = true; board.posBytes = Array.from(b.slice(1)); }
+    else if (b[0] === 0x03) { board.timeCmds = (board.timeCmds || []); board.timeCmds.push(Array.from(b)); evt.notify(w(0x8B, 1, 1, be(100, 2))); }
     else if (b[0] === 0x10) {
       const obj = rd(b, 1, 2), kind = b[3], size = rd(b, 4, 3), crc = rd(b, 7, 4), nl = b[15];
       const lends = Array.from({ length: nl }, (_, i) => rd(b, 16 + 3 * i, 3));

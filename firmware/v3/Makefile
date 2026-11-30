@@ -1,6 +1,6 @@
 # Prove del nucleo del firmware V3 sul PC (serve solo g++ con C++17). I vettori vengono dal riferimento Python (tools/gen_vettori_firmware.py).
 CXX ?= g++
-test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_menu
+test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_menu
 	./build/test_conformance tests/vettori
 	./build/test_frames tests/vettori
 	./build/test_limits tests/vettori
@@ -10,6 +10,7 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_medium build/riferimento_medio.txt
 	./build/test_live
 	./build/test_boost
+	./build/test_clock
 	./build/test_freq
 	./build/test_display
 	./build/test_position
@@ -25,6 +26,9 @@ build/test_medium: tests/test_medium.cpp tests/sim_world.h src/medium.h src/img_
 build/test_live: tests/test_live.cpp tests/sim_world.h src/live_bridge.h src/ble_bridge.h src/medium.h src/img_proto.h src/frames.h src/limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_live.cpp
+build/test_clock: tests/test_clock.cpp src/clock.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_clock.cpp
 build/test_boost: tests/test_boost.cpp src/boost.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_boost.cpp

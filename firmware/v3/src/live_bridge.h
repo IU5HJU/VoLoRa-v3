@@ -48,6 +48,8 @@ class LiveBridge : public img::ObjectSource {
   bool hasPosition() const { return havePos_; }
   // Posizione GPS della scheda (T-Beam): se c'e' un fix e' lei che va nell'OFFER ("la posizione GPS assoluta e' meglio", regole-radioamatoriali.md), altrimenti quella del telefono.
   // Blocco di 7 byte: byte 0 = 1, poi latitudine e longitudine a 24 bit (position.h). Senza fix: setGps(nullptr).
+  // Orologio UTC della scheda (clock.h): il comando C_TIME del telefono lo aggiorna; senza questo puntatore la scheda risponde 'non adottata'.
+  void setClock(UtcClock* c) { clock_ = c; }
   void setGps(const uint8_t* block7) { haveGps_ = block7 != nullptr; if (block7) memcpy(gpsPos_, block7, 7); refreshPos(); }
   const uint8_t* positionBlock() const { return pos_; }
   // "JN53ab" (locatore) o "GPS" (posizione assoluta) in out (almeno 7 byte)
@@ -73,6 +75,10 @@ class LiveBridge : public img::ObjectSource {
         o[11] = havePos_ ? 1 : 0; o[12] = static_cast<uint8_t>(cl);
         memcpy(o + 13, call_, cl);
         notify(o, 13 + cl);
+      } else if (c == C_TIME) {
+        uint8_t o[5];
+        ok = detail::timeCommand(clock_, b, n, static_cast<uint32_t>(now_ * 1000.0), o);
+        if (ok) notify(o, 5);
       } else if (c == C_POSITION) {
         if (n != 8 || (b[1] != 0 && b[1] != 1) || (b[1] == 0 && !detail::ascii(b + 2, 6))) ok = false;
         else { memcpy(phonePos_, b + 1, 7); havePhone_ = true; refreshPos(); }
@@ -404,6 +410,7 @@ class LiveBridge : public img::ObjectSource {
   uint32_t rxMax_;
   char call_[13] = {0};
   uint8_t pos_[7] = {0};
+  UtcClock* clock_ = nullptr;
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
   uint8_t phonePos_[7] = {0}, gpsPos_[7] = {0};
   double now_ = 0, stallSince_ = 0, lastProgress_ = 0, beganAt_ = 0;

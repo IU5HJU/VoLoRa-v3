@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "clock.h"
 #include "estimate.h"
 
 namespace v3 {
@@ -15,9 +16,9 @@ namespace ble {
 constexpr uint8_t kVersion = 1;
 constexpr uint8_t kKindText = 0, kKindFile = 1, kKindImage = 2;
 // comandi (telefono -> scheda)
-constexpr uint8_t C_HELLO = 0x01, C_POSITION = 0x02, C_BEGIN = 0x10, C_CANCEL = 0x12, C_RESUME = 0x13, C_RX_ACK = 0x14;
+constexpr uint8_t C_HELLO = 0x01, C_POSITION = 0x02, C_TIME = 0x03, C_BEGIN = 0x10, C_CANCEL = 0x12, C_RESUME = 0x13, C_RX_ACK = 0x14;
 // eventi (scheda -> telefono)
-constexpr uint8_t E_INFO = 0x80, E_BEGIN_OK = 0x81, E_ERR = 0x82, E_PROGRESS = 0x85, E_DONE = 0x86, E_RX = 0x87, E_PULL = 0x89, E_DIAG = 0x8A;   // E_DIAG: solo ponte collegato alla radio (live_bridge.h), riepilogo di fine invio
+constexpr uint8_t E_INFO = 0x80, E_BEGIN_OK = 0x81, E_ERR = 0x82, E_PROGRESS = 0x85, E_DONE = 0x86, E_RX = 0x87, E_PULL = 0x89, E_DIAG = 0x8A, E_CLOCK = 0x8B;   // E_DIAG: solo ponte collegato alla radio (live_bridge.h), riepilogo di fine invio
 constexpr uint8_t ERR_BUSY = 1, ERR_TOO_BIG = 2, ERR_NO_POSITION = 4, ERR_BAD_FRAME = 5, ERR_BAD_KIND = 7, ERR_UNKNOWN_OBJ = 8, ERR_NO_CALL = 9;
 constexpr uint8_t DONE_DELIVERED = 0, DONE_FAILED = 1, DONE_CANCELLED = 2;
 constexpr uint32_t kBlock = 1024;
@@ -46,6 +47,23 @@ struct Stats {
 };
 
 namespace detail {
+// C_TIME (30/11/2026): ora UTC dal telefono. b[1..6] = millisecondi Unix (48 bit), b[7] = sorgente (1 ora di sistema del telefono, NTP o GPS del sistema; 2 ora del fix GPS letta
+// dall'app), b[8..9] = incertezza dichiarata in ms (0 = valore di partenza della sorgente). Risposta E_CLOCK (5 byte): adottata (1/0), sorgente attuale, incertezza attuale in ms.
+// Ritorna false se il comando e' malformato.
+inline bool timeCommand(UtcClock* clk, const uint8_t* b, size_t n, uint32_t nowMs, uint8_t* out5) {
+  if (n != 10 || (b[7] != 1 && b[7] != 2)) return false;
+  uint64_t utc = 0;
+  for (int i = 1; i <= 6; i++) utc = (utc << 8) | b[i];
+  const ClockSource src = b[7] == 2 ? ClockSource::PhoneGps : ClockSource::Phone;
+  uint32_t sigma = (static_cast<uint32_t>(b[8]) << 8) | b[9];
+  if (sigma == 0) sigma = src == ClockSource::PhoneGps ? kClockSigmaPhoneGpsMs : kClockSigmaPhoneMs;
+  const bool ok = clk && clk->set(utc, src, sigma, nowMs);
+  uint32_t cur = clk ? clk->sigmaMs(nowMs) : 0;
+  if (cur > 0xFFFFu) cur = 0xFFFFu;
+  out5[0] = E_CLOCK; out5[1] = ok ? 1 : 0; out5[2] = static_cast<uint8_t>(clk ? clk->source() : ClockSource::None); out5[3] = static_cast<uint8_t>(cur >> 8); out5[4] = static_cast<uint8_t>(cur);
+  return true;
+}
+
 inline bool utf8Valid(const uint8_t* s, size_t n) {
   size_t i = 0;
   while (i < n) {
@@ -119,6 +137,10 @@ class Bridge {
         o[11] = havePos_ ? 1 : 0; o[12] = static_cast<uint8_t>(cl);
         memcpy(o + 13, call_, cl);
         notify(o, 13 + cl);
+      } else if (c == C_TIME) {
+        uint8_t o[5];
+        ok = detail::timeCommand(nullptr, b, n, 0, o);                // la scheda con la radio simulata non ha un orologio per i turni: risponde 'non adottata'
+        if (ok) notify(o, 5);
       } else if (c == C_POSITION) {
         if (n != 8 || (b[1] != 0 && b[1] != 1) || (b[1] == 0 && !detail::ascii(b + 2, 6))) ok = false;     // tipo 0 locatore (6 caratteri ASCII), tipo 1 GPS
         else setPosition(b + 1);

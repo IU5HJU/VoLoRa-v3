@@ -37,6 +37,13 @@ const MOCK = require('./mock_board.js');
     check(b.filters && b.filters.filters[0].services[0] === 'c49a1433-9f1b-4af8-9826-951953e47edb', `[${scheme}] la pagina cerca il servizio con l'UUID della specifica`);
     check((await page.textContent('#info')).includes('IU5HJU') && (await page.textContent('#info')).includes('posizione non nota'), `[${scheme}] la pagina mostra chip, nominativo e che manca la posizione`);
 
+    // ora UTC dal telefono alla scheda (C_TIME)
+    check(await wait(() => (window.__board.timeCmds || []).length >= 1), `[${scheme}] alla connessione la pagina manda l'ora UTC alla scheda (C_TIME)`);
+    const tc = await page.evaluate(() => window.__board.timeCmds[0]);
+    const tms = tc.slice(1, 7).reduce((a, x) => a * 256 + x, 0);
+    check(tc.length === 10 && tc[0] === 3 && tc[7] === 1 && tc[8] === 0 && tc[9] === 0 && Math.abs(tms - Date.now()) < 60000, `[${scheme}] C_TIME: 10 byte, millisecondi Unix a 48 bit vicini a ora, sorgente 1 (sistema), incertezza 0 (valore di partenza)`);
+    check(await wait(() => document.getElementById('log') && /orologio della scheda: ora aggiornata, sorgente ora di sistema del telefono, incertezza 100 ms/.test(document.body.innerText)), `[${scheme}] la pagina mostra nel registro la risposta della scheda sull'orologio`);
+
     // senza posizione: la pagina non parte
     await page.fill('#testo', 'Ciao dal telefono, qui IU5HJU');
     await page.click('#invia');

@@ -5,7 +5,7 @@
 //    SERVE LA PAGINA DEL TELEFONO (incorporata nel firmware, niente Internet) su http://192.168.4.1 e parla con la pagina via WebSocket (/ws). Con il Wi-Fi acceso il Bluetooth tace.
 // Nucleo: src/live_bridge.h (ponte collegato al mezzo), src/medium.h (stazione), src/radio_board.h (driver RadioLib).
 // Il buffer e' il telefono: la scheda tiene 8 blocchi da 1 kB e li chiede a richiesta (E_PULL); nessuna microSD. Gli oggetti dalla radio si accettano solo col telefono collegato.
-// Seriale a 115200 baud: CALL, FREQ, WIFI, GPS, TCXO, BOOST, IOF, DISPLAY, LOG, STATO.
+// Seriale a 115200 baud: CALL, FREQ, WIFI, GPS, TCXO, ORA, BOOST, IOF, DISPLAY, LOG, STATO.
 #include <Arduino.h>
 #include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
@@ -19,6 +19,7 @@
 #include <esp_timer.h>
 
 #include "battery_board.h"
+#include "clock.h"
 #include "display_oled.h"
 #include "freq.h"
 #include "gps_board.h"
@@ -181,6 +182,7 @@ static Preferences prefs;
 static OledDisplay oled;
 static BatteryReader battery;
 static GpsBoard gps;
+static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
 
 // Nome Bluetooth: "VoLoRa-V3 <NOMINATIVO>", cosi' si riconoscono piu' schede (senza nominativo: "VoLoRa-V3"). Cambia con CALL: la scheda si riavvia per annunciarlo.
@@ -197,6 +199,7 @@ static void rebuild() {
   station = new Station(reinterpret_cast<const uint8_t*>(call), strlen(call), kBoardSx1262, kTcxo, &radio, &store, kWindowFrames, true,
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, kRxMax);
+  bridge->setClock(&utcClock);
   if (bleConnected) bridge->onConnect(); else bridge->onDisconnect();
 }
 
@@ -224,6 +227,7 @@ static void distanceText(const uint8_t* mine, bool haveMine, const uint8_t* peer
 // il GPS della scheda (T-Beam) va al ponte: con un fix la posizione dell'OFFER e' il GPS, senza torna quella del telefono
 static void feedGps(uint32_t ms) {
   gps.loop(ms);
+  { uint64_t u; uint32_t at; if (gps.takeTime(&u, &at) && utcClock.set(u, v3::ClockSource::BoardGps, v3::kClockSigmaBoardGpsMs, at)) tlog.addf(nowSec(), "orologio: GPS di bordo, incertezza %u ms", static_cast<unsigned>(v3::kClockSigmaBoardGpsMs)); }
   static uint32_t lastMs = 0;
   if (!bridge || ms - lastMs < 1000) return;
   lastMs = ms;
@@ -465,13 +469,22 @@ static void handleSerial() {
         else { oled.enable(line[8] != '0'); Serial.printf("display %s\n", oled.enabled() ? "acceso" : "spento"); }
       } else if (radio.powerCommand(line) || radio.boostCommand(line)) {
         // gestito dal driver radio (BOOST ON RISCHIO | OFF | STATUS)
+      } else if (!strncasecmp(line, "ORA", 3)) {                             // ORA mostra la sorgente dell'ora UTC (per i turni), l'incertezza e la guardia dei turni
+        const uint32_t nowMs = millis();
+        if (!utcClock.valid()) Serial.println("ora UTC: nessuna (serve il GPS di bordo o il cellulare collegato)");
+        else {
+          const uint64_t u = utcClock.utcMs(nowMs);
+          const char* src = utcClock.source() == v3::ClockSource::BoardGps ? "GPS di bordo" : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
+          Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
+                        static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
+        }
       } else if (!strncasecmp(line, "STATO", 5)) {
         if (!station) { Serial.println("nessun nominativo (CALL xxx)"); continue; }
         const ble::LiveBridge::Stats& s = bridge->stats();
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }
