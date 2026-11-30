@@ -68,8 +68,13 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 - I numeri del confronto (a) usano un canale stimato e un solo oggetto da 5000 B: i rapporti sono più affidabili dei valori assoluti.
 - Nessuna parte è provata su schede.
 
-## 6. Decisioni che servono
-1. Il Mesh **a due fasi** resta per ≤ 2 salti o passa alla sovrapposizione anche lì?
-2. La **fontana** nel gruppo del Mesh: confermi che resta per il CQ e che nel punto-punto si usa la **selettiva coordinata**?
-3. **Riserva attiva** come terzo ruolo: la adottiamo nel GRUPPO (campo di stato già previsto)?
-4. **Soglie:** 6 dB per le catene e 3 dB per i ricevitori CQ, o un valore solo?
+## 6. Decisioni dell'autore (30/11/2026)
+| Domanda | Risposta |
+|---|---|
+| Mesh a due fasi o sovrapposizione fino a 2 salti | **Sovrapposizione anche a 2 salti**: il pezzo si rilancia nel proprio turno appena arriva |
+| Ritrasmissione nel gruppo | **Selettiva coordinata nel punto-punto, fontana nel CQ**: pezzi assegnati per posizione nel GRUPPO, STATUS del destinatario in broadcast, ACK implicito |
+| Riserva attiva | **Adottata** come terzo ruolo nel GRUPPO |
+| Soglie di margine | **6 dB per le catene di ripetitori, 3 dB per i ricevitori CQ** |
+
+**Conseguenze da realizzare (nessuna è ancora nel firmware né nei frame):** (1) i turni del GRUPPO diventano per frame o piccola raffica, con ripetitore che passa da RX a TX nel turno successivo; (2) il piano dei turni si calcola dal grafo di ascolto (CONFERMA, VETO e misura); (3) il campo di stato RISERVA del GRUPPO vale "ascolta e tiene i pezzi"; (4) l'assegnazione dei pezzi ai membri è per posizione nel GRUPPO; (5) la decisione del 25/11/2026 "fontana nei gruppi di ripetitori" cambia in "fontana nel CQ".
+**Da verificare prima di scrivere i frame:** il guadagno della sovrapposizione a **2 salti con ripetitori in parallelo** (due membri che si alternano RX e TX) non è ancora simulato: il confronto della tabella (a) è su una catena in serie.

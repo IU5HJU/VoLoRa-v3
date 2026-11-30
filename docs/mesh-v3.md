@@ -199,6 +199,7 @@ Lunghezze reali: BEACON 7, POLL 14, POLL-REPLY 22, RICHIESTA 21, OFFERTA 24, GRU
 ## 10. Registro delle decisioni
 | Data | Decisione | Fonte |
 |---|---|---|
+| 30/11/2026 | **Allineamento del Mesh agli studi su punto-punto, CQ e linea ([allineamento-mesh.md](allineamento-mesh.md)):** (1) **sovrapposizione anche a 2 salti** (rilancio nel proprio turno appena arriva il pezzo) al posto delle due fasi; (2) **ritrasmissione selettiva coordinata dal GRUPPO nel punto-punto, fontana nel CQ** (sostituisce "fontana nei gruppi" del 25/11); (3) **riserva attiva** come terzo ruolo nel GRUPPO (ascolta e tiene i pezzi, entra se un membro cade, non rallenta il nucleo); (4) soglie di margine: **6 dB per le catene di ripetitori, 3 dB per i ricevitori CQ**. Da simulare: due ripetitori in parallelo a 2 salti. | autore |
 | 26/11/2026 | **Immagini via ripetitori e reflector: sì.** Formato dell'immagine: **JPEG progressivo** preparato sul telefono o sul PC. | autore |
 | 26/11/2026 | **Telefono:** pagina web (Web Bluetooth) per prima, applicazione nativa per l'iPhone in seguito. **Negozio nei nodi:** un nodo o ripetitore con microSD può tenere gli oggetti per un mobile non collegato. | autore, [ble-telefono.md](ble-telefono.md) |
 | 26/11/2026 | **BOOST oltre l'1% di ciclo: solo avviso**, il nodo non scende da solo. | autore, [boost.md](boost.md) |
@@ -252,7 +253,7 @@ Requisito dell'autore (23/11/2026): quando le stazioni usano la modalità **VOCE
 3. **Anti collisione:** ~~CAD più ritardo casuale~~ Il solo ascolto non basta (terminali nascosti, [terminali-nascosti.md](terminali-nascosti.md)): **slot dall'orologio**, con ascolto come aiuto. Da confermare con le prove.
 4. ~~**Intervallo del beacon**~~ **Deciso il 25/11/2026: fisso, 10 minuti, con slot** dal nominativo e dall'orologio.
 5. ~~**Ripetizione:**~~ **Deciso il 25/11/2026: per rapporto di segnale** (margine migliore verso mittente e destinatario), **massimo 2 salti**.
-6. ~~**Codici a fontana** oppure ritrasmissione selettiva~~ **Deciso il 25/11/2026: ritrasmissione selettiva sul collegamento diretto, codice a fontana nei gruppi di ripetitori.** Il codice a fontana è in `tools/fontana.py` (circa 1,6 simboli in più per generazione di 128 pezzi); il costo di calcolo sull'ESP32 va misurato.
+6. ~~**Codici a fontana** oppure ritrasmissione selettiva~~ **Deciso il 25/11/2026: ritrasmissione selettiva sul collegamento diretto, codice a fontana nei gruppi di ripetitori; modificato il 30/11/2026: selettiva coordinata nel punto-punto anche nei gruppi, fontana solo nel CQ.** Il codice a fontana è in `tools/fontana.py` (circa 1,6 simboli in più per generazione di 128 pezzi); il costo di calcolo sull'ESP32 va misurato.
 7. ~~**Ruolo del firmware**~~ **Deciso il 25/11/2026: "nodo mesh" è un ruolo a sé** (beacon, polling, ripetizione e invio insieme); voce/testo e immagini restano ruoli separati.
 8. **Convivenza con la voce v2** sullo stesso canale: **canale proprio per il V3** (e CAD), vedi [compatibilita-v2.md](compatibilita-v2.md); la coesistenza con le stazioni v2 va misurata sul campo.
 
