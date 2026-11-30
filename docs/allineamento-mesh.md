@@ -43,13 +43,13 @@ Così nessuna risorsa è inutile e **nessuna rallenta le altre**: è la parte ch
 | 3 dB | 6 | 21 min | 25 min | **4 min** |
 | 3 dB | 8 | 28 min | 35 min | **5 min** |
 
-Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti). **Il Mesh a due fasi si comporta come la colonna centrale**: la sovrapposizione (che il documento del simulatore già indica come limite) vale **da 2 a 6 volte** secondo la lunghezza. Con **2 salti** il vantaggio è circa 2× (anche perché la pipeline evita il giro di HELLO, OFFER e STATUS per ogni salto); cresce con i salti.
+Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti). **Il Mesh a due fasi si comporta come la colonna centrale**: la sovrapposizione (che il documento del simulatore già indica come limite) vale **da 2 a 6 volte** secondo la lunghezza. Con **2 salti** il vantaggio è circa 2-3× (anche perché la pipeline evita il giro di HELLO, OFFER e STATUS per ogni salto); cresce con i salti.
 
 **(b) La fontana non serve con un solo destinatario.** Nel Mesh la fase 2 ha **un** destinatario: lì la fontana costa il **3-27 %** in più della selettiva ([fontana-mobili.md](fontana-mobili.md)). Con più trasmettitori la selettiva **coordinata** dal GRUPPO (a ogni membro i pezzi con indice ≡ posizione) manda gli stessi frame di un trasmettitore solo (141 frame contro i 174 della selettiva a caso e i 120 della fontana, 4 ricevitori, R10); la fontana vince di poco **solo con più destinatari**. La decisione del 25/11/2026 ("fontana nei gruppi") nasce dal caso senza coordinamento: **con il GRUPPO il coordinamento c'è già**.
 
 **(c) Il riuso dei turni è il punto fragile.** Riuso 2 non completa mai, riuso 3 sì; con **un buco** nella linea i turni dal numero di installazione possono **bloccare** tutto ([studio-cq-immagini.md](studio-cq-immagini.md), 4b). Il Mesh sa già chi sente chi (CONFERMA/VETO): da lì si può **calcolare** il piano dei turni.
 
-**(d) L'esclusione completa costa, il recupero costa poco.** Gruppo da 4: includere tutti al gradino del più debole costa 4,6 minuti, lasciar fuori i deboli e **ritentarli** costa 2 minuti e serve tutte e 4.
+**(d) Escludere senza recuperare non basta; recuperare conviene.** Gruppo da 4 ([simulatore-immagini.md](simulatore-immagini.md)): la prima versione (pesi sul margine, 6 dB, ritentativo alla migliore e alla peggiore) lascia fuori 2,4 stazioni su 4 e serve tutte e 4 solo in 18 prove su 30 (4,6 minuti); la regola scelta (pesi sul più debole, dentro con 3 dB) le serve tutte e 4 in 30 prove su 30 in 2 minuti. L'esclusione **permanente** del Mesh corrisponde al primo caso senza il ritentativo.
 
 ## 4. Dove conviene allinearsi (in ordine di guadagno atteso)
 1. **Una sola struttura per l'elenco dei partecipanti: il GRUPPO.** L'OFFER con opzione 7 e il frame GRUPPO fanno la stessa cosa. Si tiene il **GRUPPO** (ha già turno, ora UTC, AMMESSO/ESCLUSO/RISERVA, VETO) e si dichiara che **P2P con ripetitori, CQ di gruppo e linea** lo usano allo stesso modo. *Guadagno: un solo codice, una sola prova; nessun cambio di comportamento.*
