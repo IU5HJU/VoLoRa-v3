@@ -46,5 +46,20 @@ check(t8 < 2 * t4, "pipeline: da 4 a 8 stazioni il tempo meno che raddoppia (%.0
 fl = [c.pipeline(6, 1.5, 5000, s, ack=False, repeat=3)[0] for s in range(1, 9)]
 check(sum(x is None for x in fl) >= 6, "inondazione senza conferme a 1,5 dB: quasi mai completa (%d/8 completano)" % sum(x is not None for x in fl))
 
+# ---- passo 2: distanze, buchi, gradino dalla misura, orologio
+pos = [float(i) for i in range(8)]
+check(c.pipeline(8, 3.0, 5000, 3, positions=pos) == c.pipeline(8, 3.0, 5000, 3), "posizioni regolari = comportamento di prima")
+check(c.pipeline(8, 3.0, 5000, 3, per_rango=True) == c.pipeline(8, 3.0, 5000, 3), "turni per rango = turni dal numero se non ci sono buchi")
+check(c.scegli_gradino(pos, (), 6.0, 1.0) is not None and c.scegli_gradino(pos, (), 6.0, 1.0) < 9, "linea regolare a 6 dB: il gradino misurato e' piu' veloce di R9 (R%s)" % c.scegli_gradino(pos, (), 6.0, 1.0))
+check(c.scegli_gradino(pos, (3,), 3.0, 1.0) is None, "un buco con 3 dB di margine: nessun gradino senza TCXO regge i due salti (None)")
+check(c.scegli_gradino(pos, (3,), 10.0, 1.0) in (9, 10, 11), "un buco con 10 dB di margine: il gradino misurato e' piu' lento (R%s)" % c.scegli_gradino(pos, (3,), 10.0, 1.0))
+t0 = c.pipeline(6, 3.0, 5000, 2, guard=0.0)[0]
+t1 = c.pipeline(6, 3.0, 5000, 2, guard=2.0)[0]
+check(t1 > t0 * 1.5, "la guardia dello slot costa tempo (%.0f s -> %.0f s con 2 s di guardia)" % (t0, t1))
+res = [c.pipeline(8, 3.0, 5000, s, absent=(3,))[0] for s in range(1, 6)]
+check(all(x is None for x in res), "un buco con 3 dB di margine a R9: la linea si interrompe (0/5)")
+res = [c.pipeline(8, 10.0, 5000, s, absent=(3,), rung=10, positions=pos)[0] for s in range(1, 6)]
+check(all(x is not None for x in res), "un buco con 10 dB di margine e gradino piu' lento (R10): arriva (5/5)")
+
 print("FALLITE: %d" % fails if fails else "tutte le prove passate")
 sys.exit(1 if fails else 0)

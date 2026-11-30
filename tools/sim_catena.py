@@ -48,27 +48,53 @@ def salto_salto(n_st, m1, size, seed):
     return tot
 
 
-def pipeline(n_st, m1, size, seed, F=3, ack=True, repeat=1, max_slots=20000, capture=CAPTURE_DB):
-    """Turni con riuso F. Ritorna (tempo, frame trasmessi) o (None, frame) se non completa entro max_slots."""
+LORA_RUNGS = [r for r in range(len(pi.RUNGS)) if pi.RUNGS[r][1] == "LORA" and r not in (3, 12, 13, 14)]      # senza R3 (SF6) e senza i gradini che chiedono il TCXO
+
+
+def margin_pos(xi, xj, m1, d0, rung):
+    """Margine in dB al gradino `rung` fra due stazioni a distanza |xi - xj| (stessa unita' di d0); m1 e' il margine a R9 a distanza d0."""
+    return m1 + pi.sensitivity_dbm(9) - pi.sensitivity_dbm(rung) - 10 * N_EXP * math.log10(max(abs(xi - xj), 1e-6) / d0)
+
+
+def scegli_gradino(positions, absent, m1, d0, margin_min=3.0):
+    """Il gradino piu' veloce a cui la coppia di stazioni PRESENTI vicine piu' lontana ha almeno margin_min dB (misura dei collegamenti); None se nessuno."""
+    pres = [x for k, x in enumerate(positions) if k not in absent]
+    dmax = max(b - a for a, b in zip(pres, pres[1:])) if len(pres) > 1 else 0.0
+    ordered = sorted(LORA_RUNGS, key=lambda r: pi.net_rate_bps(r), reverse=True)
+    for r in ordered:
+        if margin_pos(0.0, dmax, m1, d0, r) >= margin_min:
+            return r
+    return None
+
+
+def pipeline(n_st, m1, size, seed, F=3, ack=True, repeat=1, max_slots=20000, capture=CAPTURE_DB, positions=None, absent=(), rung=None, guard=0.0, per_rango=False):
+    """Turni con riuso F. positions: ascisse delle stazioni (di base a passo 1), absent: indici delle stazioni assenti, rung: gradino (di base R9), guard: tempo di guardia per slot
+    (assorbe l'errore dell'orologio). Completa quando TUTTE le stazioni presenti hanno l'oggetto. Ritorna (tempo, frame trasmessi) o (None, frame)."""
     rng = random.Random(seed)
-    chunk = pi.chunk_size(RUNG)
+    rung = RUNG if rung is None else rung
+    xs = list(positions) if positions is not None else [float(i) for i in range(n_st)]
+    d0 = (xs[-1] - xs[0]) / (n_st - 1) if n_st > 1 else 1.0
+    present = [i for i in range(n_st) if i not in absent]
+    last = present[-1]
+    classe = {i: (k if per_rango else i) % F for k, i in enumerate(present)}      # turno di ogni stazione: dal numero di installazione, o dalla posizione fra le stazioni presenti
+    chunk = pi.chunk_size(rung)
     K = math.ceil(size / chunk)
-    tf = pi.frame_airtime_s(RUNG, chunk + pi.DATA_HEADER)
+    tf = pi.frame_airtime_s(rung, chunk + pi.DATA_HEADER)
     has = [set() for _ in range(n_st)]
-    has[0] = set(range(K))
-    acked = [set() for _ in range(n_st)]               # acked[i]: pezzi che la stazione i sa gia' arrivati alla i+1
-    sent = [dict() for _ in range(n_st)]               # sent[i][p]: quante volte i ha spedito p
-    queue = [[] for _ in range(n_st)]                  # inondazione: coda dei pezzi da rilanciare (con le ripetizioni)
+    has[present[0]] = set(range(K))
+    acked = [set() for _ in range(n_st)]               # acked[i]: pezzi che la stazione i ha sentito rilanciare da una stazione a valle
+    sent = [dict() for _ in range(n_st)]
+    queue = [[] for _ in range(n_st)]
     frames = 0
     for s in range(max_slots):
         c = s % F
         tx = {}
-        for i in range(n_st):
-            if i % F != c:
+        for i in present:
+            if classe[i] != c:
                 continue
-            if i == n_st - 1:
+            if i == last:
                 if ack and has[i]:
-                    tx[i] = ("ack", frozenset(has[i]))              # la ultima manda la mappa dei pezzi
+                    tx[i] = ("ack", frozenset(has[i]))
                 continue
             if ack:
                 pend = [p for p in has[i] if p not in acked[i]]
@@ -77,41 +103,41 @@ def pipeline(n_st, m1, size, seed, F=3, ack=True, repeat=1, max_slots=20000, cap
                     tx[i] = ("data", p)
                     sent[i][p] = sent[i].get(p, 0) + 1
             else:
-                if i == 0 and not queue[0] and not sent[0].get("done"):
-                    queue[0] = [p for p in range(K) for _ in range(repeat)]
-                    sent[0]["done"] = 1
+                if i == present[0] and not queue[i] and not sent[i].get("done"):
+                    queue[i] = [p for p in range(K) for _ in range(repeat)]
+                    sent[i]["done"] = 1
                 if queue[i]:
                     tx[i] = ("data", queue[i].pop(0))
         frames += len(tx)
-        for j in range(n_st):
-            if j in tx:                                     # mezzo duplex: chi trasmette non riceve
+        for j in present:
+            if j in tx:
                 continue
             heard = []
             for i, fr in tx.items():
-                m = margin_between(i, j, m1) + rng.gauss(0, FADE_DB)
+                m = margin_pos(xs[i], xs[j], m1, d0, rung) + rng.gauss(0, FADE_DB)
                 if m > -3.0:
                     heard.append((m, i, fr))
             if not heard:
                 continue
             heard.sort(reverse=True)
             if len(heard) > 1 and heard[0][0] - heard[1][0] < capture:
-                continue                                    # sovrapposizione senza cattura
+                continue
             m, i, fr = heard[0]
             if rng.random() >= p_ok(m, chunk + pi.DATA_HEADER):
                 continue
             if fr[0] == "data":
                 p = fr[1]
-                if j > i and p not in has[j]:               # una stazione a valle tiene i pezzi sentiti da una qualunque stazione a monte (anche da due salti)
+                if j > i and p not in has[j]:
                     has[j].add(p)
                     if not ack:
                         for _ in range(repeat):
                             queue[j].append(p)
-                if j == i - 1 and ack:
-                    acked[j].add(p)                         # sento la i+1 rilanciare un pezzo: l'ha ricevuto
-            elif j == i - 1:
+                if j < i and ack:
+                    acked[j].add(p)                         # sento una stazione a valle rilanciare il pezzo: l'ha ricevuto
+            elif j < i:
                 acked[j].update(fr[1])
-        if len(has[n_st - 1]) == K:
-            return (s + 1) * tf + (n_st - 1) * HS_FRAMES * (pi.frame_airtime_s(RUNG, 30) + 0.15), frames
+        if all(len(has[k]) == K for k in present):
+            return (s + 1) * (tf + guard) + (len(present) - 1) * HS_FRAMES * (pi.frame_airtime_s(rung, 30) + 0.15), frames
     return None, frames
 
 
@@ -134,5 +160,59 @@ def table(size=5000, trials=40):
         print()
 
 
+def scenari(size=5000, trials=40, n=8, m1=3.0):
+    """Linea piu' realistica: distanze irregolari, stazioni assenti (buchi), errore dell'orologio (assorbito da un tempo di guardia nello slot)."""
+    print("Linea di %d stazioni, margine nominale fra vicine %.1f dB a R9, oggetto %d B, %d prove: completa quando TUTTE le stazioni presenti hanno l'oggetto.\n" % (n, m1, size, trials))
+    rng = random.Random(11)
+    print("%-44s %-24s %-24s %-24s" % ("caso", "R9 fisso, turni dal numero", "gradino misurato, turni dal n.", "gradino misurato, turni per rango"))
+
+    def run(positions_fn, absent_fn, label):
+        cells = []
+        for fixed, rango in ((True, False), (False, False), (False, True)):
+            res, rungs = [], []
+            for sd in range(trials):
+                pos = positions_fn(random.Random(sd))
+                ab = absent_fn(random.Random(sd + 500))
+                d0 = (pos[-1] - pos[0]) / (n - 1)
+                r = None if fixed else scegli_gradino(pos, ab, m1, d0)
+                rungs.append(r)
+                if r is None and not fixed:
+                    res.append((None, 0))
+                    continue
+                res.append(pipeline(n, m1, size, sd + 1, positions=pos, absent=ab, rung=r, per_rango=rango))
+            ok = [x[0] for x in res if x[0] is not None]
+            rr = [x for x in rungs if x is not None]
+            cells.append("%3.0f %% %9s%s" % (100.0 * len(ok) / trials, pi.fmt_time(statistics.median(ok)) if ok else "-", (" (R%d)" % statistics.median(rr)) if rr and not fixed else ""))
+        print("%-44s %-24s %-24s %-24s" % (label, cells[0], cells[1], cells[2]))
+
+    run(lambda r: [float(i) for i in range(n)], lambda r: (), "regolare")
+    def irregolare(r):
+        x, out = 0.0, [0.0]
+        for _ in range(n - 1):
+            x += r.uniform(0.6, 1.4)
+            out.append(x)
+        return out
+    run(irregolare, lambda r: (), "distanze irregolari (60-140 % del passo)")
+    run(lambda r: [float(i) for i in range(n)], lambda r: (r.randrange(1, n - 1),), "un buco (stazione assente) a caso")
+    def due(r):
+        a = r.randrange(1, n - 4)
+        return (a, a + 3)
+    run(lambda r: [float(i) for i in range(n)], due, "due buchi separati")
+    run(irregolare, lambda r: (r.randrange(1, n - 1),), "irregolare e con un buco")
+    print()
+    print("Errore dell'orologio: ogni stazione ha uno scarto fisso (sigma); lo slot dura tf + guardia, guardia = 4 sigma per non sovrapporre i turni (regolare, R9):")
+    print("  %-14s %s" % ("sigma", "tempo mediano (guardia)"))
+    for sg in (0.0, 0.05, 0.25, 0.5, 1.0, 2.0):
+        g = 4 * sg
+        res = [pipeline(n, m1, size, sd + 1, guard=g)[0] for sd in range(trials)]
+        ok = [x for x in res if x is not None]
+        print("  %-14s %s (guardia %.2f s)" % ("%.2f s" % sg, pi.fmt_time(statistics.median(ok)), g))
+    print()
+
+
 if __name__ == "__main__":
-    table()
+    import sys as _sys
+    if "--realistico" in _sys.argv:
+        scenari()
+    else:
+        table()

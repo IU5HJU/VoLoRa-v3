@@ -56,9 +56,31 @@ Nel punto-punto c'è **una** sessione con **un** ritorno. Con CQ cambiano tre co
 
 **Limiti.** Canale non calibrato, perdite indipendenti, stazioni a distanza uguale, turni dall'orologio perfetti (nessun errore di sincronismo), gradino fisso R9 per la pipeline, nessuna stazione che si sposta, nessun terminale nascosto oltre i due salti, il frame di conferma dell'ultima stazione costa uno slot, **mai provato su schede**. Il vantaggio di velocità dipende dall'orologio condiviso (NTP o GPS), come già deciso per i turni.
 
+
+### 4b. Linea, secondo passo: distanze irregolari, buchi, gradino misurato, errore dell'orologio
+`python3 tools/sim_catena.py --realistico` (8 stazioni, 30 prove, 5000 B). Il **gradino della linea** si sceglie dalla misura: il più veloce a cui la coppia di stazioni presenti più lontana ha almeno 3 dB di margine (senza i gradini che chiedono il TCXO). Un **buco** è una stazione assente: le due vicine restano a distanza doppia (10,5 dB in meno).
+
+| Caso (margine nominale fra vicine a R9) | R9 fisso | Gradino misurato (turni dal numero) | Gradino misurato (turni per rango) |
+|---|---|---|---|
+| regolare, 3 dB | 100 %, 5 min | 100 %, 5 min | 100 %, 5 min |
+| regolare, 6 dB | 100 %, 3 min | 100 %, 2 min (R8) | 100 %, 2 min |
+| regolare, 10 dB | 100 %, 3 min | 100 %, 1 min (R7) | 100 %, 1 min |
+| distanze irregolari 60-140 %, 3 dB | 90 %, 56 min | 90 %, 25 min (R10) | 90 %, 25 min |
+| distanze irregolari, 6 dB | 93 %, 8 min | 97 %, 24 min (R10) | 97 %, 24 min |
+| un buco, 3 dB | **0 %** | **0 %** (nessun gradino lo regge) | 0 % |
+| un buco, 6 dB | 0 % | 83 %, 69 min (R11) | 57 %, 64 min |
+| un buco, 10 dB | 87 %, 51 min | 87 %, 25 min (R10) | 73 %, 24 min |
+| due buchi separati, 10 dB | 33 %, 73 min | 67 %, 60 min | 57 %, 51 min |
+
+**Cosa mostra**
+1. Le **distanze irregolari** non rompono la linea, ma il gradino va **abbassato** per il salto più lungo e il tempo sale da 5 a 25 minuti: il gradino lo decide **il collegamento peggiore** della catena.
+2. Un **buco** è il punto debole: con 3 dB fra le vicine **non c'è nessun gradino** (senza TCXO) che regga due salti, la linea si interrompe. Con 10 dB ci si arriva, ma a R10 (25 minuti contro 3). Con TCXO (R12-R14) i buchi sarebbero coperti con 11-17 dB in più.
+3. **Il piano dei turni è fragile:** i turni dal numero di installazione con un buco fanno cadere una stazione dello stesso turno più vicina al ricevitore di quella che deve sentire (la cattura dà la precedenza alla più forte): **in un caso la linea si blocca sempre**. Assegnare i turni **per rango fra le stazioni presenti** non risolve in modo uniforme (a volte peggiora): il piano dei turni va **ricalcolato dalle posizioni misurate**, non lasciato al numero.
+4. **Errore dell'orologio:** ogni stazione ha uno scarto fisso e lo slot si allunga di una guardia pari a 4 sigma per non sovrapporre i turni. Con 0,05 s (NTP buono o GPS) il tempo non cambia (5 minuti); con 0,5 s sale a 9 minuti (guardia 2 s); con 2 s a 21 minuti. **Serve un orologio buono**, come già deciso (NTP o GPS), ma non estremo. *Modello semplificato: non simula le sovrapposizioni parziali dei frame quando la guardia è troppo corta.*
+
 ## 5. Piano
 1. **Fatto:** gruppo in vista del mittente (slot, media ponderata); linea di stazioni (primo studio).
-2. **Linea, secondo passo:** distanze irregolari e **buchi** (una stazione che salta), **errore di orologio** sui turni, stazione che si sposta, gradino della pipeline scelto dalla misura, e **consegna a livelli** per rispettare il budget.
+2. **Linea, secondo passo: fatto** (par. 4b: distanze, buchi, gradino misurato, orologio). **Resta:** piano dei turni ricalcolato dalle posizioni, stazione che si sposta, **consegna a livelli** per rispettare il budget.
 3. **Terminali nascosti nel CQ di gruppo** (ricevitori che non si sentono fra loro).
 4. **Stella con nodo ISO** che rilancia in broadcast e ricezione passiva; confronto con il caso senza nodo (la linea).
 5. **Ingressi e uscite**, carosello, collisioni fra più CQ vicini.
