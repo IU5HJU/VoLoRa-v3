@@ -49,6 +49,24 @@ def sensitivity_dbm(rid):
     return -174 + 10 * math.log10((a + 2 * b) * 1000) + sm.NF + 12
 
 
+def noise_floor_dbm(rid):
+    """Rumore alla bocca del ricevitore (dBm): banda del gradino piu' cifra di rumore (come noiseFloorDbm di firmware/v3/src/estimate.h)."""
+    _, kind, (a, b), _ = RUNGS[rid]
+    bw_khz = a if kind == "LORA" else (a + 2 * b)
+    return -174 + 10 * math.log10(bw_khz * 1000) + sm.NF
+
+
+RSSI_SATURATO_DBM = -127   # l'RSSI nei frame e' un intero a 8 bit: da -127 in giu' e' al fondo scala (-128) e non dice piu' nulla
+
+
+def level_dbm(rssi, snr, rid):
+    """Livello ricevuto stimato (dBm) da RSSI e SNR di un frame sentito al gradino `rid` (1/12/2026). L'RSSI a 8 bit si ferma a -128 dBm, mentre i gradini lenti ricevono fino a
+    -137 dBm e oltre (R10) o -149 dBm (R14): sotto -127 dBm si usa l'SNR, che arriva a -20 dB: livello = SNR + rumore di fondo del gradino. Sopra, l'RSSI (piu' preciso)."""
+    if rssi > RSSI_SATURATO_DBM:
+        return rssi
+    return snr + noise_floor_dbm(rid)
+
+
 def frame_airtime_s(rid, frame_bytes):
     """Tempo in aria di un frame di frame_bytes byte (comprese le parti della radio)."""
     _, kind, (a, b), _ = RUNGS[rid]

@@ -379,7 +379,7 @@ class Sender:
                 self.caps = r
                 self.peer_chip = r["chip"]
                 if "rssi" in r:
-                    self.hello_metrics = (r["rssi"], r["snr"])
+                    self.hello_metrics = (pi.level_dbm(r["rssi"], r["snr"], self.rung), r["snr"])      # livello stimato (l'RSSI a 8 bit si ferma a -128 dBm: sotto si usa l'SNR)
                 self.k_now = self.k_for(pi.RENDEZVOUS)
                 self.t_hello = self.t - t0
                 return
@@ -415,7 +415,7 @@ class Sender:
                 if self.t - t0 > 600.0:
                     raise Failure("nessun incontro (HELLO senza risposta)")
         heard = list(found.values())
-        self.cover = {r["call"].upper(): r.get("rssi") for r in heard}
+        self.cover = {r["call"].upper(): (self.lvl(r) if "rssi" in r else None) for r in heard}
         mask_all = 0xFFFF
         for r in heard:
             mask_all &= r["rung_mask"]
@@ -432,7 +432,7 @@ class Sender:
             mask &= ~(1 << 3)
         self.peer_chip = "SX1278" if "SX1278" in chips else "SX1262"        # il piu' restrittivo per la lunghezza dei frame
         self.caps = {"chip": self.peer_chip, "rung_mask": mask}
-        ms = [(r["rssi"], r["snr"]) for r in reps if "rssi" in r]
+        ms = [(self.lvl(r), r["snr"]) for r in reps if "rssi" in r]
         if ms and rung_g is not None:
             self.hello_metrics = (pi.sensitivity_dbm(rung_g) + MARGIN_UP_DB, min(m[1] for m in ms))      # il gradino della media: la negoziazione parte da li'
         elif ms:
@@ -446,6 +446,10 @@ class Sender:
     GROUP_INSIDE_DB = 3.0          # margine minimo al gradino del gruppo per restare dentro
     RETRY_ALL = False              # False: solo migliore e peggiore fra le rimaste; True: tutte le rimaste, dalla migliore
 
+    def lvl(self, r):
+        """Livello ricevuto stimato (dBm) di una risposta all'HELLO sentita al gradino attuale (RSSI se non saturo, altrimenti SNR + rumore di fondo)."""
+        return pi.level_dbm(r["rssi"], r["snr"], self.rung)
+
     def weighted_split(self, heard, allowed):
         """Media ponderata (decisione del 30/11/2026): per ogni gradino, dal piu' veloce, il margine medio del gruppo (RSSI meno sensibilita') pesato (di base sul margine:
         chi ha piu' margine pesa di piu'). Il gradino del gruppo e' il piu' veloce con media >= MARGIN_UP_DB; restano fuori le stazioni con meno di GROUP_INSIDE_DB di margine
@@ -454,7 +458,7 @@ class Sender:
             return heard, None
         chosen = allowed[-1]
         for rid in allowed:
-            ms = [r["rssi"] - pi.sensitivity_dbm(rid) for r in heard]
+            ms = [self.lvl(r) - pi.sensitivity_dbm(rid) for r in heard]
             if self.GROUP_WEIGHT == "uguali":
                 ws = [1.0] * len(ms)
             elif self.GROUP_WEIGHT == "debole":
@@ -464,9 +468,9 @@ class Sender:
             if (min(ms) if self.GROUP_WEIGHT == "peggiore" else sum(w * m for w, m in zip(ws, ms)) / sum(ws)) >= MARGIN_UP_DB:
                 chosen = rid
                 break
-        inside = [r for r in heard if r["rssi"] - pi.sensitivity_dbm(chosen) >= self.GROUP_INSIDE_DB]
+        inside = [r for r in heard if self.lvl(r) - pi.sensitivity_dbm(chosen) >= self.GROUP_INSIDE_DB]
         if not inside:
-            inside = [max(heard, key=lambda r: r["rssi"])]
+            inside = [max(heard, key=self.lvl)]
         return inside, chosen
 
     def leftover(self):
@@ -525,7 +529,7 @@ class Sender:
                 break
             if all(allacked[lo:lo + k]):
                 bm |= 1 << (63 - i)
-        return dict(base=base, bitmap=bm, rssi=min(s["rssi"] for s in stl.values()), snr=min(s["snr"] for s in stl.values()),
+        return dict(base=base, bitmap=bm, rssi=min(s["rssi"] for s in stl.values()), snr=min(s["snr"] for s in stl.values()), level=min(pi.level_dbm(s["rssi"], s["snr"], self.rung) for s in stl.values()),
                     loss_pct=max(s["loss_pct"] for s in stl.values()), layers_done=min(s["layers_done"] for s in stl.values()))
 
     def probe(self):
@@ -536,11 +540,11 @@ class Sender:
             reps = [r for slot, r in res if self.members[slot]["alive"]]
             if not reps:
                 return None
-            return min(r["received"] for r in reps), reps[0]["expected"], min(r["rssi"] for r in reps), min(r["snr"] for r in reps)     # il partecipante che sente meno decide
+            return min(r["received"] for r in reps), reps[0]["expected"], min(pi.level_dbm(r["rssi"], r["snr"], self.rung) for r in reps), min(r["snr"] for r in reps)     # il partecipante che sente meno decide
         rf = yield ("probe", [enc_probe(self.sess, self.rung, i, n) for i in range(n)])
         if rf is None:
             return None
-        return rf["received"], rf["expected"], rf["rssi"], rf["snr"]
+        return rf["received"], rf["expected"], pi.level_dbm(rf["rssi"], rf["snr"], self.rung), rf["snr"]       # il livello stimato al posto dell'RSSI a 8 bit
 
     def switch(self, target):
         """MODE-SET (3 volte) al gradino attuale e MODE-ACK; poi entrambe passano al nuovo gradino. True se il mittente ha sentito l'ACK."""
@@ -629,7 +633,7 @@ class Sender:
                 else:
                     yield ("wait", 5.0)
                 continue
-            rec, exp, rssi, snr = m
+            rec, exp, rssi, snr = m              # "rssi" e' il livello stimato (dBm)
             self.rssi_est = rssi
             target = self.predicted_best(rssi, allowed, MARGIN_UP_DB)
             if target == self.rung:
@@ -777,7 +781,9 @@ class Sender:
                     raise Failure("nessun partecipante rimasto nel gruppo")
                 st = self.merge_status(stl, k)  # senza i partecipanti usciti
             # il mittente aggiorna cio' che sa dallo STATUS
-            self.rssi_est = st["rssi"]
+            if "level" not in st:
+                st["level"] = pi.level_dbm(st["rssi"], st["snr"], self.rung)
+            self.rssi_est = st["level"]
             for pidx in range(min(st["base"], self.npieces)):
                 if not acked[pidx]:
                     acked[pidx] = True
@@ -804,7 +810,7 @@ class Sender:
                     faster = [r for r in self.allowed() if r < self.rung]
                     if faster:
                         cand = faster[-1]
-                        if st["rssi"] - pi.sensitivity_dbm(cand) >= MARGIN_UP_DB:
+                        if st["level"] - pi.sensitivity_dbm(cand) >= MARGIN_UP_DB:
                             old = self.rung
                             yield ("note", f"{UP_WINDOWS} finestre buone: provo R{cand}")
                             ok = yield from self.switch(cand)

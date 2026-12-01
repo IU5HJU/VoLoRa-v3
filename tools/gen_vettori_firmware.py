@@ -295,7 +295,13 @@ def genera(out):
             for rid in range(len(pi.RUNGS)):
                 for size in (1, 29, 255, 1024, 5000, 20000, 65536):
                     f.write(f"{chip} {rid} {size} {pi.estimate_seconds(size, rid, chip)!r} {pi.chunk_size(rid, chip)} {pi.frame_airtime_s(rid, 255)!r}\n")
-    return sorted(tutti) + ["estimate"] + genera_frames(out)
+    # 6. livello ricevuto stimato da RSSI (8 bit, fermo a -128) e SNR (1/12/2026): level_dbm
+    with open(os.path.join(out, "livello.txt"), "w") as f:
+        for rid in range(len(pi.RUNGS)):
+            for rssi in (-128, -127, -126, -100, -60, 0):
+                for snr in (-20, -12, -7, 0, 5, 12):
+                    f.write(f"{rid} {rssi} {snr} {pi.level_dbm(rssi, snr, rid)!r}\n")
+    return sorted(tutti) + ["estimate", "livello"] + genera_frames(out)
 
 
 if __name__ == "__main__":

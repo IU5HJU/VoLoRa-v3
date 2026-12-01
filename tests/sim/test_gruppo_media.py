@@ -25,7 +25,8 @@ def snd():
 
 
 def reps(levels):
-    return [dict(call="S%d" % i, rssi=l, snr=0, chip="SX1278", rung_mask=0x7FFF) for i, l in enumerate(levels)]
+    """Risposte all'HELLO come le decodifica il mittente: RSSI a 8 bit (fermo a -128) e SNR dal livello vero al gradino di incontro (R10)."""
+    return [dict(call="S%d" % i, rssi=max(-128, round(l)), snr=round(l - pi.noise_floor_dbm(10)), chip="SX1278", rung_mask=0x7FFF) for i, l in enumerate(levels)]
 
 
 allowed = list(range(0, 15))

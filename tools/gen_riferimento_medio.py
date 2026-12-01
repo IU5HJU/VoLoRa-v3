@@ -20,7 +20,7 @@ SCENARI = {
     "oscilla": ("SX1278", "SX1278", -125.0, "oscilla", 14.0, 60.0, 300.0, 3000, 0, 600.0),
     "misto": ("SX1278", "SX1262", -120.0, "costante", 11.0, 60.0, 300.0, 4000, 0, 600.0),
     "tcxo": ("SX1278", "SX1278", -136.0, "costante", 11.0, 60.0, 300.0, 2000, 1, 600.0),
-    "budget": ("SX1278", "SX1262", -125.0, "oscilla", 14.0, 60.0, 300.0, 30000, 0, 120.0),
+    "budget": ("SX1278", "SX1262", -122.0, "oscilla", 14.0, 60.0, 300.0, 30000, 0, 120.0),   # 1/12/2026: da -125 a -122 dBm (con il livello stimato dall'SNR i gradini scelti sotto -128 dBm sono piu' prudenti e a -125 nessuna consegna si ferma a meta')
     "perso": ("SX1278", "SX1278", -150.0, "costante", 11.0, 60.0, 300.0, 2000, 0, 600.0),
 }
 SEMI = range(1, 9)

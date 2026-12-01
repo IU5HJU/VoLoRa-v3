@@ -142,10 +142,27 @@ static void stime(const std::string& dir) {
   CHECK(n == 210 && ko == 0, "stime di tempo, dimensione del pezzo e tempo in aria uguali al riferimento Python (210 combinazioni)");
 }
 
+static void livelli(const std::string& dir) {
+  std::ifstream f(dir + "/livello.txt");
+  CHECK(static_cast<bool>(f), "manca livello.txt");
+  int rid, rssi, snr;
+  std::string lv;
+  int n = 0, ko = 0;
+  while (f >> rid >> rssi >> snr >> lv) {
+    const double e = levelDbm(rssi, snr, rid), want = std::strtod(lv.c_str(), nullptr);
+    n++;
+    if (std::fabs(e - want) > 1e-9 * (1.0 + std::fabs(want))) {
+      if (ko++ < 3) std::printf("   livello diverso: R%d rssi %d snr %d: C++ %.12g, Python %.12g\n", rid, rssi, snr, e, want);
+    }
+  }
+  CHECK(n == 15 * 6 * 6 && ko == 0, "livello ricevuto stimato (RSSI a 8 bit o SNR + rumore di fondo) uguale al riferimento Python (540 combinazioni)");
+}
+
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : "tests/vettori";
   const char* nomi[] = {"testo", "file20k", "file64k", "retx", "interruzioni", "sparito", "annulla", "senza_posizione", "radio_fallita", "sx1262_r10", "fsk_r1", "ingressi", "rx", "fuzz"};
   stime(dir);
+  livelli(dir);
   for (const char* n : nomi) {
     const int before = g_fails;
     const int v = riproduci(dir, n);

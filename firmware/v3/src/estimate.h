@@ -58,6 +58,10 @@ inline double noiseFloorDbm(int rung) {
   const double bw = r.lora ? r.a : (r.a + 2 * r.b);
   return -174 + 10 * std::log10(bw * 1000) + 6.0;
 }
+// Livello ricevuto stimato (dBm) da RSSI e SNR di un frame sentito al gradino `rung` (1/12/2026). L'RSSI nei frame e' un intero a 8 bit che si ferma a -128 dBm, mentre i gradini lenti
+// ricevono fino a -137 dBm e oltre: da -127 in giu' si usa l'SNR (arriva a -20 dB): livello = SNR + rumore di fondo del gradino. Sopra si usa l'RSSI. Come level_dbm di tools/protocollo_immagini.py.
+constexpr double kRssiSaturatoDbm = -127.0;
+inline double levelDbm(double rssi, double snr, int rung) { return rssi > kRssiSaturatoDbm ? rssi : snr + noiseFloorDbm(rung); }
 inline int piecesPerFrame(int rung, bool sx1262) { return chunkSize(rung, sx1262) / kPiece; }
 
 // Tempo stimato per trasferire nbytes: frame, ritrasmissioni (perdita media), una STATUS per finestra e i tempi di commutazione.

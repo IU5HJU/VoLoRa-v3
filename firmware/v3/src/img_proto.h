@@ -441,7 +441,7 @@ class Sender {
         VL_CO_YIELD(s.mkHello());
         if (s.ans_.kind == Answer::FrameIn) {
           s.caps_ = s.ans_.msg; s.peerSx1262_ = s.ans_.msg.chip != 0; s.peerKnown_ = true;
-          if (s.ans_.msg.hasMeasure) { s.hasHelloMetrics_ = true; s.helloRssi_ = s.ans_.msg.rssi; s.helloSnr_ = s.ans_.msg.snr; }
+          if (s.ans_.msg.hasMeasure) { s.hasHelloMetrics_ = true; s.helloRssi_ = levelDbm(s.ans_.msg.rssi, s.ans_.msg.snr, s.rung_); s.helloSnr_ = s.ans_.msg.snr; }
           s.kNow_ = s.kFor(kRendezvous); s.tHello_ = s.t_ - t0;
           VL_CO_FINISH;
         }
@@ -452,13 +452,13 @@ class Sender {
       }
       VL_CO_END;
     } };
-  struct ProbeP { int pc = 0; bool done = false; bool ok; int rec, exp, rssi, snr; Action tmp;
+  struct ProbeP { int pc = 0; bool done = false; bool ok; int rec, exp, snr; double rssi; Action tmp;      // rssi = livello stimato (dBm)
     void start() { pc = 0; done = false; }
     Action step(Sender& s) {
       VL_CO_BEGIN
       VL_CO_YIELD(s.mkProbe());
       ok = s.ans_.kind == Answer::FrameIn;
-      if (ok) { rec = s.ans_.msg.received; exp = s.ans_.msg.expected; rssi = s.ans_.msg.rssi; snr = s.ans_.msg.snr; }
+      if (ok) { rec = s.ans_.msg.received; exp = s.ans_.msg.expected; rssi = levelDbm(s.ans_.msg.rssi, s.ans_.msg.snr, s.rung_); snr = s.ans_.msg.snr; }
       VL_CO_END;
     } };
   struct SwitchP { int pc = 0; bool done = false; bool ok; int target, k, rep; Action tmp;
@@ -503,7 +503,7 @@ class Sender {
       }
       VL_CO_END;
     } };
-  struct Negotiate { int pc = 0; bool done = false; int al[kRungCount], nAl, fails, attempt, target, slower; bool m_ok; int rec, exp, rssi, snr; Action tmp;
+  struct Negotiate { int pc = 0; bool done = false; int al[kRungCount], nAl, fails, attempt, target, slower; bool m_ok; int rec, exp, snr; double rssi; Action tmp;      // rssi = livello stimato (dBm)
     ProbeP probe; SwitchP sw; Resync resync;
     void start() { pc = 0; done = false; }
     Action step(Sender& s) {
@@ -652,7 +652,7 @@ class Sender {
           if (s.t_ - lastProgress > s.giveUp()) VL_CO_FAIL(FAIL_PROGRESSO);
           continue;
         }
-        s.hasRssiEst_ = true; s.rssiEst_ = st.rssi;
+        s.hasRssiEst_ = true; s.rssiEst_ = levelDbm(st.rssi, st.snr, s.rung_);
         {
           const int lim = st.base < s.nPieces_ ? st.base : s.nPieces_;
           for (int p = 0; p < lim; p++) if (!s.acked(p)) { s.setAcked(p); lastProgress = s.t_; }
@@ -681,7 +681,7 @@ class Sender {
               for (int i = 0; i < nAl; i++) if (al[i] < s.rung_) faster = al[i];
               if (faster >= 0) {
                 cand = faster;
-                if (st.rssi - sensitivityDbm(cand) >= kMarginUpDb) {
+                if (levelDbm(st.rssi, st.snr, s.rung_) - sensitivityDbm(cand) >= kMarginUpDb) {
                   oldRung = s.rung_;
                   VL_CO_AWAIT(sw, cand);
                   if (sw.ok) {
@@ -749,7 +749,8 @@ class Sender {
   // quello che il mittente impara
   Msg caps_;
   bool peerKnown_ = false, peerSx1262_ = false, hasHelloMetrics_ = false, hasRssiEst_ = false, justReconnected_ = false;
-  int helloRssi_ = 0, helloSnr_ = 0, rssiEst_ = 0, kNow_ = 0, probeRung_ = 0;
+  double helloRssi_ = 0, rssiEst_ = 0;      // livelli stimati (dBm)
+  int helloSnr_ = 0, kNow_ = 0, probeRung_ = 0;
   double tHello_ = 0, tTransfer0_ = 0;
   int resLayers_ = 0;
   uint32_t resBytes_ = 0;
