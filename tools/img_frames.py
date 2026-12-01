@@ -15,6 +15,7 @@ T = dict(HELLO=0, PROBE=1, PROBE_REPORT=2, MODE_SET=3, MODE_ACK=4, OFFER=5, ACCE
 TNAME = {v: k for k, v in T.items()}
 F_LAST_WINDOW, F_RETX, F_LAST_OBJECT, F_LAYER_END = 1, 2, 4, 8
 OBJ_BLOCK = 0
+OBJ_TEXT, OBJ_VOICE = 2, 3          # messaggio di testo libero e messaggio vocale come oggetti V3 (02/12/2026): il tipo dell'OFFER dice cosa fare dell'oggetto a fine invio
 
 
 # ----------------------------------------------------------------------------------------------------------------- frame

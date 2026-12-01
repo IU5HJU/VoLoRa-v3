@@ -72,6 +72,8 @@ jobs:
         run: python3 tests/sim/test_pingpong_clock.py
       - name: Ora dai BEACON
         run: python3 tests/sim/test_ora_beacon.py
+      - name: Testi predeterminati e frame TESTO
+        run: python3 tests/sim/test_testi.py
       - name: Prove livello stimato (RSSI saturato)
         run: python3 tests/sim/test_livello.py
       - name: Prove grafo di ascolto

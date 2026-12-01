@@ -537,6 +537,58 @@ def genera_beacon(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_testo(out):
+    """testo.txt: il frame TESTO (14/12), la validita' del testo, i cinque testi predeterminati e lo scarto della seconda copia (tools/testi.py). Porta in C++ in firmware/v3/src/texts.h e mesh_group.h."""
+    import frame_mesh as fmesh
+    import testi as tt
+    r = random.Random(20261206)
+    L = []
+    alphabet = [chr(c) for c in range(0x20, 0x7F)] + ["{", "}", "\x07", "\xe0", "\n"]
+    def rnd_text(n=None):
+        n = n if n is not None else r.choice([1, 5, 20, 80, 149, 150, 151, 0])
+        return "".join(r.choice(alphabet) for _ in range(n))
+    for i in range(60):
+        t = r.choice(["Arrivo tra 10 minuti", "OK", "x" * 150, "Sono in QRV su 433.700"]) if r.random() < 0.6 else rnd_text()
+        L.append("TXVAL %d %s = %d" % (i, t.encode("latin-1").hex() or "-", int(fmesh.valid_text(t))))
+    for i in range(70):
+        t = "".join(r.choice(alphabet[:95]).replace("{", "(").replace("}", ")") for _ in range(r.choice([1, 10, 60, 150])))
+        call = r.choice(["IU5HJU", "IK5XYZ", "A", "I0ABC"])
+        pos = {"loc": r.choice(["JN53ml", "JN54aa"])} if r.random() < 0.5 else {"lat": r.uniform(-80, 80), "lon": r.uniform(-170, 170)}
+        ident = r.randrange(256)
+        raw = fmesh.enc_testo(call, pos, ident, t)
+        L.append("TXENC %d %s %s %d %s = %s" % (i, call, fmesh.pack_pos(pos).hex(), ident, t.encode("ascii").hex(), raw.hex()))
+        for k in range(3):                                      # decodifica del frame giusto e di frame rovinati
+            b = bytearray(raw)
+            if k == 1 and len(b) > 3:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[r.randrange(0, len(b))] ^= 1 << r.randrange(8)
+            d = fmesh.decode(bytes(b))
+            if d and d.get("nome") == "TESTO":
+                L.append("TXDEC %d.%d %s = 1 %d %s" % (i, k, bytes(b).hex(), d["ident"], d["text"].encode("ascii").hex()))
+            else:
+                L.append("TXDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    for sid in range(30):
+        p = tt.PresetTexts()
+        L.append("PRNEW %d" % sid)
+        for step in range(r.randint(3, 12)):
+            n = r.randint(0, 6)
+            txt = r.choice(["NONE", "Arrivo tra 10 minuti", "x" * 151, "a{b", "ok", ""])
+            ok = p.set(n, txt)
+            L.append("PRSET %d %d %s = %d %d %s" % (sid, n, txt.encode("ascii").hex() or "-", int(ok), p.count(), p.get(n).encode("ascii").hex() or "-"))
+    for sid in range(40):
+        d = tt.TextDedupe()
+        L.append("DDNEW %d" % sid)
+        now = 0.0
+        for step in range(r.randint(3, 16)):
+            now += r.choice([0.5, 1.0, 5.0, 30.0, 61.0])
+            call = r.choice(["IU5HJU", "iu5hju", "IK5XYZ"])
+            ident = r.choice([1, 2, 3])
+            L.append("DDSEEN %d %s %d %.17g = %d" % (sid, call, ident, now, int(d.is_copy(call, ident, now))))
+    with open(os.path.join(out, "testo.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def _mesh_summary(d):
     """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
     if d is None:
@@ -641,7 +693,8 @@ def genera(out):
     genera_gruppo_tx(out)
     genera_pingpong(out)
     genera_beacon(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon"] + genera_frames(out)
+    genera_testo(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testo"] + genera_frames(out)
 
 
 if __name__ == "__main__":

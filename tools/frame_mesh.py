@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -303,6 +303,24 @@ def enc_have(obj, rev, base, bitmap64, rssi=0, snr=0, loss_pct=0):
     return _mesh("HAVE", struct.pack(">HBHQ", short_id(obj), rev & 0xFF, base & 0xFFFF, bitmap64 & 0xFFFFFFFFFFFFFFFF) + _s8(rssi) + _s8(snr) + bytes([max(0, min(100, int(loss_pct)))]))
 
 
+TEXT_MAX = 150
+
+
+def valid_text(t):
+    """Testo predeterminato (come nella V2, modo 7): 1-150 caratteri ASCII stampabili 0x20-0x7E, senza le parentesi graffe (sullo stesso testo viaggiano anche le reti a pacchetto)."""
+    return isinstance(t, str) and 1 <= len(t) <= TEXT_MAX and all(0x20 <= ord(c) <= 0x7E and c not in "{}" for c in t)
+
+
+def enc_testo(call, pos, ident, text):
+    """TESTO (14/12): testo breve inviabile dal dispositivo mobile senza telefono, GPS, NTP, orologio ne' sessione (decisione del 02/12/2026). Corpo: nominativo compatto (6),
+    posizione (7: locatore o GPS salvato, sempre presente), identificativo dell'invio (1: la doppia copia porta lo stesso), lunghezza (1) e testo ASCII. Fino a 167 byte in tutto."""
+    if not valid_text(text):
+        raise ValueError("testo non valido (1-150 caratteri ASCII stampabili, senza graffe)")
+    if not 0 <= ident <= 255:
+        raise ValueError("identificativo 0-255")
+    return _mesh("TESTO", pack_call(call) + pack_pos(pos) + bytes([ident, len(text)]) + text.encode("ascii"))
+
+
 GRAFO_SENDER, GRAFO_DEST = 254, 255      # posizioni riservate nella GRAFO: il mittente e il destinatario (i ripetitori hanno la posizione dell'elenco, 0-63)
 
 
@@ -456,7 +474,14 @@ def decode(b):
         d = {"nome": SUBNAME[b[1]], "len": len(b)}
         x = b[2:]
         n = d["nome"]
-        if n == "POLL":
+        if n == "TESTO":
+            if len(x) < 15 or len(x) != 15 + x[14]:
+                return None
+            txt = x[15:].decode("ascii", "replace")
+            if not valid_text(txt):
+                return None
+            d.update(call=unpack_call(x[0:6]), pos=unpack_pos(x[6:13]), ident=x[13], text=txt)
+        elif n == "POLL":
             d.update(caller=unpack_call(x[0:6]), target=unpack_call(x[6:12]))
         elif n == "POLL_REPLY":
             d.update(call=unpack_call(x[0:6]), pos=unpack_pos(x[6:13]), rssi=struct.unpack("b", x[13:14])[0], snr=struct.unpack("b", x[14:15])[0])

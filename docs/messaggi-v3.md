@@ -8,9 +8,12 @@
 - Da fare: il campo tipo dell'OFFER ha già `objType`; vanno definiti i valori «voce» e «testo», il formato dei pezzi di voce (durata di un pezzo, numero di frame Codec2 per pezzo) e la riproduzione di un messaggio incompleto.
 
 ## 2. Testi predeterminati dal dispositivo mobile
-- Un **frame V3 breve**, senza sessione e senza orologio: codice del testo (1 byte), nominativo, **posizione** (locatore o GPS salvato: sempre presente, come per ogni trasmissione) e rapporto. CAD prima del PTT e **doppia copia** come nel V2. Funziona **senza telefono, senza GPS e senza NTP**.
-- Il nodo V3 lo ritrasmette. I testi stanno in una **tabella comune** (da compilare con l'autore; la tabella V2 è il punto di partenza).
-- Da fare: il tipo di frame (un sottotipo mesh o un tipo nuovo), la tabella, la regola di ripetizione del nodo.
+**Precisazione del 02/12/2026:** i testi sono quelli della V2, **cinque testi a campo libero** (`TEXT1`...`TEXT5`: 1-150 caratteri ASCII stampabili, senza `{` e `}`), **impostati dalle pagine di configurazione**; `NONE` svuota il posto. Quindi il frame **porta il testo**, non un codice. **I messaggi del SYSOP della V2 (modo 5, firmati) restano invariati**: non passano dal V3.
+- **Frame TESTO (mesh 14/12), realizzato solo sul PC:** corpo = nominativo (6 byte) + **posizione** (7: locatore o GPS salvato, sempre presente) + identificativo dell'invio (1) + lunghezza (1) + testo; da 19 a 167 byte. **Senza sessione, senza orologio, senza telefono, GPS o NTP.** Si manda **due volte a un secondo** (come la V2) con lo stesso identificativo; chi riceve scarta la seconda copia (stesso nominativo e identificativo entro 60 s, ultimi 8 invii). CAD prima del PTT: lo fa la radio.
+- Il nodo V3 lo ritrasmette; il rapporto di segnale lo misura chi riceve (RSSI e SNR del frame), come per ogni frame.
+- **Tipi di oggetto:** `OBJ_TEXT = 2` (testo libero lungo, più di un frame o con conferma) e `OBJ_VOICE = 3` (messaggio vocale) nel campo tipo dell'OFFER (`OBJ_BLOCK = 0` come prima).
+- Riferimento Python: `tools/frame_mesh.py` (`enc_testo`, `valid_text`) e `tools/testi.py`; C++: `mesh_group.h` (`encTesto`, `decodeTesto`) e `texts.h` (`PresetTexts`, `TextDedupe`); 1469 controlli contro `vettori/testo.txt`.
+- **Da fare:** le pagine di configurazione dei cinque testi (come `CFG SET TEXTn` della V2, serial e pagina del telefono), il tasto di invio sul dispositivo, la ritrasmissione del nodo, il formato dei pezzi di voce e la riproduzione di un messaggio vocale incompleto.
 
 ## 3. Ora recuperata dalle periferiche
 - **Il BEACON porta l'UTC in millisecondi e la sua incertezza** (un campo in più, nessun frame nuovo). Un nodo o un mobile con ora buona (GPS/PPS, NTP del nodo, telefono) lo mette; chi lo sente corregge il proprio `UtcClock` tenendo la **sorgente a incertezza minore** (come già per telefono e GPS), e la ripropone con l'incertezza aumentata di un termine per salto (deriva 20 ppm più il ritardo di un frame).

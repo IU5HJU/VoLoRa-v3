@@ -13,7 +13,7 @@ namespace v3 {
 namespace mesh {
 
 constexpr uint8_t kVersion = 3, kTBeacon = 13, kTMesh = 14;
-constexpr uint8_t kSubGroup = 5, kSubHave = 10, kSubGrafo = 11;
+constexpr uint8_t kSubGroup = 5, kSubHave = 10, kSubGrafo = 11, kSubTesto = 12;
 constexpr uint8_t kAdmit = 0, kExclude = 1, kReserve = 2;                // stato di un membro nel GRUPPO
 constexpr uint8_t kModeTwoPhase = 0, kModePingPong = 1;
 constexpr uint8_t kGrafoSender = 254, kGrafoDest = 255;
@@ -134,6 +134,32 @@ inline bool decodeBeaconTime(const uint8_t* b, size_t n, BeaconTime* t) {
     if (ms > 999 || sg == 0) return false;
     t->hasTime = true; t->utcMs = static_cast<uint64_t>(sec) * 1000 + ms; t->sigmaMs = sg; t->hops = b[15];
   }
+  return true;
+}
+
+// ------------------------------------------------------------------------------------------------ TESTO 14/12 (02/12/2026)
+// Testo breve del dispositivo mobile, senza telefono, GPS, NTP, orologio ne' sessione. Corpo: nominativo (6), posizione (7), identificativo (1), lunghezza (1), testo ASCII (1-150).
+constexpr size_t kTextMax = 150;
+inline bool isValidText(const char* t, size_t n) {
+  if (n < 1 || n > kTextMax) return false;
+  for (size_t i = 0; i < n; i++) { const unsigned char c = static_cast<unsigned char>(t[i]); if (c < 0x20 || c > 0x7E || c == '{' || c == '}') return false; }
+  return true;
+}
+struct Testo { char call[9]; uint8_t pos[7]; uint8_t ident = 0; char text[kTextMax + 1]; size_t len = 0; };
+inline size_t encTesto(uint8_t* out, size_t cap, const char* call, const uint8_t* pos7, uint8_t ident, const char* text, size_t n) {
+  uint8_t c[6];
+  if (!isValidText(text, n) || cap < 17 + n || !packCall(call, c)) return 0;
+  out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubTesto;
+  memcpy(out + 2, c, 6); memcpy(out + 8, pos7, 7); out[15] = ident; out[16] = static_cast<uint8_t>(n); memcpy(out + 17, text, n);
+  return 17 + n;
+}
+inline bool decodeTesto(const uint8_t* b, size_t len, Testo* t) {
+  if (len < 17 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubTesto) return false;
+  const size_t n = b[16];
+  if (len != 17 + n || !isValidText(reinterpret_cast<const char*>(b + 17), n) || !unpackCall(b + 2, t->call)) return false;
+  if (b[8] > 1) return false;                                                    // tipo di posizione: 0 locatore, 1 GPS
+  if (b[8] == 0) for (int i = 9; i < 15; i++) if (b[i] > 0x7F) return false;     // il locatore e' ASCII
+  memcpy(t->pos, b + 8, 7); t->ident = b[15]; memcpy(t->text, b + 17, n); t->text[n] = 0; t->len = n;
   return true;
 }
 
