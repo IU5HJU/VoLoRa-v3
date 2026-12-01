@@ -196,6 +196,7 @@ static String wifiName() { return call[0] ? String("VoLoRa-") + call : String("V
 
 static double nowS() { return esp_timer_get_time() / 1e6; }
 
+static bool sendPresetText(int n);
 static void rebuild() {
   if (!call[0]) return;
   delete bridge;
@@ -204,6 +205,7 @@ static void rebuild() {
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, kRxMax);
   bridge->setClock(&utcClock);
+  bridge->setTexts(&presetTexts, [](int slot, void*) { char k[6]; snprintf(k, sizeof(k), "t%d", slot); prefs.putString(k, presetTexts.get(slot)); }, [](int slot, void*) { return sendPresetText(slot); }, nullptr);
   station->setClock(&utcClock, 0.0);
   if (beaconOn) station->startBeacon(call, 30.0, nowSec());
   if (bleConnected) bridge->onConnect(); else bridge->onDisconnect();
@@ -420,18 +422,19 @@ static void logChanges(double now) {
 }
 
 // Invia il testo predeterminato n come frame TESTO (due copie a un secondo). La posizione e' sempre presente: quella del telefono o del GPS, altrimenti il locatore fisso (LOC).
-static void sendPresetText(int n) {
-  if (!station || !call[0]) { Serial.println("ERR imposta prima il nominativo (CALL)"); return; }
+static bool sendPresetText(int n) {
+  if (!station || !call[0]) { Serial.println("ERR imposta prima il nominativo (CALL)"); return false; }
   uint8_t pos7[7];
   if (bridge && bridge->hasPosition()) memcpy(pos7, bridge->positionBlock(), 7);
   else if (fixedLoc[0]) { pos7[0] = 0; memcpy(pos7 + 1, fixedLoc, 6); }
-  else { Serial.println("ERR manca la posizione: LOC <locatore> (o telefono/GPS)"); return; }
+  else { Serial.println("ERR manca la posizione: LOC <locatore> (o telefono/GPS)"); return false; }
   static uint8_t ident = 0;
   uint8_t fr[200];
   const char* t = presetTexts.get(n);
   const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, ident++, t, strlen(t));
-  if (len && station->sendText(fr, len, nowSec())) { tlog.addf(nowSec(), "testo %d inviato (%u byte, due copie)", n, static_cast<unsigned>(len)); setNotice("TESTO INVIATO"); }
-  else Serial.println("ERR invio testo non partito (gia' in corso?)");
+  if (len && station->sendText(fr, len, nowSec())) { tlog.addf(nowSec(), "testo %d inviato (%u byte, due copie)", n, static_cast<unsigned>(len)); setNotice("TESTO INVIATO"); return true; }
+  Serial.println("ERR invio testo non partito (gia' in corso?)");
+  return false;
 }
 
 static void handleSerial() {

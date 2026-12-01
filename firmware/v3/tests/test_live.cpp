@@ -34,6 +34,7 @@ struct Phone : LiveSink {
   void log(const char* l) override { logs.push_back(l); }
   std::vector<int> errs;
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
+  std::vector<std::vector<uint8_t>> texts, rxTexts;   // E_TEXT (risposte ai comandi dei testi) ed E_TEXT_RX (testi arrivati dalla radio)
   std::vector<uint8_t> rx;
   uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom;
 
@@ -56,7 +57,9 @@ struct Phone : LiveSink {
         });
         sent += m;
       }
-    } else if (d[0] == E_BEGIN_OK) beginOk++;
+    } else if (d[0] == E_TEXT) texts.emplace_back(d, d + n);
+    else if (d[0] == E_TEXT_RX) rxTexts.emplace_back(d, d + n);
+    else if (d[0] == E_BEGIN_OK) beginOk++;
     else if (d[0] == E_DONE) done = d[3];
     else if (d[0] == E_ERR) errs.push_back(d[3]);
     else if (d[0] == E_PROGRESS) progress++;
@@ -331,6 +334,50 @@ int main() {
     r.runUntilDone(2 * 3600.0);
     std::printf("destinatario diverso: E_DONE %d dopo %.0f s, E_RX %d\n", r.pA.done, r.w.t, r.pB.rxEvents);
     CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "destinatario ZZ9ZZ: B non e' il destinatario, nessuna consegna e nessun E_RX (%d, %d)", r.pA.done, r.pB.rxEvents);
+  }
+  // 10d. testi predeterminati dalla pagina (02/12/2026): C_TEXT_SET, C_TEXT_GET, C_TEXT_SEND e il testo arrivato dalla radio (E_TEXT_RX)
+  {
+    Rig r(17, -100.0);
+    struct Ctx { Rig* r; PresetTexts* p; int saved = 0; int sentSlot = 0; } cx{&r, nullptr};
+    PresetTexts presets;
+    cx.p = &presets;
+    r.brA.setTexts(&presets, [](int, void* c) { static_cast<Ctx*>(c)->saved++; }, [](int slot, void* c) {
+      Ctx* x = static_cast<Ctx*>(c);
+      uint8_t fr[200]; const uint8_t pos7[7] = {0, 'J', 'N', '5', '3', 'a', 'b'};
+      const char* t = x->p->get(slot);
+      const size_t n = mesh::encTesto(fr, sizeof fr, "IU5HJU", pos7, 3, t, strlen(t));
+      x->sentSlot = slot;
+      return n && x->r->a.sendText(fr, n, x->r->w.t);
+    }, &cx);
+    auto setCmd = [](int slot, const char* t) { std::vector<uint8_t> b; b.push_back(C_TEXT_SET); b.push_back(static_cast<uint8_t>(slot)); b.push_back(static_cast<uint8_t>(strlen(t))); b.insert(b.end(), t, t + strlen(t)); return b; };
+    auto cm = setCmd(2, "Arrivo tra 10 minuti");
+    r.brA.onCommand(cm.data(), cm.size());
+    CHECK(r.pA.texts.size() == 1 && r.pA.texts[0][1] == 2 && r.pA.texts[0][2] == 1 && std::string(r.pA.texts[0].begin() + 4, r.pA.texts[0].end()) == "Arrivo tra 10 minuti" && cx.saved == 1, "C_TEXT_SET: accettato, E_TEXT con il testo, salvato");
+    auto bad = setCmd(3, "a{b");
+    r.brA.onCommand(bad.data(), bad.size());
+    CHECK(r.pA.texts.size() == 2 && r.pA.texts[1][1] == 3 && r.pA.texts[1][2] == 0 && cx.saved == 1 && presets.count() == 1, "C_TEXT_SET con graffe: rifiutato (esito 0), non salvato");
+    const uint8_t get0[] = {C_TEXT_GET, 0};
+    r.brA.onCommand(get0, sizeof(get0));
+    CHECK(r.pA.texts.size() == 7, "C_TEXT_GET 0: una E_TEXT per ognuno dei cinque posti (%zu)", r.pA.texts.size());
+    const uint8_t badSlot[] = {C_TEXT_SET, 6, 1, 'x'};
+    const size_t errs0 = r.pA.errs.size();
+    r.brA.onCommand(badSlot, sizeof(badSlot));
+    CHECK(r.pA.errs.size() == errs0 + 1, "posto 6: comando errato");
+    const uint8_t empty[] = {C_TEXT_SEND, 4};
+    r.brA.onCommand(empty, sizeof(empty));
+    CHECK(r.pA.texts.back()[1] == 4 && r.pA.texts.back()[2] == 0, "C_TEXT_SEND di un posto vuoto: esito 0");
+    const uint8_t snd[] = {C_TEXT_SEND, 2};
+    r.brA.onCommand(snd, sizeof(snd));
+    CHECK(r.pA.texts.back()[1] == 2 && r.pA.texts.back()[2] == 1 && cx.sentSlot == 2, "C_TEXT_SEND 2: invio partito");
+    r.runFor(15.0);
+    CHECK(r.b.textCount() == 1 && std::string(r.b.lastText().text) == "Arrivo tra 10 minuti", "il testo arriva alla scheda B (una sola volta)");
+    r.brB.poll(r.w.t);
+    CHECK(r.pB.rxTexts.size() == 1, "E_TEXT_RX al telefono B (%zu)", r.pB.rxTexts.size());
+    if (!r.pB.rxTexts.empty()) {
+      const auto& e = r.pB.rxTexts[0];
+      const size_t cl = e[3];
+      CHECK(cl == 6 && std::string(e.begin() + 4, e.begin() + 4 + cl) == "IU5HJU" && e[4 + cl] == 0 && e[5 + cl] == 'J' && std::string(e.begin() + 4 + cl + 9, e.end()) == "Arrivo tra 10 minuti", "E_TEXT_RX: nominativo, posizione (sempre) e testo");
+    }
   }
   // 10c. orologio dal telefono (30/11/2026): C_TIME aggiorna l'orologio UTC della scheda, vince l'incertezza minore
   {

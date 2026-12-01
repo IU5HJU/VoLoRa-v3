@@ -54,6 +54,15 @@
   </section>
 
   <section>
+    <h2>2b. Testi predeterminati</h2>
+    <p class="hint">Cinque testi liberi (1-150 caratteri ASCII, senza { e }) che si mandano con un tocco, anche dal solo dispositivo senza telefono, GPS o NTP. Si salvano nella scheda. Ogni invio porta nominativo e posizione e parte due volte.</p>
+    <div id="presets"></div>
+    <button type="button" class="sec" id="textsget">Leggi i testi dalla scheda</button>
+    <p id="textstat" class="muted"></p>
+    <p id="lasttext" class="muted">Nessun testo ricevuto.</p>
+  </section>
+
+  <section>
     <h2>3. Invia</h2>
     <label for="dest">Destinatario (nominativo, al massimo 12 caratteri; CQ per tutti)</label>
     <input id="dest" type="text" maxlength="12" value="CQ" autocomplete="off" spellcheck="false">
@@ -109,8 +118,8 @@
 // Servizio BLE della specifica docs/ble-telefono.md (UUID scelti a caso il 26/11/2026)
 const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
 const CHARS = { cmd: 'c49a1434-9f1b-4af8-9826-951953e47edb', data_in: 'c49a1435-9f1b-4af8-9826-951953e47edb', evt: 'c49a1436-9f1b-4af8-9826-951953e47edb', data_out: 'c49a1437-9f1b-4af8-9826-951953e47edb' };
-const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14 };
-const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B };
+const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SET: 0x20, TEXT_GET: 0x21, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14 };
+const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D };
 // Come arriva alla scheda: 'ble' (Web Bluetooth, la pagina viene da https) oppure 'ws' (la pagina e' servita dalla scheda sul suo Wi-Fi e parla con lei via WebSocket: funziona offline e
 // senza Web Bluetooth, che esige una pagina https). Si sceglie da solo: pagina http servita da un indirizzo che non e' localhost = scheda. Forzabile con ?modo=ws oppure ?modo=ble.
 const MODE = (() => {
@@ -150,6 +159,15 @@ function decEvent(b) {
   const need = { [E.BEGIN_OK]: 9, [E.ERR]: 4, [E.PROGRESS]: 8, [E.DONE]: 4, [E.PULL]: 8, [E.DIAG]: 12 }[c];
   if (c === E.INFO) { if (b.length < 13 || b.length < 13 + b[12]) return null; return { c, version: b[1], chip: b[2] ? 'SX1262' : 'SX1278', mask: rd(b, 3, 2), block: rd(b, 5, 3), maxObj: rd(b, 8, 3), posKnown: !!b[11], call: dec.decode(b.slice(13, 13 + b[12])) }; }
   if (c === E.RX) { if (b.length < 12 || b.length < 12 + b[11]) return null; return { c, obj: rd(b, 1, 2), kind: b[3], size: rd(b, 4, 3), crc: rd(b, 7, 4), from: dec.decode(b.slice(12, 12 + b[11])) }; }
+  if (c === E.TEXT) { if (b.length < 4 || b.length !== 4 + b[3]) return null; return { c, slot: b[1], ok: !!b[2], text: dec.decode(b.slice(4)) }; }
+  if (c === E.TEXT_RX) {
+    if (b.length < 4) return null;
+    const cl = b[3], p = 4 + cl;
+    if (b.length < p + 9 || b.length !== p + 9 + b[p + 8]) return null;
+    const pb = Array.from(b.slice(p, p + 7));
+    const pos = pb[0] === 0 ? dec.decode(new Uint8Array(pb.slice(1))) : 'GPS';
+    return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, from: dec.decode(b.slice(4, p)), pos, ident: b[p + 7], text: dec.decode(b.slice(p + 9)) };
+  }
   if (c === E.CLOCK) { if (b.length !== 5) return null; return { c, adopted: b[1], src: b[2], sigma: rd(b, 3, 2) }; }
   if (!need || b.length !== need) return null;
   const obj = rd(b, 1, 2);
@@ -222,6 +240,7 @@ async function connetti() {
     }
     await writeCmd(new Uint8Array([C.HELLO, 1]));
     if (S.pos) await sendPos();
+    writeCmd(new Uint8Array([C.TEXT_GET, 0])).catch(() => {});      // i cinque testi salvati nella scheda
     await sendTime();                                  // l'ora del telefono (NTP o GPS del sistema) alla scheda, per i turni dall'orologio: subito e ogni 5 minuti
     if (!S.timeTimer) S.timeTimer = setInterval(() => { if (S.connected) sendTime(); }, 300000);
     if (S.tx && ['begin', 'sending'].includes(S.tx.state)) await writeCmd(cmdObj(C.RESUME, S.tx.obj));   // dopo un'interruzione la scheda richiede i blocchi che le servono
@@ -255,6 +274,19 @@ function onEvt(b) {
   let ev;
   try { ev = decEvent(b); } catch (e) { ev = null; }
   if (!ev) { log('evento non valido scartato'); return; }
+  if (ev.c === E.TEXT) {
+    const i = $('tx' + ev.slot);
+    if (i && document.activeElement !== i) i.value = ev.text;
+    $('textstat').textContent = ev.ok ? `Testo ${ev.slot} ${ev.text ? 'salvato o inviato' : 'vuoto'}.` : `Testo ${ev.slot}: la scheda non lo ha accettato (testi non validi, posto vuoto o invio gia' in corso).`;
+    $('textstat').className = ev.ok ? 'ok' : 'err';
+    return;
+  }
+  if (ev.c === E.TEXT_RX) {
+    $('lasttext').textContent = `Testo da ${ev.from} (${ev.pos}), RSSI ${ev.rssi} dBm, SNR ${ev.snr} dB: ${ev.text}`;
+    $('lasttext').className = 'ok';
+    log(`testo ricevuto da ${ev.from}`);
+    return;
+  }
   if (ev.c === E.CLOCK) { log(`orologio della scheda: ${ev.adopted ? 'ora aggiornata' : 'ora non cambiata (ne ha una piu\' precisa)'}, sorgente ${CLOCK_SRC[ev.src] || ev.src}, incertezza ${ev.sigma} ms`); return; }
   if (ev.c === E.INFO) {
     S.info = ev; $('info').hidden = false;
@@ -351,6 +383,27 @@ async function sendTime() {
     }).catch(e => log('ora del GPS del telefono non disponibile: ' + (e && e.message || e))).finally(() => { S.gpsTimeBusy = false; });
   }
 }
+// Testi predeterminati: cinque righe con Salva e Invia (C_TEXT_SET, C_TEXT_SEND); alla connessione si leggono dalla scheda (C_TEXT_GET)
+const TEXT_OK = t => /^[\x20-\x7E]{1,150}$/.test(t) && !/[{}]/.test(t);
+(function buildPresets() {
+  let h = '';
+  for (let i = 1; i <= 5; i++) h += `<div class="row"><label for="tx${i}">Testo ${i}</label><input id="tx${i}" type="text" maxlength="150" autocomplete="off" spellcheck="false"><button type="button" class="sec" id="sv${i}">Salva</button><button type="button" id="sn${i}">Invia</button></div>`;
+  $('presets').innerHTML = h;
+  for (let i = 1; i <= 5; i++) {
+    $('sv' + i).addEventListener('click', async () => {
+      const t = $('tx' + i).value;
+      if (!TEXT_OK(t)) { $('textstat').textContent = 'Testo non valido: 1-150 caratteri ASCII stampabili, senza { e }.'; $('textstat').className = 'err'; return; }
+      if (!S.connected) { $('textstat').textContent = 'Collega prima la scheda.'; $('textstat').className = 'err'; return; }
+      const b = enc.encode(t);
+      await writeCmd(new Uint8Array([C.TEXT_SET, i, b.length, ...b]));
+    });
+    $('sn' + i).addEventListener('click', async () => {
+      if (!S.connected) { $('textstat').textContent = 'Collega prima la scheda.'; $('textstat').className = 'err'; return; }
+      await writeCmd(new Uint8Array([C.TEXT_SEND, i]));
+    });
+  }
+  $('textsget').addEventListener('click', async () => { if (S.connected) await writeCmd(new Uint8Array([C.TEXT_GET, 0])); });
+})();
 const CLOCK_SRC = { 0: 'nessuna', 1: 'ora di sistema del telefono', 2: 'GPS del telefono', 3: 'GPS della scheda' };
 async function sendPos() { if (S.pos && S.connected) await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); }
 function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt; $('pos').className = 'ok'; sendPos().catch(e => log('posizione: ' + e)); }

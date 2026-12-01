@@ -50,6 +50,11 @@ class LiveBridge : public img::ObjectSource {
   // Blocco di 7 byte: byte 0 = 1, poi latitudine e longitudine a 24 bit (position.h). Senza fix: setGps(nullptr).
   // Orologio UTC della scheda (clock.h): il comando C_TIME del telefono lo aggiorna; senza questo puntatore la scheda risponde 'non adottata'.
   void setClock(UtcClock* c) { clock_ = c; }
+  // Testi predeterminati (02/12/2026): i cinque testi si impostano dalla pagina (C_TEXT_SET), si leggono (C_TEXT_GET) e si inviano (C_TEXT_SEND). `saved` salva in memoria dopo ogni cambio,
+  // `send` manda il testo (la scheda costruisce il frame TESTO con la sua posizione). I testi ricevuti dalla radio arrivano come E_TEXT_RX.
+  typedef void (*TextSavedFn)(int slot, void* ctx);
+  typedef bool (*TextSendFn)(int slot, void* ctx);
+  void setTexts(PresetTexts* t, TextSavedFn saved, TextSendFn send, void* ctx) { texts_ = t; textSaved_ = saved; textSend_ = send; textCtx_ = ctx; }
   void setGps(const uint8_t* block7) { haveGps_ = block7 != nullptr; if (block7) memcpy(gpsPos_, block7, 7); refreshPos(); }
   const uint8_t* positionBlock() const { return pos_; }
   // "JN53ab" (locatore) o "GPS" (posizione assoluta) in out (almeno 7 byte)
@@ -79,6 +84,8 @@ class LiveBridge : public img::ObjectSource {
         uint8_t o[5];
         ok = detail::timeCommand(clock_, b, n, static_cast<uint32_t>(now_ * 1000.0), o);
         if (ok) notify(o, 5);
+      } else if (c == C_TEXT_SET || c == C_TEXT_GET || c == C_TEXT_SEND) {
+        ok = textCommand(b, n);
       } else if (c == C_POSITION) {
         if (n != 8 || (b[1] != 0 && b[1] != 1) || (b[1] == 0 && !detail::ascii(b + 2, 6))) ok = false;
         else { memcpy(phonePos_, b + 1, 7); havePhone_ = true; refreshPos(); }
@@ -93,6 +100,50 @@ class LiveBridge : public img::ObjectSource {
       } else ok = false;
     }
     if (!ok) { stats_.badFrames++; err(0, ERR_BAD_FRAME); }
+  }
+
+  // C_TEXT_SET [slot 1-5, len, testo]; C_TEXT_GET [slot 0-5: 0 = tutti]; C_TEXT_SEND [slot 1-5]. Risposta E_TEXT [slot, esito (1 = ok), len, testo]; per C_TEXT_SEND esito 1 = invio partito, len 0.
+  void notifyText(int slot, bool okv) {
+    uint8_t o[4 + 150]; const char* t = texts_ ? texts_->get(slot) : "";
+    const size_t l = strlen(t);
+    o[0] = E_TEXT; o[1] = static_cast<uint8_t>(slot); o[2] = okv ? 1 : 0; o[3] = static_cast<uint8_t>(l);
+    memcpy(o + 4, t, l);
+    notify(o, 4 + l);
+  }
+  bool textCommand(const uint8_t* b, size_t n) {
+    if (!texts_ || n < 2) return false;
+    const uint8_t c = b[0];
+    const int slot = b[1];
+    if (c == C_TEXT_GET) {
+      if (n != 2 || slot > kPresetSlots) return false;
+      if (slot == 0) { for (int i = 1; i <= kPresetSlots; i++) notifyText(i, true); } else notifyText(slot, true);
+      return true;
+    }
+    if (slot < 1 || slot > kPresetSlots) return false;
+    if (c == C_TEXT_SEND) {
+      if (n != 2) return false;
+      const bool sent = texts_->get(slot)[0] && textSend_ && textSend_(slot, textCtx_);
+      uint8_t o[4] = {E_TEXT, static_cast<uint8_t>(slot), static_cast<uint8_t>(sent ? 1 : 0), 0};
+      notify(o, 4);
+      return true;
+    }
+    if (n < 3 || n != static_cast<size_t>(3 + b[2])) return false;
+    const bool accepted = texts_->set(slot, reinterpret_cast<const char*>(b + 3), b[2]);        // lunghezza 0 non e' valida: per svuotare si manda "NONE"
+    if (accepted && textSaved_) textSaved_(slot, textCtx_);
+    notifyText(slot, accepted);
+    return true;
+  }
+  // un testo arrivato dalla radio: E_TEXT_RX [rssi, snr, lunghezza nominativo, nominativo, posizione (7), identificativo, lunghezza, testo]
+  void pollText() {
+    if (st_->textCount() == seenText_) return;
+    seenText_ = st_->textCount();
+    if (!connected_) return;
+    const mesh::Testo& t = st_->lastText();
+    uint8_t o[4 + 8 + 7 + 2 + 150]; size_t p = 0;
+    const size_t cl = strlen(t.call);
+    o[p++] = E_TEXT_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(st_->lastTextRssi())); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(st_->lastTextSnr())); o[p++] = static_cast<uint8_t>(cl);
+    memcpy(o + p, t.call, cl); p += cl; memcpy(o + p, t.pos, 7); p += 7; o[p++] = t.ident; o[p++] = static_cast<uint8_t>(t.len); memcpy(o + p, t.text, t.len); p += t.len;
+    notify(o, p);
   }
 
   void onData(const uint8_t* b, size_t n) {
@@ -116,6 +167,7 @@ class LiveBridge : public img::ObjectSource {
 
   // il tempo passa (chiamare spesso)
   void poll(double now) {
+    pollText();
     now_ = now;
     pumpRx();
     watchRx();
@@ -411,6 +463,11 @@ class LiveBridge : public img::ObjectSource {
   char call_[13] = {0};
   uint8_t pos_[7] = {0};
   UtcClock* clock_ = nullptr;
+  PresetTexts* texts_ = nullptr;
+  TextSavedFn textSaved_ = nullptr;
+  TextSendFn textSend_ = nullptr;
+  void* textCtx_ = nullptr;
+  uint32_t seenText_ = 0;
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
   uint8_t phonePos_[7] = {0}, gpsPos_[7] = {0};
   double now_ = 0, stallSince_ = 0, lastProgress_ = 0, beganAt_ = 0;

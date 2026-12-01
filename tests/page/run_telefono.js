@@ -44,6 +44,21 @@ const MOCK = require('./mock_board.js');
     check(tc.length === 10 && tc[0] === 3 && tc[7] === 1 && tc[8] === 0 && tc[9] === 0 && Math.abs(tms - Date.now()) < 60000, `[${scheme}] C_TIME: 10 byte, millisecondi Unix a 48 bit vicini a ora, sorgente 1 (sistema), incertezza 0 (valore di partenza)`);
     check(await wait(() => document.getElementById('log') && /orologio della scheda: ora aggiornata, sorgente ora di sistema del telefono, incertezza 100 ms/.test(document.body.innerText)), `[${scheme}] la pagina mostra nel registro la risposta della scheda sull'orologio`);
 
+    // testi predeterminati (02/12/2026): lettura alla connessione, Salva, Invia, testo non valido, testo ricevuto dalla radio
+    check(await wait(() => (window.__board.textGets || 0) >= 1), `[${scheme}] alla connessione la pagina legge i cinque testi dalla scheda (C_TEXT_GET)`);
+    check(await page.locator('#presets input').count() === 5, `[${scheme}] cinque campi per i testi predeterminati`);
+    await page.fill('#tx2', 'Arrivo tra 10 minuti');
+    await page.click('#sv2');
+    check(await wait(() => (window.__board.texts || {})[2] === 'Arrivo tra 10 minuti'), `[${scheme}] Salva: la scheda ha il testo 2 (C_TEXT_SET)`);
+    check(await wait(() => /Testo 2 salvato/.test(document.getElementById('textstat').textContent)), `[${scheme}] la pagina conferma il salvataggio`);
+    await page.fill('#tx3', 'a{b');
+    await page.click('#sv3');
+    check((await page.evaluate(() => (window.__board.texts || {})[3])) === undefined && /non valido/.test(await page.textContent('#textstat')), `[${scheme}] un testo con graffe non parte (controllo nella pagina)`);
+    await page.click('#sn2');
+    check(await wait(() => (window.__board.sentTexts || []).includes('Arrivo tra 10 minuti')), `[${scheme}] Invia: la scheda manda il testo 2 (C_TEXT_SEND)`);
+    await page.evaluate(() => { const t = new TextEncoder(); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono arrivato')), pos = [0, ...Array.from(t.encode('JN53ab'))]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
+    check(await wait(() => /Testo da IK5XYZ \(JN53ab\), RSSI -76 dBm, SNR 7 dB: Sono arrivato/.test(document.getElementById('lasttext').textContent)), `[${scheme}] un testo arrivato dalla radio compare con nominativo, posizione, RSSI e SNR`);
+
     // app Android: l'ora del fix GPS con la sua eta' (plugin nativo) viene mandata come sorgente 2, dopo quella di sistema
     const n0 = await page.evaluate(() => window.__board.timeCmds.length);
     await page.evaluate(() => { window.__gpsTime = async () => ({ utcMs: Date.now() - 1000, ageMs: 1234 }); });
