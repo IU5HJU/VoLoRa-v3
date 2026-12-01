@@ -1,0 +1,46 @@
+# Piano di prova su schede vere (V3): dal punto-punto al ping-pong
+
+**Stato (02/12/2026):** tutto il resto di questo piano è **provato solo sul PC**. Su schede vere sono state provate, a voce e senza registro, soltanto le cose elencate in [prove-laboratorio-v3.md](prove-laboratorio-v3.md) (testo e immagine fra due T3 via Bluetooth). Questo piano mette in fila le prove nuove, dalla più semplice alla più complessa, con ciò che il simulatore prevede e il criterio per dire «passata». Le regole di sicurezza del ricevitore (attenuazione 60-100 dB, mai senza carico) sono quelle di [prove-laboratorio-v3.md](prove-laboratorio-v3.md) e non si ripetono qui.
+
+**Regola di compatibilità da non rompere in nessuna prova:** nodi, ripetitori e stazioni mobili devono **continuare a usare il protocollo V2 per la voce in tempo reale a 3200** ([compatibilita-v2.md](compatibilita-v2.md)). Una prova V3 non deve cambiare nulla alla V2: la prova P8 lo verifica.
+
+## Materiale
+| Serve | Per |
+|---|---|
+| 2 schede (T3, T-Beam o Heltec V3 a 433 MHz) | P0-P4 |
+| 4-5 schede, meglio di tipi misti | P5-P7 (S, 2-4 ripetitori, D) |
+| Un T-Beam con GPS (PPS) e uno con solo il telefono | P6 (orologio) |
+| Un nodo V2 o una mobile V2 con voce a 3200 | P8 |
+| Attenuatori da 20 dB (3 per coppia) e carichi da 50 Ω | tutte: i segnali veri si simulano con l'attenuazione |
+| Computer con monitor seriale 115200 | leggere `LOG` e salvare `registro-scheda.txt` |
+
+Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mobile_heltec_v3`), `CALL` diverso, `FREQ` uguale, `LOG CLEAR` prima di cominciare. **Dopo ogni prova si salva il registro di ogni scheda** (nome: `P3-CQ-<data>-<scheda>.txt`) e si annotano attenuazione, potenza e distanza.
+
+## Le prove
+| # | Prova | Schede | Cosa si vede nel registro | Passata se | Il simulatore prevede |
+|---|---|---|---|---|---|
+| P0 | Avvio: display, Bluetooth, Wi-Fi, `LOG`, comandi `CALL`, `FREQ`, `POWER`, `TCXO` | 1 | motivo dell'ultimo riavvio, tensione batteria | tutti i comandi rispondono; l'Heltec mostra il display; la batteria è plausibile | - |
+| P1 | Punto-punto, immagine di 5000 B a R10 e salita di gradino | 2 | cambi di gradino, perdita, riepilogo | oggetto intero con CRC giusto | 30-60 s a -100 dBm |
+| P2 | Gradini lenti e perdita del collegamento con ritrovamento | 2 | ricerca a calendario, ritrovamento | ritrova il collegamento dopo aver tolto e rimesso un attenuatore | ricerca entro un giro del calendario |
+| P3 | **CQ di gruppo** a 3 ricevitori | 4 | HELLO a giri, ACCEPT a slot, STATUS a slot | tutti e tre hanno l'oggetto; nessuno ha risposto fuori slot | circa 80 s per 3000 B (PC) |
+| P3b | CQ di gruppo con uno molto più debole (-10 dB) | 4 | media ponderata, chi resta fuori, ritentativo indicato | il debole è fuori o a gradino più lento; il ritentativo lo nomina | come sul PC: resta dentro o fuori secondo il rumore |
+| P4 | Orologio: stessa ora su 3 schede da telefono (NTP), da GPS e da PPS | 3 | sorgente e incertezza per scheda | scarto fra schede sotto la guardia del GRUPPO | ±5 ms con PPS, ±50-100 ms da telefono |
+| P5 | **Ping-pong** con 3 ripetitori (S, R0-R2, D che non sente S) | 5 | GRUPPO, HAVE a slot, STATUS di D, revisione | D ha l'oggetto intero | 55-60 s per 5000 B a 6 dB |
+| P5b | Ping-pong con un ripetitore spento a metà | 5 | due finestre senza HAVE, GRUPPO revisione + 1 | D finisce lo stesso | circa il doppio del tempo |
+| P6 | Ping-pong con orologi diversi (uno da telefono, uno GPS, uno senza) | 5 | slot sfasati, frame persi per l'orologio | oggetto intero con la guardia del GRUPPO sopra lo scarto misurato | in sim oltre la guardia riesce circa la metà |
+| P7 | Fontana a nodi ISO (quando c'è un nodo) | nodo + 2 | codice 2 del GRUPPO | invio a due destinatari con una trasmissione | - |
+| P8 | Coesistenza con la V2: voce a 3200 sullo stesso canale e con la frequenza V3 vicina | nodo V2 + 2 | CAD, collisioni | la voce V2 è decodificata come prima della prova; nessun pacchetto V2 perso dal trasferimento V3 | **da misurare** |
+
+## Cosa registrare, sempre
+Scheda, ambiente di compilazione, `FREQ`, `POWER`, attenuazione totale, RSSI e SNR sentiti, tempo di inizio e fine, motivo di eventuali fallimenti (il riepilogo di fine invio lo dà), versione del firmware. Se una prova fallisce **non si ripete finché non si salva il registro**: il motivo vale più del successo.
+
+## Punti non verificati che le prove devono chiarire
+1. **Pin PPS (GPIO37 dell'Heltec)** e della T-Beam: l'impulso arriva e l'ISR lo conta? (P4)
+2. **Batteria e TCXO dell'Heltec**: tensione letta dall'ADC e comando `TCXO ON/OFF` (P0).
+3. **Plugin GpsTime dell'app Android**: l'ora del GPS del telefono arriva alla scheda con la sua età (P4).
+4. **Display, menu e GPS** delle schede nuove (P0).
+5. **Turni a orologio sulle radio vere**: il tempo di commutazione TX-RX reale contro la guardia di 150 ms (P5, P6).
+6. **Slot a orologio con la CAD**: la V3 non fa CAD fra gli slot; da verificare che i frame V2 non ne escano coperti (P8).
+
+## Dove guardare per le correzioni
+I registri vanno confrontati con i vettori e i test del PC (`make -C firmware/v3 test`): una differenza di comportamento si riproduce prima nel simulatore (Python o C++) con gli stessi parametri e poi si corregge. Cosa è già in C++ e cosa no: [allineamento-mesh.md](allineamento-mesh.md), sezioni 12 e seguenti.
