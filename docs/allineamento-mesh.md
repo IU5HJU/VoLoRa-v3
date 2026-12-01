@@ -166,3 +166,14 @@ Aggiunti il 01/12/2026 (solo PC):
 Differenze volute dal riferimento Python: nel gruppo chi perde l'ultimo frame di una finestra **tace** (niente STATUS a timer fuori dal proprio slot: si scontrerebbe con gli altri; ci pensa la ripetizione del mittente); i tempi del mezzo C++ sono quelli veri (commutazioni, guardie), quindi più lunghi di quelli del simulatore Python (4 ricevitori a -100 dBm, 3000 B: circa 90 s contro 66 s). La media ponderata è la stessa: a livelli al limite (-127/-129 dBm) la stazione debole resta dentro o fuori secondo il rumore della misura.
 
 Ancora **non in C++**: il **ping-pong**. In Python (`tools/sim_ripetitori.py`) è uno studio a livello di slot, senza frame: non esiste un ruolo di ripetitore nel protocollo delle immagini (come il ripetitore riceve i pezzi, manda HAVE, fa il turno, ritrasmette). Va prima deciso, non è un semplice porting.
+
+## 13. Ruolo di ripetitore nel protocollo immagini (decisioni del 01/12/2026, ancora da realizzare)
+
+Il ping-pong di `tools/sim_ripetitori.py` è uno studio a slot senza frame. Per portarlo nel protocollo si è deciso:
+
+- **Ingresso:** il ripetitore R è nell'elenco dell'OFFER di S (con un flag di ruolo «ripetitore»); risponde ACCEPT nel suo slot, riceve i DATA come un ricevitore e manda HAVE nel suo slot.
+- **Turni:** li decide il frame GRUPPO di S (modalità, guardia, revisione, elenco); tutti li ricavano dall'orologio e dalla posizione nell'elenco, senza altri scambi.
+- **Verso D:** ogni R apre una **sessione propria** con D (HELLO e OFFER propri), subito dopo il GRUPPO e prima dei dati; i parametri vengono dal GRUPPO.
+- **Unione in D:** D riconosce lo stesso oggetto da dimensione, numero di pezzi, livelli e **CRC** identici e tiene **una sola mappa** dei pezzi.
+- **STATUS di D:** porta la mappa unita, nella sessione del ripetitore che ha appena trasmesso; S e gli altri R lo sentono e aggiornano ciò che D ha già.
+- **Metodo:** prima il riferimento Python a frame (S, 2-4 R, D) col simulatore a stazioni, poi il C++ con vettori e mondo a N stazioni.
