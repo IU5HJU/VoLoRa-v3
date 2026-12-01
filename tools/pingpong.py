@@ -43,3 +43,35 @@ def select_slot(K, owner, group, alive, s_know, r_know, held, sent_s, sent_r, rr
         else:
             p_s = None
     return p_s, tx, rr
+
+
+def select_slot_clock(K, owner, group, alive, s_know, r_know, held, sent_s, sent_r, overlap, slot_in_win):
+    """Variante A (da decidere): il turno dei ripetitori viene SOLO dall'orologio e dall'elenco del GRUPPO, senza sapere cosa hanno gli altri: nello slot ascolta il gruppo
+    a = slot % 2; il ripetitore dell'altro gruppo di turno e' quello di posizione (slot // 2) % n fra i vivi di quel gruppo; se non ha nulla da mandare lo slot resta vuoto.
+    S sceglie il suo blocco come prima (conosce le HAVE)."""
+    a = slot_in_win % 2
+    p_s = None
+    for p in range(K):
+        j = owner[p]
+        if j >= 0 and group[j] == a and p not in s_know[j] and (p, j) not in sent_s:
+            p_s = p
+            break
+    tx = None
+    mem = [j for j in sorted(alive) if group[j] != a]
+    if mem:
+        j = mem[(slot_in_win // 2) % len(mem)]
+        ps = [p for p in sorted(held[j]) if owner[p] == j and p not in r_know and (p, j) not in sent_r]
+        if ps:
+            tx = (j, ps[0])
+    if not overlap and p_s is not None and tx is not None:
+        if slot_in_win % 4 < 2:
+            tx = None
+        else:
+            p_s = None
+    return p_s, tx
+
+
+def idle_limit(alive, group):
+    """Slot vuoti di fila dopo i quali la finestra si chiude: un giro completo di turni del gruppo piu' numeroso (ogni ripetitore ha avuto il suo turno), almeno 2."""
+    n = [sum(1 for j in alive if group[j] == g) for g in (0, 1)]
+    return max(2, 2 * max(n))

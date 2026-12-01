@@ -147,6 +147,7 @@ def ping_pong_frame(c, size, obj=None):
                     break
         if not ok_off:
             return None, c.frames, dict(reason="OFFER di un ripetitore senza ACCEPT")
+    t_setup = t
     # ---- il ping-pong (copia di sim_ripetitori.ping_pong con i frame al posto degli insiemi)
     s_know = [set() for _ in range(m)]
     r_know = set()
@@ -233,7 +234,7 @@ def ping_pong_frame(c, size, obj=None):
     # ---- verifica: D ha l'oggetto intero e il CRC giusto; una sola mappa, sessioni unite
     h = dst.rx.have
     data = b"".join(x for x in h if x is not None)[:len(obj)]
-    return t, c.frames, dict(ok=data == obj and (zlib.crc32(data) & 0xFFFFFFFF) == crc, sessions=dst.sessions, fallbacks=c.fallbacks)
+    return t, c.frames, dict(ok=data == obj and (zlib.crc32(data) & 0xFFFFFFFF) == crc, sessions=dst.sessions, fallbacks=c.fallbacks, t_setup=t_setup)
 
 
 def run(m, m_sr, m_rd, cross, size, trials, seed=1, fail_at=None):
