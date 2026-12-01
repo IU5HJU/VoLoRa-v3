@@ -20,6 +20,8 @@
 namespace v3 {
 namespace ppe {
 
+using namespace ::v3::img;
+
 constexpr int kWin = 16;                       // slot DATA per finestra
 constexpr int kNoOwner = -1;
 
@@ -81,7 +83,7 @@ class PpS {
     mesh::Have h;
     if (!mesh::decodeHave(f, n, &h)) return;
     const double start = rxEnd - frameAirtimeS(c_.rung, static_cast<int>(n));
-    const int w = static_cast<int>(floor(start / c_.Wl));
+    const int w = static_cast<int>(floor((start - c_.T0) / c_.Wl));
     const int j = static_cast<int>(lround((start - (c_.T0 + w * c_.Wl + c_.H + kWin * c_.L)) / c_.H));
     if (j < 0 || j >= c_.m) return;
     haveHeard_[j] = true;                                             // e' vivo

@@ -15,7 +15,9 @@
 #include <cstring>
 #include <new>
 
+#include "clock.h"
 #include "img_proto.h"
+#include "pp_engine.h"
 
 namespace v3 {
 namespace img {
@@ -33,14 +35,29 @@ class Station {
  public:
   // `unsupported`: gradini che la radio non sa fare (per esempio R3 sull'SX1278): non si annunciano, quindi non si usano
   Station(const uint8_t* call, size_t callLen, bool sx1262, bool tcxo, Radio* radio, Store* store, int window = kWindowFrames, bool helloWithMeasure = true, uint16_t unsupported = 0, double khz = kDefaultKhz)
-      : radio_(radio), sx1262_(sx1262), tcxo_(tcxo), window_(window), unsupported_(unsupported), khz_(khz), rx_(call, callLen, sx1262, tcxo, window, helloWithMeasure, store, unsupported, khz) {
+      : radio_(radio), store_(store), sx1262_(sx1262), tcxo_(tcxo), window_(window), unsupported_(unsupported), khz_(khz), rx_(call, callLen, sx1262, tcxo, window, helloWithMeasure, store, unsupported, khz) {
     callLen_ = callLen > static_cast<size_t>(kMaxCall) ? static_cast<size_t>(kMaxCall) : callLen;
     memcpy(call_, call, callLen_);
     radio_->setRung(link_.rung);
   }
-  ~Station() { if (snd_) snd_->~Sender(); }
+  ~Station() { endPp(); if (snd_) snd_->~Sender(); }
   Station(const Station&) = delete;
   Station& operator=(const Station&) = delete;
+
+  // ----- ping-pong a orologio (02/12/2026) -----
+  // La stazione segue gli slot del GRUPPO con l'ora UTC del suo UtcClock (`localOffsetS`: scarto fra il tempo che le passa poll() e il suo millis(), 0 sulla scheda).
+  // Finche' l'orologio non e' sotto la guardia del GRUPPO (5 sigma <= guardia) la stazione sta zitta: i turni a orologio restano sospesi.
+  void setClock(UtcClock* c, double localOffsetS = 0.0) { clock_ = c; clockOff_ = localOffsetS; }
+  bool startPingPongS(const ppe::Cfg& cfg, const uint8_t* obj, size_t size) { endPp(); setRung(cfg.rung); new (ppMem_) ppe::PpS(cfg, obj, size); ppRole_ = Pp::S; ppGuardMs_ = cfg.guard * 1000.0; return true; }
+  bool startPingPongRelay(const ppe::Cfg& cfg, int idx, uint16_t sessD) { endPp(); setRung(cfg.rung); new (ppMem_) ppe::PpRelay(cfg, idx, &rx_, store_, sessD); ppRole_ = Pp::Relay; ppGuardMs_ = cfg.guard * 1000.0; return true; }
+  bool startPingPongD(const ppe::Cfg& cfg) { endPp(); setRung(cfg.rung); new (ppMem_) ppe::PpD(cfg, &rx_); ppRole_ = Pp::D; ppGuardMs_ = cfg.guard * 1000.0; return true; }
+  bool pingPongActive() const { return ppRole_ != Pp::None; }
+  // D non ha bisogno dell'orologio (risponde dopo il frame di fine finestra); S e i ripetitori si'
+  bool pingPongClockOk(double now) const {
+    if (ppRole_ == Pp::D) return true;
+    if (!clock_ || !clock_->valid()) return false;
+    return clock_->guardMs(ppLocalMs(now)) <= ppGuardMs_;
+  }
 
   // ----- comandi -----
   // Manda un oggetto (il buffer deve restare valido fino alla fine). false se un invio e' gia' in corso o l'oggetto e' troppo grande.
@@ -83,6 +100,7 @@ class Station {
   // ----- eventi -----
   void onRx(const uint8_t* f, size_t n, double rssi, double snr, double now) {
     lastRssi_ = rssi; lastSnr_ = snr; lastRxAt_ = now; rxFrames_++;
+    if (ppRole_ != Pp::None) { ppOnRx(f, n, now); return; }
     Msg m;
     if (!decode(f, n, &m)) { link_.onHeard(now, -1, false); return; }
     link_.onHeard(now, m.type, m.type == HELLO && m.reply);
@@ -123,6 +141,7 @@ class Station {
     }
   }
   void onTxDone(double now) {
+    if (ppRole_ != Pp::None) { txBusy_ = false; txKind_ = Tx::None; return; }
     txBusy_ = false;
     lastTxEnd_ = now;
     link_.onTx(now);
@@ -146,6 +165,7 @@ class Station {
   }
   // il tempo passa (chiamare spesso: almeno ogni `nextWake`)
   void poll(double now) {
+    if (ppRole_ != Pp::None) { ppPoll(now); return; }
     linkTick(now);
     if (txBusy_) return;
     idleTimers(now);
@@ -155,6 +175,7 @@ class Station {
   // entro quando serve il prossimo poll
   double nextWake(double now) const {
     double w = now + 0.1;
+    if (ppRole_ != Pp::None) return ppNextWake(now, w);
     if (txBusy_) return w;                     // sta trasmettendo: ci sveglia la fine della trasmissione
     auto min = [&](double t) { if (t > 0 && t < w) w = t; };
     if (reply_.pending) min(reply_.at);
@@ -172,6 +193,42 @@ class Station {
     uint8_t expect = 0;
     double deadline = 0, notBefore = 0, winStart = 0, slotLen = 0;
   };
+  enum class Pp { None, S, Relay, D };
+  uint32_t ppLocalMs(double now) const { return static_cast<uint32_t>(llround((now + clockOff_) * 1000.0)); }
+  double ppUtcS(double now) const { return ppRole_ == Pp::D || !clock_ ? now : static_cast<double>(clock_->utcMs(ppLocalMs(now))) / 1000.0; }
+  void endPp() {
+    if (ppRole_ == Pp::S) reinterpret_cast<ppe::PpS*>(ppMem_)->~PpS();
+    else if (ppRole_ == Pp::Relay) reinterpret_cast<ppe::PpRelay*>(ppMem_)->~PpRelay();
+    else if (ppRole_ == Pp::D) reinterpret_cast<ppe::PpD*>(ppMem_)->~PpD();
+    ppRole_ = Pp::None;
+  }
+  void ppOnRx(const uint8_t* f, size_t n, double now) {
+    const double u = ppUtcS(now);
+    if (ppRole_ == Pp::S) reinterpret_cast<ppe::PpS*>(ppMem_)->onRx(f, n, u);
+    else if (ppRole_ == Pp::Relay) reinterpret_cast<ppe::PpRelay*>(ppMem_)->onRx(f, n, u);
+    else reinterpret_cast<ppe::PpD*>(ppMem_)->onRx(f, n, u);
+  }
+  void ppPoll(double now) {
+    if (txBusy_ || !pingPongClockOk(now)) return;
+    const double u = ppUtcS(now) + 0.0005;                          // mezzo millisecondo di tolleranza sull'arrotondamento dell'ora
+    ppe::Tx tx;
+    bool go = false;
+    if (ppRole_ == Pp::S) go = reinterpret_cast<ppe::PpS*>(ppMem_)->poll(u, &tx);
+    else if (ppRole_ == Pp::Relay) go = reinterpret_cast<ppe::PpRelay*>(ppMem_)->poll(u, &tx);
+    else go = reinterpret_cast<ppe::PpD*>(ppMem_)->poll(u, &tx);
+    if (go && tx.len) startTx(tx.buf, tx.len, Tx::Sender);
+  }
+  double ppNextWake(double now, double w) const {
+    if (txBusy_) return w;
+    if (!pingPongClockOk(now)) return w;                            // controlla spesso finche' l'orologio non e' buono
+    double nu = 0;
+    if (ppRole_ == Pp::S) nu = reinterpret_cast<const ppe::PpS*>(ppMem_)->next();
+    else if (ppRole_ == Pp::Relay) nu = reinterpret_cast<const ppe::PpRelay*>(ppMem_)->next();
+    else { nu = reinterpret_cast<const ppe::PpD*>(ppMem_)->next(); if (nu > 1e17) return w; return nu < now ? now + 0.001 : (nu < w ? nu : w); }
+    const double d = nu - ppUtcS(now);
+    const double t = now + (d < 0.001 ? 0.001 : d);
+    return t < w ? t : w;
+  }
   struct Rep { enum Kind { None, Frame, Status, Probe }; };
   struct Pending { bool pending = false; Rep::Kind kind = Rep::None; double at = 0; uint8_t buf[64]; size_t len = 0; int rungAfter = -1; };
   enum class Tx { None, Reply, Sender };
@@ -307,6 +364,11 @@ class Station {
   }
 
   Radio* radio_;
+  Store* store_;
+  UtcClock* clock_ = nullptr;
+  double clockOff_ = 0, ppGuardMs_ = 0;
+  Pp ppRole_ = Pp::None;
+  alignas(16) unsigned char ppMem_[sizeof(ppe::PpS) > sizeof(ppe::PpRelay) ? sizeof(ppe::PpS) : sizeof(ppe::PpRelay)];
   bool sx1262_, tcxo_;
   int window_;
   uint16_t unsupported_;

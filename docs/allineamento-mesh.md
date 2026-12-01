@@ -210,3 +210,13 @@ Python (`tools/sim_pingpong_clock.py`, prova `tests/sim/test_pingpong_clock.py`)
 - un ripetitore cambia vista (vivi e proprietari) solo quando sente un GRUPPO di revisione maggiore; S **non legge le HAVE di chi segue ancora una revisione vecchia** (i suoi blocchi di competenza non sono quelli di S) ma le conta come «è vivo»;
 - costo misurato (5000 B, R9, 6 dB, un ripetitore cade a 20 s): 2 minuti contro circa 55 s senza caduta, in gran parte per le due finestre di rilevamento (una finestra dura circa 45 s a R9). In C++ 104-127 s.
 Limite noto: i blocchi del caduto passano a un altro ripetitore che **non li ha** (S li rimanda); la «riserva attiva» deciso il 30/11 non è ancora nel motore.
+
+### Il motore dentro la Station (02/12/2026)
+
+`medium.h` ha ora i tre ruoli del ping-pong dentro la `Station`: `startPingPongS`, `startPingPongRelay` e `startPingPongD`, con `setClock(UtcClock*, scarto)`. Il ruolo usa l'ora UTC dell'`UtcClock` (non il tempo del mondo di prova) e la radio della Station (`onRx`, `onTxDone`, `poll`, `nextWake`); mentre è attivo il collegamento a gradini (ricerca, negoziazione) è sospeso e il gradino resta quello del GRUPPO. **Finché l'orologio non è sotto la guardia del GRUPPO (5 sigma ≤ guardia) S e i ripetitori stanno zitti**; D non ha bisogno dell'orologio.
+
+Prova `tests/test_pingpong_station.cpp`: Station vere con radio sul mondo a N stazioni, ognuna con il proprio `millis()` e il proprio errore d'ora (±5 e ±25 ms): 6 prove su 6 complete per ogni caso, mediane 55 e 63 s a 6 dB (3 e 4 ripetitori) e 105 e 96 s a 3 dB, come il motore isolato. Con incertezza dichiarata di 100 ms e guardia 150 ms nessuno trasmette (orologio sospeso); con guardia 550 ms riparte (3 prove su 4 o più).
+
+Corretto in `pp_engine.h`: la HAVE di un ripetitore veniva attribuita con `start_utc = 0` (con un `T0` vero lo slot sarebbe stato sbagliato).
+
+Ancora da fare: l'apertura delle sessioni dei ripetitori con D dentro la Station (oggi nei test le OFFER sono consegnate a mano ai `Receiver`), l'invio del GRUPPO di avvio da parte di S e il suo ascolto da parte dei ripetitori (oggi `Cfg` è passato dal chiamante), le cadute di ripetitore con le Station, l'aggancio in `main_mobile.cpp` e il nodo.
