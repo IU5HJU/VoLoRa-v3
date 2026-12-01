@@ -19,7 +19,7 @@ struct MemStore : Store {
   std::vector<std::vector<uint8_t>> p;
   void reset(uint16_t n) override { p.assign(n, std::vector<uint8_t>()); }
   void put(uint16_t i, const uint8_t* d, size_t n) override { if (i < p.size()) p[i].assign(d, d + n); }
-  size_t get(uint16_t i, uint8_t* out) override { if (i >= p.size()) return 0; memcpy(out, p[i].data(), p[i].size()); return p[i].size(); }
+  size_t get(uint16_t i, uint8_t* out) override { if (i >= p.size() || p[i].empty()) return 0; memcpy(out, p[i].data(), p[i].size()); return p[i].size(); }
   std::vector<uint8_t> joined(size_t n) const { std::vector<uint8_t> v; for (const auto& q : p) { v.insert(v.end(), q.begin(), q.end()); if (v.size() >= n) break; } v.resize(std::min(n, v.size())); return v; }
 };
 

@@ -196,4 +196,8 @@ Decisioni prese oggi: turno dei ripetitori verso D a **rotazione fissa dall'orol
 
 Due cose emerse che il motore deve fare, da confermare: (1) un ripetitore che non sente gli STATUS di D **non azzera** i blocchi già mandati a ogni finestra, altrimenti rimanda sempre i primi e non arriva mai agli ultimi: si azzera solo dopo uno STATUS sentito, e a giro finito ricomincia; (2) lo stesso vale per S con le HAVE. Senza cadute di ripetitori (versione 1).
 
-Prossimo passo: la stessa logica in C++ (`medium.h`), con gli stessi vettori e un mondo a 6 stazioni con orologi sfasati.
+**Regola dei blocchi già mandati: confermata il 02/12/2026.**
+
+**Portato in C++ (02/12/2026, solo PC):** `firmware/v3/src/pp_engine.h` con tre oggetti indipendenti, `PpS`, `PpRelay` e `PpD`, che ricevono l'ora locale (`poll(ora, &tx)`, `next()`) e i frame sentiti (`onRx`) e non conoscono nulla dell'altro. Prova: `tests/test_pingpong_clock.cpp`, un mondo a 5-6 stazioni con orologi sfasati (±5 e ±50 ms) in cui una radio che trasmette non sente: oggetto intero con CRC giusto in tutte le prove (8 su 8 per ciascun caso), mediane 54 e 57 s a 6 dB con 3 e 4 ripetitori, 94 e 88 s a 3 dB, in linea con il Python; a ±300 ms con guardia 150 ms riescono 5 prove su 12, con guardia 650 ms 12 su 12. Il riferimento non è a vettori ma a confronto dei risultati, perché lo scenario dipende dal canale casuale.
+
+**Non ancora fatto:** l'aggancio dentro `Station` (`medium.h`) alla radio vera, all'`UtcClock` e al `Link` (gradino); la guardia e `start_utc` dal frame GRUPPO ricevuto invece che da `Cfg`; le cadute di ripetitore; l'apertura delle sessioni (HELLO/OFFER dei ripetitori a D) dentro il motore.
