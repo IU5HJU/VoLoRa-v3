@@ -75,6 +75,7 @@ class Station {
   double lastSnr() const { return lastSnr_; }
   double lastRxAt() const { return lastRxAt_; }
   uint32_t rxFrames() const { return rxFrames_; }
+  Sender* sender() { return snd_; }
   const Receiver& receiver() const { return rx_; }
   Receiver& receiver() { return rx_; }
   const Link& link() const { return link_; }
@@ -85,6 +86,21 @@ class Station {
     Msg m;
     if (!decode(f, n, &m)) { link_.onHeard(now, -1, false); return; }
     link_.onHeard(now, m.type, m.type == HELLO && m.reply);
+    // CQ di gruppo: il mittente ascolta le risposte a slot; lo slot si riconosce dall'istante di inizio del frame
+    if (ex_.st == Exec::GCollect && m.type == ex_.expect && isForSender(m)) {
+      const double start = now - frameAirtimeS(link_.rung, static_cast<int>(n));
+      int sl = static_cast<int>(std::floor((start - ex_.winStart) / ex_.slotLen + 0.5));
+      if (sl < 0) sl = 0;
+      if (sl < ex_.act.nslots && sl < kGroupMax) {
+        int pos = 0;
+        while (pos < ans_.n && ans_.slot[pos] < sl) pos++;
+        if (!(pos < ans_.n && ans_.slot[pos] == sl) && ans_.n < kGroupMax) {       // una sola risposta per slot (la prima)
+          for (int j = ans_.n; j > pos; j--) { ans_.slot[j] = ans_.slot[j - 1]; ans_.slotMsg[j] = ans_.slotMsg[j - 1]; }
+          ans_.slot[pos] = static_cast<uint8_t>(sl); ans_.slotMsg[pos] = m; ans_.slotMsg[pos].hasOpts = false; ans_.slotMsg[pos].opts = nullptr; ans_.n++;
+        }
+      }
+      return;
+    }
     // frame per il mittente: solo se li sta aspettando
     if (ex_.st == Exec::WaitReply && m.type == ex_.expect && isForSender(m)) {
       ans_.kind = Answer::FrameIn;
@@ -108,12 +124,17 @@ class Station {
   }
   void onTxDone(double now) {
     txBusy_ = false;
+    lastTxEnd_ = now;
     link_.onTx(now);
     if (txKind_ == Tx::Reply) {
       if (reply_.rungAfter >= 0) setRung(reply_.rungAfter);      // il ricevitore passa al nuovo gradino dopo il MODE-ACK, sia che il mittente lo senta o no
       reply_.rungAfter = -1;
     } else if (txKind_ == Tx::Sender) {
-      if (ex_.act.kind == Action::Exchange || ex_.act.kind == Action::ModeSet) {
+      if (ex_.act.kind == Action::GExchange || ex_.act.kind == Action::GModeSet) {
+        startCollect(now, ex_.act.expect, ex_.act.nslots);
+      } else if (ex_.act.kind == Action::GProbe) {
+        if (ex_.sent >= ex_.act.count) startCollect(now, PROBE_REPORT, ex_.act.nslots);
+      } else if (ex_.act.kind == Action::Exchange || ex_.act.kind == Action::ModeSet) {
         ex_.st = Exec::WaitReply;
         ex_.deadline = now + replyWait();
       } else if (ex_.sent >= ex_.act.count) {                    // raffica finita
@@ -137,7 +158,7 @@ class Station {
     if (txBusy_) return w;                     // sta trasmettendo: ci sveglia la fine della trasmissione
     auto min = [&](double t) { if (t > 0 && t < w) w = t; };
     if (reply_.pending) min(reply_.at);
-    if (ex_.st == Exec::WaitReply || ex_.st == Exec::Timer) min(ex_.deadline);
+    if (ex_.st == Exec::WaitReply || ex_.st == Exec::Timer || ex_.st == Exec::GCollect) min(ex_.deadline);
     if (ex_.st == Exec::Sending) min(ex_.notBefore);
     min(dataIdleAt_); min(probeIdleAt_);
     return w < now ? now : w;
@@ -145,11 +166,11 @@ class Station {
 
  private:
   struct Exec {
-    enum St { Idle, Resume, Sending, WaitReply, Timer } st = Idle;
+    enum St { Idle, Resume, Sending, WaitReply, Timer, GCollect } st = Idle;
     Action act;
     int sent = 0, triesLeft = 0;
     uint8_t expect = 0;
-    double deadline = 0, notBefore = 0;
+    double deadline = 0, notBefore = 0, winStart = 0, slotLen = 0;
   };
   struct Rep { enum Kind { None, Frame, Status, Probe }; };
   struct Pending { bool pending = false; Rep::Kind kind = Rep::None; double at = 0; uint8_t buf[64]; size_t len = 0; int rungAfter = -1; };
@@ -163,6 +184,17 @@ class Station {
     size_t b = 0;
     switch (replyType) { case HELLO: b = 30; break; case ACCEPT: case MODE_ACK: b = 8; break; case PROBE_REPORT: b = 12; break; case STATUS: b = 24; break; default: return 0.0; }
     return sl * (frameAirtimeS(link_.rung, b) + kGuardS);
+  }
+  static size_t slotBytes(int type) { switch (type) { case HELLO: return 30; case PROBE_REPORT: return 12; case STATUS: return 24; default: return 8; } }
+  // CQ di gruppo: finito di trasmettere, il mittente ascolta `nslots` slot (ognuno: frame di risposta piu' lungo previsto + guardia)
+  void startCollect(double now, int expectType, int nslots) {
+    (void)now;
+    ans_ = Answer(); ans_.kind = Answer::Slots;
+    ex_.st = Exec::GCollect; ex_.expect = static_cast<uint8_t>(expectType);
+    ex_.winStart = lastTxEnd_ + kGuardS;
+    ex_.slotLen = frameAirtimeS(link_.rung, static_cast<int>(slotBytes(expectType))) + kGuardS;
+    ex_.act.nslots = nslots;
+    ex_.deadline = ex_.winStart + nslots * ex_.slotLen + kGuardS;
   }
   double replyWait() const { return 2 * kGuardS + frameAirtimeS(link_.rung, 48); }
   double idleData() const { return frameAirtimeS(link_.rung, maxFrame(link_.rung, sx1262_)) + 2 * kGuardS; }
@@ -188,8 +220,9 @@ class Station {
     if (k == Rep::Status) dataIdleAt_ = -1; else probeIdleAt_ = -1;
   }
   void idleTimers(double now) {
-    if (dataIdleAt_ > 0 && now >= dataIdleAt_) { dataIdleAt_ = -1; if (rx_.windowHeard()) scheduleReport(Rep::Status, now); }
-    if (probeIdleAt_ > 0 && now >= probeIdleAt_) { probeIdleAt_ = -1; if (rx_.probesHeard()) scheduleReport(Rep::Probe, now); }
+    // CQ di gruppo: chi ha perso l'ultimo frame tace (fuori dal suo slot si scontrerebbe con gli altri): ci pensa la ripetizione del mittente
+    if (dataIdleAt_ > 0 && now >= dataIdleAt_) { dataIdleAt_ = -1; if (rx_.replySlot() < 0 && rx_.windowHeard()) scheduleReport(Rep::Status, now); }
+    if (probeIdleAt_ > 0 && now >= probeIdleAt_) { probeIdleAt_ = -1; if (rx_.replySlot() < 0 && rx_.probesHeard()) scheduleReport(Rep::Probe, now); }
   }
   void sendReply(double now) {
     (void)now;
@@ -214,6 +247,10 @@ class Station {
       case Action::Exchange: ex_.st = Exec::Sending; ex_.triesLeft = a.tries; ex_.expect = a.expect; ex_.notBefore = now; break;
       case Action::ModeSet: ex_.st = Exec::Sending; ex_.triesLeft = 1; ex_.expect = MODE_ACK; ex_.notBefore = now; break;
       case Action::Probe: case Action::Burst: ex_.st = Exec::Sending; ex_.sent = 0; ex_.notBefore = now; break;
+      case Action::GExchange: ex_.st = Exec::Sending; ex_.triesLeft = 1; ex_.expect = a.expect; ex_.notBefore = now; break;
+      case Action::GModeSet: ex_.st = Exec::Sending; ex_.triesLeft = 1; ex_.expect = MODE_ACK; ex_.notBefore = now; break;
+      case Action::GProbe: ex_.st = Exec::Sending; ex_.sent = 0; ex_.notBefore = now; break;
+      case Action::GStatus: startCollect(now, STATUS, a.nslots); break;
       case Action::Status: ex_.st = Exec::WaitReply; ex_.expect = STATUS; ex_.deadline = now + idleData() + replyWait(); break;
       case Action::Wait: ex_.st = Exec::Timer; ex_.deadline = now + a.seconds; break;
       case Action::Rand: ans_ = Answer(); ans_.kind = Answer::Rnd; ans_.rnd = radio_->random(); ex_.st = Exec::Resume; break;
@@ -236,13 +273,13 @@ class Station {
           if (now < ex_.notBefore) return;
           uint8_t buf[260];
           size_t n = 0;
-          if (ex_.act.kind == Action::Exchange || ex_.act.kind == Action::ModeSet) { memcpy(buf, ex_.act.frame, ex_.act.len); n = ex_.act.len; }
+          if (ex_.act.kind == Action::Exchange || ex_.act.kind == Action::ModeSet || ex_.act.kind == Action::GExchange || ex_.act.kind == Action::GModeSet) { memcpy(buf, ex_.act.frame, ex_.act.len); n = ex_.act.len; }
           else {
             const FrameRes fr = snd_->frameAt(ex_.act, ex_.sent, buf, sizeof(buf), &n);
             if (fr == FR_PENDING) { ex_.notBefore = now + kPendingRetryS; return; }      // i byte non sono ancora arrivati dal telefono
             if (fr == FR_ERR) { ans_ = Answer(); ex_.st = Exec::Resume; continue; }
           }
-          if (ex_.act.kind == Action::Probe || ex_.act.kind == Action::Burst) ex_.sent++;
+          if (ex_.act.kind == Action::Probe || ex_.act.kind == Action::Burst || ex_.act.kind == Action::GProbe) ex_.sent++;
           startTx(buf, n, Tx::Sender);
           return;
         }
@@ -254,6 +291,10 @@ class Station {
           }
           ans_ = Answer();                                                 // nessuna risposta
           ex_.st = Exec::Resume;
+          continue;
+        case Exec::GCollect:
+          if (now < ex_.deadline) return;
+          ex_.st = Exec::Resume;                                          // ans_ porta le risposte sentite (anche nessuna)
           continue;
         case Exec::Timer:
           if (now < ex_.deadline) return;
@@ -284,7 +325,7 @@ class Station {
   double lastRssi_ = 0, lastSnr_ = 0, lastRxAt_ = -1e9;
   uint32_t rxFrames_ = 0;
   Tx txKind_ = Tx::None;
-  double dataIdleAt_ = -1, probeIdleAt_ = -1;
+  double dataIdleAt_ = -1, probeIdleAt_ = -1, lastTxEnd_ = 0;
 };
 
 }  // namespace img

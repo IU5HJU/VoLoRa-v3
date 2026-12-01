@@ -13,6 +13,7 @@
 #include "frames.h"
 #include "limits.h"
 #include "mesh_group.h"
+#include "group_tx.h"
 
 namespace v3 {
 namespace img {
@@ -327,7 +328,7 @@ class Receiver {
 
 // ------------------------------------------------------------------------------------------------------------------------------------ il mittente
 struct Action {
-  enum Kind { None, Exchange, Probe, ModeSet, Burst, Status, Wait, Rand, SetRung, HoldClear, Legacy } kind = None;
+  enum Kind { None, Exchange, Probe, ModeSet, Burst, Status, Wait, Rand, SetRung, HoldClear, Legacy, GExchange, GProbe, GModeSet, GStatus } kind = None;     // G...: CQ di gruppo, le risposte arrivano a slot
   const uint8_t* frame = nullptr;   // Exchange, ModeSet: il frame
   size_t len = 0;
   uint8_t expect = 0;               // Exchange: tipo atteso
@@ -335,10 +336,14 @@ struct Action {
   int count = 0;                    // Probe, Burst: numero di frame (si leggono con Sender::frameAt)
   int target = 0;                   // ModeSet, SetRung
   double seconds = 0;               // Wait
+  int nslots = 0;                   // GExchange, GProbe, GModeSet, GStatus: slot di risposta da ascoltare
 };
 struct Answer {
-  enum Kind { None, FrameIn, Rnd, Bool } kind = None;
+  enum Kind { None, FrameIn, Rnd, Bool, Slots } kind = None;
   Msg msg;                          // FrameIn: il frame decodificato
+  int n = 0;                        // Slots: risposte sentite (in ordine di slot; i puntatori alle opzioni dei Msg non valgono)
+  uint8_t slot[kGroupMax];
+  Msg slotMsg[kGroupMax];
   double rnd = 0;
   bool b = false;
 };
@@ -363,7 +368,7 @@ class MemSource : public ObjectSource {
 constexpr size_t kMaxFramePayload = 256;
 enum FrameRes { FR_OK, FR_PENDING, FR_ERR };
 
-enum FailKind { FAIL_NONE, FAIL_HELLO, FAIL_NEGOZIAZIONE, FAIL_OFFER, FAIL_BUDGET, FAIL_PROGRESSO, FAIL_RICERCA, FAIL_DONE };
+enum FailKind { FAIL_NONE, FAIL_HELLO, FAIL_NEGOZIAZIONE, FAIL_OFFER, FAIL_BUDGET, FAIL_PROGRESSO, FAIL_RICERCA, FAIL_DONE, FAIL_GRUPPO };
 
 #define VL_CO_BEGIN switch (pc) { case 0:
 #define VL_CO_YIELD(a) do { pc = __LINE__; return (a); case __LINE__:; } while (0)
@@ -399,7 +404,7 @@ class Sender {
   double tTransfer0() const { return tTransfer0_; }
   // i frame di un'azione Probe o Burst
   FrameRes frameAt(const Action& a, int i, uint8_t* out, size_t cap, size_t* len) {
-    if (a.kind == Action::Probe) { *len = encProbe(out, cap, sess_, static_cast<uint8_t>(probeRung_), static_cast<uint8_t>(i), static_cast<uint8_t>(a.count), kProbeBytes - 7); return *len != 0 ? FR_OK : FR_ERR; }
+    if (a.kind == Action::Probe || a.kind == Action::GProbe) { *len = encProbe(out, cap, sess_, static_cast<uint8_t>(probeRung_), static_cast<uint8_t>(i), static_cast<uint8_t>(a.count), kProbeBytes - 7); return *len != 0 ? FR_OK : FR_ERR; }
     if (a.kind != Action::Burst || i >= a.count) return FR_ERR;
     const BurstItem& b = burst_[i];
     if (b.abort) { *len = encAbort(out, cap, sess_, 1); return FR_OK; }
@@ -421,6 +426,27 @@ class Sender {
     destOpt_[0] = kOptDest; destOpt_[1] = static_cast<uint8_t>(n);
     for (size_t i = 0; i < n; i++) destOpt_[2 + i] = static_cast<uint8_t>(toupper(d[i]));
     destOptLen_ = n + 2;
+  }
+  // CQ di gruppo: `nSlots` risposte al massimo (1-8); il destinatario di HELLO e OFFER e' "CQ". Da chiamare prima del primo poll.
+  void setGroup(int nSlots) {
+    group_ = nSlots < 1 ? 1 : (nSlots > kGroupMax ? kGroupMax : nSlots);
+    destOpt_[0] = kOptDest; destOpt_[1] = 2; destOpt_[2] = 'C'; destOpt_[3] = 'Q'; destOptLen_ = 4;
+  }
+  int groupSize() const { return nMem_; }
+  bool memberAlive(int i) const { return i >= 0 && i < nMem_ && memAlive_[i]; }
+  bool memberDone(int i) const { return doneGot_ >> i & 1; }
+  const uint8_t* memberCall(int i) const { return heard_[memHeard_[i]].call; }
+  // Stazioni da ritentare dopo l'invio: la copertura migliore e la peggiore fra quelle rimaste senza oggetto (fuori dalla media, uscite, senza DONE). Ritorna quante (0-2) e i nominativi.
+  int retryTargets(char out[2][kMaxCall + 1]) const {
+    double lv[2 * kGroupMax]; bool has[2 * kGroupMax]; int who[2 * kGroupMax]; int n = 0;
+    bool isMem[kGroupMax] = {};
+    for (int i = 0; i < nMem_; i++) isMem[memHeard_[i]] = true;
+    for (int h = 0; h < nHeard_; h++) if (!isMem[h]) { lv[n] = heard_[h].level; has[n] = heard_[h].has; who[n++] = h; }
+    for (int i = 0; i < nMem_; i++) if (!(memAlive_[i] && (doneGot_ >> i & 1))) { const int h = memHeard_[i]; lv[n] = heard_[h].level; has[n] = heard_[h].has; who[n++] = h; }
+    int sel[2];
+    const int m = v3::retryTargets(lv, has, n, sel);
+    for (int j = 0; j < m; j++) { memcpy(out[j], heard_[who[sel[j]]].call, heard_[who[sel[j]]].callLen); out[j][heard_[who[sel[j]]].callLen] = 0; }
+    return m;
   }
   int nPieces() const { return nPieces_; }
   int piecesAcked() const { int n = 0; for (int i = 0; i < nPieces_; i++) if (acked(i)) n++; return n; }
@@ -445,6 +471,102 @@ class Sender {
     txLen_ = encModeSet(tx_, sizeof(tx_), sess_, static_cast<uint8_t>(target), static_cast<uint8_t>(k), static_cast<uint8_t>(rep));
     Action a; a.kind = Action::ModeSet; a.frame = tx_; a.len = txLen_; a.target = target; return a;
   }
+  Action gexchange(const uint8_t* fr, size_t n, uint8_t expect, int nslots) { Action a; a.kind = Action::GExchange; a.frame = fr; a.len = n; a.expect = expect; a.nslots = nslots; a.tries = 1; return a; }
+  Action mkGProbe() { Action a; a.kind = Action::GProbe; a.count = rung_ <= kRendezvous ? probesR10_ : 4; a.nslots = nMem_; probeRung_ = rung_; return a; }
+  Action mkGModeSet(int target, int k, int rep) {
+    txLen_ = encModeSet(tx_, sizeof(tx_), sess_, static_cast<uint8_t>(target), static_cast<uint8_t>(k), static_cast<uint8_t>(rep));
+    Action a; a.kind = Action::GModeSet; a.frame = tx_; a.len = txLen_; a.target = target; a.nslots = nMem_; a.expect = MODE_ACK; return a;
+  }
+  Action mkGStatus() { Action a; a.kind = Action::GStatus; a.nslots = nMem_; a.expect = STATUS; return a; }
+  // HELLO del giro `rnd`: destinatario CQ, slot, e chi e' gia' stato sentito (tace)
+  Action mkHelloGroup(int rnd) {
+    uint8_t o[96]; size_t on = 0;
+    memcpy(o, destOpt_, destOptLen_); on = destOptLen_;
+    o[on++] = kOptSlots; o[on++] = 2; o[on++] = static_cast<uint8_t>(group_); o[on++] = static_cast<uint8_t>(rnd & 255);
+    if (nHeard_ > 0) {
+      const int cnt = nHeard_ < kGroupMax ? nHeard_ : kGroupMax;
+      size_t lenAt = on + 1; o[on++] = kOptGroup; o[on++] = 0;
+      for (int i = 0; i < cnt; i++) { o[on++] = heard_[i].callLen; memcpy(o + on, heard_[i].call, heard_[i].callLen); on += heard_[i].callLen; }
+      o[lenAt] = static_cast<uint8_t>(on - lenAt - 1);
+    }
+    txLen_ = encHello(tx_, sizeof(tx_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, o, on);
+    return gexchange(tx_, txLen_, HELLO, group_);
+  }
+  // OFFER con l'elenco dei partecipanti (la posizione e' lo slot di risposta)
+  Action mkOfferGroup(uint32_t crc) {
+    uint8_t o[112]; size_t on = 0;
+    memcpy(o, destOpt_, destOptLen_); on = destOptLen_;
+    size_t lenAt = on + 1; o[on++] = kOptGroup; o[on++] = 0;
+    for (int i = 0; i < nMem_; i++) { const Heard& h = heard_[memHeard_[i]]; o[on++] = h.callLen; memcpy(o + on, h.call, h.callLen); on += h.callLen; }
+    o[lenAt] = static_cast<uint8_t>(on - lenAt - 1);
+    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, nullptr, o, on);
+    return gexchange(tx_, txLen_, ACCEPT, nMem_);
+  }
+  bool memberOfSlot(int slot) const { return slot >= 0 && slot < nMem_ && memAlive_[slot]; }
+  int aliveCount() const { int n = 0; for (int i = 0; i < nMem_; i++) if (memAlive_[i]) n++; return n; }
+  // Chi ha risposto all'HELLO di gruppo (sentito al gradino attuale): registra i nuovi, nell'ordine degli slot. Ritorna quanti sono nuovi.
+  int collectHeard() {
+    int nw = 0;
+    for (int j = 0; j < ans_.n; j++) {
+      const Msg& m = ans_.slotMsg[j];
+      bool known = false;
+      for (int h = 0; h < nHeard_ && !known; h++) {
+        known = heard_[h].callLen == m.callLen;
+        for (int q = 0; known && q < m.callLen; q++) known = toupper(heard_[h].call[q]) == toupper(m.call[q]);
+      }
+      if (known || nHeard_ >= group_) continue;
+      Heard& h = heard_[nHeard_++];
+      h.callLen = m.callLen > kMaxCall ? kMaxCall : m.callLen;
+      for (int q = 0; q < h.callLen; q++) h.call[q] = static_cast<uint8_t>(toupper(m.call[q]));
+      h.call[h.callLen] = 0;
+      h.chip1262 = m.chip != 0; h.mask = m.rungMask; h.has = m.hasMeasure; h.snr = m.snr;
+      h.level = m.hasMeasure ? levelDbm(m.rssi, m.snr, rung_) : 0.0;
+      nw++;
+    }
+    return nw;
+  }
+  // Fine dell'incontro: media ponderata, chi resta dentro, capacita' del gruppo
+  void finishHelloGroup(double t0) {
+    uint16_t maskAll = 0xFFFF; bool anyOther = false, any1278 = false, allMeas = true;
+    double lv[kGroupMax];
+    for (int i = 0; i < nHeard_; i++) {
+      maskAll &= heard_[i].mask;
+      if (heard_[i].chip1262 != sx1262_) anyOther = true;
+      if (!heard_[i].chip1262) any1278 = true;
+      if (!heard_[i].has) allMeas = false;
+      lv[i] = heard_[i].level;
+    }
+    if (anyOther) maskAll &= static_cast<uint16_t>(~(1u << 3));
+    int al[kRungCount], na = 0;
+    { const uint16_t cm = commonMask(sx1262_, mask(), !any1278, maskAll);
+      for (int r = 0; r < kRungCount; r++) if (cm >> r & 1) al[na++] = r;
+      if (!na) al[na++] = kRendezvous; }
+    bool inside[kGroupMax];
+    const int rungG = weightedSplit(lv, nHeard_, allMeas, al, na, inside);
+    nMem_ = 0;
+    uint16_t mk = 0xFFFF; bool memAny1278 = false, memOther = false;
+    int nMs = 0; double minLvl = 1e9; int minSnr = 127;
+    for (int i = 0; i < nHeard_; i++) {
+      if (!inside[i]) continue;
+      memHeard_[nMem_] = i; memAlive_[nMem_] = true; memSilent_[nMem_] = 0; nMem_++;
+      mk &= heard_[i].mask;
+      if (!heard_[i].chip1262) memAny1278 = true;
+      if (heard_[i].chip1262 != sx1262_) memOther = true;
+      if (heard_[i].has) { nMs++; if (heard_[i].level < minLvl) minLvl = heard_[i].level; if (heard_[i].snr < minSnr) minSnr = heard_[i].snr; }
+    }
+    if (memOther) mk &= static_cast<uint16_t>(~(1u << 3));
+    peerSx1262_ = !memAny1278; peerKnown_ = true;
+    caps_ = Msg(); caps_.chip = peerSx1262_ ? 1 : 0; caps_.rungMask = mk;
+    hasHelloMetrics_ = false;
+    if (nMs > 0) {
+      hasHelloMetrics_ = true; helloSnr_ = minSnr;
+      helloRssi_ = rungG >= 0 ? sensitivityDbm(rungG) + kMarginUpDb : minLvl;
+    }
+    acks_.reset(nPieces_, nMem_);
+    kNow_ = kFor(kRendezvous);
+    tHello_ = t_ - t0;
+  }
+
   Action mkSetRung(int r) { Action a; a.kind = Action::SetRung; a.target = r; return a; }
   Action mkBurst(int n) { Action a; a.kind = Action::Burst; a.count = n; return a; }
   Action mkStatus() { Action a; a.kind = Action::Status; return a; }
@@ -459,6 +581,29 @@ class Sender {
     if (!obj_->crcPrefix(*nbytes, &c)) c = 0;      // non succede: i livelli finiscono dopo che i loro byte sono gia' passati
     txLen_ = encDone(tx_, sizeof(tx_), sess_, call_, callLen_, static_cast<uint8_t>(li), *nbytes, c);
     return exchange(tx_, txLen_, STATUS, 4);
+  }
+  Action mkDoneGroup(int li, uint32_t* nbytes) {
+    const size_t endp = static_cast<size_t>(layerEnds_[li - 1]) * kPiece;
+    *nbytes = static_cast<uint32_t>(endp < objLen_ ? endp : objLen_);
+    uint32_t c = 0;
+    if (!obj_->crcPrefix(*nbytes, &c)) c = 0;
+    txLen_ = encDone(tx_, sizeof(tx_), sess_, call_, callLen_, static_cast<uint8_t>(li), *nbytes, c);
+    return gexchange(tx_, txLen_, STATUS, nMem_);
+  }
+  // Unisce gli STATUS dei partecipanti (stl[slot], bit in `have`): un pezzo e' confermato se lo hanno TUTTI i partecipanti vivi; RSSI e SNR del piu' debole, perdita del peggiore
+  void mergeGroup(const Msg* stl, uint32_t have, int k, Msg* out, double* level) {
+    for (int i = 0; i < nMem_; i++) acks_.setAlive(i, memAlive_[i]);
+    bool first = true;
+    *out = Msg(); out->type = STATUS;
+    for (int i = 0; i < nMem_; i++) {
+      if (!(have >> i & 1)) continue;
+      const Msg& m = stl[i];
+      acks_.onStatus(i, m.base, m.bitmap, k);
+      const double lv = levelDbm(m.rssi, m.snr, rung_);
+      if (first) { out->rssi = m.rssi; out->snr = m.snr; out->lossPct = m.lossPct; out->layersDone = m.layersDone; *level = lv; first = false; }
+      else { if (m.rssi < out->rssi) out->rssi = m.rssi; if (m.snr < out->snr) out->snr = m.snr; if (m.lossPct > out->lossPct) out->lossPct = m.lossPct; if (m.layersDone < out->layersDone) out->layersDone = m.layersDone; if (lv < *level) *level = lv; }
+    }
+    acks_.merged(k, &out->base, &out->bitmap);
   }
   Action wait(double s) { Action a; a.kind = Action::Wait; a.seconds = s; return a; }
   Action simple(Action::Kind k) { Action a; a.kind = k; return a; }
@@ -493,20 +638,84 @@ class Sender {
       }
       VL_CO_END;
     } };
+  struct HelloGroup { int pc = 0; bool done = false; double wait, t0; int rnd, empty; Action tmp;
+    void start() { pc = 0; done = false; }
+    Action step(Sender& s) {
+      VL_CO_BEGIN
+      wait = 5.0; t0 = s.t_; rnd = 0; empty = 0; s.nHeard_ = 0;
+      for (;;) {
+        VL_CO_YIELD(s.mkHelloGroup(rnd));
+        { const int nw = s.collectHeard(); rnd++; empty = nw == 0 ? empty + 1 : 0; }
+        if (s.nHeard_ > 0 && (empty >= 2 || rnd >= 8)) break;        // due giri di fila senza novita': chi manca non c'e'
+        if (s.nHeard_ == 0) {
+          VL_CO_YIELD(s.simple(Action::Rand));
+          VL_CO_YIELD(s.wait(wait * (0.8 + 0.4 * s.ans_.rnd)));
+          wait = wait * 2 < 60.0 ? wait * 2 : 60.0;
+          if (s.t_ - t0 > 600.0) VL_CO_FAIL(FAIL_HELLO);
+        }
+      }
+      s.finishHelloGroup(t0);
+      VL_CO_END;
+    } };
+  struct OfferGroup { int pc = 0; bool done = false; int attempt, before; uint32_t got; uint32_t crc; Action tmp;
+    void start() { pc = 0; done = false; }
+    static int pop(uint32_t v) { int n = 0; while (v) { n += v & 1; v >>= 1; } return n; }
+    Action step(Sender& s) {
+      VL_CO_BEGIN
+      crc = s.obj_->crcAll(); got = 0;
+      for (attempt = 0; attempt < 4; attempt++) {
+        VL_CO_YIELD(s.mkOfferGroup(crc));
+        before = pop(got);
+        for (int j = 0; j < s.ans_.n; j++) if (s.ans_.slot[j] < s.nMem_) got |= 1u << s.ans_.slot[j];
+        if (pop(got) == s.nMem_ || (got && pop(got) == before)) break;     // tutti, o nessuna novita': chi manca ha rifiutato o non sente
+      }
+      if (!got) VL_CO_FAIL(FAIL_OFFER);
+      for (int i = 0; i < s.nMem_; i++) s.memAlive_[i] = got >> i & 1;
+      s.offerSent_ = true;
+      VL_CO_END;
+    } };
   struct ProbeP { int pc = 0; bool done = false; bool ok; int rec, exp, snr; double rssi; Action tmp;      // rssi = livello stimato (dBm)
     void start() { pc = 0; done = false; }
     Action step(Sender& s) {
       VL_CO_BEGIN
+      if (s.group_) {
+        VL_CO_YIELD(s.mkGProbe());
+        ok = false;                                               // il partecipante che sente meno decide
+        for (int j = 0; j < s.ans_.n; j++) {
+          if (!s.memberOfSlot(s.ans_.slot[j])) continue;
+          const Msg& m = s.ans_.slotMsg[j];
+          const double lv = levelDbm(m.rssi, m.snr, s.rung_);
+          if (!ok) { ok = true; rec = m.received; exp = m.expected; rssi = lv; snr = m.snr; }
+          else { if (m.received < rec) rec = m.received; if (lv < rssi) rssi = lv; if (m.snr < snr) snr = m.snr; }
+        }
+        VL_CO_FINISH;
+      }
       VL_CO_YIELD(s.mkProbe());
       ok = s.ans_.kind == Answer::FrameIn;
       if (ok) { rec = s.ans_.msg.received; exp = s.ans_.msg.expected; rssi = levelDbm(s.ans_.msg.rssi, s.ans_.msg.snr, s.rung_); snr = s.ans_.msg.snr; }
       VL_CO_END;
     } };
-  struct SwitchP { int pc = 0; bool done = false; bool ok; int target, k, rep; Action tmp;
+  struct SwitchP { int pc = 0; bool done = false; bool ok; int target, k, rep; uint32_t acked; Action tmp;
     void start(int tg) { pc = 0; done = false; target = tg; }
     Action step(Sender& s) {
       VL_CO_BEGIN
       k = s.kFor(target);
+      if (s.group_) {
+        acked = 0;
+        for (rep = 0; rep < 3; rep++) {
+          VL_CO_YIELD(s.mkGModeSet(target, k, rep));
+          for (int j = 0; j < s.ans_.n; j++) if (s.memberOfSlot(s.ans_.slot[j])) acked |= 1u << s.ans_.slot[j];
+          { bool all = true; for (int i = 0; i < s.nMem_; i++) if (s.memAlive_[i] && !(acked >> i & 1)) all = false; if (all) break; }
+          VL_CO_YIELD(s.wait(frameAirtimeS(s.rung_, 8) + 2 * kGuardS));
+        }
+        if (!acked) { ok = false; VL_CO_FINISH; }
+        for (int i = 0; i < s.nMem_; i++) if (s.memAlive_[i] && !(acked >> i & 1)) s.memAlive_[i] = false;       // non ha confermato il cambio: resta indietro, fuori dal gruppo
+        VL_CO_YIELD(s.mkSetRung(target));
+        s.kNow_ = k;
+        VL_CO_YIELD(s.wait(kGuardS));
+        ok = true;
+        VL_CO_FINISH;
+      }
       for (rep = 0; rep < 3; rep++) {
         VL_CO_YIELD(s.mkModeSet(target, k, rep));
         if (s.ans_.kind == Answer::FrameIn) {
@@ -525,6 +734,7 @@ class Sender {
     void start() { pc = 0; done = false; }
     Action step(Sender& s) {
       VL_CO_BEGIN
+      if (s.group_) VL_CO_FAIL(FAIL_RICERCA);                 // nel gruppo la ricerca a calendario non e' ancora prevista
       t0 = s.t_;
       VL_CO_YIELD(s.simple(Action::HoldClear));
       while (!s.lost_) { VL_CO_YIELD(s.wait(1.0)); }          // il mittente entra in ricerca con lo stesso timer del ricevitore
@@ -595,8 +805,9 @@ class Sender {
     int attempt, al[kRungCount], nAl, ridBest, base, tl, end, k, goodWindows, upBlock, frontier, nRuns, lastStart, lastPieces, retxCount, newStart, newCount, li, st_attempt, faster, cand, oldRung;
     double lastProgress, est0, loss;
     bool haveAcc, stOk;
-    Msg st;
-    uint32_t crcObj, nbytes;
+    Msg st, stl[kGroupMax];
+    uint32_t crcObj, nbytes, stlHave, got;
+    double stLevel;
     Negotiate neg; Resync resync; StepDown down; SwitchP sw; ProbeP probe;
     void start() { pc = 0; done = false; }
     static int layerTarget(Sender& s, int ackedPrefix) {
@@ -646,7 +857,8 @@ class Sender {
     Action step(Sender& s) {
       VL_CO_BEGIN
       crcObj = s.obj_->crcAll();
-      for (attempt = 0; attempt < 4; attempt++) {
+      haveAcc = s.offerSent_;                                      // CQ di gruppo: l'OFFER e' gia' andato con l'elenco dei partecipanti
+      for (attempt = 0; attempt < 4 && !s.offerSent_; attempt++) {
         VL_CO_YIELD(s.mkOffer(crcObj));
         haveAcc = s.ans_.kind == Answer::FrameIn;
         if (haveAcc) break;
@@ -674,10 +886,16 @@ class Sender {
         k = s.kNow_;
         buildWindow(s);
         VL_CO_YIELD(s.mkBurst(nRuns));
-        stOk = false;
+        stOk = false; stlHave = 0;
         for (st_attempt = 0; st_attempt < kStatusRetries; st_attempt++) {
-          VL_CO_YIELD(s.mkStatus());
-          if (s.ans_.kind == Answer::FrameIn) { st = s.ans_.msg; stOk = true; break; }
+          if (s.group_) {
+            VL_CO_YIELD(s.mkGStatus());
+            for (int j = 0; j < s.ans_.n; j++) if (s.memberOfSlot(s.ans_.slot[j])) { stl[s.ans_.slot[j]] = s.ans_.slotMsg[j]; stlHave |= 1u << s.ans_.slot[j]; }
+            if (stlHave) { s.mergeGroup(stl, stlHave, k, &st, &stLevel); stOk = true; break; }
+          } else {
+            VL_CO_YIELD(s.mkStatus());
+            if (s.ans_.kind == Answer::FrameIn) { st = s.ans_.msg; stOk = true; break; }
+          }
           VL_CO_YIELD(s.wait(frameAirtimeS(s.rung_, 20) + kGuardS));
           lastStart = s.burst_[nRuns - 1].start; lastPieces = s.burst_[nRuns - 1].pieces;
           s.burst_[0] = Sender::BurstItem{false, lastStart, lastPieces, static_cast<uint8_t>(F_LAST_WINDOW | F_RETX), static_cast<uint8_t>(nRuns - 1)};
@@ -693,7 +911,16 @@ class Sender {
           if (s.t_ - lastProgress > s.giveUp()) VL_CO_FAIL(FAIL_PROGRESSO);
           continue;
         }
-        s.hasRssiEst_ = true; s.rssiEst_ = levelDbm(st.rssi, st.snr, s.rung_);
+        if (s.group_) {                                            // chi non risponde per 3 finestre di fila esce dal gruppo
+          for (int i = 0; i < s.nMem_; i++) {
+            if (!s.memAlive_[i]) continue;
+            s.memSilent_[i] = (stlHave >> i & 1) ? 0 : s.memSilent_[i] + 1;
+            if (s.memSilent_[i] >= 3) s.memAlive_[i] = false;
+          }
+          if (!s.aliveCount()) VL_CO_FAIL(FAIL_GRUPPO);
+          s.mergeGroup(stl, stlHave, k, &st, &stLevel);              // senza i partecipanti usciti
+        } else stLevel = levelDbm(st.rssi, st.snr, s.rung_);
+        s.hasRssiEst_ = true; s.rssiEst_ = stLevel;
         {
           const int lim = st.base < s.nPieces_ ? st.base : s.nPieces_;
           for (int p = 0; p < lim; p++) if (!s.acked(p)) { s.setAcked(p); lastProgress = s.t_; }
@@ -722,7 +949,7 @@ class Sender {
               for (int i = 0; i < nAl; i++) if (al[i] < s.rung_) faster = al[i];
               if (faster >= 0) {
                 cand = faster;
-                if (levelDbm(st.rssi, st.snr, s.rung_) - sensitivityDbm(cand) >= kMarginUpDb) {
+                if (stLevel - sensitivityDbm(cand) >= kMarginUpDb) {
                   oldRung = s.rung_;
                   VL_CO_AWAIT(sw, cand);
                   if (sw.ok) {
@@ -750,15 +977,31 @@ class Sender {
       }
       li = 0;
       for (int e = 0; e < s.nl_; e++) if (base >= s.layerEnds_[e]) li++;
-      VL_CO_YIELD(s.mkDone(li, &nbytes));
-      if (s.ans_.kind != Answer::FrameIn) VL_CO_FAIL(FAIL_DONE);       // il mittente non sa se il ricevitore ha sentito il DONE: lo dichiara non confermato
+      if (s.group_) {
+        got = 0;
+        for (attempt = 0; attempt < 4; attempt++) {
+          VL_CO_YIELD(s.mkDoneGroup(li, &nbytes));
+          for (int j = 0; j < s.ans_.n; j++) if (s.memberOfSlot(s.ans_.slot[j])) got |= 1u << s.ans_.slot[j];
+          { bool all = true; for (int i = 0; i < s.nMem_; i++) if (s.memAlive_[i] && !(got >> i & 1)) all = false; if (all) break; }
+        }
+        s.doneGot_ = got;
+        if (!got) VL_CO_FAIL(FAIL_DONE);
+      } else {
+        VL_CO_YIELD(s.mkDone(li, &nbytes));
+        if (s.ans_.kind != Answer::FrameIn) VL_CO_FAIL(FAIL_DONE);       // il mittente non sa se il ricevitore ha sentito il DONE: lo dichiara non confermato
+      }
       s.resLayers_ = li; s.resBytes_ = nbytes;
       VL_CO_END;
     } };
-  struct Top { int pc = 0; bool done = false; Action tmp; Hello hello; Negotiate neg; Transfer xfer;
+  struct Top { int pc = 0; bool done = false; Action tmp; Hello hello; HelloGroup helloG; OfferGroup offerG; Negotiate neg; Transfer xfer;
     Action step(Sender& s) {
       VL_CO_BEGIN
-      VL_CO_AWAIT(hello, );
+      if (s.group_) {
+        VL_CO_AWAIT(helloG, );
+        VL_CO_AWAIT(offerG, );
+      } else {
+        VL_CO_AWAIT(hello, );
+      }
       VL_CO_AWAIT(neg, );
       VL_CO_AWAIT(xfer, );
       VL_CO_END;
@@ -789,6 +1032,16 @@ class Sender {
   Answer ans_;
   // quello che il mittente impara
   Msg caps_;
+  // CQ di gruppo (solo se group_ > 0)
+  struct Heard { uint8_t call[kMaxCall + 1]; uint8_t callLen = 0; bool chip1262 = false, has = false; uint16_t mask = 0; int snr = 0; double level = 0; };
+  int group_ = 0, nHeard_ = 0, nMem_ = 0;
+  Heard heard_[kGroupMax];
+  int memHeard_[kGroupMax] = {};
+  bool memAlive_[kGroupMax] = {};
+  int memSilent_[kGroupMax] = {};
+  uint32_t doneGot_ = 0;
+  bool offerSent_ = false;
+  GroupAcks acks_;
   bool peerKnown_ = false, peerSx1262_ = false, hasHelloMetrics_ = false, hasRssiEst_ = false, justReconnected_ = false;
   double helloRssi_ = 0, rssiEst_ = 0;      // livelli stimati (dBm)
   int helloSnr_ = 0, kNow_ = 0, probeRung_ = 0;
