@@ -180,6 +180,9 @@ Codificati e decodificati in [`tools/frame_mesh.py`](../tools/frame_mesh.py), pr
 | REFL_INOLTRO | 14/81 | 15 + frame | **solo su Internet**: busta con destinazione, origine, ttl e il frame V3 |
 | REFL_ESITO | 14/82 | 9 | **solo su Internet**: consegnato, non trovato, rifiutato. Vedi [reflector-v3.md](reflector-v3.md) |
 | FORZA_IMG | 14/9 | 11 | una mobile V3 **o un altro nodo** chiede a un nodo di trasmettere un'immagine (accettato se `forza_v3_da` lo consente e non c'è un QSO v2 in corso): nominativo (6), origine (1), richiesta (2) |
+| SYSOP_RISP | 14/71 | 26 | risposta firmata a un comando SYSOP (codice\|0x80, esito, contatore, 4 byte di dati; 02/12/2026) |
+| SYSOP_TESTO | 14/72 | 22-171 | testo da remoto firmato (slot 0-5, contatore, testo; 02/12/2026) |
+| TESTO | 14/12 | 19-167 | testo breve del mobile: nominativo, posizione, identificativo, testo; due copie, senza sessione né orologio (02/12/2026) |
 | SYSOP | 14/70 | 23 | comando del sysop via radio, **firmato** (HMAC-SHA256 a 8 byte, contatore): nominativo (6), comando (1: blocca in v2, sblocca, attesa a fine QSO, consenti il comando forzato da mobile e/o nodo), argomento (2), contatore (4), firma (8) |
 | NODO | 14/8 | 14 | identificazione di un nodo fisso: nominativo (6), identificativo (1), canale di servizio in kHz (4), capacità (1: bit 0 voto a 2 m, bit 1 voto a 70 cm, bit 2 collegamento a 2,4 GHz, bit 3 gateway v2, bit 4 gateway V3; vedi [configurazione-nodo.md](configurazione-nodo.md)) |
 | BAND-SET-FREQ | 14/67 | 17 | come BAND-SET con la frequenza in kHz (4 byte) al posto dell'indice del canale |

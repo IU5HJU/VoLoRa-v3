@@ -5,6 +5,7 @@ riprodurli byte per byte (firmware/v3/tests/test_conformance.cpp). Deterministic
 import os
 import random
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -589,6 +590,31 @@ def genera_testo(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_voce(out):
+    """voce.txt: messaggio vocale come oggetto V3 (tools/voce_msg.py). Porta in C++ in firmware/v3/src/voice_msg.h."""
+    import voce_msg as vm
+    r = random.Random(20261207)
+    L = []
+    for i in range(40):
+        n = r.choice([1, 2, 3, 50, 51, 500, vm.MAX_FRAMES])
+        frames = [bytes((j * 13 + k + i) & 255 for k in range(8)) for j in range(n)]
+        obj = vm.pack(frames)
+        L.append("VCENC %d %d = %d %s %s %08x" % (i, n, len(obj), obj[:32].hex(), obj[-16:].hex(), zlib.crc32(obj) & 0xFFFFFFFF))
+    for i in range(80):
+        n = r.randint(1, 60)
+        head = vm.pack([bytes(8)] * n)[:16]
+        if r.random() < 0.3:
+            b = bytearray(head); b[r.randrange(0, 16)] ^= 1 << r.randrange(8); head = bytes(b)
+        np_ = vm.n_pieces(n)
+        have = [r.random() < 0.8 for _ in range(np_ + r.choice([0, 0, 3]))]
+        if r.random() < 0.1:
+            have[0] = False
+        h = vm.parse_header(head)
+        L.append("VCPLAY %d %s %s = %s %d" % (i, head.hex(), "".join("1" if x else "0" for x in have), "-" if h is None else str(h[1]), vm.playable_frames(head, have)))
+    with open(os.path.join(out, "voce.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def _mesh_summary(d):
     """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
     if d is None:
@@ -694,7 +720,8 @@ def genera(out):
     genera_pingpong(out)
     genera_beacon(out)
     genera_testo(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testo"] + genera_frames(out)
+    genera_voce(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testo", "voce"] + genera_frames(out)
 
 
 if __name__ == "__main__":

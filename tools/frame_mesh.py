@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -399,7 +399,63 @@ def enc_band_back(session, reason):
     return _mesh("BAND_BACK", struct.pack(">HB", session & 0xFFFF, reason))
 
 
-SYSOP_LOCK_V2, SYSOP_UNLOCK, SYSOP_SET_ATTESA, SYSOP_SET_FORZA_V3 = 1, 2, 3, 4
+# Comandi del SYSOP via radio nel frame V3 (decisione del 02/12/2026): stessa chiave, stessa firma (HMAC-SHA256 a 8 byte) e stessa struttura dei comandi del modo 5 della V2, che restano
+# com'erano e che il nodo V3 serve sulla voce V2. Codici 1-7 = quelli della V2 con gli stessi parametri e gli stessi esiti; 16 e seguenti = comandi del V3.
+SYSOP_STATO, SYSOP_SPEGNI, SYSOP_RIACCENDI, SYSOP_SPEGNI_A_TEMPO, SYSOP_RIAVVIA, SYSOP_IDENTIFICA, SYSOP_POTENZA = 1, 2, 3, 4, 5, 6, 7
+SYSOP_LOCK_V2, SYSOP_UNLOCK, SYSOP_SET_ATTESA, SYSOP_SET_FORZA_V3 = 16, 17, 18, 19
+SYSOP_STATO_ESTESO, SYSOP_FREQ_V3, SYSOP_GRADINO_V3 = 20, 21, 22
+SYSOP_ESITO_OK, SYSOP_ESITO_PARAM, SYSOP_ESITO_SCONOSCIUTO, SYSOP_ESITO_NON_CONSENTITO, SYSOP_ESITO_CONTATORE = 0, 1, 2, 3, 4      # come nella V2
+SYSOP_FREQ_BASE_KHZ, SYSOP_FREQ_PASSO_KHZ = 400000, 25      # SYSOP_FREQ_V3: parametro = (kHz - 400000) / 25
+
+
+def sysop_param_ok(cmd, arg):
+    """Parametro valido per il comando (come i controlli del ripetitore della V2: fuori limiti = esito 1)."""
+    if cmd in (SYSOP_STATO, SYSOP_SPEGNI, SYSOP_RIACCENDI, SYSOP_RIAVVIA, SYSOP_IDENTIFICA, SYSOP_UNLOCK, SYSOP_LOCK_V2, SYSOP_STATO_ESTESO):
+        return arg == 0
+    return {SYSOP_SPEGNI_A_TEMPO: 1 <= arg <= 1440, SYSOP_POTENZA: 2 <= arg <= 17, SYSOP_SET_ATTESA: 1 <= arg <= 255, SYSOP_SET_FORZA_V3: 0 <= arg <= 3,
+            SYSOP_FREQ_V3: 0 <= arg <= 65535, SYSOP_GRADINO_V3: 0 <= arg <= 14}.get(cmd, False)
+
+
+def sysop_freq_param(khz):
+    if (khz - SYSOP_FREQ_BASE_KHZ) % SYSOP_FREQ_PASSO_KHZ or not 0 <= (khz - SYSOP_FREQ_BASE_KHZ) // SYSOP_FREQ_PASSO_KHZ <= 65535:
+        raise ValueError("frequenza a passi di 25 kHz fra 400 e 2038 MHz")
+    return (khz - SYSOP_FREQ_BASE_KHZ) // SYSOP_FREQ_PASSO_KHZ
+
+
+def _mac(key, body):
+    return hmac.new(key, body, hashlib.sha256).digest()[:8]
+
+
+def enc_sysop_risp(key, call, cmd, esito, counter, dati):
+    """Risposta a un comando (24 byte): codice | 0x80, esito, contatore del comando, 4 byte di dati; firmata con la stessa chiave. Una volta sola: se il sysop non la vede, ripete il comando."""
+    body = pack_call(call) + struct.pack(">BBII", 0x80 | (cmd & 0x7F), esito, counter & 0xFFFFFFFF, dati & 0xFFFFFFFF)
+    return _mesh("SYSOP_RISP", body + _mac(key, body))
+
+
+def verify_sysop_risp(key, frame_bytes):
+    d = decode(frame_bytes)
+    if d is None or d["nome"] != "SYSOP_RISP":
+        return None
+    body = pack_call(d["call"]) + struct.pack(">BBII", 0x80 | d["cmd"], d["esito"], d["counter"], d["dati"])
+    return d if hmac.compare_digest(_mac(key, body), d["mac"]) else None
+
+
+def enc_sysop_testo(key, call, slot, counter, text):
+    """Imposta un testo da remoto (non entra nei 23 byte del comando): slot 0 = testo di identificazione del nodo, 1-5 = testi predeterminati. Firmato; stesso contatore dei comandi."""
+    if not 0 <= slot <= 5 or not valid_text(text):
+        raise ValueError("slot 0-5 e testo valido (1-150 caratteri ASCII stampabili, senza graffe)")
+    body = pack_call(call) + struct.pack(">BIB", slot, counter & 0xFFFFFFFF, len(text)) + text.encode("ascii")
+    return _mesh("SYSOP_TESTO", body + _mac(key, body))
+
+
+def verify_sysop_testo(key, frame_bytes, last_counter):
+    d = decode(frame_bytes)
+    if d is None or d["nome"] != "SYSOP_TESTO":
+        return None
+    body = pack_call(d["call"]) + struct.pack(">BIB", d["slot"], d["counter"], len(d["text"])) + d["text"].encode("ascii")
+    if not hmac.compare_digest(_mac(key, body), d["mac"]) or d["counter"] <= last_counter:
+        return None
+    return d
 
 
 def _sysop_body(call, cmd, arg, counter):
@@ -512,6 +568,25 @@ def decode(b):
             d["call"] = unpack_call(x[0:6])
             d["cmd"], d["arg"], d["counter"] = struct.unpack(">BHI", x[6:13])
             d["mac"] = bytes(x[13:21])
+        elif n == "SYSOP_RISP":
+            if len(x) != 24 or not x[6] & 0x80:
+                return None
+            d["call"] = unpack_call(x[0:6])
+            d["cmd"] = x[6] & 0x7F
+            d["esito"] = x[7]
+            d["counter"], d["dati"] = struct.unpack(">II", x[8:16])
+            d["mac"] = bytes(x[16:24])
+        elif n == "SYSOP_TESTO":
+            if len(x) < 6 + 1 + 4 + 1 + 8 or len(x) != 12 + x[11] + 8:
+                return None
+            txt = x[12:12 + x[11]].decode("ascii", "replace")
+            if not valid_text(txt) or x[6] > 5:
+                return None
+            d["call"] = unpack_call(x[0:6])
+            d["slot"] = x[6]
+            d["counter"] = struct.unpack(">I", x[7:11])[0]
+            d["text"] = txt
+            d["mac"] = bytes(x[12 + x[11]:])
         elif n == "FORZA_IMG":
             d["call"] = unpack_call(x[0:6])
             d["origine"], d["richiesta"] = struct.unpack(">BH", x[6:9])

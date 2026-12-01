@@ -33,3 +33,13 @@
 2. Tipi di oggetto «testo» e «voce» e il frame dei testi predeterminati, con vettori.
 3. Aggancio del motore a orologio alla `Station` con l'ora recuperata dai beacon.
 4. Prove su schede ([piano-prove-schede-v3.md](piano-prove-schede-v3.md), P4 e P8).
+
+## 6. Messaggio vocale: formato (decisioni del 02/12/2026)
+- Oggetto di tipo `OBJ_VOICE = 3`; **pezzi da 16 byte**: il pezzo 0 è l'**intestazione** (codec Codec2 3200 = 1, numero di frame su 16 bit, 13 byte a zero), poi **2 frame Codec2 (8 byte l'uno, 20 ms) per pezzo**, cioè 40 ms. Fino a 4096 pezzi: **8190 frame = 163,8 s** (nessun limite nuovo rispetto all'oggetto V3). Il numero di frame dispari lascia metà dell'ultimo pezzo a zero.
+- **Messaggio incompleto:** si riproduce **dall'inizio fino al primo pezzo mancante** e la pagina dice «incompleto»; con la ritrasmissione conclusa i buchi residui diventano 40 ms di silenzio ciascuno (da realizzare con il codec).
+- Riferimento Python `tools/voce_msg.py`, C++ `voice_msg.h`, 281 controlli contro `vettori/voce.txt`. **Il codec Codec2 e la riproduzione audio non ci sono ancora nel V3.**
+
+## 7. Comandi del SYSOP (decisioni del 02/12/2026)
+- I comandi V2 (modo 5: STATO, SPEGNI, RIACCENDI, SPEGNI A TEMPO, RIAVVIA, IDENTIFICA, POTENZA) **restano com'erano** e il nodo V3 li serve sulla voce V2. **Un solo nodo con V2 per la voce e V3 per immagini e testo**.
+- Il frame **SYSOP V3** (14/70, firmato con la stessa chiave) accetta anche **gli stessi sette codici (1-7) con gli stessi parametri e gli stessi esiti**; i comandi V3 sono rinumerati da 16 (blocca/sblocca in v2, attesa, comando forzato) e se ne aggiungono tre: **20 stato esteso**, **21 frequenza V3** (parametro = (kHz − 400000) / 25), **22 gradino di rendez-vous**. La **risposta** è SYSOP_RISP (14/71, 26 byte, firmata, una volta sola) e i **testi da remoto** (slot 0 = identificazione del nodo, 1-5 = testi predeterminati) il frame SYSOP_TESTO (14/72), con lo stesso contatore.
+- Realizzato **solo nel riferimento Python** (`tools/frame_mesh.py`, `tests/sim/test_frame_mesh.py`). **Non ancora in C++** e non c'è ancora il ruolo di nodo nel firmware che li esegue.
