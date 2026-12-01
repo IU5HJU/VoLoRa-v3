@@ -38,5 +38,12 @@ bad = [sp.run(4, 6.0, 6.0, 5000, s, 0.3)[1] for s in range(1, 13)]
 good = [sp.run(4, 6.0, 6.0, 5000, s, 0.3, guard=0.65)[1] for s in range(1, 13)]
 check(sum(bad) <= 9, "+-300 ms con guardia 150 ms: %d/12 riuscite (devono mancarne)" % sum(bad))
 check(sum(good) >= 10, "+-300 ms con guardia 650 ms: %d/12 riuscite" % sum(good))
+# un ripetitore cade a meta': S lo dichiara caduto dopo 2 finestre senza HAVE, rimanda il GRUPPO con revisione + 1 e gli altri finiscono
+import random  # noqa: E402
+for m in (3, 4):
+    res = [sp.run(m, 6.0, 6.0, 5000, s, 0.05, fail=(random.Random(s).randrange(m), 20.0)) for s in range(1, 9)]
+    check(all(r[1] for r in res), "%d ripetitori, uno cade a 20 s: %d/8 con oggetto intero" % (m, sum(r[1] for r in res)))
+    check(all(len(r[2].alive) == m - 1 for r in res), "%d ripetitori: S dichiara caduto il ripetitore mancante" % m)
+    check(all(r[2].rev >= 1 for r in res), "%d ripetitori: il GRUPPO passa a revisione >= 1" % m)
 print("tutte le prove passate" if not fails else "%d prove fallite" % fails)
 sys.exit(1 if fails else 0)

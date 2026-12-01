@@ -36,7 +36,7 @@ struct RxEv { double t; int from; std::vector<uint8_t> f; double t0; bool operat
 struct Out { bool ok = false; double t = 0; };
 
 // m ripetitori, margini S-R e R-D, scarto massimo degli orologi (+- spread), guardia
-static Out run(int m, double msr, double mrd, int size, uint64_t seed, double spread, double guard = 0.15) {
+static Out run(int m, double msr, double mrd, int size, uint64_t seed, double spread, double guard = 0.15, int failIdx = -1, double failAt = 0, int* revOut = nullptr, int* aliveOut = nullptr) {
   Chan ch(seed);
   std::mt19937_64 orng(seed * 31 + 7);
   auto uni = [&](double a) { return std::uniform_real_distribution<double>(-a, a)(orng); };
@@ -45,6 +45,7 @@ static Out run(int m, double msr, double mrd, int size, uint64_t seed, double sp
   for (int i = 0; i < N - 1; i++) off[i] = uni(spread);
   off[N - 1] = 0.0;
   ppe::Cfg cfg; cfg.make(size, m, kRung, guard);
+  for (int j = 0; j < m; j++) std::snprintf(cfg.rcall[j], sizeof(cfg.rcall[j]), "IZ5R%02d", j % 100);
   std::vector<uint8_t> obj(size);
   for (int i = 0; i < size; i++) obj[i] = static_cast<uint8_t>((i * 7 + 3) & 255);
   const uint32_t crc = mesh::crc32(obj.data(), obj.size());
@@ -54,7 +55,7 @@ static Out run(int m, double msr, double mrd, int size, uint64_t seed, double sp
   Receiver D(dCall, 6, false, false, 16, true, &dStore);
   std::vector<std::unique_ptr<Receiver>> R;
   std::vector<std::string> rcall(m);
-  for (int j = 0; j < m; j++) { char b[16]; std::snprintf(b, sizeof b, "IZ5R%02d", j); rcall[j] = b; R.emplace_back(new Receiver(reinterpret_cast<const uint8_t*>(b), 6, false, false, 16, true, &rStore[j])); }
+  for (int j = 0; j < m; j++) { char b[16]; std::snprintf(b, sizeof b, "IZ5R%02d", j % 100); rcall[j] = b; R.emplace_back(new Receiver(reinterpret_cast<const uint8_t*>(b), 6, false, false, 16, true, &rStore[j])); }
   // sessioni gia' aperte (provate in test_pingpong_world): OFFER di S ai ripetitori con ruoli, OFFER dei ripetitori a D, k come il MODE-SET
   uint8_t f[260], o[128]; Msg msg;
   { size_t on = optDest(o, "IK5DST"); size_t lenAt = on + 1; o[on++] = kOptGroup; o[on++] = 0;
@@ -79,6 +80,7 @@ static Out run(int m, double msr, double mrd, int size, uint64_t seed, double sp
 
   std::vector<std::vector<std::pair<double, double>>> txs(N);
   std::priority_queue<RxEv> q;
+  auto dead = [&](int station, double tt) { return failIdx >= 0 && station == 1 + failIdx && tt >= failAt; };
   auto busy = [&](int st, double a, double b) { for (auto& x : txs[st]) if (x.first < b && x.second > a) return true; return false; };
   auto dBlocks = [&]() { int n = 0; for (int b = 0; b < cfg.K; b++) { bool all = true; for (int p = b * cfg.k; p < std::min(cfg.np, (b + 1) * cfg.k); p++) if (p >= static_cast<int>(dStore.p.size()) || dStore.p[p].empty()) { all = false; break; } n += all; } return n; };
   auto nextLocal = [&](int i) { return i == 0 ? S.next() : (i == N - 1 ? PD.next() : PR[i - 1]->next()); };
@@ -86,7 +88,7 @@ static Out run(int m, double msr, double mrd, int size, uint64_t seed, double sp
   double t = 0;
   for (long it = 0; it < 4000000 && t < 3000.0; it++) {
     double nt = 1e18;
-    for (int i = 0; i < N; i++) nt = std::min(nt, nextLocal(i) - off[i]);
+    for (int i = 0; i < N; i++) if (!dead(i, t)) nt = std::min(nt, nextLocal(i) - off[i]);       // un ripetitore caduto non ha piu' scadenze
     if (!q.empty()) nt = std::min(nt, q.top().t);
     if (nt > 1e17) break;
     t = std::max(t, nt);
@@ -94,7 +96,7 @@ static Out run(int m, double msr, double mrd, int size, uint64_t seed, double sp
       RxEv e = q.top(); q.pop();
       const size_t n = e.f.size();
       auto deliver = [&](int to, double margin) {
-        if (busy(to, e.t0, e.t)) return;                               // una radio che trasmette non sente
+        if (dead(to, e.t) || busy(to, e.t0, e.t)) return;              // un ripetitore caduto o una radio che trasmette non sente
         if (!ch.hear(margin, n)) return;
         const double rxEnd = e.t + off[to];
         if (to == 0) S.onRx(e.f.data(), n, rxEnd);
@@ -103,14 +105,15 @@ static Out run(int m, double msr, double mrd, int size, uint64_t seed, double sp
       };
       Msg mm;
       const bool ok = decode(e.f.data(), n, &mm);
-      if (e.from == 0) { if (ok && mm.type == DATA) for (int j = 0; j < m; j++) if (cfg.group[j] == mm.widx % 2) deliver(1 + j, msr); }
+      if (e.from == 0) { if (ok && mm.type == DATA) { for (int j = 0; j < m; j++) if (cfg.group[j] == mm.widx % 2) deliver(1 + j, msr); } else for (int j = 0; j < m; j++) deliver(1 + j, msr); }       // il GRUPPO va a tutti
       else if (e.from == N - 1) { for (int j = 0; j < m; j++) deliver(1 + j, mrd); }
       else if (ok && mm.type == DATA) deliver(N - 1, mrd);
       else deliver(0, msr);                                           // la HAVE (frame mesh, non decodificato come immagine)
-      if (dBlocks() >= cfg.K) { Out r; r.t = e.t; r.ok = true; std::vector<uint8_t> got = dStore.joined(static_cast<size_t>(size)); r.ok = got == obj; return r; }
+      if (dBlocks() >= cfg.K) { if (revOut) *revOut = S.rev(); if (aliveOut) { *aliveOut = 0; for (int j = 0; j < m; j++) *aliveOut += S.alive(j); } Out r; r.t = e.t; r.ok = true; std::vector<uint8_t> got = dStore.joined(static_cast<size_t>(size)); r.ok = got == obj; return r; }
     }
     for (int i = 0; i < N; i++) {
       ppe::Tx tx;
+      if (dead(i, t)) continue;
       double local = t + off[i];
       if (nextLocal(i) - off[i] <= t + 1e-9) local = std::max(local, nextLocal(i));       // niente scarti d'arrotondamento fra ora vera e ora locale
       while (pollOne(i, local, &tx)) {
@@ -142,6 +145,21 @@ int main() {
   std::printf("  +-300 ms: guardia 150 ms %d/12, guardia 650 ms %d/12\n", bad, good);
   CHECK(bad <= 9, "con la guardia sotto lo scarto devono mancare prove (%d/12)", bad);
   CHECK(good >= 10, "con la guardia a 2 x scarto riescono quasi tutte (%d/12)", good);
+  // un ripetitore cade a 20 s: S lo dichiara caduto dopo 2 finestre senza HAVE, rimanda il GRUPPO con revisione + 1 e gli altri finiscono
+  for (int mm = 3; mm <= 4; mm++) {
+    int okn = 0, revOk = 0, aliveOk = 0; std::vector<double> ts;
+    for (int seed = 1; seed <= 8; seed++) {
+      int rev = 0, alive = 0;
+      const Out r = run(mm, 6, 6, 5000, seed, 0.05, 0.15, seed % mm, 20.0, &rev, &alive);
+      if (r.ok) { okn++; ts.push_back(r.t); }
+      revOk += rev >= 1; aliveOk += alive == mm - 1;
+    }
+    std::sort(ts.begin(), ts.end());
+    std::printf("  %d ripetitori, uno cade a 20 s: %d/8 complete, mediana %.0f s\n", mm, okn, ts.empty() ? 0.0 : ts[ts.size() / 2]);
+    CHECK(okn == 8, "%d ripetitori con caduta: %d/8 complete", mm, okn);
+    CHECK(revOk == 8, "%d ripetitori: il GRUPPO deve passare a revisione >= 1 (%d/8)", mm, revOk);
+    CHECK(aliveOk == 8, "%d ripetitori: S deve dichiarare caduto il mancante (%d/8)", mm, aliveOk);
+  }
   std::printf("firmware/v3 motore a orologio del ping-pong (pp_engine.h): %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

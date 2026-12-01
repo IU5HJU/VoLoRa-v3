@@ -201,3 +201,12 @@ Due cose emerse che il motore deve fare, da confermare: (1) un ripetitore che no
 **Portato in C++ (02/12/2026, solo PC):** `firmware/v3/src/pp_engine.h` con tre oggetti indipendenti, `PpS`, `PpRelay` e `PpD`, che ricevono l'ora locale (`poll(ora, &tx)`, `next()`) e i frame sentiti (`onRx`) e non conoscono nulla dell'altro. Prova: `tests/test_pingpong_clock.cpp`, un mondo a 5-6 stazioni con orologi sfasati (±5 e ±50 ms) in cui una radio che trasmette non sente: oggetto intero con CRC giusto in tutte le prove (8 su 8 per ciascun caso), mediane 54 e 57 s a 6 dB con 3 e 4 ripetitori, 94 e 88 s a 3 dB, in linea con il Python; a ±300 ms con guardia 150 ms riescono 5 prove su 12, con guardia 650 ms 12 su 12. Il riferimento non è a vettori ma a confronto dei risultati, perché lo scenario dipende dal canale casuale.
 
 **Non ancora fatto:** l'aggancio dentro `Station` (`medium.h`) alla radio vera, all'`UtcClock` e al `Link` (gradino); la guardia e `start_utc` dal frame GRUPPO ricevuto invece che da `Cfg`; le cadute di ripetitore; l'apertura delle sessioni (HELLO/OFFER dei ripetitori a D) dentro il motore.
+
+### Cadute di ripetitore nel motore a orologio (02/12/2026)
+
+Python (`tools/sim_pingpong_clock.py`, prova `tests/sim/test_pingpong_clock.py`) e C++ (`pp_engine.h`, prova `tests/test_pingpong_clock.cpp`, 8 prove per caso su 8 complete):
+- la finestra ha uno **slot di controllo** iniziale (lunghezza di una HAVE) in cui S manda il GRUPPO se è cambiato; dopo un cambio lo ripete per **tre finestre**;
+- **due finestre senza HAVE** di un ripetitore: S lo dichiara caduto, passa a **revisione + 1**, ricalcola i proprietari dei blocchi fra i vivi con la stessa regola per tutti (senza la conoscenza delle HAVE, che ha solo S) e dimentica ciò che sapeva dei ripetitori (valeva per i vecchi proprietari);
+- un ripetitore cambia vista (vivi e proprietari) solo quando sente un GRUPPO di revisione maggiore; S **non legge le HAVE di chi segue ancora una revisione vecchia** (i suoi blocchi di competenza non sono quelli di S) ma le conta come «è vivo»;
+- costo misurato (5000 B, R9, 6 dB, un ripetitore cade a 20 s): 2 minuti contro circa 55 s senza caduta, in gran parte per le due finestre di rilevamento (una finestra dura circa 45 s a R9). In C++ 104-127 s.
+Limite noto: i blocchi del caduto passano a un altro ripetitore che **non li ha** (S li rimanda); la «riserva attiva» deciso il 30/11 non è ancora nel motore.
