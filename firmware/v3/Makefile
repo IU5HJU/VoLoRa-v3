@@ -1,6 +1,6 @@
 # Prove del nucleo del firmware V3 sul PC (serve solo g++ con C++17). I vettori vengono dal riferimento Python (tools/gen_vettori_firmware.py).
 CXX ?= g++
-test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_menu
+test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_menu
 	./build/test_conformance tests/vettori
 	./build/test_frames tests/vettori
 	./build/test_limits tests/vettori
@@ -14,6 +14,7 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_pps
 	./build/test_mesh tests/vettori
 	./build/test_rxgruppo tests/vettori
+	./build/test_slot
 	./build/test_freq
 	./build/test_display
 	./build/test_position
@@ -35,6 +36,9 @@ build/test_clock: tests/test_clock.cpp src/clock.h
 build/test_rxgruppo: tests/test_rxgruppo.cpp src/img_proto.h src/frames.h src/mesh_group.h src/estimate.h src/limits.h tests/vettori/rxgruppo.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_rxgruppo.cpp
+build/test_slot: tests/test_slot.cpp src/medium.h src/img_proto.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_slot.cpp
 build/test_mesh: tests/test_mesh.cpp src/mesh_group.h src/estimate.h tests/vettori/mesh.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_mesh.cpp

@@ -97,12 +97,12 @@ class Station {
     if (rx_.notForMe(m)) return;
     const Reply r = rx_.onFrame(m, rssi, snr, now, link_.rung, link_.lost);
     if (r.hasHold) link_.holdUntil = r.holdUntil;
-    if (r.frame) scheduleFrame(r.frame, r.len, now + kGuardS, r.rungAfter);
+    if (r.frame) { Msg rm; const int rt = decode(r.frame, r.len, &rm) ? rm.type : -1; scheduleFrame(r.frame, r.len, now + kGuardS + slotDelay(rt), r.rungAfter); }
     if (m.type == DATA) {
-      if (m.flags & F_LAST_WINDOW) scheduleReport(Rep::Status, now + kGuardS);
+      if (m.flags & F_LAST_WINDOW) scheduleReport(Rep::Status, now + kGuardS + slotDelay(STATUS));
       else dataIdleAt_ = now + idleData();
     } else if (m.type == PROBE) {
-      if (m.idx + 1 >= m.count) scheduleReport(Rep::Probe, now + kGuardS);
+      if (m.idx + 1 >= m.count) scheduleReport(Rep::Probe, now + kGuardS + slotDelay(PROBE_REPORT));
       else probeIdleAt_ = now + idleProbe();
     }
   }
@@ -156,6 +156,14 @@ class Station {
   enum class Tx { None, Reply, Sender };
 
   static bool isForSender(const Msg& m) { return m.type == PROBE_REPORT || m.type == MODE_ACK || m.type == ACCEPT || m.type == STATUS || (m.type == HELLO && m.reply); }
+  // CQ di gruppo: attesa fino al mio slot (0 nell'invio punto-punto). Lo slot dura il frame di risposta piu' lungo previsto + guardia.
+  double slotDelay(int replyType) const {
+    const int sl = rx_.replySlot();
+    if (sl <= 0) return 0.0;
+    size_t b = 0;
+    switch (replyType) { case HELLO: b = 30; break; case ACCEPT: case MODE_ACK: b = 8; break; case PROBE_REPORT: b = 12; break; case STATUS: b = 24; break; default: return 0.0; }
+    return sl * (frameAirtimeS(link_.rung, b) + kGuardS);
+  }
   double replyWait() const { return 2 * kGuardS + frameAirtimeS(link_.rung, 48); }
   double idleData() const { return frameAirtimeS(link_.rung, maxFrame(link_.rung, sx1262_)) + 2 * kGuardS; }
   double idleProbe() const { return frameAirtimeS(link_.rung, kProbeBytes) + 2 * kGuardS; }
