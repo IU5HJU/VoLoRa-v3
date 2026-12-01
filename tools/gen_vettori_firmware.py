@@ -347,7 +347,7 @@ def genera_rxgruppo(out):
         t = 0.0
         for step in range(r.randint(4, 12)):
             sess = r.choice([10, 11, 12])
-            op = r.choice(["hello", "hello_cq", "hello_cq", "offer", "offer_grp", "offer_grp", "mode", "probe", "data", "done", "hello_cq_known"])
+            op = r.choice(["hello", "hello_cq", "hello_cq", "offer", "offer_grp", "offer_grp", "mode", "probe", "data", "done", "hello_cq_known", "offer_rel", "offer_rel"])
             dest = r.choice([None, None, me, me.lower(), "CQ", "cq"] + others)
             rung = r.choice([6, 10, 10, 10])
             if op == "hello":
@@ -364,6 +364,10 @@ def genera_rxgruppo(out):
                 if op == "offer_grp":
                     opts = [fmesh.opt_dest("CQ"), fmesh.opt_group(r.sample(others + [me], r.randint(1, 4)))]
                 fr = si.enc_offer(sess, "IU5HJU", 0, size, 16, (size + 15) // 16, 0, 0, [(size + 15) // 16], 0x1234, opts=opts or None)
+            elif op == "offer_rel":                              # OFFER per un altro destinatario con elenco e ruoli (ripetitori, 01/12/2026)
+                calls = r.sample(others + [me], r.randint(1, 4))
+                roles = [r.choice([0, 1]) for _ in calls]
+                fr = si.enc_offer(sess, "IU5HJU", 0, 1000, 16, 63, 0, 0, [63], 0x1234, opts=[fmesh.opt_dest("IK5DST"), fmesh.opt_group(calls), fmesh.opt_role(roles)])
             elif op == "mode":
                 fr = si.enc_mode_set(sess, 6, 4, 0)
             elif op == "probe":

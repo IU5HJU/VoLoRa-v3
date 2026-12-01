@@ -178,7 +178,7 @@ class Receiver:
             dest = (f.get("opts") or {}).get(fm.OPT_DEST)
             if dest is not None:
                 d = dest.decode("ascii", "replace").upper()
-                if d not in ("CQ", self.call.upper()):
+                if d not in ("CQ", self.call.upper()) and not self.is_relay_for(f):
                     if sess not in self.ignored:
                         self.ignored = (self.ignored + [sess])[-4:]
                     return True
@@ -186,6 +186,15 @@ class Receiver:
                     self.ignored.remove(sess)
                 return False
         return sess in self.ignored
+
+    def is_relay_for(self, f):
+        """Ripetitore (decisione del 01/12/2026): l'OFFER e' per un altro destinatario, ma io sono nell'elenco dei partecipanti con il ruolo ripetitore (OPT_ROLE = 1): la sessione e' anche mia."""
+        o = f.get("opts") or {}
+        g, r = o.get(fm.OPT_GROUP), o.get(fm.OPT_ROLE)
+        if g is None or r is None:
+            return False
+        calls = [c.upper() for c in fm.unpack_group(g)]
+        return self.call.upper() in calls and calls.index(self.call.upper()) < len(r) and r[calls.index(self.call.upper())] == 1
 
     def reply_slot(self):
         """Slot di risposta nel CQ di gruppo (None = invio punto-punto: si risponde subito). Dopo l'OFFER e' la mia posizione nell'elenco; prima, quello dell'HELLO."""

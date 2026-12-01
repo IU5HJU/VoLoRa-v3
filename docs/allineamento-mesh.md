@@ -177,3 +177,9 @@ Il ping-pong di `tools/sim_ripetitori.py` è uno studio a slot senza frame. Per 
 - **Unione in D:** D riconosce lo stesso oggetto da dimensione, numero di pezzi, livelli e **CRC** identici e tiene **una sola mappa** dei pezzi.
 - **STATUS di D:** porta la mappa unita, nella sessione del ripetitore che ha appena trasmesso; S e gli altri R lo sentono e aggiornano ciò che D ha già.
 - **Metodo:** prima il riferimento Python a frame (S, 2-4 R, D) col simulatore a stazioni, poi il C++ con vettori e mondo a N stazioni.
+
+### Stato al 01/12/2026 (sera)
+
+- **Riferimento Python a frame:** `tools/sim_ripetitori_frame.py` (prova: `tests/sim/test_ripetitori_frame.py`). GRUPPO in modalità ping-pong, OFFER con elenco e ruoli (`OPT_ROLE` = 8, un byte per partecipante: 0 ricevitore, 1 ripetitore), sessione propria di ogni ripetitore con D, D che unisce le sessioni dal CRC e tiene una sola mappa, HAVE veri, STATUS con la mappa unita. D riceve l'oggetto intero con CRC giusto in tutte le prove (3 e 4 ripetitori, S-R e R-D a 6 e a 3 dB, e con un ripetitore che cade). I tempi sono quelli dello studio a slot più l'avvio (GRUPPO, OFFER, ACCEPT e le sessioni con D: da +9 a +15 s a 6 dB), cioè 60 e 64 s contro 51 s a 6 dB, 2 minuti contro 2 minuti a 3 dB.
+- **Regola del ripetitore nel ricevitore** (Python `Receiver.is_relay_for`, C++ `Receiver::isRelayFor`): un OFFER destinato a un altro nominativo non si ignora se sono nell'elenco con il ruolo 1. 1085 passi di `rxgruppo.txt`, di cui 147 OFFER con ruoli.
+- **Ancora non in C++:** la classe del ripetitore (HAVE a slot, turni dal GRUPPO, sessione con D, ritrasmissione dei blocchi di sua competenza), la fusione delle sessioni in D e il mittente che guida il ping-pong.

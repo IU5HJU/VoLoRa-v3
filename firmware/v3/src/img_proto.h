@@ -139,12 +139,19 @@ class Receiver {
         const bool cq = dn == 2 && toupper(d[0]) == 'C' && toupper(d[1]) == 'Q';
         bool mine = dn == callLen_;
         for (size_t i = 0; mine && i < dn; i++) mine = toupper(d[i]) == toupper(call_[i]);
-        if (!cq && !mine) { if (!isIgnored(f.sess)) { ignored_[nIgnored_ % 4] = f.sess; nIgnored_++; } return true; }
+        if (!cq && !mine && !isRelayFor(f)) { if (!isIgnored(f.sess)) { ignored_[nIgnored_ % 4] = f.sess; nIgnored_++; } return true; }
         forget(f.sess);
         return false;
       }
     }
     return isIgnored(f.sess);
+  }
+  // Ripetitore (01/12/2026): l'OFFER e' per un altro destinatario, ma sono nell'elenco dei partecipanti con il ruolo 1: la sessione e' anche mia
+  bool isRelayFor(const Msg& f) const {
+    const uint8_t *g, *r; size_t gn, rn;
+    if (!f.hasOpts || !detail::findOpt(f.opts, f.optsLen, kOptGroup, &g, &gn) || !detail::findOpt(f.opts, f.optsLen, kOptRole, &r, &rn)) return false;
+    const int idx = listIndex(g, gn);
+    return idx >= 0 && static_cast<size_t>(idx) < rn && r[idx] == 1;
   }
   // CQ di gruppo (30/11/2026): slot di risposta (-1 = invio punto-punto: si risponde subito). Dopo l'OFFER e' la posizione nell'elenco dei partecipanti; prima, quello dell'HELLO.
   int replySlot() const { return (!haveGsess_ || gsess_ != sess_) ? -1 : (slot_ >= 0 ? slot_ : helloSlot_); }
