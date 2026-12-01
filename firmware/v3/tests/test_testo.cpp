@@ -1,4 +1,4 @@
-// Il frame TESTO, i testi predeterminati e lo scarto della seconda copia (src/texts.h, mesh_group.h) contro il riferimento Python: tests/vettori/testo.txt.
+// Il frame TESTO, i testi predeterminati e lo scarto della seconda copia (src/texts.h, mesh_group.h) contro il riferimento Python: tests/vettori/testoframe.txt.
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -16,8 +16,8 @@ static std::vector<uint8_t> unhex(const std::string& h) { std::vector<uint8_t> v
 static std::string hex(const uint8_t* b, size_t n) { std::string s; char t[3]; for (size_t i = 0; i < n; i++) { std::snprintf(t, sizeof t, "%02x", b[i]); s += t; } return s; }
 
 int main(int argc, char** argv) {
-  std::ifstream f(std::string(argc > 1 ? argv[1] : "tests/vettori") + "/testo.txt");
-  if (!f) { std::printf("manca testo.txt\n"); return 1; }
+  std::ifstream f(std::string(argc > 1 ? argv[1] : "tests/vettori") + "/testoframe.txt");
+  if (!f) { std::printf("manca testoframe.txt\n"); return 1; }
   std::string line;
   PresetTexts pr;
   TextDedupe dd;

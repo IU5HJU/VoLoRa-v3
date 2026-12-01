@@ -72,7 +72,7 @@ build/test_beacon_time: tests/test_beacon_time.cpp src/beacon_time.h src/clock.h
 build/test_pingpong_station: tests/test_pingpong_station.cpp tests/sim_world_n.h tests/sim_world.h src/medium.h src/pp_engine.h src/pingpong.h src/clock.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_pingpong_station.cpp
-build/test_testo: tests/test_testo.cpp src/texts.h src/mesh_group.h tests/vettori/testo.txt
+build/test_testo: tests/test_testo.cpp src/texts.h src/mesh_group.h tests/vettori/testoframe.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_testo.cpp
 build/test_testo_station: tests/test_testo_station.cpp tests/sim_world_n.h tests/sim_world.h src/medium.h src/texts.h src/beacon_time.h

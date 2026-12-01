@@ -539,7 +539,7 @@ def genera_beacon(out):
 
 
 def genera_testo(out):
-    """testo.txt: il frame TESTO (14/12), la validita' del testo, i cinque testi predeterminati e lo scarto della seconda copia (tools/testi.py). Porta in C++ in firmware/v3/src/texts.h e mesh_group.h."""
+    """testoframe.txt: il frame TESTO (14/12), la validita' del testo, i cinque testi predeterminati e lo scarto della seconda copia (tools/testi.py). Porta in C++ in firmware/v3/src/texts.h e mesh_group.h."""
     import frame_mesh as fmesh
     import testi as tt
     r = random.Random(20261206)
@@ -586,7 +586,7 @@ def genera_testo(out):
             call = r.choice(["IU5HJU", "iu5hju", "IK5XYZ"])
             ident = r.choice([1, 2, 3])
             L.append("DDSEEN %d %s %d %.17g = %d" % (sid, call, ident, now, int(d.is_copy(call, ident, now))))
-    with open(os.path.join(out, "testo.txt"), "w") as f:
+    with open(os.path.join(out, "testoframe.txt"), "w") as f:
         f.write("\n".join(L) + "\n")
 
 
@@ -758,7 +758,7 @@ def genera(out):
     genera_testo(out)
     genera_voce(out)
     genera_sysop(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testo", "voce", "sysop"] + genera_frames(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "sysop"] + genera_frames(out)
 
 
 if __name__ == "__main__":
