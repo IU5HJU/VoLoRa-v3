@@ -183,7 +183,8 @@ static Preferences prefs;
 static OledDisplay oled;
 static BatteryReader battery;
 static GpsBoard gps;
-static v3::PresetTexts presetTexts;                  // i cinque testi predeterminati (TEXT1...TEXT5): si impostano dalla seriale e dalle pagine, si salvano
+static v3::PresetTexts& presetTexts = *new v3::PresetTexts();   // nell'heap: la RAM statica delle schede ESP32 classiche e' al limite (sforata di 16-40 byte dalla CI del 02/12/2026)
+//                  // i cinque testi predeterminati (TEXT1...TEXT5): si impostano dalla seriale e dalle pagine, si salvano
 static char fixedLoc[7] = {0};                        // locatore fisso del dispositivo (LOC JN53ml): posizione dei testi inviati senza telefono ne' GPS
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
