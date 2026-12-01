@@ -114,6 +114,29 @@ inline bool decodeBeacon(const uint8_t* b, size_t n, char call[9]) {
   return unpackCall(b + 1, call);
 }
 
+// BEACON con l'ora (02/12/2026): 16 byte = i 7 del BEACON + secondi Unix (32 bit) + millisecondi (16 bit, 0-999) + incertezza (16 bit, ms) + salti (8 bit)
+struct BeaconTime { char call[9]; bool hasTime = false; uint64_t utcMs = 0; uint16_t sigmaMs = 0; uint8_t hops = 0; };
+inline size_t encBeaconTime(uint8_t* out, size_t cap, const char* call, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops) {
+  if (cap < 16 || sigmaMs == 0 || utcMs >= (1ull << 32) * 1000ull || !encBeacon(out, cap, call)) return 0;
+  const uint32_t sec = static_cast<uint32_t>(utcMs / 1000);
+  const uint16_t ms = static_cast<uint16_t>(utcMs % 1000);
+  out[7] = static_cast<uint8_t>(sec >> 24); out[8] = static_cast<uint8_t>(sec >> 16); out[9] = static_cast<uint8_t>(sec >> 8); out[10] = static_cast<uint8_t>(sec);
+  out[11] = static_cast<uint8_t>(ms >> 8); out[12] = static_cast<uint8_t>(ms);
+  out[13] = static_cast<uint8_t>(sigmaMs >> 8); out[14] = static_cast<uint8_t>(sigmaMs); out[15] = hops;
+  return 16;
+}
+inline bool decodeBeaconTime(const uint8_t* b, size_t n, BeaconTime* t) {
+  if ((n != 7 && n != 16) || (b[0] >> 4) != kVersion || (b[0] & 15) != kTBeacon || !unpackCall(b + 1, t->call)) return false;
+  t->hasTime = false;
+  if (n == 16) {
+    const uint32_t sec = (static_cast<uint32_t>(b[7]) << 24) | (static_cast<uint32_t>(b[8]) << 16) | (static_cast<uint32_t>(b[9]) << 8) | b[10];
+    const uint16_t ms = static_cast<uint16_t>((b[11] << 8) | b[12]), sg = static_cast<uint16_t>((b[13] << 8) | b[14]);
+    if (ms > 999 || sg == 0) return false;
+    t->hasTime = true; t->utcMs = static_cast<uint64_t>(sec) * 1000 + ms; t->sigmaMs = sg; t->hops = b[15];
+  }
+  return true;
+}
+
 // ------------------------------------------------------------------------------------------------ GRUPPO 14/5: 19 + 7 per membro
 struct Member { char call[9]; uint8_t state; uint8_t turn; };          // turno 0-63
 struct Group {

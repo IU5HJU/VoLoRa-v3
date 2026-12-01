@@ -210,9 +210,16 @@ def split_data_flags(flags):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- frame
-def enc_beacon(call):
-    """7 byte: intestazione + nominativo compatto. Solo il nominativo (primo contatto: la regola ammette solo il nominativo)."""
-    return bytes([(VERSION << 4) | T_BEACON]) + pack_call(call)
+def enc_beacon(call, utc_ms=None, sigma_ms=None, hops=0):
+    """7 byte: intestazione + nominativo compatto (primo contatto: la regola ammette solo il nominativo). Con `utc_ms` (millisecondi Unix dell'inizio della trasmissione),
+    `sigma_ms` (incertezza, 1-65535 ms) e `hops` (salti dalla sorgente dell'ora, 0-255) diventano 16 byte: l'ora viaggia nel BEACON (decisione del 02/12/2026, docs/messaggi-v3.md).
+    Formato: secondi Unix (32 bit), millisecondi (16 bit, 0-999), incertezza (16 bit), salti (8 bit)."""
+    b = bytes([(VERSION << 4) | T_BEACON]) + pack_call(call)
+    if utc_ms is None:
+        return b
+    if not 1 <= sigma_ms <= 65535 or not 0 <= hops <= 255 or not 0 <= utc_ms < (1 << 32) * 1000:
+        raise ValueError("ora del BEACON fuori campo")
+    return b + struct.pack(">IHHB", utc_ms // 1000, utc_ms % 1000, sigma_ms, hops)
 
 
 def _mesh(sub, body):
@@ -435,9 +442,15 @@ def decode(b):
     t = b[0] & 15
     try:
         if t == T_BEACON:
-            if len(b) != 7:
+            if len(b) not in (7, 16):
                 return None
-            return {"nome": "BEACON", "call": unpack_call(b[1:7]), "len": len(b)}
+            d = {"nome": "BEACON", "call": unpack_call(b[1:7]), "len": len(b)}
+            if len(b) == 16:
+                sec, ms, sg, hp = struct.unpack(">IHHB", b[7:16])
+                if ms > 999 or sg == 0:
+                    return None
+                d.update(utc_ms=sec * 1000 + ms, sigma_ms=sg, hops=hp)
+            return d
         if t != T_MESH or b[1] not in SUBNAME:
             return None
         d = {"nome": SUBNAME[b[1]], "len": len(b)}

@@ -7,7 +7,7 @@
 
 namespace v3 {
 
-enum class ClockSource : uint8_t { None = 0, Phone = 1, PhoneGps = 2, BoardGps = 3 };   // 1: ora di sistema del telefono (NTP o GPS del sistema), 2: ora del fix GPS letta dall'app, 3: GPS di bordo
+enum class ClockSource : uint8_t { None = 0, Phone = 1, PhoneGps = 2, BoardGps = 3, Beacon = 4 };   // 1: ora di sistema del telefono (NTP o GPS del sistema), 2: ora del fix GPS letta dall'app, 3: GPS di bordo, 4: BEACON di un'altra stazione (02/12/2026)
 
 constexpr uint32_t kClockDriftPpm = 20;          // deriva del quarzo dell'ESP32 (valore di lavoro, da misurare)
 constexpr uint16_t kClockSigmaPhoneMs = 100;     // incertezza di partenza dichiarata per l'ora di sistema del telefono (NTP)
@@ -20,14 +20,15 @@ class UtcClock {
  public:
   // Una nuova ora: `utcMs` millisecondi Unix, `sigmaMs` incertezza dichiarata, `nowMs` millis() della scheda al momento della misura. Ritorna true se e' stata adottata
   // (incertezza minore o uguale a quella che l'orologio ha ora, a parita' vince la piu' recente).
-  bool set(uint64_t utcMs, ClockSource src, uint32_t sigmaMs, uint32_t nowMs) {
+  bool set(uint64_t utcMs, ClockSource src, uint32_t sigmaMs, uint32_t nowMs, uint8_t hops = 0) {
     if (src == ClockSource::None || sigmaMs == 0) return false;
     if (sigmaMs > 600000u) sigmaMs = 600000u;
     if (valid_ && sigmaMs > sigmaMs_now(nowMs)) return false;
-    utc_ = utcMs; src_ = src; sigma0_ = sigmaMs; setAt_ = nowMs; valid_ = true;
+    utc_ = utcMs; src_ = src; sigma0_ = sigmaMs; setAt_ = nowMs; valid_ = true; hops_ = hops;
     return true;
   }
   bool valid() const { return valid_; }
+  uint8_t hops() const { return valid_ ? hops_ : 0; }      // salti dalla sorgente dell'ora (0 = sorgente propria)
   ClockSource source() const { return valid_ ? src_ : ClockSource::None; }
   // Ora UTC attuale in millisecondi Unix (0 se non c'e' un'ora).
   uint64_t utcMs(uint32_t nowMs) const { return valid_ ? utc_ + static_cast<uint32_t>(nowMs - setAt_) : 0; }
@@ -48,6 +49,7 @@ class UtcClock {
   uint64_t utc_ = 0;
   ClockSource src_ = ClockSource::None;
   uint32_t sigma0_ = 0, setAt_ = 0;
+  uint8_t hops_ = 0;
 };
 
 }  // namespace v3

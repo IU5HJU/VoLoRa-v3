@@ -494,6 +494,49 @@ def genera_pingpong(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_beacon(out):
+    """beacon.txt: BEACON con l'ora (16 byte) e la regola di adozione e propagazione dell'ora (tools/beacon_time.py). Porta in C++ in firmware/v3/src/beacon_time.h e mesh_group.h."""
+    import beacon_time as bt
+    import frame_mesh as fmesh
+    r = random.Random(20261205)
+    L = []
+    calls = ["IU5HJU", "IK5XYZ", "IZ5FSN", "A", "IW5ABC/P"[:8], "I0ABC"]
+    for i in range(80):
+        c = r.choice(calls)
+        if r.random() < 0.2:
+            L.append("BCNENC %d %s - - - = %s" % (i, c, fmesh.enc_beacon(c).hex()))
+        else:
+            utc, sg, hp = r.randrange(1_700_000_000_000, 2_000_000_000_000), r.choice([1, 5, 25, 300, 1000, 65535]), r.choice([0, 1, 3, 4, 255])
+            L.append("BCNENC %d %s %d %d %d = %s" % (i, c, utc, sg, hp, fmesh.enc_beacon(c, utc, sg, hp).hex()))
+    for sid in range(60):
+        L.append("CLKNEW %d" % sid)
+        clk = bt.Clock()
+        now = r.randrange(0, 1_000_000)
+        for step in range(r.randint(4, 14)):
+            now += r.choice([1, 100, 5000, 60000, 600000])
+            op = r.choice(["set", "set", "bcn", "bcn", "bcn", "tx"])
+            if op == "set":
+                src = r.choice([bt.SRC_PHONE, bt.SRC_PHONE_GPS, bt.SRC_BOARD_GPS])
+                utc = r.randrange(1_700_000_000_000, 2_000_000_000_000)
+                sg = r.choice([5, 50, 100, 300, 2000, 700000])
+                hp = r.choice([0, 0, 1, 2])
+                ad = clk.set(utc, src, sg, now, hp)
+                L.append("CLKSET %d %d %d %d %d %d = %d" % (sid, src, utc, sg, now, hp, int(ad)))
+            elif op == "bcn":
+                utc = (clk.utc_ms(now) if clk.valid and r.random() < 0.6 else r.randrange(1_700_000_000_000, 2_000_000_000_000))
+                raw = fmesh.enc_beacon("IU5HJU", utc, r.choice([1, 5, 20, 80, 400, 3000]), r.choice([0, 0, 1, 2, 3, 4]))
+                d = fmesh.decode(raw)
+                air = r.choice([120.5, 400.25, 913.7])
+                ad = bt.on_beacon(clk, d, air, now)
+                L.append("CLKBCN %d %s %.17g %d = %d" % (sid, raw.hex(), air, now, int(ad)))
+            else:
+                t = bt.beacon_time(clk, now)
+                L.append("CLKTX %d %d = %s" % (sid, now, "-" if t is None else "%d %d %d" % t))
+            L.append("CLKPROBE %d %d = %d %d %d %d" % (sid, now, int(clk.valid), clk.utc_ms(now), clk.sigma_now(now) if clk.valid else 0, clk.hops if clk.valid else 0))
+    with open(os.path.join(out, "beacon.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def _mesh_summary(d):
     """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
     if d is None:
@@ -597,7 +640,8 @@ def genera(out):
     genera_rxgruppo(out)
     genera_gruppo_tx(out)
     genera_pingpong(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong"] + genera_frames(out)
+    genera_beacon(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon"] + genera_frames(out)
 
 
 if __name__ == "__main__":
