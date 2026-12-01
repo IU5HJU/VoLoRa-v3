@@ -12,7 +12,8 @@ enum class ClockSource : uint8_t { None = 0, Phone = 1, PhoneGps = 2, BoardGps =
 constexpr uint32_t kClockDriftPpm = 20;          // deriva del quarzo dell'ESP32 (valore di lavoro, da misurare)
 constexpr uint16_t kClockSigmaPhoneMs = 100;     // incertezza di partenza dichiarata per l'ora di sistema del telefono (NTP)
 constexpr uint16_t kClockSigmaPhoneGpsMs = 50;   // ... per l'ora del fix GPS letta dall'app
-constexpr uint16_t kClockSigmaBoardGpsMs = 300;  // ... per l'ora NMEA del GPS di bordo senza PPS (ritardo della seriale); con il PPS sarebbe molto meno
+constexpr uint16_t kClockSigmaBoardGpsMs = 300;  // ... per l'ora NMEA del GPS di bordo senza PPS (ritardo della seriale)
+constexpr uint16_t kClockSigmaBoardGpsPpsMs = 5; // ... per il GPS di bordo con il PPS (fronte annotato con il millis(), pochi millisecondi)
 constexpr uint32_t kClockGuardSigmas = 5;        // guardia dei turni: 5 sigma (decisione del 26/11/2026)
 
 class UtcClock {

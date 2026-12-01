@@ -6,20 +6,29 @@
 
 #include "board.h"
 #include "nmea.h"
+#include "pps.h"
 #include "pmu.h"
+
+// Impulso al secondo: l'interrupt annota solo il millis() del fronte; l'abbinamento con la frase RMC lo fa il loop (pps.h).
+#if defined(BOARD_TBEAM_V12)
+static volatile uint32_t gpsPpsAtMs = 0;
+static volatile uint32_t gpsPpsEdges = 0;
+static void IRAM_ATTR gpsOnPps() { gpsPpsAtMs = millis(); gpsPpsEdges = gpsPpsEdges + 1; }
+#endif
 
 class GpsBoard {
  public:
   // Accende il GPS (solo se la scheda lo ha) e apre la seriale. Con enabled=false lo spegne.
   void begin(bool enabled) {
 #if defined(BOARD_TBEAM_V12)
-    if (!enabled) { if (active_) { pmuGpsPower(false); Serial1.end(); } active_ = false; return; }
+    if (!enabled) { if (active_) { if (pins::kGpsPps >= 0) detachInterrupt(digitalPinToInterrupt(pins::kGpsPps)); pmuGpsPower(false); Serial1.end(); } active_ = false; return; }
     if (active_) return;
     pmuGpsPower(true);
     Serial1.setRxBufferSize(2048);                              // come la v2: durante un invio il loop non legge e il GPS manda circa 500 byte al secondo
     Serial1.begin(9600, SERIAL_8N1, pins::kGpsRx, pins::kGpsTx);  // il TX va indicato (il predefinito della UART1 e' la memoria flash)
     active_ = true;
     lastLogMs_ = millis();
+    if (pins::kGpsPps >= 0) { pinMode(pins::kGpsPps, INPUT); attachInterrupt(digitalPinToInterrupt(pins::kGpsPps), gpsOnPps, RISING); }       // il u-blox da' l'impulso positivo all'inizio del secondo
     Serial.printf("[gps] acceso: seriale a 9600 baud su GPIO%d, in attesa dei satelliti\n", pins::kGpsRx);
 #else
     (void)enabled;
@@ -29,12 +38,18 @@ class GpsBoard {
   void loop(uint32_t nowMs) {
 #if defined(BOARD_TBEAM_V12)
     if (!active_) return;
+    { const uint32_t e = gpsPpsEdges; if (e != seenEdges_) { seenEdges_ = e; pps_.edge(gpsPpsAtMs); } }          // nuovo impulso dall'interrupt
     while (Serial1.available() > 0) {
       const char c = static_cast<char>(Serial1.read());
       charsRead_++;
       if (parser_.feed(c)) {
         if (parser_.fix().valid) { lastFixMs_ = nowMs; everFixed_ = true; }
-        if (parser_.fix().timeValid && parser_.fix().utcMs != lastUtcMs_) { lastUtcMs_ = parser_.fix().utcMs; utcAtMs_ = nowMs; newTime_ = true; }   // nuova ora dalla RMC
+        if (parser_.fix().timeValid && parser_.fix().utcMs != lastUtcMs_) {                                       // nuova ora dalla RMC
+          lastUtcMs_ = parser_.fix().utcMs; newTime_ = true;
+          uint32_t pat = 0;
+          if (pps_.pair(nowMs, &pat)) { utcAtMs_ = pat; utcPps_ = true; }                                         // con il PPS: l'ora e' quella dell'impulso
+          else { utcAtMs_ = nowMs; utcPps_ = false; }
+        }
       }
     }
     const bool fix = hasFix(nowMs);
@@ -63,12 +78,15 @@ class GpsBoard {
 #endif
   }
   // Ora UTC della frase RMC piu' recente, una sola volta per frase: utcMs (Unix, ms) e il millis() della scheda al momento in cui e' stata letta. false se non c'e' niente di nuovo.
-  bool takeTime(uint64_t* utcMs, uint32_t* atMs) {
+  // *pps: true se l'ora e' agganciata a un impulso al secondo regolare (incertezza di pochi ms), false se e' solo l'ora NMEA (qualche centinaio di ms).
+  bool takeTime(uint64_t* utcMs, uint32_t* atMs, bool* pps) {
     if (!newTime_) return false;
     newTime_ = false;
-    *utcMs = lastUtcMs_; *atMs = utcAtMs_;
+    *utcMs = lastUtcMs_; *atMs = utcAtMs_; *pps = utcPps_;
     return true;
   }
+  bool ppsRegular() const { return pps_.regular(); }
+  uint32_t ppsCount() const { return pps_.count(); }
   bool active() const { return active_; }
   bool hasFix(uint32_t nowMs) const { return active_ && everFixed_ && parser_.fix().valid && static_cast<int32_t>(nowMs - lastFixMs_) <= static_cast<int32_t>(v3::kGpsMaxAgeMs); }
   uint8_t satellites() const { return parser_.fix().sats; }
@@ -80,5 +98,7 @@ class GpsBoard {
   v3::NmeaParser parser_;
   uint32_t lastFixMs_ = 0, lastLogMs_ = 0, charsRead_ = 0, utcAtMs_ = 0;
   uint64_t lastUtcMs_ = 0;
-  bool newTime_ = false;
+  bool newTime_ = false, utcPps_ = false;
+  v3::PpsTracker pps_;
+  uint32_t seenEdges_ = 0;
 };

@@ -44,6 +44,19 @@ const MOCK = require('./mock_board.js');
     check(tc.length === 10 && tc[0] === 3 && tc[7] === 1 && tc[8] === 0 && tc[9] === 0 && Math.abs(tms - Date.now()) < 60000, `[${scheme}] C_TIME: 10 byte, millisecondi Unix a 48 bit vicini a ora, sorgente 1 (sistema), incertezza 0 (valore di partenza)`);
     check(await wait(() => document.getElementById('log') && /orologio della scheda: ora aggiornata, sorgente ora di sistema del telefono, incertezza 100 ms/.test(document.body.innerText)), `[${scheme}] la pagina mostra nel registro la risposta della scheda sull'orologio`);
 
+    // app Android: l'ora del fix GPS con la sua eta' (plugin nativo) viene mandata come sorgente 2, dopo quella di sistema
+    const n0 = await page.evaluate(() => window.__board.timeCmds.length);
+    await page.evaluate(() => { window.__gpsTime = async () => ({ utcMs: Date.now() - 1000, ageMs: 1234 }); });
+    await page.evaluate(() => window.sendTime());
+    check(await wait(() => window.__board.timeCmds.length >= 3, 3000) && n0 === 1, `[${scheme}] con il plugin dell'app: ora di sistema (sorgente 1) e poi ora del fix GPS (sorgente 2)`);
+    const tg = await page.evaluate(() => window.__board.timeCmds[2]);
+    const gms = tg.slice(1, 7).reduce((a, x) => a * 256 + x, 0);
+    check(tg[0] === 3 && tg[7] === 2 && Math.abs(gms - (Date.now() + 234)) < 5000, `[${scheme}] C_TIME dal GPS: utc + eta' del fix, sorgente 2`);
+    await page.evaluate(() => { window.__gpsTime = async () => { throw new Error('nessun fix GPS entro 10 secondi'); }; });
+    await page.evaluate(() => window.sendTime());
+    check(await wait(() => /ora del GPS del telefono non disponibile: nessun fix GPS entro 10 secondi/.test(document.body.innerText), 3000) && await page.evaluate(() => window.__board.timeCmds.length === 4), `[${scheme}] senza fix GPS: la pagina manda l'ora di sistema e lo scrive nel registro`);
+    await page.evaluate(() => { delete window.__gpsTime; });
+
     // senza posizione: la pagina non parte
     await page.fill('#testo', 'Ciao dal telefono, qui IU5HJU');
     await page.click('#invia');

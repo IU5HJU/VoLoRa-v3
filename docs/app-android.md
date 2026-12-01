@@ -33,3 +33,6 @@ Secondo l'autore, con la posizione attivata la ricerca trovava le schede; dopo l
 - **Solo Android.** Su iPhone servirebbe l'ambiente Apple (account, Mac): per ora non c'è.
 - Con lo schermo spento o l'app in secondo piano Android può sospendere il WebView e far cadere il collegamento: serve un servizio in primo piano (da fare).
 - L'icona è quella predefinita di Capacitor.
+
+## Ora del fix GPS per l'orologio della scheda (1/12/2026)
+La scheda usa l'ora UTC per i turni ([firmware-v3.md](firmware-v3.md), orologio). L'app aggiunge un plugin nativo, **`GpsTime`** (`app/android-src/GpsTimePlugin.java`, registrato dalla `MainActivity` di `app/android-src/`): chiede al GPS del telefono un fix (o prende l'ultimo, se ha meno di 2 s) e restituisce `utcMs` (ora UTC del fix) e `ageMs` (età del fix misurata con `SystemClock.elapsedRealtimeNanos()`), così l'ora attuale è `utcMs + ageMs` **senza usare l'orologio di sistema**. La pagina la manda alla scheda con `C_TIME` come sorgente 2. Il permesso di posizione è quello già chiesto dal pulsante GPS. Il progetto Android si genera in CI (`npx cap add android`) e `scripts/patch-android.py` copia i due file Java. **Non provato su un telefono né compilato con l'SDK Android** (la classe è controllata sui tipi con `javac` contro firme di Capacitor 8).

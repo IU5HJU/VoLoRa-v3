@@ -341,8 +341,15 @@ function finisciRx(r) {
 // Ora UTC del telefono alla scheda (C_TIME: millisecondi Unix a 48 bit, sorgente 1 = ora di sistema, incertezza 0 = valore di partenza della scheda). Una scheda senza GPS usa questa ora per i turni.
 async function sendTime() {
   if (!S.connected) return;
-  const t = Date.now(), hi = Math.floor(t / 4294967296), lo = t >>> 0;
-  try { await writeCmd(new Uint8Array([C.TIME, (hi >> 8) & 255, hi & 255, (lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255, 1, 0, 0])); } catch (e) { log('ora non inviata: ' + e); }
+  const put = async (t, src) => { const hi = Math.floor(t / 4294967296), lo = t >>> 0; await writeCmd(new Uint8Array([C.TIME, (hi >> 8) & 255, hi & 255, (lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255, src, 0, 0])); };
+  try { await put(Date.now(), 1); } catch (e) { log('ora non inviata: ' + e); return; }
+  // Nell'app Android: l'ora del fix GPS con la sua eta' (plugin nativo); piu' precisa dell'ora di sistema se questa e' sbagliata. In background: il primo fix puo' richiedere secondi.
+  if (typeof window.__gpsTime === 'function' && !S.gpsTimeBusy) {
+    S.gpsTimeBusy = true;
+    window.__gpsTime().then(async r => {
+      if (r && Number.isFinite(r.utcMs) && Number.isFinite(r.ageMs) && r.ageMs >= 0 && r.ageMs < 3000 && S.connected) await put(Math.round(r.utcMs + r.ageMs), 2);
+    }).catch(e => log('ora del GPS del telefono non disponibile: ' + (e && e.message || e))).finally(() => { S.gpsTimeBusy = false; });
+  }
 }
 const CLOCK_SRC = { 0: 'nessuna', 1: 'ora di sistema del telefono', 2: 'GPS del telefono', 3: 'GPS della scheda' };
 async function sendPos() { if (S.pos && S.connected) await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); }

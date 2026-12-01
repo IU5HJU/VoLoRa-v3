@@ -227,7 +227,8 @@ static void distanceText(const uint8_t* mine, bool haveMine, const uint8_t* peer
 // il GPS della scheda (T-Beam) va al ponte: con un fix la posizione dell'OFFER e' il GPS, senza torna quella del telefono
 static void feedGps(uint32_t ms) {
   gps.loop(ms);
-  { uint64_t u; uint32_t at; if (gps.takeTime(&u, &at) && utcClock.set(u, v3::ClockSource::BoardGps, v3::kClockSigmaBoardGpsMs, at)) tlog.addf(nowSec(), "orologio: GPS di bordo, incertezza %u ms", static_cast<unsigned>(v3::kClockSigmaBoardGpsMs)); }
+  { uint64_t u; uint32_t at; bool pps = false;
+    if (gps.takeTime(&u, &at, &pps)) { const uint32_t sg = pps ? v3::kClockSigmaBoardGpsPpsMs : v3::kClockSigmaBoardGpsMs; if (utcClock.set(u, v3::ClockSource::BoardGps, sg, at)) tlog.addf(nowSec(), "orologio: GPS di bordo%s, incertezza %u ms", pps ? " con PPS" : "", static_cast<unsigned>(sg)); } }
   static uint32_t lastMs = 0;
   if (!bridge || ms - lastMs < 1000) return;
   lastMs = ms;
@@ -474,7 +475,7 @@ static void handleSerial() {
         if (!utcClock.valid()) Serial.println("ora UTC: nessuna (serve il GPS di bordo o il cellulare collegato)");
         else {
           const uint64_t u = utcClock.utcMs(nowMs);
-          const char* src = utcClock.source() == v3::ClockSource::BoardGps ? "GPS di bordo" : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
+          const char* src = utcClock.source() == v3::ClockSource::BoardGps ? (gps.ppsRegular() ? "GPS di bordo con PPS" : "GPS di bordo") : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
           Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
                         static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
         }

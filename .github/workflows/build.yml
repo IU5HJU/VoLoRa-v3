@@ -257,7 +257,7 @@ jobs:
         working-directory: app
         run: |
           npx cap add android
-          python3 scripts/patch-android.py android/app/src/main/AndroidManifest.xml
+          python3 scripts/patch-android.py android/app/src/main/AndroidManifest.xml android/app/src/main/java/it/iu5hju/volora3
           VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
           CODE=$(git rev-list --count HEAD)
           sed -i "s/versionCode 1/versionCode $CODE/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle

@@ -21,6 +21,7 @@ constexpr int kOledRst = 21;            // reset dell'OLED: impulso basso all'av
 constexpr int kVext = 36;               // alimentazione dell'OLED e del 3V3 esterno: attiva a livello BASSO (pmu.h)
 constexpr int kGpsRx = -1;              // nessun GPS a bordo
 constexpr int kGpsTx = -1;
+constexpr int kGpsPps = -1;
 #else
 constexpr int kRadioSclk = 5;
 constexpr int kRadioMiso = 19;
@@ -35,6 +36,7 @@ constexpr int kOledSda = 21;            // OLED SSD1306 (T3: a bordo; T-Beam: es
 constexpr int kOledScl = 22;
 constexpr int kGpsRx = 34;              // T-Beam V1.2: ingresso dell'ESP32 (TX del GPS u-blox)
 constexpr int kGpsTx = 12;              // T-Beam V1.2: uscita dell'ESP32 (RX del GPS); sulla T3 non c'e' il GPS
+constexpr int kGpsPps = 37;             // T-Beam V1.2: impulso al secondo del GPS (GPIO37, solo ingresso): RICORDATO dal codice LILYGO, non nel repository v2: DA CONFERMARE sullo schema
 #endif
 // Tasti, come la v2 (board_pins_*.h): PTT = T3 GPIO0 (BOOT) / T-Beam GPIO38 (tasto utente, pull-up sulla scheda); volume = pulsante esterno facoltativo fra GPIO15 e massa (pull-up interno).
 #if defined(BOARD_HELTEC_V3)
