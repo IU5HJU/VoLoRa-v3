@@ -31,6 +31,15 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P7 | Fontana a nodi ISO (quando c'è un nodo) | nodo + 2 | codice 2 del GRUPPO | invio a due destinatari con una trasmissione | - |
 | P8 | Coesistenza con la V2: voce a 3200 sullo stesso canale e con la frequenza V3 vicina | nodo V2 + 2 | CAD, collisioni | la voce V2 è decodificata come prima della prova; nessun pacchetto V2 perso dal trasferimento V3 | **da misurare** |
 
+## Prove aggiunte il 02/12/2026
+| # | Prova | Schede | Passata se |
+|---|---|---|---|
+| P9 | **Testo predeterminato senza telefono, GPS né NTP**: `LOC`, `TEXT 1 ...`, `SENDTEXT 1` | 2 | l'altra scheda mostra il testo con nominativo, posizione e RSSI **una volta sola** (la seconda copia è scartata) |
+| P10 | **Ora dai beacon**: `BEACON ON` su 3 schede in fila, la prima con telefono collegato | 3 | la seconda e la terza ricevono l'ora, incertezza ≈ 15 e 25 ms + deriva; l'errore misurato (con PPS o con un oscilloscopio sui GPIO) resta dentro l'incertezza |
+| P11 | **Ora spenta**: nessuna sorgente | 3 | i turni a orologio restano sospesi, i testi partono, il display lo dice |
+| P12 | **SYSOP V3**: STATO, POTENZA, SPEGNI A TEMPO e testo da remoto (serve il ruolo di nodo) | nodo + 1 | risposte firmate uguali a quelle del Python; contatore basso: esito 4 |
+| P13 | **Voce V2 + testo V3 sullo stesso nodo** | nodo V2+V3 + 2 | la voce V2 a 3200 passa come prima mentre il nodo ritrasmette un TESTO V3 |
+
 ## Cosa registrare, sempre
 Scheda, ambiente di compilazione, `FREQ`, `POWER`, attenuazione totale, RSSI e SNR sentiti, tempo di inizio e fine, motivo di eventuali fallimenti (il riepilogo di fine invio lo dà), versione del firmware. Se una prova fallisce **non si ripete finché non si salva il registro**: il motivo vale più del successo.
 

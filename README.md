@@ -37,6 +37,12 @@ Studio del **protocollo VoLoRa V3**: firmware **specializzati per ruolo** (ogni 
 - [Pagina di installazione](https://iu5hju.github.io/VoLoRa-v3/) del firmware di misura dal browser (**non ancora pubblicata**: serve il primo giro del workflow e Settings → Pages → Source: GitHub Actions). Il codice è in `site/`, l'assemblaggio in `tools/make_site.sh`. Il firmware V3 si installa da `firmware-v3.html` sullo stesso sito (studio, mai provato su schede).
 - [docs/piano-misure.md](docs/piano-misure.md): piano di misura della fase 1 (attrezzatura, metodo, misure).
 - [docs/scheda-sd.md](docs/scheda-sd.md): la microSD della T3 e dove conviene usarla.
+- [docs/stato-v3-02-12-2026.md](docs/stato-v3-02-12-2026.md): **stato complessivo del V3** (cosa c'è, dove sta, cosa è provato su cosa e cosa no).
+- [docs/coordinamento-orario.md](docs/coordinamento-orario.md): **il coordinamento dell'orario con i beacon** (BEACON a 16 byte, incertezza, propagazione a più salti, risultati).
+- [docs/invio-senza-gps-ntp.md](docs/invio-senza-gps-ntp.md): **invio senza GPS, NTP o telefono** (testi predeterminati, frame TESTO).
+- [docs/messaggi-v3.md](docs/messaggi-v3.md): messaggio vocale e testo come oggetti V3, comandi SYSOP V3 (la voce in tempo reale resta V2 a 3200).
+- [docs/allineamento-mesh.md](docs/allineamento-mesh.md): Mesh, GRUPPO, ping-pong a orologio e porting in C++.
+- [docs/piano-prove-schede-v3.md](docs/piano-prove-schede-v3.md): piano di prova su schede vere (P0-P8).
 - [docs/punti-aperti.md](docs/punti-aperti.md): decisioni ancora da prendere.
 
 ## Licenza

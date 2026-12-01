@@ -1,6 +1,6 @@
 # Messaggi vocali e testo sul V3, testi predeterminati, ora dai beacon (decisioni del 02/12/2026)
 
-**Stato:** decisioni prese, **nulla ancora realizzato né provato** (né sul PC né su schede). Vincolo di partenza: nodi, ripetitori e stazioni mobili **continuano a usare il protocollo V2 per la voce in tempo reale a 3200**, che il V3 non sostituisce ([compatibilita-v2.md](compatibilita-v2.md)).
+**Stato (02/12/2026):** decisioni prese e **in buona parte realizzate sul PC** (frame TESTO, testi predeterminati, ora dai beacon, formato della voce, SYSOP V3); **nulla provato su schede**. Pagine collegate: [coordinamento-orario.md](coordinamento-orario.md), [invio-senza-gps-ntp.md](invio-senza-gps-ntp.md), [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md). Vincolo di partenza: nodi, ripetitori e stazioni mobili **continuano a usare il protocollo V2 per la voce in tempo reale a 3200**, che il V3 non sostituisce ([compatibilita-v2.md](compatibilita-v2.md)).
 
 ## 1. Messaggio vocale e testo libero come oggetti V3
 - Il **messaggio vocale** è un **oggetto V3 di tipo «voce»**: i frame Codec2 a 3200 bit/s impacchettati in pezzi, con la stessa OFFER, gli stessi gradini, la ritrasmissione selettiva e la conferma delle immagini. Il **testo libero** è un oggetto di tipo «testo». Valgono le tre modalità d'invio (punto-punto, CQ di gruppo, via nodo) e il destinatario in HELLO e OFFER.

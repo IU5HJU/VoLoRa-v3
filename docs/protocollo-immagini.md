@@ -152,6 +152,24 @@ Il tempo reale sarà più alto, perché la stima non include la commutazione tra
 
 **Non provato:** tutto il capitolo è solo nei frame (codec e prove sul PC). Nessuna scheda a 2,4 GHz è stata ancora usata nel progetto.
 
+## 7c. Opzioni TLV, tipi di oggetto e frame nuovi (aggiornato il 02/12/2026)
+**Opzioni in coda a HELLO e OFFER** (`tipo, lunghezza, valore`; un tipo sconosciuto si salta):
+
+| Tipo | Nome | Dove | Valore |
+|---|---|---|---|
+| 1-4 | revisione, profili, firma (riservata), identificativo globale | HELLO, OFFER | come prima |
+| **5** | **destinatario** | HELLO, OFFER | nominativo ASCII maiuscolo (1-12); `CQ` = tutti. Chi non è il destinatario ignora la sessione (ultime 4 ricordate) |
+| **6** | **slot di risposta** (CQ di gruppo) | HELLO | numero di slot (1-8) e giro (0-255): ognuno risponde nello slot `fmix32(CRC32(nominativo) ^ giro·0x9E3779B1) % n` |
+| **7** | **elenco dei partecipanti** | HELLO (già sentiti: tacciono), OFFER (la posizione è lo slot di risposta) | `lunghezza + ASCII` ripetuti, al massimo 8 |
+| **8** | **ruolo** | OFFER | un byte per partecipante dell'elenco: 0 ricevitore, 1 ripetitore verso il destinatario |
+| **9** | **ping-pong** | OFFER di un ripetitore a D | numero di ripetitori, guardia in unità di 10 ms, gradino |
+
+**Tipo dell'oggetto** (campo dell'OFFER): `0` blocco/immagine (come prima), **`2` testo libero**, **`3` messaggio vocale** (pezzo 0 = intestazione, poi 2 frame Codec2 a 3200 bit/s per pezzo da 16 byte, fino a 163,8 s: [messaggi-v3.md](messaggi-v3.md)).
+
+**Un ricevitore** accetta anche un OFFER per un altro destinatario se è nell'elenco con ruolo ripetitore, e **unisce** in una mappa sola gli OFFER dello stesso oggetto (stessa dimensione, pezzi, livelli e CRC) arrivati con sessioni diverse da ripetitori diversi.
+
+**Frame fuori sessione:** **TESTO** (mesh 14/12, testo breve con nominativo e posizione, due copie, [invio-senza-gps-ntp.md](invio-senza-gps-ntp.md)), **BEACON a 16 byte** con l'ora ([coordinamento-orario.md](coordinamento-orario.md)), **SYSOP 14/70, SYSOP_RISP 14/71, SYSOP_TESTO 14/72** firmati ([messaggi-v3.md](messaggi-v3.md), punto 7), **HAVE 14/10** e **GRAFO 14/11** ([allineamento-mesh.md](allineamento-mesh.md)).
+
 ## 8. Trasferimento a finestre
 1. **OFFER** → **ACCEPT** (livelli voluti, finestra `W` da 1 a 64, di base 16).
 2. Il mittente manda `W` pezzi di fila (CAD prima della finestra), l'ultimo con il flag `1`.

@@ -53,3 +53,7 @@ Le cifre sulle prestazioni radio sono da verificare: la fase 1 serve a misurarle
 
 ## Fase 6: candidata al rilascio
 - Documenti e pagina di installazione per ruolo, note di rilascio, registro delle prove.
+
+## Aggiornamento del 02/12/2026
+- **Fatto sul PC:** CQ di gruppo e ping-pong con ripetitori in C++ (anche dentro la `Station`), avvio del ping-pong, ora dai beacon, testi predeterminati senza GPS/NTP/telefono, formato del messaggio vocale, SYSOP V3. Quadro completo: [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md).
+- **Prossimo:** ruolo di nodo (SYSOP, TESTO, pagina del nodo), collegamento in `main_mobile.cpp` del ping-pong, **prima prova su schede** ([piano-prove-schede-v3.md](piano-prove-schede-v3.md)), Codec2.

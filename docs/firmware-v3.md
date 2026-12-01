@@ -206,6 +206,21 @@ Quello che il telefono manda parte **sul protocollo radio vero** (mezzo + driver
 - Il ponte non conosce il "negozio" per chi non c'è: senza telefono la scheda non accetta oggetti. Quel lavoro è dei nodi e dei ripetitori.
 - Tutto il carico (radio a ogni IRQ, notifiche BLE, 8 kB di cache, 32 kB per gli oggetti in arrivo) non è stato misurato sulla scheda.
 
+## Fatto dal 30/11 al 02/12/2026 (solo PC; compilato dalla CI dove indicato)
+Quadro completo in [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md). File nuovi in `firmware/v3/src` e prove (`make -C firmware/v3 test`):
+| File | Cosa | Prova |
+|---|---|---|
+| `clock.h`, `pps.h`, `nmea.h` (ora), `gps_board.h` | orologio UTC (sorgente con incertezza minore, deriva 20 ppm, guardia 5 sigma, salti), PPS, ora NMEA | `test_clock`, `test_pps`, `test_nmea` |
+| `beacon_time.h`, `mesh_group.h` | BEACON a 16 byte e regola dell'ora ([coordinamento-orario.md](coordinamento-orario.md)) | `test_beacon_time` (2020), `test_testo_station` |
+| `mesh_group.h`, `group_tx.h` | GRUPPO, HAVE, GRAFO, media ponderata, unione degli STATUS, ritentativo | `test_mesh` (1115), `test_gruppotx` (1357) |
+| `img_proto.h`, `medium.h` | invio indirizzato, CQ di gruppo (ricevitore e mittente), risposte a slot, fusione delle sessioni | `test_rxgruppo`, `test_gruppo`, `test_slot` |
+| `pingpong.h`, `pp_engine.h`, `medium.h` | decisioni dello slot, motore a orologio (S, ripetitore, D), avvio dentro la Station | `test_pingpong` (6293), `test_pingpong_world`, `test_pingpong_clock`, `test_pingpong_station`, `test_pingpong_setup` |
+| `texts.h`, `mesh_group.h`, `live_bridge.h` | testi predeterminati, frame TESTO, comandi `C_TEXT_*` | `test_testo` (1469), `test_live` |
+| `voice_msg.h` | formato del messaggio vocale | `test_voice_msg` (281) |
+| `sysop.h` | SHA-256, HMAC, nodo SYSOP V3 | `test_sysop` (3874) |
+| `main_mobile.cpp` | comandi `TEXT`, `SENDTEXT`, `LOC`, `BEACON`, `ORA`, `TCXO`; salvataggio dei testi | **CI** |
+Heltec V3 (`mobile_heltec_v3`), TCXO e PPS sono scritti e compilati dalla CI; **PPS su GPIO37, batteria e TCXO dell'Heltec non sono verificati**.
+
 ## Da fare, in ordine
 1. ~~**Guscio per la scheda del mobile**~~ **Scritto e compilato dalla CI** (vedi la sezione sotto). Non provato su una scheda.
 2. ~~**Codec dei frame del protocollo immagini**~~ **Fatto** (`frames.h`).
