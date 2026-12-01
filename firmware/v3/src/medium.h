@@ -66,6 +66,27 @@ class Station {
   uint32_t beaconsSent() const { return beaconsSent_; }
   uint32_t beaconsAdopted() const { return beaconsAdopted_; }
 
+  // ----- avvio del ping-pong: OFFER con ruoli, GRUPPO, sessioni dei ripetitori con D (02/12/2026) -----
+  // S: manda l'OFFER (destinatario, elenco dei ripetitori con il ruolo), ascolta gli ACCEPT a slot, manda il GRUPPO due volte con start_utc = fine stimata dell'apertura, poi parte il motore.
+  // Serve un orologio valido. I ripetitori e D non hanno bisogno di niente: armRelay() e armD() li mettono in attesa.
+  struct PpGroupParams {
+    const char* dest = ""; const char* relays[8] = {}; int nRelays = 0; int rung = 9; double guardS = 0.15; uint16_t sess = 0x5100;
+    const uint8_t* obj = nullptr; size_t size = 0; const uint16_t* layerEnds = nullptr; int nl = 1; uint32_t crc = 0;
+  };
+  bool startPingPongGroup(const PpGroupParams& p, double now) {
+    if (!clock_ || !clock_->valid() || p.nRelays < 1 || p.nRelays > 8 || !p.obj || !p.size) return false;
+    endPp();
+    su_ = Su::S_Offer; sp_ = p; for (int i = 0; i < p.nRelays; i++) { strncpy(spCalls_[i], p.relays[i], 8); spCalls_[i][8] = 0; sp_.relays[i] = spCalls_[i]; }
+    strncpy(spDest_, p.dest, 12); spDest_[12] = 0; sp_.dest = spDest_;
+    suAt_ = now; return true;
+  }
+  void armRelay() { su_ = Su::R_Armed; }
+  void armD() { su_ = Su::D_Armed; dFirstAt_ = -1; }
+  bool setupDone() const { return su_ == Su::None; }
+  bool setupFailed() const { return su_ == Su::Failed; }
+  int setupMembers() const { return suMembers_; }
+  int setupState() const { return static_cast<int>(su_); }
+
   // ----- ping-pong a orologio (02/12/2026) -----
   // La stazione segue gli slot del GRUPPO con l'ora UTC del suo UtcClock (`localOffsetS`: scarto fra il tempo che le passa poll() e il suo millis(), 0 sulla scheda).
   // Finche' l'orologio non e' sotto la guardia del GRUPPO (5 sigma <= guardia) la stazione sta zitta: i turni a orologio restano sospesi.
@@ -123,6 +144,7 @@ class Station {
   void onRx(const uint8_t* f, size_t n, double rssi, double snr, double now) {
     lastRssi_ = rssi; lastSnr_ = snr; lastRxAt_ = now; rxFrames_++;
     if (ppRole_ != Pp::None) { ppOnRx(f, n, now); return; }
+    if (su_ != Su::None && suOnRx(f, n, now)) return;
     if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
       if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubTesto) { onText(f, n, now, rssi, snr); return; }
       if ((f[0] & 15) == mesh::kTBeacon) { onBeacon(f, n, now); return; }
@@ -168,6 +190,7 @@ class Station {
   }
   void onTxDone(double now) {
     if (ppRole_ != Pp::None) { txBusy_ = false; txKind_ = Tx::None; return; }
+    if (txKind_ == Tx::Setup) { txBusy_ = false; txKind_ = Tx::None; link_.onTx(now); suTxDone(now); return; }
     if (txKind_ == Tx::Text || txKind_ == Tx::Beacon) { txBusy_ = false; txKind_ = Tx::None; link_.onTx(now); return; }
     txBusy_ = false;
     lastTxEnd_ = now;
@@ -195,6 +218,7 @@ class Station {
     if (ppRole_ != Pp::None) { ppPoll(now); return; }
     linkTick(now);
     if (txBusy_) return;
+    if (su_ != Su::None && suPoll(now)) return;
     if (textLeft_ > 0 && now >= textAt_) { startTx(textBuf_, textLen_, Tx::Text); textLeft_--; textAt_ = now + kTextRepeatGapS; return; }
     if (beaconOn_ && now >= beaconAt_ && !sending()) { sendBeacon(now); return; }
     idleTimers(now);
@@ -209,6 +233,7 @@ class Station {
     auto min = [&](double t) { if (t > 0 && t < w) w = t; };
     if (reply_.pending) min(reply_.at);
     if (textLeft_ > 0) min(textAt_);
+    if (su_ != Su::None) min(suAt_ > 0 ? suAt_ : now + 0.05);
     if (beaconOn_) min(beaconAt_);
     if (ex_.st == Exec::WaitReply || ex_.st == Exec::Timer || ex_.st == Exec::GCollect) min(ex_.deadline);
     if (ex_.st == Exec::Sending) min(ex_.notBefore);
@@ -242,6 +267,140 @@ class Station {
     if (len == 0) return;
     beaconsSent_++;
     startTx(buf, len, Tx::Beacon);
+  }
+  // ----- avvio del ping-pong (macchine a stati) -----
+  enum class Su { None, S_Offer, S_OfferTx, S_Collect, S_Group, S_GroupTx, S_Start, R_Armed, R_Delay, R_Hello, R_HelloTx, R_HelloWait, R_Offer, R_OfferTx, R_OfferWait, D_Armed, Failed };
+  static constexpr double kSetupPerRelayS = 10.0;     // tempo riservato a ogni ripetitore per aprire la sessione (HELLO e OFFER a R10: circa 8 s senza perdite); a turno, cosi' non si scontrano
+  static constexpr int kSetupTries = 4;
+  uint8_t* sbuf() { return setupBuf_; }
+  void suSend(const uint8_t* f, size_t n) { memcpy(setupBuf_, f, n); startTx(setupBuf_, n, Tx::Setup); }
+  double suAirS(size_t n) const { return frameAirtimeS(link_.rung, static_cast<int>(n)); }
+  void suFail() { su_ = Su::Failed; suAt_ = -1; }
+  size_t suBuildOffer(uint16_t sess, const uint8_t* opts, size_t on, uint8_t* out, size_t cap, bool relayToD) {
+    (void)relayToD;
+    if (relayToD) {
+      uint16_t layers[kMaxLayers]; const int nl = rx_.offerLayers() < kMaxLayers ? rx_.offerLayers() : kMaxLayers;
+      for (int i = 0; i < nl; i++) layers[i] = rx_.offerLayerEnd(i);
+      return encOffer(out, cap, sess, call_, callLen_, 0, rx_.objSize(), kPiece, static_cast<uint16_t>(rx_.offerPieces()), 0, 0, layers, static_cast<size_t>(nl), rx_.offerCrc(), nullptr, opts, on);
+    }
+    return 0;
+  }
+  bool suOnRx(const uint8_t* f, size_t n, double now) {
+    Msg m;
+    const bool img = decode(f, n, &m);
+    if (su_ == Su::S_Collect && img && m.type == ACCEPT && m.sess == sp_.sess) {
+      const double start = now - suAirS(n);
+      int sl = static_cast<int>(floor((start - suWinStart_) / suSlotLen_ + 0.5));
+      if (sl < 0) sl = 0;
+      if (sl < sp_.nRelays) suAccepted_ |= 1u << sl;
+      return true;
+    }
+    if (su_ == Su::R_HelloWait && img && m.type == HELLO && m.reply && m.sess == suSessD_) { su_ = Su::R_Offer; suAt_ = now + kGuardS; return true; }
+    if (su_ == Su::R_OfferWait && img && m.type == ACCEPT && m.sess == suSessD_) {
+      su_ = Su::None; suAt_ = -1;
+      startPingPongRelay(suCfg_, suIdx_, suSessD_);                       // sessione aperta: da qui il motore segue gli slot del GRUPPO
+      return true;
+    }
+    if (su_ == Su::R_Armed && n > 2 && (f[0] >> 4) == mesh::kVersion && (f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubGroup) {
+      mesh::Group g;
+      if (!mesh::decodeGroup(f, n, &g) || g.mode != mesh::kModePingPong || !rx_.relayRole() || rx_.destCall()[0] == 0) return true;
+      int idx = -1;
+      char mine[kMaxCall + 1]; memcpy(mine, call_, callLen_); mine[callLen_] = 0;
+      for (int i = 0; i < g.n; i++) { bool same = strlen(g.m[i].call) == callLen_; for (size_t k = 0; same && k < callLen_; k++) same = toupper(g.m[i].call[k]) == toupper(mine[k]); if (same && g.m[i].state == mesh::kAdmit) { idx = i; break; } }
+      if (idx < 0) return true;
+      suCfg_.make(static_cast<int>(rx_.objSize()), g.n, g.rung, g.guard10 * 0.01, static_cast<double>(g.start));
+      for (int i = 0; i < g.n && i < pp::kMaxRelays; i++) { memset(suCfg_.rcall[i], 0, sizeof(suCfg_.rcall[i])); strncpy(suCfg_.rcall[i], g.m[i].call, 8); }
+      suIdx_ = idx; suSessD_ = static_cast<uint16_t>(0x5200 + idx); suTries_ = 0; suTries2_ = 0;
+      su_ = Su::R_Delay; suAt_ = now + 0.3 + idx * kSetupPerRelayS;        // a turno: ogni ripetitore apre la sua sessione nel suo tempo
+      return true;
+    }
+    return false;
+  }
+  void suTxDone(double now) {
+    switch (su_) {
+      case Su::S_OfferTx: su_ = Su::S_Collect; suAccepted_ = 0; suWinStart_ = now + kGuardS; suSlotLen_ = suAirS(8) + kGuardS; suAt_ = suWinStart_ + sp_.nRelays * suSlotLen_ + kGuardS; break;
+      case Su::S_GroupTx: if (suGroupLeft_ > 0) { su_ = Su::S_Group; suAt_ = now + 1.0; } else { su_ = Su::S_Start; suAt_ = suT0_ - 0.5 - suUtcOffset_; } break;
+      case Su::R_HelloTx: su_ = Su::R_HelloWait; suAt_ = now + 2 * kGuardS + suAirS(40); break;
+      case Su::R_OfferTx: su_ = Su::R_OfferWait; suAt_ = now + 2 * kGuardS + suAirS(12); break;
+      default: break;
+    }
+  }
+  // true se ha trasmesso (o deve tenere occupato il giro)
+  bool suPoll(double now) {
+    if (suAt_ > 0 && now < suAt_) return false;
+    switch (su_) {
+      case Su::S_Offer: {
+        uint8_t o[112]; size_t on = 0;
+        o[on++] = kOptDest; o[on++] = static_cast<uint8_t>(strlen(sp_.dest)); memcpy(o + on, sp_.dest, strlen(sp_.dest)); on += strlen(sp_.dest);
+        const size_t lenAt = on + 1; o[on++] = kOptGroup; o[on++] = 0;
+        for (int i = 0; i < sp_.nRelays; i++) { const size_t l = strlen(sp_.relays[i]); o[on++] = static_cast<uint8_t>(l); memcpy(o + on, sp_.relays[i], l); on += l; }
+        o[lenAt] = static_cast<uint8_t>(on - lenAt - 1);
+        o[on++] = kOptRole; o[on++] = static_cast<uint8_t>(sp_.nRelays); for (int i = 0; i < sp_.nRelays; i++) o[on++] = 1;
+        uint8_t fr[260];
+        const size_t len = encOffer(fr, sizeof(fr), sp_.sess, call_, callLen_, 0, static_cast<uint32_t>(sp_.size), kPiece, static_cast<uint16_t>((sp_.size + kPiece - 1) / kPiece), 0, 0, sp_.layerEnds, static_cast<size_t>(sp_.nl), sp_.crc, nullptr, o, on);
+        if (!len) { suFail(); return false; }
+        su_ = Su::S_OfferTx; suAt_ = -1; suSend(fr, len); return true;
+      }
+      case Su::S_Collect: {                                              // finestra degli ACCEPT chiusa: chi ha risposto entra nel GRUPPO
+        mesh::Member mem[8]; int cnt = 0;
+        for (int i = 0; i < sp_.nRelays; i++) if (suAccepted_ >> i & 1) { memset(mem[cnt].call, 0, sizeof(mem[cnt].call)); strncpy(mem[cnt].call, sp_.relays[i], 8); mem[cnt].state = mesh::kAdmit; mem[cnt].turn = static_cast<uint8_t>(cnt); cnt++; }
+        if (!cnt) { suFail(); return false; }
+        suMembers_ = cnt;
+        const double airGroup = suAirS(19 + 7 * static_cast<size_t>(cnt));
+        const double utcNow = ppUtcS(now);
+        const double settle = 2 * (airGroup + 1.0) + cnt * kSetupPerRelayS + 3.0;
+        suT0_ = ceil(utcNow + settle); suUtcOffset_ = utcNow - now;
+        suCfg_.make(static_cast<int>(sp_.size), cnt, sp_.rung, sp_.guardS, suT0_);
+        for (int i = 0; i < cnt; i++) { memset(suCfg_.rcall[i], 0, sizeof(suCfg_.rcall[i])); strncpy(suCfg_.rcall[i], mem[i].call, 8); }
+        suCfg_.sessS = sp_.sess;
+        uint8_t fr[260];
+        const size_t len = mesh::encGroup(fr, sizeof(fr), 0xBEEF, 1, static_cast<uint8_t>(sp_.rung), static_cast<uint16_t>(suCfg_.K), static_cast<uint8_t>(suCfg_.k * kPiece), 0, static_cast<uint32_t>(suT0_), mem, cnt,
+                                          mesh::kModePingPong, static_cast<uint32_t>(sp_.guardS * 1000.0 + 0.5), 0);
+        if (!len) { suFail(); return false; }
+        suGroupLeft_ = 2;
+        su_ = Su::S_GroupTx; suAt_ = -1; suGroupLeft_--; suSend(fr, len); memcpy(suGroupBuf_, fr, len); suGroupLen_ = len; return true;
+      }
+      case Su::S_Group: suGroupLeft_--; su_ = Su::S_GroupTx; suAt_ = -1; suSend(suGroupBuf_, suGroupLen_); return true;
+      case Su::S_Start: {
+        const double utcNow = ppUtcS(now);
+        if (utcNow < suT0_ - 0.5) { suAt_ = now + (suT0_ - 0.5 - utcNow); return false; }
+        su_ = Su::None; suAt_ = -1;
+        startPingPongS(suCfg_, sp_.obj, sp_.size);
+        return false;
+      }
+      case Su::R_Delay: su_ = Su::R_Hello; suAt_ = -1; return false;
+      case Su::R_Hello: {
+        if (++suTries_ > kSetupTries) { suFail(); return false; }
+        uint8_t o[16]; size_t on = 0; const char* d = rx_.destCall();
+        o[on++] = kOptDest; o[on++] = static_cast<uint8_t>(strlen(d)); memcpy(o + on, d, strlen(d)); on += strlen(d);
+        uint8_t fr[120];
+        const size_t len = encHello(fr, sizeof(fr), suSessD_, call_, callLen_, sx1262_, 0x7FFF, 255, 100, false, nullptr, nullptr, nullptr, o, on);
+        su_ = Su::R_HelloTx; suAt_ = -1; suSend(fr, len); return true;
+      }
+      case Su::R_HelloWait: su_ = Su::R_Hello; suAt_ = -1; return false;                       // nessuna risposta: nuovo tentativo
+      case Su::R_Offer: {
+        if (++suTries2_ > kSetupTries) { suFail(); return false; }
+        uint8_t o[24]; size_t on = 0; const char* d = rx_.destCall();
+        o[on++] = kOptDest; o[on++] = static_cast<uint8_t>(strlen(d)); memcpy(o + on, d, strlen(d)); on += strlen(d);
+        o[on++] = kOptPp; o[on++] = 3; o[on++] = static_cast<uint8_t>(suCfg_.m); o[on++] = static_cast<uint8_t>(suCfg_.guard * 100.0 + 0.5); o[on++] = static_cast<uint8_t>(suCfg_.rung);
+        uint8_t fr[260];
+        const size_t len = suBuildOffer(suSessD_, o, on, fr, sizeof(fr), true);
+        if (!len) { suFail(); return false; }
+        su_ = Su::R_OfferTx; suAt_ = -1; suSend(fr, len); return true;
+      }
+      case Su::R_OfferWait: su_ = Su::R_Offer; suAt_ = -1; return false;
+      case Su::D_Armed: {
+        if (rx_.ppRelays() <= 0) return false;
+        if (dFirstAt_ < 0) dFirstAt_ = now;
+        if (rx_.ppSessions() >= rx_.ppRelays() || now - dFirstAt_ > rx_.ppRelays() * kSetupPerRelayS + 10.0) {
+          if (reply_.pending) return false;                                // prima l'ACCEPT dell'ultimo ripetitore, poi si cambia gradino
+          ppe::Cfg c; c.make(static_cast<int>(rx_.objSize()), rx_.ppRelays(), rx_.ppRung(), rx_.ppGuardMs() / 1000.0, 0.0);
+          su_ = Su::None; startPingPongD(c);
+        }
+        return false;
+      }
+      default: return false;
+    }
   }
   enum class Pp { None, S, Relay, D };
   uint32_t ppLocalMs(double now) const { return static_cast<uint32_t>(llround((now + clockOff_) * 1000.0)); }
@@ -281,7 +440,7 @@ class Station {
   }
   struct Rep { enum Kind { None, Frame, Status, Probe }; };
   struct Pending { bool pending = false; Rep::Kind kind = Rep::None; double at = 0; uint8_t buf[64]; size_t len = 0; int rungAfter = -1; };
-  enum class Tx { None, Reply, Sender, Text, Beacon };
+  enum class Tx { None, Reply, Sender, Text, Beacon, Setup };
 
   static bool isForSender(const Msg& m) { return m.type == PROBE_REPORT || m.type == MODE_ACK || m.type == ACCEPT || m.type == STATUS || (m.type == HELLO && m.reply); }
   // CQ di gruppo: attesa fino al mio slot (0 nell'invio punto-punto). Lo slot dura il frame di risposta piu' lungo previsto + guardia.
@@ -418,6 +577,16 @@ class Station {
   UtcClock* clock_ = nullptr;
   double clockOff_ = 0, ppGuardMs_ = 0;
   Pp ppRole_ = Pp::None;
+  Su su_ = Su::None;
+  PpGroupParams sp_;
+  char spCalls_[8][9] = {}, spDest_[13] = {};
+  uint8_t setupBuf_[260], suGroupBuf_[200];
+  size_t suGroupLen_ = 0;
+  int suGroupLeft_ = 0, suMembers_ = 0, suIdx_ = 0, suTries_ = 0, suTries2_ = 0;
+  uint32_t suAccepted_ = 0;
+  double suAt_ = -1, suWinStart_ = 0, suSlotLen_ = 0, suT0_ = 0, suUtcOffset_ = 0, dFirstAt_ = -1;
+  uint16_t suSessD_ = 0;
+  ppe::Cfg suCfg_;
   uint8_t textBuf_[200];
   size_t textLen_ = 0;
   int textLeft_ = 0;

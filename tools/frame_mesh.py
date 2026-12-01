@@ -26,7 +26,7 @@ PROFILE_SUBGHZ, PROFILE_2G4, PROFILE_2G4_UART = 0, 1, 2   # profilo fisico: 0 = 
 BAND_AT_ACK, BAND_AT_UTC = 0, 1               # BAND-SET: il cambio avviene alla fine del BAND-ACK oppure all'ora UTC indicata
 BACK_PROBE_FAILED, BACK_TIMEOUT, BACK_USER = 1, 2, 3
 F_OPT = 128                                   # flag dei frame di controllo: in coda ci sono opzioni TLV
-OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST, OPT_SLOTS, OPT_GROUP, OPT_ROLE = 1, 2, 3, 4, 5, 6, 7, 8    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
+OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST, OPT_SLOTS, OPT_GROUP, OPT_ROLE, OPT_PP = 1, 2, 3, 4, 5, 6, 7, 8, 9    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
 F_RELAYED, HOP_SHIFT = 16, 5                  # flag del frame DATA: bit 4 = ritrasmesso da un ripetitore, bit 5-7 = numero di salti (0-7)
 
 _CH = "\0" + "0123456789" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "/-"
@@ -167,6 +167,14 @@ def opt_role(roles):
     if not 1 <= len(roles) <= 8 or any(r not in (0, 1) for r in roles):
         raise ValueError("da 1 a 8 ruoli, 0 o 1")
     return (OPT_ROLE, bytes(roles))
+
+
+def opt_pp(n_relays, guard_ms, rung):
+    """Ping-pong, nell'OFFER che ogni ripetitore manda a D (decisione del 02/12/2026): numero di ripetitori (1-8), guardia in unita' di 10 ms (5 sigma dell'orologio peggiore) e gradino del
+    ping-pong. D, che non sente S ne' il GRUPPO, sa cosi' quante HAVE aspettare prima dello STATUS e a che gradino passare."""
+    if not 1 <= n_relays <= 8 or not 0 <= guard_ms <= 2550 or not 0 <= rung <= 14:
+        raise ValueError("ripetitori 1-8, guardia 0-2550 ms, gradino 0-14")
+    return (OPT_PP, bytes([n_relays, (guard_ms + 9) // 10, rung]))
 
 
 def unpack_group(v):

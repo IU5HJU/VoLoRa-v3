@@ -127,6 +127,21 @@ class Receiver {
   uint32_t objCrc() const { return objCrc_; }
   bool offerHasPos() const { return offerHasPos_; }
   const uint8_t* offerPos() const { return offerPos_; }
+  // OFFER di un ripetitore o di S con elenco e ruoli (02/12/2026): servono ai ripetitori e a D per il ping-pong
+  const char* destCall() const { return destCall_; }
+  bool relayRole() const { return relayRole_; }
+  int ppRelays() const { return ppRelays_; }
+  int ppGuardMs() const { return ppGuard10_ * 10; }
+  int ppRung() const { return ppRung_; }
+  int ppSessions() const { return ppSessions_; }       // sessioni di ripetitori aperte con D finora
+  int groupCount() const { return nGroup_; }
+  const char* groupCall(int i) const { return groupCall_[i]; }
+  int myIndex() const { return slot_; }
+  uint16_t offerSess() const { return offerSess_; }
+  uint32_t offerCrc() const { return objCrc_; }
+  int offerPieces() const { return nPieces_; }
+  int offerLayers() const { return nl_; }
+  uint16_t offerLayerEnd(int i) const { return layerEnds_[i]; }
   uint8_t doneLayers() const { return doneLayers_; }
   uint32_t doneBytes() const { return doneBytes_; }
 
@@ -200,14 +215,28 @@ class Receiver {
           if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptGroup, &gv, &gn)) {         // CQ di gruppo: sono nell'elenco? la mia posizione e' il mio slot
             const int idx = listIndex(gv, gn);
             if (idx < 0) { ignoreAppend(f.sess); return r; }
-            inGroup_ = true; slot_ = idx;
+            inGroup_ = true; slot_ = idx; gsess_ = f.sess; haveGsess_ = true;        // anche senza HELLO a slot (ripetitori, 02/12/2026): si risponde nel proprio slot
           }
         }
         if (rxActive_ && haveOffer_ && offerSess_ != f.sess && objSize_ == f.size && nPieces_ == f.nPieces && objCrc_ == f.crc && nl_ == f.nl && sameLayers(f)) {
+          if (ppRelays_) ppSessions_++;
           r.len = encAccept(buf_, sizeof(buf_), sess_, f.nl, static_cast<uint8_t>(window_), 1); r.frame = buf_;       // lo stesso oggetto in un'altra sessione (un ripetitore, 01/12/2026): una mappa sola, non si ricomincia
           return r;
         }
         offerSess_ = f.sess;
+        {
+          const uint8_t* pv; size_t pn;
+          if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptPp, &pv, &pn) && pn == 3) { ppRelays_ = pv[0]; ppGuard10_ = pv[1]; ppRung_ = pv[2]; ppSessions_ = 1; }     // ping-pong (02/12/2026)
+          const uint8_t* dv; size_t dn;
+          destCall_[0] = 0;
+          if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptDest, &dv, &dn) && dn <= kMaxCall) { memcpy(destCall_, dv, dn); destCall_[dn] = 0; }
+          relayRole_ = isRelayFor(f);
+          nGroup_ = 0;
+          if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptGroup, &dv, &dn)) {
+            size_t i = 0;
+            while (i < dn && nGroup_ < 8) { const size_t l = dv[i]; if (l == 0 || l > kMaxCall || i + 1 + l > dn) break; memcpy(groupCall_[nGroup_], dv + i + 1, l); groupCall_[nGroup_][l] = 0; nGroup_++; i += 1 + l; }
+          }
+        }
         rxActive_ = true;
         objType_ = f.objType; objSize_ = f.size; objCrc_ = f.crc; offerHasPos_ = f.hasPos;
         if (f.hasPos) memcpy(offerPos_, f.pos, 7);
@@ -330,6 +359,10 @@ class Receiver {
   long double sumR_ = 0, sumS_ = 0;
   int nSamples_ = 0, windowHeard_ = 0, probeHeard_ = 0, probeCount_ = 0, probeRung_ = 0;
   uint16_t offerSess_ = 0;
+  int ppRelays_ = 0, ppGuard10_ = 0, ppRung_ = 0, nGroup_ = 0, ppSessions_ = 0;
+  bool relayRole_ = false;
+  char destCall_[kMaxCall + 1] = {0};
+  char groupCall_[8][kMaxCall + 1] = {};
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
   uint32_t maxBytes_ = 0xFFFFFFFFu, objSize_ = 0, objCrc_ = 0, doneBytes_ = 0;

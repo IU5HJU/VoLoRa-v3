@@ -39,6 +39,17 @@ check(r1.not_for_me(d), "chi e' nell'elenco col ruolo 0 non e' ripetitore: l'OFF
 check(ext.not_for_me(d), "chi non e' nell'elenco ignora l'OFFER")
 check(r0.on_frame(d, -100.0, 5.0, 0.0, 10, False).frame is not None, "il ripetitore risponde ACCEPT")
 
+# opzione 9 (02/12/2026): D impara dall'OFFER di un ripetitore quanti sono, la guardia e il gradino del ping-pong
+t9, v9 = fm.opt_pp(4, 150, 9)
+check(t9 == fm.OPT_PP and v9 == bytes([4, 15, 9]), "opt_pp: 4 ripetitori, guardia 150 ms (15 x 10 ms), gradino 9")
+rd = ip.Receiver("IK5DST", "SX1278", False, 16, "hello")
+rd.on_frame(imf.decode(imf.enc_offer(0x5200, "IZ5R00", 0, 100, 16, 7, 0, 0, [7], 1, opts=[fm.opt_dest("IK5DST"), fm.opt_pp(4, 150, 9)])), -100.0, 5.0, 0.0, 10, False)
+check(rd.pp == dict(relays=4, guard_ms=150, rung=9) and rd.dest_call == "IK5DST", "D legge dall'OFFER i parametri del ping-pong e il destinatario")
+for bad in ((0, 150, 9), (9, 150, 9), (4, 2600, 9), (4, 150, 15)):
+    try:
+        fm.opt_pp(*bad); check(False, "opt_pp accetta %r" % (bad,))
+    except ValueError:
+        pass
 for msr, mrd in ((6.0, 6.0), (3.0, 3.0)):
     for m in (3, 4):
         t_f, fr, n, ok = sf.run(m, msr, mrd, None, 5000, 10)

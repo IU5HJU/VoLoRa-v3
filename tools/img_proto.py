@@ -141,6 +141,8 @@ class Receiver:
     def __init__(self, call, chip, tcxo, window, incontro, accept=True, max_bytes=None):
         self.call, self.chip, self.tcxo, self.window, self.incontro = call, chip, tcxo, window, incontro
         self.accept, self.max_bytes = accept, max_bytes        # cancello per le offerte: se non accetta, l'OFFER resta senza risposta (nel gruppo: non si risponde nel proprio slot)
+        self.pp = None                                          # ping-pong: dall'OFFER di un ripetitore (opzione 9)
+        self.dest_call = None                                   # destinatario dell'ultimo OFFER (opzione 5)
         self.hello_slot = None                                  # CQ di gruppo: slot di risposta nel giro dell'HELLO (prima di entrare nel gruppo)
         self.gsess = None                                       # CQ di gruppo: sessione per cui ho risposto all'HELLO (candidato)
         self.group, self.slot = None, None                      # CQ di gruppo: elenco dei partecipanti e il mio slot (posizione nell'elenco)
@@ -250,6 +252,12 @@ class Receiver:
                     self.ignored = (self.ignored + [f["sess"]])[-4:]
                     return Reply()
                 self.group, self.slot = calls, mine[0]
+                self.gsess = f["sess"]                                # anche senza HELLO a slot (ripetitori, 02/12/2026): si risponde nel proprio slot
+            pp = (f.get("opts") or {}).get(fm.OPT_PP)
+            if pp is not None and len(pp) == 3:
+                self.pp = dict(relays=pp[0], guard_ms=pp[1] * 10, rung=pp[2])          # ping-pong: quanti ripetitori e a che gradino (02/12/2026)
+            dest = (f.get("opts") or {}).get(fm.OPT_DEST)
+            self.dest_call = dest.decode("ascii", "replace") if dest is not None else None
             i0 = self.info
             if i0 is not None and self.done is None and i0["sess"] != f["sess"] and (i0["size"], i0["npieces"], tuple(i0["layer_ends"]), i0["crc"]) == (f["size"], f["npieces"], tuple(f["layer_ends"]), f["crc"]):
                 return Reply(enc_accept(self.sess, len(f["layer_ends"]), self.window, 1))     # lo stesso oggetto in un'altra sessione (un ripetitore, 01/12/2026): una mappa sola, non si ricomincia

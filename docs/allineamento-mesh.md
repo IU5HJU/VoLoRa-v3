@@ -220,3 +220,13 @@ Prova `tests/test_pingpong_station.cpp`: Station vere con radio sul mondo a N st
 Corretto in `pp_engine.h`: la HAVE di un ripetitore veniva attribuita con `start_utc = 0` (con un `T0` vero lo slot sarebbe stato sbagliato).
 
 Ancora da fare: l'apertura delle sessioni dei ripetitori con D dentro la Station (oggi nei test le OFFER sono consegnate a mano ai `Receiver`), l'invio del GRUPPO di avvio da parte di S e il suo ascolto da parte dei ripetitori (oggi `Cfg` è passato dal chiamante), le cadute di ripetitore con le Station, l'aggancio in `main_mobile.cpp` e il nodo.
+
+### Avvio del ping-pong dentro le Station (02/12/2026)
+
+Decisioni (domande): D impara dall'OFFER di ogni ripetitore, con la **nuova opzione 9** (3 byte: numero di ripetitori, guardia in unità di 10 ms, gradino), quanti sono e a che gradino passare; `start_utc` del GRUPPO = fine stimata dell'apertura (senza una conferma di «pronto»).
+
+Realizzato in `medium.h` (prova `tests/test_pingpong_setup.cpp`, nessuna OFFER consegnata a mano):
+- **S** (`startPingPongGroup`): manda l'OFFER con destinatario, elenco e ruoli; ascolta gli ACCEPT a slot; manda il GRUPPO (modalità ping-pong) **due volte** con `start_utc` = ora + due GRUPPO + 10 s per ripetitore + 3 s; poi parte il suo motore (5 s prima dell'inizio passa al gradino del ping-pong). Entrano nel GRUPPO solo i ripetitori che hanno risposto.
+- **Ripetitore** (`armRelay`): sente l'OFFER con ruolo, risponde ACCEPT nel suo slot (corretto: anche senza HELLO a slot la risposta va nel proprio slot, in Python e in C++), poi dal GRUPPO ricava posizione, guardia, gradino e `start_utc`; apre da solo la sessione con D (HELLO, OFFER con opzione 9) **nel proprio turno di 10 s** (a R10 l'apertura dura circa 8 s; con 6 s i tentativi dei ripetitori si scontravano e due su tre fallivano) e poi avvia il motore.
+- **D** (`armD`): quando ha le sessioni di tutti i ripetitori (o dopo il tempo massimo) passa al gradino del ping-pong e attiva il motore.
+Risultati (5000 B, 6 dB, orologi ±5 e ±25 ms): **6 prove su 6 per ogni caso**, dall'OFFER all'oggetto in D: 89 s con 2 ripetitori, 102 s con 3, 151-192 s con 4 (l'apertura dei ripetitori costa 10 s l'uno). Limiti noti: nessun ritentativo del GRUPPO se un ripetitore lo perde (sta fuori e S non lo sa), l'identificativo di sessione dei ripetitori è fisso (0x5200 + posizione), manca il collegamento in `main_mobile.cpp` e nel nodo.
