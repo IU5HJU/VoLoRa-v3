@@ -29,9 +29,9 @@ def p_ok(margin, nbytes):
     return (1.0 / (1.0 + math.exp(-margin / 0.8))) ** (max(nbytes, 1) / 64.0)
 
 
-def owners(K, m):
+def owners(K, m, group=None):
     """A ogni pezzo il suo ripetitore: i pezzi alternano i due gruppi (un turno ciascuno), dentro il gruppo ruotano i membri."""
-    group = [j % 2 for j in range(m)]
+    group = group or [j % 2 for j in range(m)]
     out = []
     for p in range(K):
         mem = [j for j in range(m) if group[j] == p % 2] or list(range(m))
@@ -42,6 +42,13 @@ def owners(K, m):
 class Ctx:
     def __init__(self, m, m_sr, m_rd, cross, size, seed, fail=None):
         self.fail = fail                                   # (indice del ripetitore, secondo in cui cade) oppure None
+        self.groups = None                                 # gruppi 0/1 dei ripetitori (di base j % 2)
+        self.cross_m = None                                # matrice dei margini fra ripetitori: cross_m[b][a] = margine con cui a sente b (None = non si sentono)
+        self.cross_change = None                           # (secondo, nuovo valore scalare di incrocio): la copertura compare a meta' invio
+        self.overlap = None                                # sovrapposizione decisa dal GRUPPO all'inizio (None = la regola semplice sull'incrocio scalare)
+        self.start_cost = 0.0                              # secondi spesi prima di cominciare (giro di ascolto)
+        self.relisten_s = 0.0                              # costo di un nuovo giro di ascolto a meta' invio
+        self.fallbacks = 0
         self.m, self.m_sr, self.m_rd, self.cross = m, m_sr, m_rd, cross
         self.rng = random.Random(seed)
         chunk = pi.chunk_size(RUNG)
@@ -50,6 +57,14 @@ class Ctx:
         self.tf = pi.frame_airtime_s(RUNG, self.nb)
         self.ts = pi.frame_airtime_s(RUNG, 24) + GUARD
         self.frames = 0
+
+    def cross_at(self, b, a, t):
+        """Margine con cui il ripetitore `a` sente `b` all'istante t."""
+        if self.cross_m is not None:
+            return self.cross_m[b][a]
+        if self.cross_change is not None and t >= self.cross_change[0]:
+            return self.cross_change[1]
+        return self.cross
 
     def dead(self, j, t):
         return self.fail is not None and self.fail[0] == j and t >= self.fail[1]
@@ -122,14 +137,16 @@ def ping_pong(c):
     s_know = [set() for _ in range(m)]       # cio' che il mittente sa che ogni ripetitore ha (dagli HAVE)
     dst, r_know = set(), set()                # D: pezzi che ha; r_know: pezzi che i ripetitori sanno che D ha (dallo STATUS)
     sent_s, sent_r = set(), set()             # tentati nella finestra corrente
-    t, slot_in_win = 0.0, 0
+    t, slot_in_win = c.start_cost, 0
     rr = [0, 0]                               # turno fra i ripetitori di ciascun gruppo
-    group = [j % 2 for j in range(m)]
+    group = list(c.groups) if c.groups is not None else [j % 2 for j in range(m)]
     alive_b = set(range(m))                   # i ripetitori che il GRUPPO crede vivi
     miss = [0] * m
     owner = owners_dyn(K, m, sorted(alive_b), group, s_know)
     steps, idle = 0, 0
-    overlap = c.cross is None or c.cross <= c.m_sr - CAPTURE      # il GRUPPO conosce i margini fra ripetitori (CONFERMA/VETO): sovrappone solo se non si coprono
+    overlap = c.overlap if c.overlap is not None else (c.cross is None or c.cross <= c.m_sr - CAPTURE)      # decisione del GRUPPO (dal grafo di ascolto); di base la regola semplice sull'incrocio
+    win_sent, win_heard = [0] * m, [0] * m
+    bad_windows, windows_done, fallback_at = 0, 0, None
     while len(dst) < K:
         steps += 1
         if steps > 40000 or not alive_b:
@@ -162,10 +179,14 @@ def ping_pong(c):
             for j in range(m):
                 if group[j] != a or c.dead(j, t):
                     continue
-                if tx_real and c.cross is not None and c.cross > c.m_sr - CAPTURE:
-                    continue
+                win_sent[j] += 1
+                if tx_real and overlap:
+                    x = c.cross_at(tx[0], j, t)
+                    if x is not None and x > c.m_sr - CAPTURE:
+                        continue                                   # il ripetitore che trasmette a D copre il frame di S: perso
                 if c.hear(c.m_sr, c.nb):
                     have[j].add(p_s)
+                    win_heard[j] += 1
         if tx is not None:
             sent_r.add((tx[1], tx[0]))
             if tx_real:
@@ -195,6 +216,22 @@ def ping_pong(c):
             if c.hear(c.m_rd, 24):
                 r_know = set(dst)
             t += (m + 1) * c.ts + GUARD
+            windows_done += 1
+            # la perdita dei frame di S ai ripetitori (campo della HAVE): con la sovrapposizione accesa, due finestre di fila oltre il 20 % = copertura fra ripetitori -> due fasi
+            lost = [1.0 - win_heard[j] / win_sent[j] for j in range(m) if win_sent[j] > 0 and j in alive_b]
+            if overlap:
+                bad_windows = bad_windows + 1 if lost and sum(lost) / len(lost) > 0.20 else 0
+                if bad_windows >= 2:
+                    overlap, bad_windows, fallback_at = False, 0, windows_done
+                    c.fallbacks += 1
+                    t += c.ts                                        # GRUPPO con revisione + 1 e modalita' due fasi
+            elif fallback_at is not None and windows_done - fallback_at >= 8 and c.relisten_s > 0:
+                t += c.relisten_s                                    # nuovo giro di ascolto: il grafo e' ancora quello?
+                fallback_at = windows_done
+                cover = any((c.cross_at(b, a, t) is not None and c.cross_at(b, a, t) > c.m_sr - CAPTURE - 3.0) for a in range(m) for b in range(m) if a != b and group[a] != group[b])
+                if not cover:
+                    overlap = True                                   # isteresi: rientra solo con 3 dB di margine in piu'
+            win_sent, win_heard = [0] * m, [0] * m
             if changed:
                 owner = owners_dyn(K, m, sorted(alive_b), group, s_know)       # il GRUPPO riassegna i pezzi (un frame di aggiornamento)
                 t += c.ts

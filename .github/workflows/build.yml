@@ -66,6 +66,8 @@ jobs:
         run: python3 tests/sim/test_catena.py
       - name: Prove ripetitori in parallelo
         run: python3 tests/sim/test_ripetitori.py
+      - name: Prove grafo di ascolto
+        run: python3 tests/sim/test_grafo_ascolto.py
       - name: Prove nodo a scheda singola
         run: python3 tests/sim/test_nodo_semplice.py
       - name: Prove configurazione del nodo

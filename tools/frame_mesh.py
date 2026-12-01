@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -288,6 +288,20 @@ def enc_have(obj, rev, base, bitmap64, rssi=0, snr=0, loss_pct=0):
     return _mesh("HAVE", struct.pack(">HBHQ", short_id(obj), rev & 0xFF, base & 0xFFFF, bitmap64 & 0xFFFFFFFFFFFFFFFF) + _s8(rssi) + _s8(snr) + bytes([max(0, min(100, int(loss_pct)))]))
 
 
+GRAFO_SENDER, GRAFO_DEST = 254, 255      # posizioni riservate nella GRAFO: il mittente e il destinatario (i ripetitori hanno la posizione dell'elenco, 0-63)
+
+
+def enc_grafo(obj, rev, entries):
+    """GRAFO (1/12/2026, 14/11, 4 + 3n byte): dopo il giro di ascolto ogni membro dice al mittente chi ha sentito e a che livello. entries = [(posizione, RSSI, SNR)]: posizione nell'elenco del
+    GRUPPO provvisorio (0-63), 254 = il mittente, 255 = il destinatario. RSSI e SNR sono quelli del BEACON di quella stazione nel suo slot. Al massimo 66 voci."""
+    if len(entries) > 66:
+        raise ValueError("troppe voci")
+    b = struct.pack(">HBB", short_id(obj), rev & 0xFF, len(entries))
+    for pos, rssi, snr in entries:
+        b += bytes([pos & 0xFF]) + _s8(rssi) + _s8(snr)
+    return _mesh("GRAFO", b)
+
+
 def have_pack(held, mine, nblocks):
     """Da un insieme di blocchi tenuti e dalla funzione `mine(b)` (il blocco e' di competenza di questo ripetitore) ricava (base, bitmap): base = primo blocco di sua competenza che
     manca (nblocks se non ne manca nessuno), bitmap = i 64 blocchi da base (1 = tenuto, di chiunque sia la competenza)."""
@@ -470,6 +484,11 @@ def decode(b):
             d["session"], d["profile"], d["channel"] = struct.unpack(">HBB", x[:4])
         elif n == "BAND_BACK":
             d["session"], d["reason"] = struct.unpack(">HB", x[:3])
+        elif n == "GRAFO":
+            cnt = x[3]
+            if len(x) != 4 + 3 * cnt:
+                return None
+            d.update(obj=struct.unpack(">H", x[0:2])[0], rev=x[2], entries=[(x[4 + 3 * i], struct.unpack("b", x[5 + 3 * i:6 + 3 * i])[0], struct.unpack("b", x[6 + 3 * i:7 + 3 * i])[0]) for i in range(cnt)])
         elif n == "HAVE":
             if len(x) != 16:
                 return None

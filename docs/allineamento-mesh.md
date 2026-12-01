@@ -130,3 +130,21 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 - **Prova:** `ping_pong` del simulatore dei ripetitori usa le HAVE vere (codificate e decodificate) al posto di un insieme: stessi tempi (50 s contro 97 s a 6/6 dB con 2 ripetitori); anche con 20 kB (84 blocchi, oltre la mappa da 64) il ping-pong completa e resta circa il doppio più veloce (215 s contro 393 s).
 - **Deciso dall'autore (1/12/2026):** HAVE come **sottotipo nuovo 14/10 da 18 byte** e slot di risposta **dalla posizione nell'elenco del GRUPPO** (ammessi, poi riserva).
 - **Non fatto:** firmware C++, vettori di conformità, nessuna prova su schede.
+
+## 11. Grafo di ascolto (1/12/2026; fatto nel riferimento Python e nel simulatore)
+**Decisioni dell'autore:** (1) **giro di ascolto a slot** dopo il GRUPPO provvisorio: ogni membro manda un BEACON (7 byte, R10) nel proprio slot, gli altri ne misurano RSSI e SNR e li riportano al mittente con una **GRAFO** (sottotipo 14/11, 4 + 3n byte); anche il destinatario risponde con la sua GRAFO; (2) **si coprono** i due ripetitori se l'incrocio supera il margine del mittente meno **6 dB**; (3) **durante l'invio** la modalità cambia dalle HAVE: **due finestre di fila con perdita oltre il 20 %** dei frame di S ai ripetitori con il ping-pong acceso → due fasi (GRUPPO con revisione + 1); il ritorno al ping-pong solo con un nuovo giro di ascolto e **3 dB di isteresi**.
+**Cosa ricava il mittente** (`tools/grafo_ascolto.py`, `decidi`): il **gradino** più veloce a cui almeno 2 ripetitori hanno 6 dB verso il mittente **e** verso il destinatario (AMMESSI; chi ha almeno 3 dB è RISERVA); le **coppie che si coprono**; poi i **gruppi** 0 e 1 del ping-pong: i ripetitori che si coprono vanno **nello stesso gruppo** (chi ascolta non è coperto da chi trasmette); con meno di 3 ammessi, o se tutti si coprono, **due fasi**. Costo del giro di ascolto a R10: circa 7 s con 2 ripetitori, **14 s con 4**, 21 s con 6 (un BEACON più una GRAFO per ogni membro).
+**Un'osservazione importante:** il grafo usa l'**SNR**, non l'RSSI. L'RSSI nei frame è un intero a 8 bit che **si ferma a -128 dBm**, mentre a R9-R10 si sente fino a -132/-137 dBm (e a R14 oltre): sotto -128 dBm l'RSSI nei frame V3 è **saturato**. L'SNR (fino a -20 dB) basta e dà l'RSSI con il rumore di fondo del gradino. *La stessa saturazione riguarda l'RSSI nella risposta all'HELLO e nello STATUS: il firmware di oggi calcola il margine con RSSI meno sensibilità, che con segnali sotto -128 dBm sovrastima il margine. Da rivedere (usare l'SNR) prima delle misure sui gradini lenti.*
+
+**Risultati** (`python3 tools/sim_grafo.py`, 4 ripetitori, 6 dB, R9, 5000 B, 30 scenari per caso; ogni coppia è "vicina" con la probabilità indicata; tempo mediano, tutti completati):
+
+| Coppie vicine | Adattivo (ascolto + decisione) | Ingenuo (gruppi pari/dispari, nessun ascolto) | Due fasi | Ping-pong scelto |
+|---|---|---|---|---|
+| 0 % | 65 s | **51 s** | 99 s | 30/30 |
+| 20 % | **66 s** | 83 s | 99 s | 28/30 |
+| 40 % | **73 s** | 90 s | 99 s | 18/30 |
+| 70 % | 2 min | 2 min | 99 s | 5/30 |
+| 100 % | 2 min | 2 min | 99 s | 0/30 |
+
+**Cosa mostra.** (1) Con ripetitori **separati** l'ascolto costa circa **14 s** (65 s contro 51 s) ma resta molto meglio delle due fasi (99 s). (2) Con **qualche coppia vicina** l'adattivo vince sull'ingenuo (66 contro 83 s, 73 contro 90 s): sceglie i gruppi in modo che chi si copre stia insieme. (3) Con **molte coppie vicine** il ping-pong non conviene e l'adattivo ripiega sulle due fasi **perdendo l'ascolto** (circa +14 s): l'ingenuo, con gruppi sbagliati e due finestre perse, finisce uguale. (4) **Se la copertura compare a metà invio** (a 20 s, 4 ripetitori, 6 dB) il rilevamento richiede almeno **due finestre** (circa 75 s a R9): per oggetti brevi l'invio finisce prima; il tempo (2 min) resta quello delle due fasi, non peggio.
+**Limiti:** margini uguali per tutti i ripetitori e coperture casuali indipendenti, nessuna perdita dei frame GRAFO e BEACON (il giro non si ripete), nessuna misura, nessun firmware C++.
