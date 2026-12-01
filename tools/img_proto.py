@@ -250,6 +250,9 @@ class Receiver:
                     self.ignored = (self.ignored + [f["sess"]])[-4:]
                     return Reply()
                 self.group, self.slot = calls, mine[0]
+            i0 = self.info
+            if i0 is not None and self.done is None and i0["sess"] != f["sess"] and (i0["size"], i0["npieces"], tuple(i0["layer_ends"]), i0["crc"]) == (f["size"], f["npieces"], tuple(f["layer_ends"]), f["crc"]):
+                return Reply(enc_accept(self.sess, len(f["layer_ends"]), self.window, 1))     # lo stesso oggetto in un'altra sessione (un ripetitore, 01/12/2026): una mappa sola, non si ricomincia
             self.info = f
             self.have = [None] * f["npieces"]
             return Reply(enc_accept(self.sess, len(f["layer_ends"]), self.window, 1))

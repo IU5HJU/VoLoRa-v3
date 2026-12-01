@@ -203,6 +203,11 @@ class Receiver {
             inGroup_ = true; slot_ = idx;
           }
         }
+        if (rxActive_ && haveOffer_ && offerSess_ != f.sess && objSize_ == f.size && nPieces_ == f.nPieces && objCrc_ == f.crc && nl_ == f.nl && sameLayers(f)) {
+          r.len = encAccept(buf_, sizeof(buf_), sess_, f.nl, static_cast<uint8_t>(window_), 1); r.frame = buf_;       // lo stesso oggetto in un'altra sessione (un ripetitore, 01/12/2026): una mappa sola, non si ricomincia
+          return r;
+        }
+        offerSess_ = f.sess;
         rxActive_ = true;
         objType_ = f.objType; objSize_ = f.size; objCrc_ = f.crc; offerHasPos_ = f.hasPos;
         if (f.hasPos) memcpy(offerPos_, f.pos, 7);
@@ -324,6 +329,8 @@ class Receiver {
   uint8_t have_[kMaxPieces / 8];
   long double sumR_ = 0, sumS_ = 0;
   int nSamples_ = 0, windowHeard_ = 0, probeHeard_ = 0, probeCount_ = 0, probeRung_ = 0;
+  uint16_t offerSess_ = 0;
+  bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
   uint32_t maxBytes_ = 0xFFFFFFFFu, objSize_ = 0, objCrc_ = 0, doneBytes_ = 0;
   uint8_t peerCall_[kMaxCall + 1] = {0}, objType_ = 0, offerPos_[7] = {0}, doneLayers_ = 0;

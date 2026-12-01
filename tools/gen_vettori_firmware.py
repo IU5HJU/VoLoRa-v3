@@ -461,6 +461,39 @@ def genera_gruppo_tx(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_pingpong(out):
+    """pingpong.txt: le decisioni di uno slot del ping-pong (tools/pingpong.py) su stati a caso. Porta in C++ in firmware/v3/src/pingpong.h."""
+    import pingpong as pp
+    r = random.Random(20261204)
+    L = []
+    def hexmask(sset, K):
+        return "%x" % sum(1 << p for p in sset if p < K)
+    for sid in range(400):
+        K = r.randint(1, 60)
+        m = r.randint(1, 6)
+        group = [r.choice([0, 1]) if r.random() < 0.3 else j % 2 for j in range(m)]
+        alive = [j for j in range(m) if r.random() < 0.85] or [0]
+        s_know = [{p for p in range(K) if r.random() < 0.3} for _ in range(m)]
+        held = [{p for p in range(K) if r.random() < 0.5} for _ in range(m)]
+        r_know = {p for p in range(K) if r.random() < 0.2}
+        owner = pp.owners_dyn(K, alive, group, s_know) if r.random() < 0.7 else [r.randrange(-1, m) for _ in range(K)]
+        sent_s = {(p, owner[p]) for p in range(K) if r.random() < 0.2}
+        sent_r = {(p, r.randrange(m)) for p in range(K) if r.random() < 0.2}
+        rr = [r.randrange(0, 4), r.randrange(0, 4)]
+        overlap = r.random() < 0.6
+        slot = r.randrange(0, 16)
+        L.append("PPNEW %d %d %d %s %s %s %s" % (sid, K, m, "".join(map(str, group)), "".join("1" if j in alive else "0" for j in range(m)), ",".join(map(str, owner)), hexmask(r_know, K)))
+        L.append("PPSET %d %s | %s | %s | %s" % (sid, " ".join(hexmask(x, K) for x in s_know), " ".join(hexmask(x, K) for x in held), ",".join("%d:%d" % pj for pj in sorted(sent_s)) or "-", ",".join("%d:%d" % pj for pj in sorted(sent_r)) or "-"))
+        p_s, tx, rr2 = pp.select_slot(K, owner, group, alive, s_know, r_know, held, sent_s, sent_r, rr, overlap, slot)
+        L.append("PPSEL %d %d %d %d %d = %d %d %d %d %d" % (sid, rr[0], rr[1], int(overlap), slot, -1 if p_s is None else p_s, -1 if tx is None else tx[0], -1 if tx is None else tx[1], rr2[0], rr2[1]))
+        if r.random() < 0.5:
+            sk = [set(x) for x in s_know]
+            o2 = pp.owners_dyn(K, alive, group, sk)
+            L.append("PPOWN %d = %s" % (sid, ",".join(map(str, o2))))
+    with open(os.path.join(out, "pingpong.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def _mesh_summary(d):
     """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
     if d is None:
@@ -563,7 +596,8 @@ def genera(out):
     genera_mesh(out)
     genera_rxgruppo(out)
     genera_gruppo_tx(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx"] + genera_frames(out)
+    genera_pingpong(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong"] + genera_frames(out)
 
 
 if __name__ == "__main__":

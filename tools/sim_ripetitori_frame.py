@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import frame_mesh as fm  # noqa: E402
 import img_frames as imf  # noqa: E402
+import pingpong as pp  # noqa: E402
 import protocollo_immagini as pi  # noqa: E402
 import sim_ripetitori as sr  # noqa: E402
 from img_proto import Receiver  # noqa: E402
@@ -154,7 +155,7 @@ def ping_pong_frame(c, size, obj=None):
     rr = [0, 0]
     alive_b = set(range(m))
     miss = [0] * m
-    owner = sr.owners_dyn(K, m, sorted(alive_b), group, s_know)
+    owner = pp.owners_dyn(K, sorted(alive_b), group, s_know)
     steps, idle = 0, 0
     overlap = c.overlap if c.overlap is not None else (c.cross is None or c.cross <= c.m_sr - CAPTURE)
     win_sent, win_heard = [0] * m, [0] * m
@@ -165,27 +166,7 @@ def ping_pong_frame(c, size, obj=None):
         if steps > 40000 or not alive_b:
             return None, c.frames, dict(reason="troppi passi")
         a = slot_in_win % 2
-        p_s = None
-        for p in range(K):
-            j = owner[p]
-            if j >= 0 and group[j] == a and p not in s_know[j] and (p, j) not in sent_s:
-                p_s = p
-                break
-        tx = None
-        cand = [j for j in sorted(alive_b) if group[j] != a]
-        for kk in range(len(cand)):
-            j = cand[(rr[1 - a] + kk) % len(cand)]
-            held = relays[j].held(K)
-            ps = [p for p in sorted(held) if owner[p] == j and p not in r_know and (p, j) not in sent_r]
-            if ps:
-                tx = (j, ps[0])
-                rr[1 - a] = (rr[1 - a] + kk + 1) % len(cand)
-                break
-        if not overlap and p_s is not None and tx is not None:
-            if slot_in_win % 4 < 2:
-                tx = None
-            else:
-                p_s = None
+        p_s, tx, rr = pp.select_slot(K, owner, group, alive_b, s_know, r_know, [r.held(K) for r in relays], sent_s, sent_r, rr, overlap, slot_in_win)
         tx_real = tx is not None and not c.dead(tx[0], t)
         if p_s is not None:
             c.frames += 1
@@ -243,7 +224,7 @@ def ping_pong_frame(c, size, obj=None):
                     t += c.ts
             win_sent, win_heard = [0] * m, [0] * m
             if changed:
-                owner = sr.owners_dyn(K, m, sorted(alive_b), group, s_know)
+                owner = pp.owners_dyn(K, sorted(alive_b), group, s_know)
                 t += c.ts
             sent_s.clear()
             sent_r.clear()
