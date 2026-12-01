@@ -157,4 +157,8 @@ Portato nel nucleo C++ del firmware V3 e provato contro i vettori del riferiment
 - Ricevitore in `img_proto.h`: invio indirizzato (opzione 5), CQ di gruppo (opzioni 6 e 7), silenzio dei non destinatari, rifiuto, slot di risposta (1996 controlli contro `vettori/rxgruppo.txt`). Lo slot vale solo per la sessione di gruppo in corso.
 - Livello stimato da RSSI e SNR (`levelDbm`, RSSI saturo a -127 dBm) contro `vettori/livello.txt`.
 
-Ancora **solo in Python**: mittente di gruppo (HELLO/OFFER di gruppo, fusione degli STATUS con HAVE), motore del ping-pong, risposte a slot temporizzate in `medium.h` (tempo = ora + guardia + slot × durata), mondo multi-stazione in C++.
+Aggiunti il 01/12/2026 (solo PC):
+- `medium.h`: risposte a slot temporizzate nel CQ di gruppo (ora + guardia + slot × (durata del frame di risposta + guardia)); punto-punto invariato. Prova: `tests/test_slot.cpp` (15 controlli).
+- `group_tx.h`: le decisioni del mittente di gruppo, cioè media ponderata (`weightedSplit`), unione degli STATUS dei partecipanti (`GroupAcks`) e stazioni da ritentare (`retryTargets`); 1357 controlli contro `vettori/gruppotx.txt`.
+
+Ancora **solo in Python**: la macchina a stati del mittente di gruppo (HELLO a giri, OFFER con elenco, PROBE e MODE-SET a slot, ritentativo), il motore del ping-pong e un mondo multi-stazione in C++.

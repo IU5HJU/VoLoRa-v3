@@ -381,6 +381,82 @@ def genera_rxgruppo(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_gruppo_tx(out):
+    """gruppotx.txt: le DECISIONI del mittente del CQ di gruppo (media ponderata, unione degli STATUS, stazioni da ritentare) dal riferimento Python (tools/img_proto.py: Sender).
+    Porta in C++ in firmware/v3/src/group_tx.h."""
+    import img_proto as ipr
+    import protocollo_immagini as pim
+    r = random.Random(20261203)
+    L = []
+    def mk(group=4, size=3000):
+        return ipr.Sender(1, "IU5HJU", "SX1278", False, bytes(size), [size], 600.0, 16, group=group)
+    for sid in range(150):
+        n = r.randint(1, 8)
+        s = mk()
+        s.rung = 10
+        heard = []
+        for _ in range(n):
+            if r.random() < 0.3:
+                heard.append(dict(rssi=-128, snr=r.uniform(-18.0, 3.0)))
+            else:
+                heard.append(dict(rssi=r.uniform(-126.0, -85.0), snr=r.uniform(-10.0, 12.0)))
+        allowed = sorted(r.sample(range(len(pim.RUNGS)), r.randint(1, 6)))
+        lv = [s.lvl(h) for h in heard]
+        inside, chosen = s.weighted_split(heard, allowed)
+        mask = "".join("1" if h in inside else "0" for h in heard)
+        L.append(f"WSPLIT {sid} {n} {' '.join('%.17g' % x for x in lv)} A {len(allowed)} {' '.join(map(str, allowed))} = {chosen if chosen is not None else -1} {mask}")
+    for sid in range(60):
+        npieces = r.randint(1, 300)
+        size = npieces * pim.PIECE
+        s = mk(size=size)
+        n = r.randint(1, 8)
+        k = r.choice([1, 2, 4, 6, 8, 10])
+        s.members = [dict(call=f"M{i}", alive=True, silent=0, acked=[False] * s.npieces) for i in range(n)]
+        for i in range(n):
+            if r.random() < 0.2:
+                s.members[i]["alive"] = False
+        L.append(f"MNEW {sid} {s.npieces} {n} {k} {''.join('1' if m['alive'] else '0' for m in s.members)}")
+        for step in range(r.randint(1, 8)):
+            slots = {}
+            for i in range(n):
+                if r.random() < 0.7:
+                    base = r.randint(0, s.npieces)
+                    bm = 0
+                    for b in range(64):
+                        if r.random() < 0.3:
+                            bm |= 1 << (63 - b)
+                    slots[i] = dict(base=base, bitmap=bm, rssi=-100, snr=0, loss_pct=0, layers_done=1)
+            if not slots:
+                continue
+            m = s.merge_status(slots, k)
+            ent = " ".join("%d:%d:%016x" % (i, st["base"], st["bitmap"]) for i, st in sorted(slots.items()))
+            L.append(f"MSTEP {sid} {ent} = {m['base']} {m['bitmap']:016x}")
+    for sid in range(120):
+        s = mk()
+        n_out, n_mem = r.randint(0, 4), r.randint(0, 6)
+        items = []
+        s.outside, s.members, s.cover, s.done_got = [], [], {}, set()
+        for i in range(n_out):
+            c = f"O{i}"
+            s.outside.append(c)
+            lv = r.choice([None, round(r.uniform(-130, -80), 1), -100.0])
+            if lv is not None: s.cover[c] = lv
+            items.append((c, lv))
+        for i in range(n_mem):
+            c = f"M{i}"
+            alive, done = r.random() < 0.8, r.random() < 0.5
+            s.members.append(dict(call=c, alive=alive, silent=0, acked=[]))
+            if done: s.done_got.add(i)
+            lv = r.choice([None, round(r.uniform(-130, -80), 1), -100.0])
+            if lv is not None: s.cover[c] = lv
+            if not (alive and done):
+                items.append((c, lv))
+        t = [c for c, _ in s.retry_targets()]
+        L.append(f"RETRY {sid} {len(items)} {' '.join(c + ':' + ('-' if lv is None else '%.17g' % lv) for c, lv in items) or '-'} = {' '.join(str([c for c, _ in items].index(x)) for x in t) or '-'}")
+    with open(os.path.join(out, "gruppotx.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def _mesh_summary(d):
     """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
     if d is None:
@@ -482,7 +558,8 @@ def genera(out):
                     f.write(f"{rid} {rssi} {snr} {pi.level_dbm(rssi, snr, rid)!r}\n")
     genera_mesh(out)
     genera_rxgruppo(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo"] + genera_frames(out)
+    genera_gruppo_tx(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx"] + genera_frames(out)
 
 
 if __name__ == "__main__":
