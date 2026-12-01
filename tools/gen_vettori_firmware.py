@@ -615,6 +615,42 @@ def genera_voce(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_sysop(out):
+    """sysop.txt: il nodo che esegue i comandi SYSOP V3 (tools/sysop_node.py) con frame firmati, mutati, di altri nominativi e di testo da remoto. Porta in C++ in firmware/v3/src/sysop.h."""
+    import frame_mesh as fmesh
+    import sysop_node as sn
+    r = random.Random(20261208)
+    L = []
+    key = bytes(range(16))
+    for sid in range(40):
+        node = sn.SysopNode(key, "IU5HJU", "IZ5NODO")
+        L.append("SYSNEW %d" % sid)
+        now = 0.0
+        counter = 0
+        for step in range(r.randint(5, 20)):
+            now += r.choice([1.0, 30.0, 61.0, 600.0])
+            kind = r.choice(["cmd"] * 6 + ["testo", "mut", "other", "low"])
+            counter += r.choice([1, 1, 2])
+            cmd = r.choice([1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 99])
+            arg = {4: r.choice([1, 5, 1440, 0, 2000]), 7: r.choice([2, 10, 17, 1, 20]), 18: r.choice([1, 30, 255, 0]), 19: r.choice([0, 1, 3, 4]), 21: r.choice([1348, 0, 65535]), 22: r.choice([0, 9, 14, 15])}.get(cmd, r.choice([0, 0, 0, 1]))
+            if kind == "testo":
+                slot = r.randint(0, 5)
+                fr = fmesh.enc_sysop_testo(key, "IU5HJU", slot, counter, r.choice(["Arrivo tra 10 minuti", "OK", "Ripetitore VoLoRa"]))
+            elif kind == "other":
+                fr = fmesh.enc_sysop(key, "IK5XYZ", cmd, arg, counter)
+            elif kind == "low":
+                fr = fmesh.enc_sysop(key, "IU5HJU", cmd, arg, max(1, counter - 3))
+            else:
+                fr = fmesh.enc_sysop(key, "IU5HJU", cmd, arg, counter)
+                if kind == "mut":
+                    b = bytearray(fr); b[r.randrange(2, len(b))] ^= 1 << r.randrange(8); fr = bytes(b)
+            resp = node.handle(fr, now)
+            L.append("SYSRX %d %.17g %s = %s" % (sid, now, fr.hex(), resp.hex() if resp else "-"))
+            L.append("SYSST %d %.17g = %d %d %d %d %d %d %d %s %s" % (sid, now, int(node.tx_off), node.power, int(node.lock_v2), node.wait_min, node.force, node.freq_khz, node.rung, node.ident.encode().hex(), ",".join(t.encode().hex() or "-" for t in node.texts)))
+    with open(os.path.join(out, "sysop.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def _mesh_summary(d):
     """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
     if d is None:
@@ -721,7 +757,8 @@ def genera(out):
     genera_beacon(out)
     genera_testo(out)
     genera_voce(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testo", "voce"] + genera_frames(out)
+    genera_sysop(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testo", "voce", "sysop"] + genera_frames(out)
 
 
 if __name__ == "__main__":

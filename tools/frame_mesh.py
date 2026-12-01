@@ -444,8 +444,7 @@ def verify_sysop_risp(key, frame_bytes):
     d = decode(frame_bytes)
     if d is None or d["nome"] != "SYSOP_RISP":
         return None
-    body = pack_call(d["call"]) + struct.pack(">BBII", 0x80 | d["cmd"], d["esito"], d["counter"], d["dati"])
-    return d if hmac.compare_digest(_mac(key, body), d["mac"]) else None
+    return d if hmac.compare_digest(_mac(key, bytes(frame_bytes[2:18])), d["mac"]) else None
 
 
 def enc_sysop_testo(key, call, slot, counter, text):
@@ -460,7 +459,7 @@ def verify_sysop_testo(key, frame_bytes, last_counter):
     d = decode(frame_bytes)
     if d is None or d["nome"] != "SYSOP_TESTO":
         return None
-    body = pack_call(d["call"]) + struct.pack(">BIB", d["slot"], d["counter"], len(d["text"])) + d["text"].encode("ascii")
+    body = bytes(frame_bytes[2:14 + len(d["text"])])
     if not hmac.compare_digest(_mac(key, body), d["mac"]) or d["counter"] <= last_counter:
         return None
     return d
@@ -483,8 +482,8 @@ def verify_sysop(key, frame_bytes, last_counter):
     d = decode(frame_bytes)
     if d is None or d["nome"] != "SYSOP":
         return None
-    body = _sysop_body(d["call"], d["cmd"], d["arg"], d["counter"])
-    if not hmac.compare_digest(hmac.new(key, body, hashlib.sha256).digest()[:8], d["mac"]) or d["counter"] <= last_counter:
+    body = bytes(frame_bytes[2:15])                 # la firma e' sui byte come sono arrivati (un nominativo scritto in modo non canonico non passa)
+    if len(frame_bytes) != 23 or not hmac.compare_digest(hmac.new(key, body, hashlib.sha256).digest()[:8], d["mac"]) or d["counter"] <= last_counter:
         return None
     return d
 
