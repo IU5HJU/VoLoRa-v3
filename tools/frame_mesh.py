@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -281,6 +281,33 @@ def scegli_modalita(n_admit, si_coprono):
     return MODE_PINGPONG if n_admit >= 3 and not si_coprono else MODE_TWO_PHASE
 
 
+def enc_have(obj, rev, base, bitmap64, rssi=0, snr=0, loss_pct=0):
+    """HAVE (30/11/2026, 14/10, 18 byte): un ripetitore dice al mittente cosa ha, nel proprio slot dopo ogni finestra (lo slot e' la posizione nell'elenco del GRUPPO).
+    obj = identificativo (16 bit bassi), rev = revisione del GRUPPO che il ripetitore sta seguendo, base = indice del primo BLOCCO (un frame DATA) di sua competenza che gli manca,
+    bitmap64 = un bit per blocco da `base` (1 = ricevuto; bit piu' alto = il blocco `base`), RSSI e SNR con cui ha sentito il mittente nella finestra e perdita % della finestra."""
+    return _mesh("HAVE", struct.pack(">HBHQ", short_id(obj), rev & 0xFF, base & 0xFFFF, bitmap64 & 0xFFFFFFFFFFFFFFFF) + _s8(rssi) + _s8(snr) + bytes([max(0, min(100, int(loss_pct)))]))
+
+
+def have_pack(held, mine, nblocks):
+    """Da un insieme di blocchi tenuti e dalla funzione `mine(b)` (il blocco e' di competenza di questo ripetitore) ricava (base, bitmap): base = primo blocco di sua competenza che
+    manca (nblocks se non ne manca nessuno), bitmap = i 64 blocchi da base (1 = tenuto, di chiunque sia la competenza)."""
+    base = next((b for b in range(nblocks) if mine(b) and b not in held), nblocks)
+    bm = 0
+    for i in range(64):
+        if base + i < nblocks and (base + i) in held:
+            bm |= 1 << (63 - i)
+    return base, bm
+
+
+def have_unpack(base, bitmap64, nblocks, mine=None):
+    """L'insieme dei blocchi che la HAVE dice tenuti: i bit della mappa da `base` e, se chi legge conosce la competenza (`mine(b)`), anche tutti i blocchi di competenza prima di `base`
+    (per definizione di base sono tenuti). Gli altri blocchi prima di `base` sono ignoti."""
+    held = {base + i for i in range(64) if base + i < nblocks and bitmap64 >> (63 - i) & 1}
+    if mine is not None:
+        held |= {b for b in range(min(base, nblocks)) if mine(b)}
+    return held
+
+
 def enc_group_ack(obj, veto_call=None, rung=0):
     """Conferma del destinatario; con veto_call il destinatario non sente quel membro al gradino scelto."""
     if veto_call is None:
@@ -443,6 +470,11 @@ def decode(b):
             d["session"], d["profile"], d["channel"] = struct.unpack(">HBB", x[:4])
         elif n == "BAND_BACK":
             d["session"], d["reason"] = struct.unpack(">HB", x[:3])
+        elif n == "HAVE":
+            if len(x) != 16:
+                return None
+            d.update(obj=struct.unpack(">H", x[0:2])[0], rev=x[2], base=struct.unpack(">H", x[3:5])[0], bitmap=struct.unpack(">Q", x[5:13])[0],
+                     rssi=struct.unpack("b", x[13:14])[0], snr=struct.unpack("b", x[14:15])[0], loss_pct=x[15])
         elif n == "GROUP_ACK":
             d.update(obj=struct.unpack(">H", x[0:2])[0], veto=bool(x[2]), rung=x[3])
             if x[2]:

@@ -15,6 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import frame_mesh as fm  # noqa: E402
 import protocollo_immagini as pi  # noqa: E402
 
 RUNG = 9
@@ -181,7 +182,10 @@ def ping_pong(c):
                 if j not in alive_b:
                     continue
                 if not c.dead(j, t) and c.hear(c.m_sr, 24):
-                    s_know[j] = set(have[j])
+                    # il ripetitore manda una vera HAVE (18 byte): base, mappa a 64 blocchi; il mittente la decodifica con la sua conoscenza della competenza
+                    base, bm = fm.have_pack(have[j], lambda b, j=j: owner[b] == j, K)
+                    d = fm.decode(fm.enc_have(0xBEEF, 0, base, bm))
+                    s_know[j] = fm.have_unpack(d["base"], d["bitmap"], K, lambda b, j=j: owner[b] == j)
                     miss[j] = 0
                 else:
                     miss[j] += 1

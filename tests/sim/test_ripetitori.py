@@ -50,5 +50,10 @@ check(r.owners_dyn(8, 4, [0, 1, 2], [0, 1, 0, 1], [set(), set(), set(), set()]) 
 d = r.owners_dyn(6, 3, [0, 1], [0, 1, 0], [{0, 2, 4}, set(), set()])
 check(all(x in (0, 1) for x in d) and d[0] == 0 and d[2] == 0, "i pezzi di un gruppo vanno a chi li ha gia' (riserva nel gruppo): %s" % d)
 
+# ---- oggetto oltre i 64 blocchi: la HAVE copre 64 blocchi da base, il ping-pong completa lo stesso
+big = r.run(r.ping_pong, 3, 6.0, 6.0, None, 20000, 6)
+bd = r.run(lambda c: r.due_fasi(c, True), 3, 6.0, 6.0, None, 20000, 6)
+check(big[2] == 1.0 and big[0] < 0.65 * bd[0], "20 kB (84 blocchi, oltre la mappa da 64): il ping-pong completa e resta circa il doppio piu' veloce (%.0f s contro %.0f s)" % (big[0], bd[0]))
+
 print("FALLITE: %d" % fails if fails else "tutte le prove passate")
 sys.exit(1 if fails else 0)
