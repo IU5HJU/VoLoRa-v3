@@ -12,6 +12,7 @@
 #include "estimate.h"
 #include "frames.h"
 #include "limits.h"
+#include "mesh_group.h"
 
 namespace v3 {
 namespace img {
@@ -144,9 +145,12 @@ class Receiver {
     }
     return isIgnored(f.sess);
   }
+  // CQ di gruppo (30/11/2026): slot di risposta (-1 = invio punto-punto: si risponde subito). Dopo l'OFFER e' la posizione nell'elenco dei partecipanti; prima, quello dell'HELLO.
+  int replySlot() const { return (!haveGsess_ || gsess_ != sess_) ? -1 : (slot_ >= 0 ? slot_ : helloSlot_); }
   Reply onFrame(const Msg& f, double rssi, double snr, double t, int rung, bool lost) {
     Reply r;
     if (notForMe(f)) return r;
+    if (haveGsess_ && gsess_ == f.sess && !inGroup_ && f.type != HELLO && f.type != OFFER) return r;   // candidato del CQ di gruppo che non e' nell'elenco (o ha rifiutato): zitto
     sess_ = f.sess;
     switch (f.type) {
       case HELLO:
@@ -154,6 +158,17 @@ class Receiver {
           haveCaps_ = true; peerSx1262_ = f.chip != 0; peerMask_ = f.rungMask;
           { const int a = piecesPerFrame(rung, sx1262_), b = piecesPerFrame(rung, peerSx1262_); k_ = a < b ? a : b; }
           if (lost) { const double h = 12.0 * frameAirtimeS(rung, kProbeBytes); r.hasHold = true; r.holdUntil = t + (h > 60.0 ? h : 60.0); }
+          {                                                           // CQ di gruppo: HELLO con gli slot di risposta
+            const uint8_t* sv; size_t sn2;
+            if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptSlots, &sv, &sn2) && sn2 == 2 && sv[0] > 0) {
+              const uint8_t* kv; size_t kn;
+              if (detail::findOpt(f.opts, f.optsLen, kOptGroup, &kv, &kn) && listIndex(kv, kn) >= 0) return r;      // sono fra i gia' sentiti: tace
+              char c[kMaxCall + 1];
+              memcpy(c, call_, callLen_); c[callLen_] = 0;
+              helloSlot_ = mesh::slotOf(c, sv[1], sv[0]);
+              slot_ = -1; inGroup_ = false; gsess_ = f.sess; haveGsess_ = true;
+            }
+          }
           int rs = 0, sn = 0;
           if (hello_) { rs = s8round(rssi); sn = s8round(snr); }
           r.len = encHello(buf_, sizeof(buf_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(kRendezvous, sx1262_)), 100, true, hello_ ? &rs : nullptr, hello_ ? &sn : nullptr, nullptr, nullptr, 0);
@@ -171,7 +186,15 @@ class Receiver {
         r.len = encModeAck(buf_, sizeof(buf_), sess_, f.rung); r.frame = buf_; r.rungAfter = f.rung;
         return r;
       case OFFER:
-        if (!accepting_ || f.size > maxBytes_) return r;
+        if (!accepting_ || f.size > maxBytes_) { ignoreAppend(f.sess); return r; }          // non accetta: tace, anche per i frame successivi di questa sessione
+        {
+          const uint8_t* gv; size_t gn;
+          if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptGroup, &gv, &gn)) {         // CQ di gruppo: sono nell'elenco? la mia posizione e' il mio slot
+            const int idx = listIndex(gv, gn);
+            if (idx < 0) { ignoreAppend(f.sess); return r; }
+            inGroup_ = true; slot_ = idx;
+          }
+        }
         rxActive_ = true;
         objType_ = f.objType; objSize_ = f.size; objCrc_ = f.crc; offerHasPos_ = f.hasPos;
         if (f.hasPos) memcpy(offerPos_, f.pos, 7);
@@ -263,6 +286,24 @@ class Receiver {
   uint8_t call_[kMaxCall + 1];
   size_t callLen_ = 0;
   uint16_t sess_ = 0;
+  // posizione del mio nominativo (senza distinguere maiuscole) in un elenco 'lunghezza + ASCII'; -1 se non c'e' o l'elenco e' troncato
+  int listIndex(const uint8_t* v, size_t n) const {
+    size_t i = 0;
+    int pos = 0;
+    while (i < n) {
+      const size_t l = v[i];
+      if (l == 0 || i + 1 + l > n) return -1;
+      bool same = l == callLen_;
+      for (size_t k = 0; same && k < l; k++) same = toupper(v[i + 1 + k]) == toupper(call_[k]);
+      if (same) return pos;
+      i += 1 + l; pos++;
+    }
+    return -1;
+  }
+  void ignoreAppend(uint16_t s) { ignored_[nIgnored_ % 4] = s; nIgnored_++; }
+  int helloSlot_ = -1, slot_ = -1;
+  uint16_t gsess_ = 0;
+  bool haveGsess_ = false, inGroup_ = false;
   uint16_t ignored_[4] = {0, 0, 0, 0};
   int nIgnored_ = 0;
   bool isIgnored(uint16_t s) const { const int n = nIgnored_ < 4 ? nIgnored_ : 4; for (int i = 0; i < n; i++) if (ignored_[i] == s) return true; return false; }

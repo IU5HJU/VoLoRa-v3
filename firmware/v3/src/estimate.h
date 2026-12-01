@@ -58,6 +58,11 @@ inline double noiseFloorDbm(int rung) {
   const double bw = r.lora ? r.a : (r.a + 2 * r.b);
   return -174 + 10 * std::log10(bw * 1000) + 6.0;
 }
+// Velocita' netta in bit/s (dati / tempo in aria) di un gradino con il chip SX1278: serve a ordinare i gradini dal piu' veloce (tools/protocollo_immagini.py: net_rate_bps).
+inline double netRateBps(int rung) {
+  const int c = chunkSize(rung, false);
+  return c * 8.0 / frameAirtimeS(rung, c + kDataHeader);
+}
 // Livello ricevuto stimato (dBm) da RSSI e SNR di un frame sentito al gradino `rung` (1/12/2026). L'RSSI nei frame e' un intero a 8 bit che si ferma a -128 dBm, mentre i gradini lenti
 // ricevono fino a -137 dBm e oltre: da -127 in giu' si usa l'SNR (arriva a -20 dB): livello = SNR + rumore di fondo del gradino. Sopra si usa l'RSSI. Come level_dbm di tools/protocollo_immagini.py.
 constexpr double kRssiSaturatoDbm = -127.0;

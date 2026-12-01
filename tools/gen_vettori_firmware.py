@@ -218,6 +218,185 @@ def genera_frames(out):
     return ["frames_enc", "frames_dec", "limits"]
 
 
+def genera_mesh(out):
+    """mesh.txt: frame del GRUPPO (GRUPPO, HAVE, GRAFO, BEACON), nominativo compatto, assegnazione dei blocchi, scelta della modalita' e decisione dal grafo di ascolto
+    (porta in C++ di tools/frame_mesh.py e tools/grafo_ascolto.py: firmware/v3/src/mesh_group.h)."""
+    import grafo_ascolto as ga
+    import frame_mesh as fmesh
+    r = random.Random(20261201)
+    L = []
+    chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-"
+    calls = ["IU5HJU", "IK5XYZ", "I", "IZ5/ABC-", "A1B2C3D4", "9", "W1AW"] + ["".join(r.choice(chars) for _ in range(r.randint(1, 8))) for _ in range(20)]
+    for c in calls:
+        L.append(f"CALL {c} {fmesh.pack_call(c).hex()}")
+        L.append(f"CALL {c.lower()} {fmesh.pack_call(c).hex()}")
+    for bad in ("", "ABCDEFGHI", "AB.CD", "IU5@HJ", "é"):
+        L.append(f"CALL {bad or '_'} -")
+    for hx in ("000000000000", "ffffffffffff", "0f0000000000", "fc0000000000", "5555aaaa5555", "081020408102"):
+        try:
+            u = fmesh.unpack_call(bytes.fromhex(hx))
+            L.append(f"UNPACK {hx} {u or '_'}")
+        except ValueError:
+            L.append(f"UNPACK {hx} -")
+    for _ in range(40):
+        b = bytes(r.getrandbits(8) for _ in range(6))
+        try:
+            u = fmesh.unpack_call(b)
+            L.append(f"UNPACK {b.hex()} {u or '_'}")
+        except ValueError:
+            L.append(f"UNPACK {b.hex()} -")
+    for x in (0, 1, 2, 0xFFFFFFFF, 0x12345678, 0xDEADBEEF) + tuple(r.getrandbits(32) for _ in range(10)):
+        L.append(f"FMIX {x} {fmesh.fmix32(x)}")
+    for c in calls[:8]:
+        for rnd in (0, 1, 2, 255):
+            for n in (1, 4, 8):
+                L.append(f"SLOT {c} {rnd} {n} {fmesh.slot_of(c, rnd, n)}")
+    for na in (1, 2, 3, 4, 5, 8):
+        for p in range(0, 40):
+            L.append(f"OWNER {na} {p} {fmesh.piece_owner(p, na)}")
+    for na in range(0, 7):
+        for cov in (0, 1):
+            L.append(f"MODE {na} {cov} {fmesh.scegli_modalita(na, bool(cov))}")
+    for c in calls[:6]:
+        L.append(f"BEACON {c} {fmesh.enc_beacon(c).hex()}")
+    # frame GRUPPO
+    for i in range(30):
+        n = r.randint(0, 8)
+        mem = [(r.choice(calls), r.choice([fmesh.ADMIT, fmesh.EXCLUDE, fmesh.RESERVE]), r.randrange(64)) for _ in range(n)]
+        mem = [(c.upper(), st, t) for c, st, t in mem]
+        obj, code, rung, k, sym, seed, start = r.getrandbits(32), r.choice([1, 2]), r.randrange(15), r.getrandbits(16), r.randrange(1, 256), r.getrandbits(16), r.getrandbits(32)
+        mode, guard, rev = r.choice([0, 1]), r.randrange(0, 2551), r.randrange(256)
+        fr = fmesh.enc_group(obj, code, rung, k, sym, seed, start, mem, mode, guard, rev)
+        L.append(f"GROUP {fmesh.short_id(obj)} {code} {rung} {k} {sym} {seed} {start} {mode} {guard} {rev} {n} " + " ".join(f"{c}:{st}:{t}" for c, st, t in mem) + f" = {fr.hex()}")
+    # frame HAVE e GRAFO
+    for i in range(30):
+        obj, rev, base, bm, rssi, snr, loss = r.getrandbits(32), r.randrange(256), r.getrandbits(16), r.getrandbits(64), r.randint(-140, 10), r.randint(-25, 20), r.randint(0, 120)
+        fr = fmesh.enc_have(obj, rev, base, bm, rssi, snr, loss)
+        L.append(f"HAVE {fmesh.short_id(obj)} {rev} {base} {bm} {max(-128, min(127, rssi))} {max(-128, min(127, snr))} {min(100, loss)} = {fr.hex()}")
+    for i in range(30):
+        n = r.choice([0, 1, 3, 8, 20, 66])
+        ent = [(r.choice([0, 1, 2, 3, 7, 63, 254, 255]), r.randint(-140, 0), r.randint(-25, 15)) for _ in range(n)]
+        obj, rev = r.getrandbits(32), r.randrange(256)
+        fr = fmesh.enc_grafo(obj, rev, ent)
+        L.append(f"GRAFO {fmesh.short_id(obj)} {rev} {n} " + " ".join(f"{p}:{max(-128, min(127, a))}:{max(-128, min(127, b))}" for p, a, b in ent) + f" = {fr.hex()}")
+    # decodifica: frame validi, troncati, con byte in piu' e mutati a caso (accettati o scartati come il riferimento)
+    base_frames = [fmesh.enc_beacon("IU5HJU"), fmesh.enc_have(7, 1, 2, 0xF0, -100, 3, 4), fmesh.enc_grafo(9, 1, [(0, -100, 3), (254, -90, 8)]),
+                   fmesh.enc_group(5, 1, 6, 128, 16, 1, 1795000000, [("IK5XYZ", 0, 0), ("IZ5AAA", 0, 1), ("IW5BBB", 2, 2)], 1, 250, 3)]
+    for fr in base_frames:
+        cand = [fr, fr + b"\x00", fr[:-1], fr[:3], fr[:2]]
+        for _ in range(40):
+            b = bytearray(fr)
+            for _ in range(r.randint(1, 3)):
+                b[r.randrange(len(b))] = r.getrandbits(8)
+            cand.append(bytes(b))
+            cand.append(bytes(b)[:r.randrange(1, len(b) + 1)])
+        for c in cand:
+            L.append("DEC " + c.hex() + " " + _mesh_summary(fmesh.decode(c)))
+    # HAVE pack / unpack
+    for i in range(40):
+        nb = r.randint(1, 120)
+        owner_mod = r.randint(1, 4)
+        off = r.randrange(owner_mod)
+        mine = [1 if b % owner_mod == off else 0 for b in range(nb)]
+        held = [1 if (r.random() < 0.6 or (mine[b] and r.random() < 0.3)) else 0 for b in range(nb)]
+        base, bm = fmesh.have_pack({b for b in range(nb) if held[b]}, lambda b, mine=mine: bool(mine[b]), nb)
+        u1 = fmesh.have_unpack(base, bm, nb, lambda b, mine=mine: bool(mine[b]))
+        u2 = fmesh.have_unpack(base, bm, nb)
+        L.append(f"HPACK {nb} {''.join(map(str, held))} {''.join(map(str, mine))} {base} {bm} {''.join('1' if b in u1 else '0' for b in range(nb))} {''.join('1' if b in u2 else '0' for b in range(nb))}")
+    # decisione dal grafo di ascolto
+    rungs_sets = [[9], [9, 10], [9, 10, 6, 5], [10, 11, 12], [3, 4, 5, 6, 7, 8, 9, 10]]
+    for i in range(120):
+        m = r.randint(1, 8)
+        g = ga.Graph(m)
+        marg = r.uniform(2.0, 14.0)
+        for j in range(m):
+            if r.random() < 0.9:
+                g.set_margin(j, ga.Graph.SENDER, marg + r.uniform(-4, 4), 9)
+            if r.random() < 0.9:
+                g.set_margin(ga.Graph.DEST, j, marg + r.uniform(-4, 4), 9)
+            for b in range(m):
+                if b != j and r.random() < r.choice([0.1, 0.4, 0.8]):
+                    g.set_margin(j, b, r.uniform(-4, marg + 3), 9)
+        rs = r.choice(rungs_sets)
+        cq = r.random() < 0.2
+        d = ga.decidi(g, rs, cq=cq)
+        edges = ";".join(f"{(l if l < 200 else (8 if l == 254 else 9))}:{(t if t < 200 else (8 if t == 254 else 9))}:{v!r}" for (l, t), v in sorted(g.snr.items()))
+        code = {"nessun gradino": 0, "meno di": 1, "si coprono": 2, "gruppi senza": 3}
+        reason = next(v for k, v in code.items() if k in d["reason"])
+        grp = ",".join(str(d["groups"].get(j, -1)) for j in range(8))
+        L.append(f"DECIDI {m} {','.join(map(str, rs))} {int(cq)} {edges or '_'} = {d['rung'] if d['rung'] is not None else -1} {d['mode']} {reason} {','.join(map(str, d['admit'])) or '_'} {','.join(map(str, d['reserve'])) or '_'} {grp} {len(d['covered'])}")
+    for m in (1, 2, 3, 4, 6, 8):
+        L.append(f"LISTEN {m} {ga.costo_ascolto(m)!r}")
+    with open(os.path.join(out, "mesh.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
+def genera_rxgruppo(out):
+    """rxgruppo.txt: il RICEVITORE con l'invio indirizzato e il CQ di gruppo (opzioni 5, 6 e 7): per ogni passo il tipo del frame di risposta e lo slot, come il riferimento Python
+    (tools/img_proto.py: Receiver). Porta in C++ in firmware/v3/src/img_proto.h."""
+    import frame_mesh as fmesh
+    import img_proto as ipr
+    r = random.Random(20261202)
+    me, others = "IZ5FSN", ["IK5XYZ", "IW5ABC", "IU5HJU"]
+    L = []
+    for sid in range(120):
+        accept = r.random() > 0.15
+        maxb = r.choice([None, None, 500, 5000])
+        rx = ipr.Receiver(me, "SX1278", False, 16, "hello", accept=accept, max_bytes=maxb)
+        L.append(f"RXNEW {sid} {me} {int(accept)} {maxb if maxb is not None else '-'}")
+        t = 0.0
+        for step in range(r.randint(4, 12)):
+            sess = r.choice([10, 11, 12])
+            op = r.choice(["hello", "hello_cq", "hello_cq", "offer", "offer_grp", "offer_grp", "mode", "probe", "data", "done", "hello_cq_known"])
+            dest = r.choice([None, None, me, me.lower(), "CQ", "cq"] + others)
+            rung = r.choice([6, 10, 10, 10])
+            if op == "hello":
+                opts = [fmesh.opt_dest(dest)] if dest else None
+                fr = si.enc_hello(sess, "IU5HJU", "SX1278", 0x7FFF, 255, 100, opts=opts)
+            elif op in ("hello_cq", "hello_cq_known"):
+                opts = [fmesh.opt_dest("CQ"), fmesh.opt_slots(r.choice([4, 8]), r.randrange(0, 6))]
+                if op == "hello_cq_known":
+                    opts.append(fmesh.opt_group(r.sample(others + [me], r.randint(1, 3))))
+                fr = si.enc_hello(sess, "IU5HJU", "SX1278", 0x7FFF, 255, 100, opts=opts)
+            elif op in ("offer", "offer_grp"):
+                size = r.choice([1000, 3000])
+                opts = [fmesh.opt_dest(dest if dest else "CQ")] if r.random() < 0.7 else []
+                if op == "offer_grp":
+                    opts = [fmesh.opt_dest("CQ"), fmesh.opt_group(r.sample(others + [me], r.randint(1, 4)))]
+                fr = si.enc_offer(sess, "IU5HJU", 0, size, 16, (size + 15) // 16, 0, 0, [(size + 15) // 16], 0x1234, opts=opts or None)
+            elif op == "mode":
+                fr = si.enc_mode_set(sess, 6, 4, 0)
+            elif op == "probe":
+                fr = si.enc_probe(sess, 6, 0, 8)
+            elif op == "data":
+                fr = si.enc_data(sess, 0, bytes(range(32)), 0, 0)
+            else:
+                fr = si.enc_done(sess, "IU5HJU", 1, 1000, 0x1234)
+            rep = rx.on_frame(si.decode(fr), -100.0, 5.0, t, rung, False)
+            t += 1.0
+            rt = si.decode(rep.frame)["tipo"] if rep.frame else None
+            sl = rx.reply_slot()
+            L.append(f"RXSTEP {sid} {rung} {fr.hex()} = {rt if rt is not None else '-'} {sl if sl is not None else '-'}")
+    with open(os.path.join(out, "rxgruppo.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
+def _mesh_summary(d):
+    """Riassunto di un frame mesh decodificato (solo BEACON, GRUPPO, HAVE, GRAFO: gli altri tipi per il C++ non esistono e valgono '-')."""
+    if d is None:
+        return "-"
+    n = d["nome"]
+    if n == "BEACON":
+        return "BEACON " + (d["call"] or "_")
+    if n == "HAVE":
+        return f"HAVE {d['obj']} {d['rev']} {d['base']} {d['bitmap']} {d['rssi']} {d['snr']} {d['loss_pct']}"
+    if n == "GRAFO":
+        return f"GRAFO {d['obj']} {d['rev']} {len(d['entries'])} " + " ".join(f"{p}:{a}:{b}" for p, a, b in d["entries"])
+    if n == "GROUP":
+        return f"GROUP {d['obj']} {d['code']} {d['rung']} {d['k']} {d['symbol_size']} {d['seed']} {d['start']} {d['mode']} {d['guard_ms'] // 10} {d['rev']} {len(d['members'])} " + " ".join(f"{c or '_'}:{st}:{t}" for c, st, t in d["members"])
+    return "-"
+
+
 def genera(out):
     os.makedirs(out, exist_ok=True)
     tutti = {}
@@ -301,7 +480,9 @@ def genera(out):
             for rssi in (-128, -127, -126, -100, -60, 0):
                 for snr in (-20, -12, -7, 0, 5, 12):
                     f.write(f"{rid} {rssi} {snr} {pi.level_dbm(rssi, snr, rid)!r}\n")
-    return sorted(tutti) + ["estimate", "livello"] + genera_frames(out)
+    genera_mesh(out)
+    genera_rxgruppo(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo"] + genera_frames(out)
 
 
 if __name__ == "__main__":

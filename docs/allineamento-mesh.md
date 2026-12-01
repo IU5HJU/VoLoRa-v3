@@ -148,3 +148,13 @@ Senza sovrapposizione i turni **peggiorano** (due terzi degli slot restano vuoti
 
 **Cosa mostra.** (1) Con ripetitori **separati** l'ascolto costa circa **14 s** (65 s contro 51 s) ma resta molto meglio delle due fasi (99 s). (2) Con **qualche coppia vicina** l'adattivo vince sull'ingenuo (66 contro 83 s, 73 contro 90 s): sceglie i gruppi in modo che chi si copre stia insieme. (3) Con **molte coppie vicine** il ping-pong non conviene e l'adattivo ripiega sulle due fasi **perdendo l'ascolto** (circa +14 s): l'ingenuo, con gruppi sbagliati e due finestre perse, finisce uguale. (4) **Se la copertura compare a metà invio** (a 20 s, 4 ripetitori, 6 dB) il rilevamento richiede almeno **due finestre** (circa 75 s a R9): per oggetti brevi l'invio finisce prima; il tempo (2 min) resta quello delle due fasi, non peggio.
 **Limiti:** margini uguali per tutti i ripetitori e coperture casuali indipendenti, nessuna perdita dei frame GRAFO e BEACON (il giro non si ripete), nessuna misura, nessun firmware C++.
+
+## 12. Porting in C++ (stato al 01/12/2026)
+
+Portato nel nucleo C++ del firmware V3 e provato contro i vettori del riferimento Python (solo PC/CI, **nulla provato su schede vere**):
+
+- `firmware/v3/src/mesh_group.h`: BEACON, GRUPPO, HAVE, GRAFO, `slotOf`, `pieceOwner`, `chooseMode`, grafo di ascolto e `decide` (1115 controlli contro `vettori/mesh.txt`).
+- Ricevitore in `img_proto.h`: invio indirizzato (opzione 5), CQ di gruppo (opzioni 6 e 7), silenzio dei non destinatari, rifiuto, slot di risposta (1996 controlli contro `vettori/rxgruppo.txt`). Lo slot vale solo per la sessione di gruppo in corso.
+- Livello stimato da RSSI e SNR (`levelDbm`, RSSI saturo a -127 dBm) contro `vettori/livello.txt`.
+
+Ancora **solo in Python**: mittente di gruppo (HELLO/OFFER di gruppo, fusione degli STATUS con HAVE), motore del ping-pong, risposte a slot temporizzate in `medium.h` (tempo = ora + guardia + slot × durata), mondo multi-stazione in C++.

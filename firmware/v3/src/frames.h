@@ -13,6 +13,7 @@ namespace img {
 
 constexpr uint8_t kVersion = 3;
 enum Type : uint8_t { HELLO = 0, PROBE = 1, PROBE_REPORT = 2, MODE_SET = 3, MODE_ACK = 4, OFFER = 5, ACCEPT = 6, DATA = 7, STATUS = 8, PARITY = 9, DONE = 10, ABORT = 11, ID = 12, TEST = 15 };
+constexpr uint8_t kOptSlots = 6, kOptGroup = 7;   // CQ di gruppo (30/11/2026): opzione 6 = (numero di slot 1-8, giro) nell'HELLO; opzione 7 = elenco di nominativi (len + ASCII): in HELLO i gia' sentiti, in OFFER i partecipanti (la posizione e' lo slot)
 constexpr uint8_t kOptDest = 5;      // opzione TLV: destinatario dell'oggetto (nominativo ASCII maiuscolo, 1-12 caratteri; "CQ" = tutti), in HELLO e OFFER (30/11/2026)
 constexpr uint8_t F_REPLY = 1, F_MEASURE = 2, F_POS = 16, F_OPT = 128;        // HELLO (OFFER: solo F_POS e F_OPT)
 constexpr uint8_t F_LAST_WINDOW = 1, F_RETX = 2, F_LAST_OBJECT = 4, F_LAYER_END = 8;   // DATA

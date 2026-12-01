@@ -189,6 +189,8 @@ class Receiver:
 
     def reply_slot(self):
         """Slot di risposta nel CQ di gruppo (None = invio punto-punto: si risponde subito). Dopo l'OFFER e' la mia posizione nell'elenco; prima, quello dell'HELLO."""
+        if self.gsess is None or self.gsess != self.sess:
+            return None                                          # la sessione attuale non e' un CQ di gruppo (lo slot di una vecchia sessione non vale)
         return self.slot if self.slot is not None else self.hello_slot
 
     def on_frame(self, f, rssi, snr, t, rung, lost):

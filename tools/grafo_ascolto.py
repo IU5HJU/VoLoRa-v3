@@ -69,6 +69,12 @@ def margin(g, a, b, rung):
     return None if s is None else s + noise_floor_dbm(LISTEN_RUNG) - pi.sensitivity_dbm(rung)
 
 
+def _mg(g, a, b, rung):
+    """Margine, o -99 dB se `a` non sente `b` (un margine di esattamente 0 dB e' un margine: non si confonde con 'non sentito')."""
+    v = margin(g, a, b, rung)
+    return -99.0 if v is None else v
+
+
 def covers(g, relay_tx, relay_rx):
     """Il ripetitore `relay_tx` che trasmette a D copre il frame del mittente a `relay_rx`: si sente almeno quanto il mittente meno CAPTURE_DB (stesso rumore: basta l'SNR)."""
     x, s = g.get(relay_rx, relay_tx), g.get(relay_rx, Graph.SENDER)
@@ -82,14 +88,14 @@ def decidi(g, rungs, chain_margin=CHAIN_MARGIN_DB, cq=False):
     th = CQ_MARGIN_DB if cq else chain_margin
     chosen = None
     for r in sorted(rungs, key=lambda x: pi.net_rate_bps(x), reverse=True):
-        adm = [j for j in range(m) if (margin(g, j, Graph.SENDER, r) or -99) >= th and (margin(g, Graph.DEST, j, r) or -99) >= th]
+        adm = [j for j in range(m) if _mg(g, j, Graph.SENDER, r) >= th and _mg(g, Graph.DEST, j, r) >= th]
         if len(adm) >= MIN_GROUP:
             chosen = (r, adm)
             break
     if chosen is None:
         return dict(mode=fm.MODE_TWO_PHASE, rung=None, admit=[], reserve=[], groups={}, covered=[], reason="nessun gradino con almeno 2 ripetitori")
     r, adm = chosen
-    reserve = [j for j in range(m) if j not in adm and (margin(g, j, Graph.SENDER, r) or -99) >= CQ_MARGIN_DB and (margin(g, Graph.DEST, j, r) or -99) >= CQ_MARGIN_DB]
+    reserve = [j for j in range(m) if j not in adm and _mg(g, j, Graph.SENDER, r) >= CQ_MARGIN_DB and _mg(g, Graph.DEST, j, r) >= CQ_MARGIN_DB]
     covered = sorted((a, b) for a in adm for b in adm if a != b and covers(g, a, b))
     out = dict(rung=r, admit=adm, reserve=reserve, covered=covered)
     if len(adm) < MIN_PINGPONG:
