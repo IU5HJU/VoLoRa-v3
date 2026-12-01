@@ -1,6 +1,6 @@
 # Prove del nucleo del firmware V3 sul PC (serve solo g++ con C++17). I vettori vengono dal riferimento Python (tools/gen_vettori_firmware.py).
 CXX ?= g++
-test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_menu
+test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_menu
 	./build/test_conformance tests/vettori
 	./build/test_frames tests/vettori
 	./build/test_limits tests/vettori
@@ -15,6 +15,7 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_mesh tests/vettori
 	./build/test_rxgruppo tests/vettori
 	./build/test_slot
+	./build/test_testo_station
 	./build/test_testo tests/vettori
 	./build/test_pingpong_station
 	./build/test_beacon_time tests/vettori
@@ -71,6 +72,9 @@ build/test_pingpong_station: tests/test_pingpong_station.cpp tests/sim_world_n.h
 build/test_testo: tests/test_testo.cpp src/texts.h src/mesh_group.h tests/vettori/testo.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_testo.cpp
+build/test_testo_station: tests/test_testo_station.cpp tests/sim_world_n.h tests/sim_world.h src/medium.h src/texts.h src/beacon_time.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_testo_station.cpp
 build/test_mesh: tests/test_mesh.cpp src/mesh_group.h src/estimate.h tests/vettori/mesh.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_mesh.cpp

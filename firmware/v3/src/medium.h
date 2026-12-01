@@ -15,9 +15,11 @@
 #include <cstring>
 #include <new>
 
+#include "beacon_time.h"
 #include "clock.h"
 #include "img_proto.h"
 #include "pp_engine.h"
+#include "texts.h"
 
 namespace v3 {
 namespace img {
@@ -43,6 +45,26 @@ class Station {
   ~Station() { endPp(); if (snd_) snd_->~Sender(); }
   Station(const Station&) = delete;
   Station& operator=(const Station&) = delete;
+
+  // ----- testi e BEACON (02/12/2026) -----
+  // Testo breve (frame TESTO): due copie a un secondo, senza sessione, senza orologio, senza telefono. `frame` e' un frame TESTO gia' codificato (mesh::encTesto).
+  bool sendText(const uint8_t* frame, size_t n, double now) {
+    if (textLeft_ > 0 || n == 0 || n > sizeof(textBuf_)) return false;
+    memcpy(textBuf_, frame, n); textLen_ = n; textLeft_ = 2; textAt_ = now;
+    return true;
+  }
+  bool textSending() const { return textLeft_ > 0; }
+  uint32_t textCount() const { return textCount_; }                       // testi ricevuti (la seconda copia non conta)
+  const mesh::Testo& lastText() const { return lastText_; }
+  double lastTextRssi() const { return lastTextRssi_; }
+  double lastTextSnr() const { return lastTextSnr_; }
+  // BEACON periodico con l'ora (quando l'orologio e' abbastanza buono): uno ogni `intervalS` secondi piu' o meno 3
+  void startBeacon(const char* call, double intervalS, double now) {
+    strncpy(beaconCall_, call, 8); beaconCall_[8] = 0; beaconInterval_ = intervalS; beaconAt_ = now + radio_->random() * intervalS; beaconOn_ = true;
+  }
+  void stopBeacon() { beaconOn_ = false; }
+  uint32_t beaconsSent() const { return beaconsSent_; }
+  uint32_t beaconsAdopted() const { return beaconsAdopted_; }
 
   // ----- ping-pong a orologio (02/12/2026) -----
   // La stazione segue gli slot del GRUPPO con l'ora UTC del suo UtcClock (`localOffsetS`: scarto fra il tempo che le passa poll() e il suo millis(), 0 sulla scheda).
@@ -101,6 +123,10 @@ class Station {
   void onRx(const uint8_t* f, size_t n, double rssi, double snr, double now) {
     lastRssi_ = rssi; lastSnr_ = snr; lastRxAt_ = now; rxFrames_++;
     if (ppRole_ != Pp::None) { ppOnRx(f, n, now); return; }
+    if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
+      if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubTesto) { onText(f, n, now, rssi, snr); return; }
+      if ((f[0] & 15) == mesh::kTBeacon) { onBeacon(f, n, now); return; }
+    }
     Msg m;
     if (!decode(f, n, &m)) { link_.onHeard(now, -1, false); return; }
     link_.onHeard(now, m.type, m.type == HELLO && m.reply);
@@ -142,6 +168,7 @@ class Station {
   }
   void onTxDone(double now) {
     if (ppRole_ != Pp::None) { txBusy_ = false; txKind_ = Tx::None; return; }
+    if (txKind_ == Tx::Text || txKind_ == Tx::Beacon) { txBusy_ = false; txKind_ = Tx::None; link_.onTx(now); return; }
     txBusy_ = false;
     lastTxEnd_ = now;
     link_.onTx(now);
@@ -168,6 +195,8 @@ class Station {
     if (ppRole_ != Pp::None) { ppPoll(now); return; }
     linkTick(now);
     if (txBusy_) return;
+    if (textLeft_ > 0 && now >= textAt_) { startTx(textBuf_, textLen_, Tx::Text); textLeft_--; textAt_ = now + kTextRepeatGapS; return; }
+    if (beaconOn_ && now >= beaconAt_ && !sending()) { sendBeacon(now); return; }
     idleTimers(now);
     if (reply_.pending && now >= reply_.at) { sendReply(now); return; }
     if (snd_ && !snd_->finished()) driveSender(now);
@@ -179,6 +208,8 @@ class Station {
     if (txBusy_) return w;                     // sta trasmettendo: ci sveglia la fine della trasmissione
     auto min = [&](double t) { if (t > 0 && t < w) w = t; };
     if (reply_.pending) min(reply_.at);
+    if (textLeft_ > 0) min(textAt_);
+    if (beaconOn_) min(beaconAt_);
     if (ex_.st == Exec::WaitReply || ex_.st == Exec::Timer || ex_.st == Exec::GCollect) min(ex_.deadline);
     if (ex_.st == Exec::Sending) min(ex_.notBefore);
     min(dataIdleAt_); min(probeIdleAt_);
@@ -193,6 +224,25 @@ class Station {
     uint8_t expect = 0;
     double deadline = 0, notBefore = 0, winStart = 0, slotLen = 0;
   };
+  void onText(const uint8_t* f, size_t n, double now, double rssi, double snr) {
+    mesh::Testo t;
+    if (!mesh::decodeTesto(f, n, &t) || textDedupe_.isCopy(t.call, t.ident, now)) return;
+    lastText_ = t; lastTextRssi_ = rssi; lastTextSnr_ = snr; textCount_++;
+  }
+  void onBeacon(const uint8_t* f, size_t n, double now) {
+    mesh::BeaconTime b;
+    if (!clock_ || !mesh::decodeBeaconTime(f, n, &b) || !b.hasTime) return;
+    if (onBeaconTime(*clock_, b, frameAirtimeS(link_.rung, static_cast<int>(n)) * 1000.0, ppLocalMs(now))) beaconsAdopted_++;
+  }
+  void sendBeacon(double now) {
+    uint8_t* buf = beaconBuf_; size_t len; uint64_t utc; uint16_t sg; uint8_t hp;
+    if (clock_ && beaconTimeToSend(*clock_, ppLocalMs(now), &utc, &sg, &hp)) len = mesh::encBeaconTime(buf, 16, beaconCall_, utc, sg, hp);
+    else len = mesh::encBeacon(buf, 16, beaconCall_);
+    beaconAt_ = now + beaconInterval_ + (radio_->random() * 2.0 - 1.0) * 3.0;
+    if (len == 0) return;
+    beaconsSent_++;
+    startTx(buf, len, Tx::Beacon);
+  }
   enum class Pp { None, S, Relay, D };
   uint32_t ppLocalMs(double now) const { return static_cast<uint32_t>(llround((now + clockOff_) * 1000.0)); }
   double ppUtcS(double now) const { return ppRole_ == Pp::D || !clock_ ? now : static_cast<double>(clock_->utcMs(ppLocalMs(now))) / 1000.0; }
@@ -231,7 +281,7 @@ class Station {
   }
   struct Rep { enum Kind { None, Frame, Status, Probe }; };
   struct Pending { bool pending = false; Rep::Kind kind = Rep::None; double at = 0; uint8_t buf[64]; size_t len = 0; int rungAfter = -1; };
-  enum class Tx { None, Reply, Sender };
+  enum class Tx { None, Reply, Sender, Text, Beacon };
 
   static bool isForSender(const Msg& m) { return m.type == PROBE_REPORT || m.type == MODE_ACK || m.type == ACCEPT || m.type == STATUS || (m.type == HELLO && m.reply); }
   // CQ di gruppo: attesa fino al mio slot (0 nell'invio punto-punto). Lo slot dura il frame di risposta piu' lungo previsto + guardia.
@@ -368,6 +418,18 @@ class Station {
   UtcClock* clock_ = nullptr;
   double clockOff_ = 0, ppGuardMs_ = 0;
   Pp ppRole_ = Pp::None;
+  uint8_t textBuf_[200];
+  size_t textLen_ = 0;
+  int textLeft_ = 0;
+  double textAt_ = 0;
+  TextDedupe textDedupe_;
+  mesh::Testo lastText_;
+  double lastTextRssi_ = 0, lastTextSnr_ = 0;
+  uint32_t textCount_ = 0, beaconsSent_ = 0, beaconsAdopted_ = 0;
+  bool beaconOn_ = false;
+  char beaconCall_[9] = {0};
+  uint8_t beaconBuf_[16];
+  double beaconInterval_ = 30.0, beaconAt_ = 0;
   alignas(16) unsigned char ppMem_[sizeof(ppe::PpS) > sizeof(ppe::PpRelay) ? sizeof(ppe::PpS) : sizeof(ppe::PpRelay)];
   bool sx1262_, tcxo_;
   int window_;

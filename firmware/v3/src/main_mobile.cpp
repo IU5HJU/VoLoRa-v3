@@ -24,6 +24,7 @@
 #include "freq.h"
 #include "gps_board.h"
 #include "position.h"
+#include "texts.h"
 #include "live_bridge.h"
 #include "menu.h"
 #include "pmu.h"
@@ -182,6 +183,9 @@ static Preferences prefs;
 static OledDisplay oled;
 static BatteryReader battery;
 static GpsBoard gps;
+static v3::PresetTexts presetTexts;                  // i cinque testi predeterminati (TEXT1...TEXT5): si impostano dalla seriale e dalle pagine, si salvano
+static char fixedLoc[7] = {0};                        // locatore fisso del dispositivo (LOC JN53ml): posizione dei testi inviati senza telefono ne' GPS
+static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
 
@@ -200,6 +204,8 @@ static void rebuild() {
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, kRxMax);
   bridge->setClock(&utcClock);
+  station->setClock(&utcClock, 0.0);
+  if (beaconOn) station->startBeacon(call, 30.0, nowSec());
   if (bleConnected) bridge->onConnect(); else bridge->onDisconnect();
 }
 
@@ -413,15 +419,46 @@ static void logChanges(double now) {
   }
 }
 
+// Invia il testo predeterminato n come frame TESTO (due copie a un secondo). La posizione e' sempre presente: quella del telefono o del GPS, altrimenti il locatore fisso (LOC).
+static void sendPresetText(int n) {
+  if (!station || !call[0]) { Serial.println("ERR imposta prima il nominativo (CALL)"); return; }
+  uint8_t pos7[7];
+  if (bridge && bridge->hasPosition()) memcpy(pos7, bridge->positionBlock(), 7);
+  else if (fixedLoc[0]) { pos7[0] = 0; memcpy(pos7 + 1, fixedLoc, 6); }
+  else { Serial.println("ERR manca la posizione: LOC <locatore> (o telefono/GPS)"); return; }
+  static uint8_t ident = 0;
+  uint8_t fr[200];
+  const char* t = presetTexts.get(n);
+  const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, ident++, t, strlen(t));
+  if (len && station->sendText(fr, len, nowSec())) { tlog.addf(nowSec(), "testo %d inviato (%u byte, due copie)", n, static_cast<unsigned>(len)); setNotice("TESTO INVIATO"); }
+  else Serial.println("ERR invio testo non partito (gia' in corso?)");
+}
+
 static void handleSerial() {
-  static char line[40];
+  static char line[200];
   static int n = 0;
   while (Serial.available()) {
     const char c = static_cast<char>(Serial.read());
     if (c == '\r' || c == '\n') {
       line[n] = 0;
       n = 0;
-      if (!strncasecmp(line, "CALL ", 5)) {
+      v3::TextResult tr = v3::textCommand(line, presetTexts);
+      if (tr.cmd != v3::TextCmd::NotMine) {
+        Serial.println(tr.reply);
+        if (tr.cmd == v3::TextCmd::Reply && tr.slot) { char k[6]; snprintf(k, sizeof(k), "t%d", tr.slot); prefs.putString(k, presetTexts.get(tr.slot)); }
+        else if (tr.cmd == v3::TextCmd::Send) sendPresetText(tr.slot);
+      } else if (!strncasecmp(line, "LOC ", 4)) {
+        v3::Position lp;
+        char lc[7] = {0};
+        for (int k = 0; k < 6 && line[4 + k]; k++) lc[k] = static_cast<char>(k < 2 || k > 3 ? (k < 2 ? toupper(line[4 + k]) : tolower(line[4 + k])) : line[4 + k]);
+        if (strlen(lc) == 6 && v3::locatorToPosition(lc, lp)) { memcpy(fixedLoc, lc, 7); prefs.putString("loc", lc); Serial.printf("OK locatore %s (salvato): e' la posizione dei testi senza telefono ne' GPS\n", lc); }
+        else Serial.println("ERR LOC: servono 6 caratteri, per esempio JN53ml");
+      } else if (!strncasecmp(line, "BEACON ", 7)) {
+        beaconOn = !strncasecmp(line + 7, "ON", 2);
+        prefs.putBool("beacon", beaconOn);
+        if (station) { if (beaconOn) station->startBeacon(call, 30.0, nowSec()); else station->stopBeacon(); }
+        Serial.printf("OK BEACON %s (uno ogni 30 s, con l'ora se l'orologio e' buono)\n", beaconOn ? "acceso" : "spento");
+      } else if (!strncasecmp(line, "CALL ", 5)) {
         char c2[13];
         int k = 0;
         for (const char* p = line + 5; *p && k < 8; p++) if (*p != ' ') c2[k++] = static_cast<char>(toupper(*p));
@@ -485,7 +522,7 @@ static void handleSerial() {
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }
@@ -505,6 +542,9 @@ void setup() {
   { const uint32_t k = prefs.getUInt("khz", 0); if (k && !radio.setFrequencyKhz(k)) Serial.printf("frequenza salvata %u kHz non valida: resta %.3f MHz\n", static_cast<unsigned>(k), radio.frequencyKhz() / 1000.0); }
   kTcxo = prefs.getBool("tcxo", false);
   if (kTcxo) Serial.println("TCXO dichiarato (salvato): annuncio anche R12-R14. TCXO OFF per toglierlo");
+  for (int i = 1; i <= v3::kPresetSlots; i++) { char k[6]; snprintf(k, sizeof(k), "t%d", i); const String t = prefs.getString(k, ""); if (t.length()) presetTexts.set(i, t.c_str(), t.length()); }
+  { const String l = prefs.getString("loc", ""); if (l.length() == 6) { memcpy(fixedLoc, l.c_str(), 6); fixedLoc[6] = 0; } }
+  beaconOn = prefs.getBool("beacon", false);
   const String saved = prefs.getString("call", "");
   strncpy(call, saved.c_str(), sizeof(call) - 1);
   rebuild();
