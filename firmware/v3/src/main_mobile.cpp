@@ -213,17 +213,19 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
-static v3::menu::MenuItem menuItems[8];
+static v3::menu::MenuItem menuItems[9];
 static size_t menuCount = 0;
 static v3::menu::Menu* menuM = nullptr;
 static v3::menu::MenuFlow* menuFlow = nullptr;
+static v3::menu::Menu* voiceM = nullptr;          // sottomenu "Voce diretta"
+static v3::menu::MenuFlow* voiceFlow = nullptr;
 static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non c'e' ancora la voce), lunga (2 s) = menu
 static v3::menu::PttButton pttButton(30);
 static uint32_t infoUntilMs = 0;                          // voce "Informazioni": fino a quando mostrarla
 static bool volumeArmed = false, pttArmed = false;        // come la v2: un tasto gia' premuto all'accensione non vale
-static const char* menuLabels[8];
-static bool menuEnabled[8];
-static uint8_t menuIds[8];
+static const char* menuLabels[9];
+static bool menuEnabled[9];
+static uint8_t menuIds[9];
 
 // ----- display: si costruisce lo stato e si ridisegna se cambia (display_model.h) -----
 // distanza fra due blocchi di posizione da 7 byte (locatore o GPS); testo vuoto se una delle due non c'e' o non e' valida
@@ -326,9 +328,10 @@ static void updateDisplay(double now) {
     in.haveLast = haveLast; in.lastCall = lastCall; in.lastBytes = lastBytes; in.lastOk = lastOk; in.lastAgoMs = ms - lastAtMs;
   }
   Screen sc;
-  if (menuM && menuM->isOpen()) {
-    for (size_t i = 0; i < menuM->count(); i++) { menuLabels[i] = menuM->item(i).label; menuEnabled[i] = menuM->item(i).enabled; menuIds[i] = menuM->item(i).id; }
-    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, menuM->count(), menuM->selectedIndex(), 255, &sc);
+  v3::menu::Menu* openM = voiceM && voiceM->isOpen() ? voiceM : (menuM && menuM->isOpen() ? menuM : nullptr);
+  if (openM) {
+    for (size_t i = 0; i < openM->count(); i++) { menuLabels[i] = openM->item(i).label; menuEnabled[i] = openM->item(i).enabled; menuIds[i] = openM->item(i).id; }
+    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), 255, &sc);
   } else if (ms < infoUntilMs) {                           // voce "Informazioni"
     char l1[24], l2[24], l3[24], l4[24];
     const char* v = LCR_VERSION; const size_t vl = strlen(v);
@@ -385,11 +388,16 @@ static void menuSetup() {
   size_t n = 0;
   const MenuItem* all = defaultMenuItems(n);
   for (size_t i = 0; i < n; i++) if (all[i].id == kMenuWifiId) menuItems[menuCount++] = all[i];                 // della v2 esiste per ora solo la voce Wi-Fi
+  menuItems[menuCount++] = {"Voce diretta", kMenuVoiceId, true};
   menuItems[menuCount++] = {labelPower, kMenuPowerId, true};
   if (gps.present()) menuItems[menuCount++] = {labelGps, kMenuGpsId, true};
   menuItems[menuCount++] = {"Informazioni", kMenuInfoId, true};
   menuM = new Menu(menuItems, menuCount);
   menuFlow = new MenuFlow(*menuM);
+  size_t vn = 0;
+  const MenuItem* vi = voiceMenuItems(vn);
+  voiceM = new Menu(vi, vn);
+  voiceFlow = new MenuFlow(*voiceM);
 }
 
 static void menuAction(uint8_t id) {
@@ -416,8 +424,15 @@ static void checkButtons(uint32_t ms) {
   bool idle = true;
   if (station) idle = !station->sending() && !station->receiver().receiving();
   menuLabels_update();                                    // le voci con un valore dicono lo stato attuale
+  if (voiceM->isOpen()) {                                  // sottomenu "Voce diretta": per ora si puo' solo tornare indietro
+    const auto vact = voiceFlow->update(pttEvent, volEvent, idle, 255, ms);
+    if (vact.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected && vact.outcome.id == v3::menu::kVoiceBackId) menuM->open(255, ms);
+    return;
+  }
   const auto act = menuFlow->update(pttEvent, volEvent, idle, 255, ms);
-  if (act.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) menuAction(act.outcome.id);
+  if (act.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) {
+    if (act.outcome.id == v3::menu::kMenuVoiceId) voiceM->open(255, ms); else menuAction(act.outcome.id);
+  }
 }
 
 // registro delle prove: cambi di gradino, ricerca del collegamento, oggetti ricevuti

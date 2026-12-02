@@ -114,7 +114,8 @@ inline const char* kindName(uint8_t k) { return k == 0 ? "testo" : k == 1 ? "fil
 // Lettera in alto a destra, scelta B (27/11/2026): quella della v2 (S = Standard) in condizioni normali; con BOOST o IOF MODE la lettera cambia (B, I) per far vedere il livello a rischio,
 // come la v2 cambia la lettera in T durante l'escursione MeshCom. Nel V3 mobile non ci sono profili: la S e' fissa.
 inline char badgeFor(Power p, Layout l = Layout::B) { return p == Power::Iof ? 'I' : p == Power::Boost ? 'B' : l == Layout::A ? 'V' : l == Layout::C ? '\0' : 'S'; }
-inline const char* voiceModeName(int m) { return m == 0 ? "3200" : m == 1 ? "1200" : "700C"; }
+// modi 0 = 3200 a R5 (S, la V2), 1 = 1200, 2 = 700C, 3 e 4 = G.711 a 64 kbit/s (R1 e R0, alta qualita')
+inline const char* voiceModeName(int m) { return m == 0 ? "3200" : m == 1 ? "1200" : m == 2 ? "700C" : "G711"; }
 // Quattro barre dal margine in dB: meno di 3 dB una, meno di 6 due, meno di 10 tre, altrimenti quattro
 inline void signalBars(int marginDb, char* out /* 5 byte */) {
   const int n = marginDb < 3 ? 1 : marginDb < 6 ? 2 : marginDb < 10 ? 3 : 4;

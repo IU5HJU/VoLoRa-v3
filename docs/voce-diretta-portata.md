@@ -117,3 +117,38 @@ Chiamata                    Trovato                     In conversazione        
 - **Più corrispondenti:** con la chiamata a un nominativo la questione non si pone nella chiamata; **in una conversazione a due** gli altri V3 che sentono sono ignorati. Resta da decidere cosa far vedere se un'altra mobile V3 prova a chiamare mentre siamo in voce diretta (oggi: niente, la V2 è sorda).
 - Da fare ancora: la voce di menu «Lunga portata» per scegliere il corrispondente (lista delle ultime stazioni sentite), le transizioni di schermo dal firmware e un modo per far sentire l'attesa (tono o vibrazione, se la scheda ha un buzzer).
 
+
+## 10. Modo S, alta qualità e 2,4 GHz (estensione del 03/12/2026)
+**Stato:** riferimento Python (`tools/voce_diretta.py`, prova `tests/sim/test_voce_diretta.py`) e **voce di menu con sottomenu** nel firmware (`menu.h`, `main_mobile.cpp`, prova `test_menu`, `test_display`). **Nessun codec, nessuna voce nel firmware, nessuna misura su schede.** Le portate sono quelle del modello assunto (V2 a 2 km con n = 2,7), quindi **rapporti informativi, distanze no**.
+
+**Richiesta dell'autore:** un modo diretto in standard V2 (**modo S**) per quando tutti i corrispondenti sono in ottima portata; voce estesa fino a R0 e al 2,4 GHz; due o più stazioni che si sentono bene devono poter usare il massimo delle risorse. **Decisioni:** le risorse vanno in **più qualità** (non più robustezza); il codec sopra Codec2 è **G.711 a 64 kbit/s**; menu con **una voce «Voce diretta»** e sottoscelta; **2,4 GHz nella scala ma spento fino alle misure**.
+
+### I profili del menu «Voce diretta»
+| Voce | Modi usati | Negoziazione |
+|---|---|---|
+| **S (V2)** | solo 3200 a R5 (la V2 Standard, stessa frequenza) | **nessuna**: nessun cambio di modo, nessuna soglia |
+| **Lunga portata** | 3200 a R5, 1200 a R7, 700C a R8 | a R10 (HELLO, 3 PROBE, MODE-SET) come da §8 |
+| **Alta qualità** | **G.711 a R0**, **G.711 a R1**, poi i tre modi Codec2 | come sopra; si parte dal modo migliore che regge con 6 dB |
+| **2,4 GHz** | (nella scala, **spento**) | nessuna: modulo Ebyte E28 su seriale, latenza, buffer e capacità non noti |
+
+### I due modi G.711
+G.711 a 64 kbit/s sono 8 byte per millisecondo: 0,48 s di audio sarebbero 3840 byte, oltre i 255 di un frame. Quindi **un frame VOCE ogni 28 ms con 224 byte di audio** (frame di 228 byte, 246 con START). Il campo modo del frame (3 bit) porta i nuovi valori **3 = G.711 a R1** e **4 = G.711 a R0**; la sequenza a 8 bit gira ogni 7,2 s (un over dura al massimo 8 s: il ricevitore ordina per arrivo).
+
+| Modo | Frame | In aria | Occupazione | Sensibilità | Livello per 6 dB | Portata (assunta) |
+|---|---|---|---|---|---|---|
+| 3200 a R5 (**S**) | 196 B | 0,156 s ogni 0,48 s | 33 % | -121,5 dBm | -115,5 dBm | circa 1,6 km |
+| 1200 a R7 | 76 B | 0,226 s | 47 % | -126,5 dBm | -120,5 dBm | circa 2,5 km |
+| 700C a R8 | 46 B | 0,308 s | 64 % | -129,5 dBm | -123,5 dBm | circa 3,2 km |
+| **G.711 a R1** | 228 B | 19 ms ogni 28 ms | **68 %** | -103,0 dBm | -97,0 dBm | circa 330 m |
+| **G.711 a R0** | 228 B | 13 ms ogni 28 ms | **45 %** | -102,0 dBm | -96,0 dBm | circa 310 m |
+
+**Il prezzo:** i modi veloci hanno sensibilità peggiore di quasi **20 dB**, cioè una portata circa **5 volte minore**. L'alta qualità vale **solo per collegamenti ottimi** (qualche centinaio di metri nel modello). Fuori scende da sola ai modi Codec2, come la lunga portata; chi vuole la portata massima sceglie «Lunga portata». Nelle prove (24 over): a 200 m resta su G.711 a R0 senza perdite; a 1 km è già sui modi Codec2 e regge.
+
+### Due o più stazioni
+Sulla stessa frequenza si parla a turno (mezzo duplex): **un solo modo per tutte**, deciso dalla **più debole** (`group_mode`: il modo che regge al livello minimo, con 6 dB). Il modo S non ha nulla da decidere: è la V2. Con più corrispondenti il passaggio all'alta qualità richiede che **tutti** si sentano ben sopra -96 dBm; basta una stazione più lontana e il gruppo resta su Codec2.
+
+### Cosa manca
+- Il **codec G.711** (A-law o µ-law, da scegliere) e la riproduzione: oggi nel firmware non c'è nessuna voce.
+- La **misura reale** dell'occupazione (commutazione TX/RX a 28 ms e 68 % di occupazione a R1 sono al limite per mezzi non pensati per questo) e della sensibilità FSK: le cifre vengono dalla scala dei modi, calcolate.
+- Il **2,4 GHz**: da misurare con il modulo reale (piano di prova da definire).
+- Lunga portata e alta qualità nel sottomenu sono mostrate «(presto)»: oggi si può solo tornare indietro.

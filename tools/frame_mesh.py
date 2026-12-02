@@ -315,7 +315,7 @@ TEXT_MAX = 150
 
 
 # ----------------------------------------------------------------------------------------------------------- VOCE (voce diretta fra due mobili, 03/12/2026)
-VOCE_START, VOCE_LAST = 1, 2          # flag del frame VOCE; i bit 2-4 sono il modo (0 = 3200 a R5, 1 = 1200 a R7, 2 = 700C a R8)
+VOCE_START, VOCE_LAST = 1, 2          # flag del frame VOCE; i bit 2-4 sono il modo (0 = 3200 a R5 = modo S, 1 = 1200 a R7, 2 = 700C a R8, 3 = G.711 a R1, 4 = G.711 a R0)
 VOCE_MODE_SHIFT = 2
 
 

@@ -24,13 +24,26 @@ UP_OVERS = 2               # over buoni di fila prima di salire
 HELLO_TIMEOUT_S = 25.0     # tempo massimo della chiamata senza risposta
 HELLO_EVERY_S = 5.0
 
-# id, nome, bit/s, gradino, byte di audio in un pacchetto da 0,48 s
+# id, nome, bit/s, gradino, byte di audio in un frame. I modi 0-2 hanno un frame ogni 0,48 s; i modi 3-4 (G.711 a 64 kbit/s, 8 byte per millisecondo) un frame da 224 byte (28 ms)
+# ogni 28 ms, perche' 0,48 s di G.711 sono 3840 byte e un frame LoRa/FSK ne porta al massimo 255. Estensione del 03/12/2026 (decisioni dell'autore: piu' qualita', G.711, 2,4 GHz spento).
 MODI = [
-    (0, "3200 a R5", 3200, 5, 192),
+    (0, "3200 a R5", 3200, 5, 192),        # modo S: la V2 Standard
     (1, "1200 a R7", 1200, 7, 72),
     (2, "700C a R8", 700, 8, 42),
+    (3, "G.711 a R1", 64000, 1, 224),      # alta qualita': FSK 100 kbit/s
+    (4, "G.711 a R0", 64000, 0, 224),      # alta qualita': FSK 150 kbit/s
 ]
-ROBUSTO = MODI[-1][0]
+PERIODO_S = {0: PACKET_S, 1: PACKET_S, 2: PACKET_S, 3: 0.028, 4: 0.028}   # intervallo fra due frame (durata dell'audio che portano)
+ROBUSTO = 2
+# Profili del menu "Voce diretta": ordine dei modi dal migliore al piu' robusto
+PROFILI = {
+    "S": [0],                              # S (V2): sempre 3200 a R5, nessuna negoziazione
+    "LUNGA": [0, 1, 2],                    # lunga portata: come la decisione del 03/12/2026
+    "ALTA": [4, 3, 0, 1, 2],               # alta qualita': G.711 se il margine lo permette, altrimenti si scende ai modi Codec2
+}
+LADDER = PROFILI["ALTA"]
+# 2,4 GHz (Ebyte E28 dietro una seriale): nella scala ma SPENTO fino alle misure (latenza, buffer, capacita' non note): nessun numero inventato
+MODO_24GHZ_ATTIVO = False
 
 
 def frame_len(mode, start=False):
@@ -43,30 +56,52 @@ def airtime_s(mode, start=False):
 
 
 def occupancy(mode):
-    return airtime_s(mode) / PACKET_S
+    return airtime_s(mode) / PERIODO_S[mode]
 
 
 def sens(mode):
     return pi.sensitivity_dbm(MODI[mode][3])
 
 
-def best_mode(level_dbm):
-    """Il modo di qualita' migliore che regge con MARGIN_DB; altrimenti il piu' robusto se c'e' MARGIN_MIN_DB; altrimenti None (nessun collegamento)."""
-    for m in MODI:
-        if level_dbm - sens(m[0]) >= MARGIN_DB:
-            return m[0]
-    return ROBUSTO if level_dbm - sens(ROBUSTO) >= MARGIN_MIN_DB else None
+def best_mode(level_dbm, profilo="ALTA"):
+    """Il modo di qualita' migliore del profilo che regge con MARGIN_DB; altrimenti il piu' robusto se c'e' MARGIN_MIN_DB; altrimenti None (nessun collegamento).
+    Profilo "S": solo il modo 0, ma senza negoziazione ne' soglie: e' la V2."""
+    lad = PROFILI[profilo]
+    if profilo == "S":
+        return 0
+    for m in lad:
+        if level_dbm - sens(m) >= MARGIN_DB:
+            return m
+    return lad[-1] if level_dbm - sens(lad[-1]) >= MARGIN_MIN_DB else None
 
 
-def propose(current, level_dbm, loss_pct, good_overs):
+def group_mode(levels_dbm, profilo="ALTA"):
+    """Due o piu' stazioni sulla stessa frequenza: un solo modo per tutte (si trasmette una volta sola, tutti ascoltano). Decide la piu' debole: il modo e' quello che regge al livello minimo."""
+    return best_mode(min(levels_dbm), profilo) if levels_dbm else None
+
+
+def _giu(m, lad):
+    i = lad.index(m)
+    return lad[min(i + 1, len(lad) - 1)]
+
+
+def _su(m, lad):
+    i = lad.index(m)
+    return lad[max(i - 1, 0)]
+
+
+def propose(current, level_dbm, loss_pct, good_overs, profilo="ALTA"):
     """Il modo che il ricevitore propone al mittente per il prossimo over: scende di un modo se la perdita supera LOSS_DOWN, sale di un modo dopo UP_OVERS over buoni se il margine al modo
     piu' veloce regge; altrimenti resta. Ritorna (modo proposto, over buoni consecutivi aggiornati)."""
+    lad = PROFILI[profilo]
+    if current not in lad:
+        current = lad[-1]
     if loss_pct > LOSS_DOWN:
-        return min(current + 1, ROBUSTO), 0
+        return _giu(current, lad), 0
     if loss_pct < LOSS_UP:
         good_overs += 1
-        if good_overs >= UP_OVERS and current > 0 and level_dbm - sens(current - 1) >= MARGIN_DB:
-            return current - 1, 0
+        if good_overs >= UP_OVERS and current != lad[0] and level_dbm - sens(_su(current, lad)) >= MARGIN_DB:
+            return _su(current, lad), 0
         return current, good_overs
     return current, 0
 
@@ -125,7 +160,7 @@ def negotiation_timeline(margin_r10_db, seed=1, fade_db=1.5, probes=PROBES):
 
 
 # ---------------------------------------------------------------------------------------------------------- conversazione a over
-def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n=2.7, shadow_db=0.0, extra_loss_db=20.7):
+def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n=2.7, shadow_db=0.0, extra_loss_db=20.7, profilo="LUNGA"):
     """Due mobili a `dist_m` metri si alternano in over da 3-8 s. Ritorna un dizionario per over (chi parla, modo, perdita %, usabile). `extra_loss_db`: calibrazione di
     tools/sim_voce_portata.py (la V2 a 2 km con n = 2,7: e' un'assunzione). Con adaptive=False usa sempre fixed_mode (0 = la V2).
     Ciclo adattivo: chi ascolta un over calcola la proposta di modo per chi ha parlato (propose) e la mette nel proprio START dell'over successivo; se quel primo pacchetto
@@ -135,8 +170,8 @@ def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n
     rng = random.Random(seed)
     prx_mean = sv.PT_DBM - sv.EXTRA_LOSS_DB - sv.path_loss(dist_m, path_n) - shadow_db
     if adaptive:
-        m0 = best_mode(prx_mean)                 # le PROBE a R10 danno lo stesso livello: si parte dal modo che regge con il margine
-        start = m0 if m0 is not None else ROBUSTO
+        m0 = best_mode(prx_mean, profilo)        # le PROBE a R10 danno lo stesso livello: si parte dal modo che regge con il margine
+        start = m0 if m0 is not None else PROFILI[profilo][-1]
     else:
         start = fixed_mode
     mode = {0: start, 1: start}
@@ -150,7 +185,7 @@ def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n
         if adaptive:
             mode[s] = proposal_for[s]
         m = mode[s]
-        npk = max(1, int(rng.uniform(3, 8) / PACKET_S))
+        npk = max(1, int(rng.uniform(3, 8) / PERIODO_S[m]))
         ok, levels = 0, []
         for i in range(npk):
             prx = prx_mean + rng.gauss(0, 1.5)
@@ -164,17 +199,18 @@ def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n
         out.append(dict(over=o, tx=s, mode=m, loss=loss, usable=loss <= LOSS_DOWN))
         if adaptive:
             if levels:
-                pending[l], good[l] = propose(m, sum(levels) / len(levels), loss, good[l])
+                pending[l], good[l] = propose(m, sum(levels) / len(levels), loss, good[l], profilo)
             else:
-                pending[l], good[l] = min(m + 1, ROBUSTO), 0
+                pending[l], good[l] = _giu(m if m in PROFILI[profilo] else PROFILI[profilo][-1], PROFILI[profilo]), 0
     return out
 
 
 def main():
     print("Voce diretta fra due mobili V3: frame VOCE, scelta del modo e negoziazione (tempi con la scala dei modi):")
-    print("%-12s %8s %10s %10s %12s" % ("modo", "frame", "in aria", "occup.", "sensibilita'"))
+    print("%-12s %8s %10s %10s %12s %12s" % ("modo", "frame", "in aria", "occup.", "sensibilita'", "livello 6dB"))
     for m in MODI:
-        print("%-12s %6d B %8.2f s %8.0f %% %10.1f dBm" % (m[1], frame_len(m[0]), airtime_s(m[0]), 100 * occupancy(m[0]), sens(m[0])))
+        print("%-12s %6d B %8.3f s %8.0f %% %10.1f dBm %9.1f dBm" % (m[1], frame_len(m[0]), airtime_s(m[0]), 100 * occupancy(m[0]), sens(m[0]), sens(m[0]) + MARGIN_DB))
+    print("2,4 GHz: nella scala ma spento fino alle misure (MODO_24GHZ_ATTIVO = %s)" % MODO_24GHZ_ATTIVO)
     print("\nNegoziazione a R10 (mediana di 30 prove; collegate / tempo mediano / minimo / massimo):")
     import statistics
     for probes, nome in ((0, "misura dell'HELLO, senza PROBE"), (3, "3 PROBE"), (8, "8 PROBE (come le immagini)")):

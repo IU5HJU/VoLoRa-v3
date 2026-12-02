@@ -205,6 +205,9 @@ int main() {
     v.voice = Voice::Connected; v.voiceTxMode = 2; v.voiceRxMode = 1; v.voiceLossPct = 4; v.voiceSessionS = 205; v.voiceMarginDb = 12;
     build(v, &sc); dump("voce diretta: in conversazione", sc);
     CHECK(std::string(sc.head) == "VOCE DIRETTA V2 OFF" && std::string(sc.big) == "IK5XYZ" && std::string(sc.l38) == "TX700C RX1200" && std::string(sc.l47) == "Perd 4%  Liv ####" && std::string(sc.left) == "DIR 03:25" && fits(sc), "conversazione: V2 OFF, modo dei due versi, perdita e livello, durata");
+    v.voiceTxMode = 4; v.voiceRxMode = 3; build(v, &sc);
+    CHECK(std::string(sc.l38) == "TXG711 RXG711" && fits(sc), "alta qualita': G.711 nei due versi");
+    v.voiceTxMode = 2; v.voiceRxMode = 1;
     v.voiceSilenceS = 12; build(v, &sc);
     CHECK(std::string(sc.l47) == "Nessun segnale 12s", "dopo 10 s senza pacchetti lo schermo lo dice");
     v.voice = Voice::NoReply; build(v, &sc); dump("voce diretta: nessuna risposta", sc);
