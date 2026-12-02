@@ -33,6 +33,8 @@
   <h1>VoLoRa V3: telefono</h1>
   <p class="muted">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il suo Wi-Fi (la pagina sta nella scheda) o con il Bluetooth LE. <strong>Studio: il firmware della scheda con il servizio BLE c'è (<a href="firmware-v3.html">si installa da qui</a>) ma non è mai stato eseguito su una scheda</strong>; questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a> ed è provata solo con una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
 
+  <p class="hint"><strong>Firmware sperimentali con la voce V2</strong> (<code>mobile_voce_*</code>): la scheda ascolta e parla in voce e usa la radio per i dati solo a comando. Un invio parte quando la radio è libera (anche qualche secondo dopo una frase in voce). <strong>Per ricevere un&rsquo;immagine o un testo scegli &laquo;Dati V3 (ascolto)&raquo; dal menu della scheda</strong> (due minuti); chi invia a una scheda sulla voce non viene sentito. Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
+
   <section>
     <h2>1. Collegamento</h2>
     <div id="nobt" class="warn" hidden>Questo browser non supporta il Bluetooth LE dalle pagine web (Web Bluetooth). Usa <strong>Chrome su Android</strong> o su computer. <strong>Su iPhone non funziona</strong>: serve un'applicazione, ancora da scrivere.</div>
