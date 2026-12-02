@@ -91,6 +91,8 @@ cd firmware/v3
 git submodule update --init            # il codice della v2
 pio run -e mobile_voce_t3              # oppure mobile_voce_tbeam1262, mobile_voce_tbeam1278
 ```
+**Dalla pagina web** ([firmware-v3.html](../site/firmware-v3.html), pubblicata dalla CI su GitHub Pages) i tre firmware si installano dal gruppo **«SPERIMENTALI: voce V2 + dati V3 (mai provati su schede)»**. Il firmware **`mobile_*` senza voce resta com'è** e resta il **riferimento per le prove dell'invio delle immagini**: non l'ho sostituito con quello con la voce. Il codice delle immagini non è stato toccato (le aggiunte successive al firmware che hai provato sono i testi, i comandi `PPGROUP`/`PPRELAY`/`PPD`, il menu «Voce diretta» «presto», e nulla di questo cambia l'invio delle immagini), ma **il binario `mobile_*` della pagina viene ricompilato dal ramo principale a ogni push**, quindi **non è byte per byte quello che hai provato**: se serve un riferimento congelato, si pubblica quello di un commit preciso.
+
 La CI compila le tre schede a ogni push (job «Firmware V3 mobile … con VOCE V2»); i binari sono negli artefatti `firmware-v3-mobile_voce_*` (quattro file: bootloader, partizioni, firmware, boot_app0; le impostazioni NVS restano). Partizione `huge_app` (3 MB). **Servono i moduli audio della v2** (INMP441 e MAX98357A, [pinout della v2](../third_party/VoLoRa-v2/docs/pinout.md), [verifica-hardware-audio](../third_party/VoLoRa-v2/docs/verifica-hardware-audio.md)) e il PTT esterno sulla T3 (GPIO0 verso massa).
 
 ## 6. Rischi noti (da chiudere con la prova)

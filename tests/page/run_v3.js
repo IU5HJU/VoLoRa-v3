@@ -8,7 +8,7 @@ const path = require('path');
 const site = path.resolve(process.argv[2] || '_site');
 const shots = process.argv[3] ? path.resolve(process.argv[3]) : null;
 const types = { '.html': 'text/html', '.json': 'application/json', '.bin': 'application/octet-stream' };
-const ENVS = ['mobile_t3', 'mobile_tbeam1262', 'mobile_tbeam1278', 'mobile_heltec_v3', 'bench_t3', 'bench_tbeam1262', 'bench_tbeam1278', 'ble_sim_t3', 'ble_sim_tbeam1262'];
+const ENVS = ['mobile_t3', 'mobile_tbeam1262', 'mobile_tbeam1278', 'mobile_heltec_v3', 'mobile_voce_t3', 'mobile_voce_tbeam1262', 'mobile_voce_tbeam1278', 'bench_t3', 'bench_tbeam1262', 'bench_tbeam1278', 'ble_sim_t3', 'ble_sim_tbeam1262'];
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
 
@@ -45,6 +45,12 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
       await page.selectOption('#board', e);
       check(await page.getAttribute('#installer', 'manifest') === `firmware-v3/${e}/manifest.json` && (await page.textContent('#desc')).length > 20, `[${scheme}] ${e}: manifest e descrizione`);
     }
+    for (const e of ['mobile_voce_t3', 'mobile_voce_tbeam1262', 'mobile_voce_tbeam1278']) {
+      await page.selectOption('#board', e);
+      check(/SPERIMENTALE/.test(await page.textContent('#desc')) && /sperimentale/.test(await page.textContent('#board option[value="' + e + '"]')), `[${scheme}] ${e}: etichettato sperimentale`);
+    }
+    await page.selectOption('#board', 'mobile_t3');
+    check(!/sperimental/i.test(await page.textContent('#board option[value="mobile_t3"]')) && /Nessun|mai/.test(await page.textContent('#desc')) || !/SPERIMENTALE/.test(await page.textContent('#desc')), `[${scheme}] il mobile T3 di riferimento non e' etichettato sperimentale`);
     check(await page.isHidden('#missing'), `[${scheme}] con il firmware pubblicato l'avviso di mancanza non compare`);
     const text = await page.textContent('body');
     check(/mai eseguito su una scheda/.test(text) && /115200/.test(text) && /BOOST ON RISCHIO/.test(text) && /IOF ON RISCHIO/.test(text) && /IZ5IOF/.test(text), `[${scheme}] la pagina dice che e' uno studio mai provato su schede, la seriale e i due livelli di potenza`);
