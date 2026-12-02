@@ -289,6 +289,19 @@ static void updateDisplay(double now) {
   in.notice = (noticeText[0] && ms < noticeUntilMs) ? noticeText : "";
   if (station && bridge) {
     Receiver& rx = station->receiver();
+    {                                                              // testo breve arrivato dalla radio (frame TESTO): anche senza telefono si legge sulla seriale, nel registro e sul display
+      static uint32_t seenText = 0;
+      if (station->textCount() < seenText) seenText = 0;           // stazione ricreata
+      if (station->textCount() != seenText) {
+        seenText = station->textCount();
+        const v3::mesh::Testo& t = station->lastText();
+        char loc[8] = "GPS";
+        if (t.pos[0] == 0) { memcpy(loc, t.pos + 1, 6); loc[6] = 0; }
+        Serial.printf("TESTO da %s (%s) RSSI %.0f SNR %.1f: %s\n", t.call, loc, station->lastTextRssi(), station->lastTextSnr(), t.text);
+        tlog.addf(nowSec(), "testo da %s (%s) RSSI %.0f: %s", t.call, loc, station->lastTextRssi(), t.text);
+        char nb[24]; snprintf(nb, sizeof(nb), "TESTO %.12s", t.call); setNotice(nb);
+      }
+    }
     if (rx.doneCount() < seenDone) seenDone = 0;                 // stazione ricreata (CALL o FREQ)
     if (rx.doneCount() != seenDone) {
       seenDone = rx.doneCount();
@@ -516,7 +529,9 @@ static void handleSerial() {
         if (!utcClock.valid()) Serial.println("ora UTC: nessuna (serve il GPS di bordo o il cellulare collegato)");
         else {
           const uint64_t u = utcClock.utcMs(nowMs);
-          const char* src = utcClock.source() == v3::ClockSource::BoardGps ? (gps.ppsRegular() ? "GPS di bordo con PPS" : "GPS di bordo") : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
+          char srcBeacon[48];
+          snprintf(srcBeacon, sizeof(srcBeacon), "BEACON di un'altra stazione (%u salti)", static_cast<unsigned>(utcClock.hops()));
+          const char* src = utcClock.source() == v3::ClockSource::Beacon ? srcBeacon : utcClock.source() == v3::ClockSource::BoardGps ? (gps.ppsRegular() ? "GPS di bordo con PPS" : "GPS di bordo") : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
           Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
                         static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
         }
