@@ -81,3 +81,39 @@ Alla portata della V2 il modo lento copre quasi tutti i luoghi (94-97 % invece d
 
 **Da definire ancora:** il frame di voce (tipo, intestazione, numero di sequenza), la durata del pacchetto per modo, il riuso di HELLO/PROBE/MODE-SET come sessione di tipo «voce diretta», la soglia di salita e discesa (di partenza quelle delle immagini: 6 dB e 3 dB), la voce di menu e la schermata, e il codec 700C/1200 nel firmware (oggi non c'è nessun codec).
 
+## 8. Formato e negoziazione (decisioni e riferimento del 03/12/2026)
+**Frame VOCE (mesh 14/13)**, scelto come sottotipo mesh (come TESTO e HAVE):
+
+| Campo | Byte | Note |
+|---|---|---|
+| intestazione | 2 | `0x3E 0x0D` |
+| flag | 1 | bit 0 **START**, bit 1 **ultimo pacchetto**, bit 2-4 **modo** (0 = 3200 a R5, 1 = 1200 a R7, 2 = 700C a R8), bit 5-7 a zero |
+| sequenza | 1 | 8 bit, 0 nel primo pacchetto di ogni over |
+| solo con START | 18 | nominativo (6), **posizione** (7), rapporto di ricezione dell'over precedente (5: RSSI, SNR, perdita %, modo proposto, pacchetti sentiti) |
+| audio | 192 / 72 / 42 | un pacchetto da 0,48 s: 3200 (12 frame da 40 ms), 1200, 700C |
+
+Frame di 196, 76 e 46 byte (più 18 con START): in aria 0,16, 0,23 e 0,31 s, cioè **occupazione 33, 47 e 64 %**. L'intestazione è più corta dei 12 byte che avevo ipotizzato.
+
+**Regole del modo** (`tools/voce_diretta.py`): si sceglie il modo di qualità migliore che regge con **6 dB di margine** (il più robusto basta con 3 dB, sotto non c'è collegamento); chi ascolta propone un modo **più robusto** se la perdita dell'over supera il **20 %** e uno **più veloce** dopo **2 over con perdita sotto il 2 %** se il margine regge; la proposta viaggia nel primo pacchetto dell'over successivo e si applica all'over dopo.
+
+**Tempi della negoziazione a R10** (dal simulatore, mediana di 30 prove): **6,2 s** se la misura è quella che la risposta all'HELLO porta già (RSSI e SNR, senza PROBE), **13,4 s** con 3 PROBE, **23,2 s** con 8 PROBE come le immagini; con un collegamento al limite i ritentativi dell'HELLO (ogni 5 s) aggiungono 10 s. Quindi i «10/20 secondi» dipendono da una scelta ancora da fare: **quanti PROBE** (0, 3 o 8).
+
+**Conversazione simulata** (24 over, portata V2 assunta di 2 km a n = 2,7): over usabili con la V2 fissa e con il modo adattivo: a 0,6x 100 % e 100 %; a 1,0x 83 % e 100 %; a **1,4x 0 % e 100 %**; a 1,8x 0 % e 99 %; a 2,2x 0 % e 84 %. Da vicino resta il 3200; il modo non ondeggia (al massimo 6 cambi in 24 over, in media meno di 3).
+
+## 9. Lo schermo durante l'attesa e la conversazione
+Scelte (03/12/2026): il **tempo che scorre** con le fasi, il **nominativo che appare** a caratteri grandi appena il corrispondente risponde; in conversazione nominativo, modo dei due versi, barre e perdita; **nessuna risposta dopo 25 s** e ritorno alla V2; **chiamata a un nominativo scelto**, quindi più risposte non sono un problema (l'HELLO porta il destinatario e rispondono solo quelle chiamate). Modello provato sul PC (`firmware/v3/src/display_model.h`, `tests/test_display.cpp`, 105 controlli), **mai visto su un OLED vero**:
+
+```
+Chiamata                    Trovato                     In conversazione            Nessuna risposta
+| VOCE DIRETTA          |D  | VOCE DIRETTA          |D  | VOCE DIRETTA V2 OFF   |D  | VOCE DIRETTA          |D
+| CERCO...    (grande)  |   | IK5XYZ      (grande)  |   | IK5XYZ      (grande)  |   | NESSUNA     (grande)  |
+| Chiamo IK5XYZ         |   | JN53nm 2.1km          |   | TX700C RX1200         |   | risposta da IK5XYZ    |
+| [barra 50 %]          |   | [barra 70 %]          |   | Perd 4%  Liv ####     |   | Torno alla V2         |
+| 7 s                   |   | 9s ###.               |   | DIR 03:25             |   | Vol 7/10              |
+```
+- **D** in alto a destra segna la voce diretta (nuovo glifo). «V2 OFF» è l'avviso che la V2 non è in ascolto; dopo 10 s senza pacchetti la riga dice «Nessun segnale 12s».
+- La barra della chiamata arriva al massimo al 95 % finché il corrispondente non risponde; da lì la barra segue le fasi (trovato 40 %, misura 70 %, scelta 90 %).
+- Le **barre del segnale** vengono dal margine in dB (sotto 3 una, sotto 6 due, sotto 10 tre, oltre quattro).
+- **Più corrispondenti:** con la chiamata a un nominativo la questione non si pone nella chiamata; **in una conversazione a due** gli altri V3 che sentono sono ignorati. Resta da decidere cosa far vedere se un'altra mobile V3 prova a chiamare mentre siamo in voce diretta (oggi: niente, la V2 è sorda).
+- Da fare ancora: la voce di menu «Lunga portata» per scegliere il corrispondente (lista delle ultime stazioni sentite), le transizioni di schermo dal firmware e un modo per far sentire l'attesa (tono o vibrazione, se la scheda ha un buzzer).
+

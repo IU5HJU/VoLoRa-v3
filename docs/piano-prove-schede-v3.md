@@ -40,6 +40,14 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P12 | **SYSOP V3**: STATO, POTENZA, SPEGNI A TEMPO e testo da remoto (serve il ruolo di nodo) | nodo + 1 | risposte firmate uguali a quelle del Python; contatore basso: esito 4 |
 | P13 | **Voce V2 + testo V3 sullo stesso nodo** | nodo V2+V3 + 2 | la voce V2 a 3200 passa come prima mentre il nodo ritrasmette un TESTO V3 |
 
+## Voce diretta fra due mobili (03/12/2026, ancora senza codice nel firmware)
+| # | Prova | Schede | Passata se |
+|---|---|---|---|
+| P14 | **Negoziazione a R10** con la chiamata a un nominativo | 2 | collegate in circa 6 s (misura dell'HELLO) o 13 s (3 PROBE); lo schermo mostra il tempo, il nominativo e le barre |
+| P15 | **Modi 3200 R5, 1200 R7, 700C R8** a distanze crescenti | 2 | la perdita di pacchetti per modo e la distanza alla quale supera il 20 % confermano (o smentiscono) i rapporti di portata x1,2 / 1,6 / 2,2 |
+| P16 | **Comprensibilità** del 700C e del 1200 con buchi | 2 + ascoltatore | il parlato si capisce con il 10 % di pacchetti persi |
+| P17 | **Coesistenza** con una V2 sulla stessa frequenza durante la voce diretta | 3 | la V2 vicina non perde pacchetti; la voce diretta non viene coperta |
+
 ## Cosa registrare, sempre
 Scheda, ambiente di compilazione, `FREQ`, `POWER`, attenuazione totale, RSSI e SNR sentiti, tempo di inizio e fine, motivo di eventuali fallimenti (il riepilogo di fine invio lo dà), versione del firmware. Se una prova fallisce **non si ripete finché non si salva il registro**: il motivo vale più del successo.
 

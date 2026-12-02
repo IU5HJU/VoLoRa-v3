@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Voce diretta fra due mobili V3 (tools/voce_diretta.py, frame VOCE 14/13 di tools/frame_mesh.py)."""
+import os
+import statistics
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import frame_mesh as fm  # noqa: E402
+import voce_diretta as vd  # noqa: E402
+
+fails = 0
+
+
+def check(c, msg):
+    global fails
+    print(("ok: " if c else "FALLITO: ") + msg)
+    if not c:
+        fails += 1
+
+
+# frame VOCE
+for mode, n in ((0, 192), (1, 72), (2, 42)):
+    b = fm.enc_voce(mode, 7, bytes(range(n)) if n <= 256 else bytes(n))
+    d = fm.decode(b)
+    check(d["nome"] == "VOCE" and d["mode"] == mode and d["seq"] == 7 and not d["start"] and d["payload"] == bytes(range(n)) and len(b) == vd.frame_len(mode), "VOCE senza START, modo %d: %d byte" % (mode, len(b)))
+b = fm.enc_voce(2, 0, bytes(42), start=True, last=False, call="IU5HJU", pos={"loc": "JN53ml"}, rssi=-120, snr=-5, loss_pct=12, proposed=1, heard=17)
+d = fm.decode(b)
+check(len(b) == vd.frame_len(2, True) and d["start"] and d["call"] == "IU5HJU" and d["pos"] == {"loc": "JN53ml"} and (d["rssi"], d["snr"], d["loss_pct"], d["proposed"], d["heard"]) == (-120, -5, 12, 1, 17), "VOCE con START: nominativo, posizione e rapporto (+18 byte)")
+check(fm.decode(fm.enc_voce(0, 255, b"x" * 10, last=True))["last"], "flag di ultimo pacchetto")
+for bad in (dict(mode=8, seq=0), dict(mode=0, seq=256), dict(mode=0, seq=0, start=True)):
+    try:
+        fm.enc_voce(bad.pop("mode"), bad.pop("seq"), b"", **bad)
+        check(False, "VOCE accetta %r" % bad)
+    except ValueError:
+        pass
+check(fm.decode(b[:10]) is None and fm.decode(bytes(b[:2]) + bytes([0xE0, 0])) is None, "VOCE troncato o con bit riservati: scartato")
+check(fm.decode(fm.enc_voce(0, 0, b"")[:3]) is None, "frame VOCE senza sequenza scartato")
+# scala dei modi
+check(vd.occupancy(0) < 0.4 and all(vd.occupancy(m[0]) < 0.9 for m in vd.MODI), "occupazione sotto il 90 % per tutti i modi (3200 circa un terzo)")
+check(vd.best_mode(-100) == 0 and vd.best_mode(-118) == 1 and vd.best_mode(-122) == 2 and vd.best_mode(-125) == 2 and vd.best_mode(-127.5) is None, "scelta del modo dal livello (margine 6 dB, 3 dB per il piu' robusto)")
+check(vd.propose(0, -100, 30.0, 0) == (1, 0) and vd.propose(2, -100, 30.0, 0) == (2, 0), "perdita oltre il 20 %: un modo piu' robusto, fermo al piu' robusto")
+mo, g = vd.propose(2, -100, 0.0, 0)
+mo, g = vd.propose(2, -100, 0.0, g)
+check(mo == 1 and g == 0, "due over buoni di fila e margine: sale di un modo")
+check(vd.propose(2, -127, 0.0, 5)[0] == 2, "senza margine al modo piu' veloce non sale")
+# negoziazione
+for probes, lo, hi in ((0, 4.0, 9.0), (3, 11.0, 16.0), (8, 21.0, 26.0)):
+    ts = [vd.negotiation_timeline(10.0, s, probes=probes)["totale"] for s in range(1, 11)]
+    check(lo <= statistics.median(ts) <= hi, "negoziazione con %d PROBE: %.1f s (atteso %g-%g s)" % (probes, statistics.median(ts), lo, hi))
+r = vd.negotiation_timeline(10.0, 1)
+check(r["ok"] and [e[1] for e in r["eventi"]][0] == "CERCO" and [e[1] for e in r["eventi"]][-1] == "COLLEGATI" and "TROVATO" in [e[1] for e in r["eventi"]], "fasi dello schermo: CERCO, TROVATO, MISURO, SCELGO, COLLEGATI")
+check(all(r["eventi"][i][0] <= r["eventi"][i + 1][0] for i in range(len(r["eventi"]) - 1)), "i tempi delle fasi crescono")
+nr = vd.negotiation_timeline(-30.0, 1)
+check(not nr["ok"] and nr["motivo"] == "nessuna risposta" and nr["totale"] <= vd.HELLO_TIMEOUT_S + 0.5, "nessuna risposta: si arrende entro 25 s")
+# conversazione
+for f in (0.6, 1.0, 1.4, 1.8):
+    fx = sum(o["usable"] for s in range(1, 9) for o in vd.conversation(2000 * f, 24, s, adaptive=False)) / (24 * 8)
+    ad = sum(o["usable"] for s in range(1, 9) for o in vd.conversation(2000 * f, 24, s, adaptive=True)) / (24 * 8)
+    check(ad >= fx - 0.02, "%.1fx la portata V2: adattivo %.0f %% >= V2 fissa %.0f %% di over usabili" % (f, 100 * ad, 100 * fx))
+    if f >= 1.4:
+        check(ad > 0.9 and fx < 0.2, "oltre la portata della V2 il modo adattivo regge (%.0f %%) e la V2 no (%.0f %%)" % (100 * ad, 100 * fx))
+close = vd.conversation(1000, 24, 1, adaptive=True)
+check(all(o["mode"] == 0 for o in close), "vicino resta il 3200 (come la V2)")
+chg = [sum(1 for a, b in zip(c, c[1:]) if a["mode"] != b["mode"]) for c in (vd.conversation(2000 * f, 24, s, adaptive=True) for f in (1.0, 1.4, 1.8) for s in range(1, 6))]
+check(max(chg) <= 6 and statistics.mean(chg) <= 3, "il modo non ondeggia: cambi per conversazione max %d, media %.1f" % (max(chg), statistics.mean(chg)))
+print("tutte le prove passate" if not fails else "%d prove fallite" % fails)
+sys.exit(1 if fails else 0)

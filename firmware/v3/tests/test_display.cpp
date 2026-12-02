@@ -191,6 +191,28 @@ int main() {
   CHECK(v > 4.3f && v < 4.4f, "la media lenta segue il salto di tensione (%.3f)", v);
   AverageFilter af; for (int i = 0; i < 40; i++) af.add(i < 24 ? 0.0f : 100.0f);
   CHECK(af.average() == 100.0f, "la media mobile tiene solo le ultime 16 letture");
+  // voce diretta (03/12/2026): l'attesa della negoziazione e la conversazione
+  {
+    Input v;
+    v.call = "IU5HJU"; v.bleConnected = true; v.batteryV = 4.12f;
+    v.voice = Voice::Calling; v.voicePeer = "IK5XYZ"; v.voiceElapsedS = 7; v.voiceEstS = 14;
+    Screen sc; build(v, &sc); dump("voce diretta: chiamo", sc);
+    CHECK(sc.badge == 'D' && std::string(sc.big) == "CERCO..." && std::string(sc.l38) == "Chiamo IK5XYZ" && sc.bar == 50 && std::string(sc.left) == "7 s" && fits(sc), "chiamata: CERCO..., chi chiamo, il tempo che scorre e la barra a meta'");
+    v.voiceElapsedS = 40; build(v, &sc); CHECK(sc.bar == 95, "la barra non arriva a 100 finche' non risponde");
+    v.voice = Voice::Found; v.voiceElapsedS = 9; std::snprintf(v.voiceLoc, sizeof(v.voiceLoc), "JN53nm"); std::snprintf(v.voiceDist, sizeof(v.voiceDist), "2.1km"); v.voicePhasePct = 70; v.voiceMarginDb = 8;
+    build(v, &sc); dump("voce diretta: trovato", sc);
+    CHECK(std::string(sc.big) == "IK5XYZ" && sc.bigFits && std::string(sc.l38) == "JN53nm 2.1km" && sc.bar == 70 && std::string(sc.left) == "9s ###." && fits(sc), "risposta: il nominativo appare a caratteri grandi con locatore, distanza, barre e tempo");
+    v.voice = Voice::Connected; v.voiceTxMode = 2; v.voiceRxMode = 1; v.voiceLossPct = 4; v.voiceSessionS = 205; v.voiceMarginDb = 12;
+    build(v, &sc); dump("voce diretta: in conversazione", sc);
+    CHECK(std::string(sc.head) == "VOCE DIRETTA V2 OFF" && std::string(sc.big) == "IK5XYZ" && std::string(sc.l38) == "TX700C RX1200" && std::string(sc.l47) == "Perd 4%  Liv ####" && std::string(sc.left) == "DIR 03:25" && fits(sc), "conversazione: V2 OFF, modo dei due versi, perdita e livello, durata");
+    v.voiceSilenceS = 12; build(v, &sc);
+    CHECK(std::string(sc.l47) == "Nessun segnale 12s", "dopo 10 s senza pacchetti lo schermo lo dice");
+    v.voice = Voice::NoReply; build(v, &sc); dump("voce diretta: nessuna risposta", sc);
+    CHECK(std::string(sc.big) == "NESSUNA" && std::string(sc.l38) == "risposta da IK5XYZ" && std::string(sc.l47) == "Torno alla V2" && fits(sc), "nessuna risposta: avviso e ritorno alla V2");
+    v.voice = Voice::Found; v.voicePeer = "IW5ABC/QRP"; build(v, &sc);
+    CHECK(fits(sc), "un nominativo lungo resta nelle righe dello schermo");
+    char bb[5]; signalBars(2, bb); CHECK(std::string(bb) == "#...", "barre: meno di 3 dB una"); signalBars(7, bb); CHECK(std::string(bb) == "###.", "barre: 7 dB tre"); signalBars(15, bb); CHECK(std::string(bb) == "####", "barre: oltre 10 dB quattro");
+  }
   std::printf("firmware/v3 display: %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

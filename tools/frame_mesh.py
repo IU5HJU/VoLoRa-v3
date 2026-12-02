@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -314,6 +314,25 @@ def enc_have(obj, rev, base, bitmap64, rssi=0, snr=0, loss_pct=0):
 TEXT_MAX = 150
 
 
+# ----------------------------------------------------------------------------------------------------------- VOCE (voce diretta fra due mobili, 03/12/2026)
+VOCE_START, VOCE_LAST = 1, 2          # flag del frame VOCE; i bit 2-4 sono il modo (0 = 3200 a R5, 1 = 1200 a R7, 2 = 700C a R8)
+VOCE_MODE_SHIFT = 2
+
+
+def enc_voce(mode, seq, payload, start=False, last=False, call=None, pos=None, rssi=0, snr=0, loss_pct=0, proposed=0, heard=0):
+    """VOCE (14/13): un pacchetto di voce della voce diretta. Corpo: flag (bit 0 START, bit 1 ultimo pacchetto, bit 2-4 modo), sequenza a 8 bit (0 nel primo pacchetto di ogni over),
+    poi, solo con START, 18 byte: nominativo (6), posizione (7) e rapporto di ricezione dell'over precedente (5: RSSI, SNR, perdita %, modo proposto, pacchetti sentiti); infine l'audio Codec2."""
+    if not 0 <= mode <= 7 or not 0 <= seq <= 255 or not 0 <= proposed <= 7 or not 0 <= heard <= 255:
+        raise ValueError("modo 0-7, sequenza 0-255")
+    flags = (VOCE_START if start else 0) | (VOCE_LAST if last else 0) | mode << VOCE_MODE_SHIFT
+    body = bytes([flags, seq])
+    if start:
+        if call is None or pos is None:
+            raise ValueError("il primo pacchetto di un over porta nominativo e posizione (sempre)")
+        body += pack_call(call) + pack_pos(pos) + _s8(rssi) + _s8(snr) + bytes([max(0, min(100, int(loss_pct))), proposed, heard])
+    return _mesh("VOCE", body + bytes(payload))
+
+
 def valid_text(t):
     """Testo predeterminato (come nella V2, modo 7): 1-150 caratteri ASCII stampabili 0x20-0x7E, senza le parentesi graffe (sullo stesso testo viaggiano anche le reti a pacchetto)."""
     return isinstance(t, str) and 1 <= len(t) <= TEXT_MAX and all(0x20 <= ord(c) <= 0x7E and c not in "{}" for c in t)
@@ -537,7 +556,23 @@ def decode(b):
         d = {"nome": SUBNAME[b[1]], "len": len(b)}
         x = b[2:]
         n = d["nome"]
-        if n == "TESTO":
+        if n == "VOCE":
+            if len(x) < 2:
+                return None
+            fl, sq = x[0], x[1]
+            d.update(start=bool(fl & VOCE_START), last=bool(fl & VOCE_LAST), mode=(fl >> VOCE_MODE_SHIFT) & 7, seq=sq)
+            if fl & 0xE0:
+                return None                                    # bit riservati a zero
+            o = 2
+            if fl & VOCE_START:
+                if len(x) < 2 + 18:
+                    return None
+                d.update(call=unpack_call(x[2:8]), pos=unpack_pos(x[8:15]), rssi=struct.unpack("b", x[15:16])[0], snr=struct.unpack("b", x[16:17])[0], loss_pct=x[17], proposed=x[18], heard=x[19])
+                o = 20
+                if d["loss_pct"] > 100 or d["proposed"] > 7:
+                    return None
+            d["payload"] = bytes(x[o:])
+        elif n == "TESTO":
             if len(x) < 15 or len(x) != 15 + x[14]:
                 return None
             txt = x[15:].decode("ascii", "replace")

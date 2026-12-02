@@ -28,6 +28,8 @@ enum class Power { Normal, Boost, Iof };
 //  C: nessuna lettera in condizioni normali (B / I con BOOST / IOF MODE), "R10 17dBm" in basso al posto di "Vol"; riga libera come la A.
 enum class Layout { A, B, C };
 enum class Kind { Normal, Pairing, Message, Menu, Info };
+// Voce diretta fra due mobili (03/12/2026): fasi dello schermo durante la chiamata e la conversazione (docs/voce-diretta-portata.md)
+enum class Voice : uint8_t { None, Calling, Found, Connected, NoReply };
 
 struct Input {
   const char* call = "";
@@ -68,6 +70,19 @@ struct Input {
   uint32_t lastBytes = 0;
   bool lastOk = true;
   uint32_t lastAgoMs = 0;
+  // voce diretta: il tempo che scorre, il nominativo che appare, il modo dei due versi (modi 0 = 3200, 1 = 1200, 2 = 700C)
+  Voice voice = Voice::None;
+  const char* voicePeer = "";             // nominativo del corrispondente (chiamato; poi quello che ha risposto)
+  char voiceLoc[8] = "";                  // locatore del corrispondente, noto dopo la risposta
+  char voiceDist[12] = "";                // distanza ("2.1km")
+  int voiceElapsedS = 0;                  // secondi dall'inizio della chiamata
+  int voiceEstS = 14;                     // durata stimata della negoziazione (barra)
+  int voicePhasePct = 0;                  // avanzamento della negoziazione 0-100 (trovato, misura, scelta)
+  int voiceMarginDb = 0;                  // margine del collegamento sul modo in uso (per le barre)
+  int voiceTxMode = 0, voiceRxMode = 0;
+  int voiceLossPct = 0;
+  int voiceSessionS = 0;                  // durata della conversazione
+  int voiceSilenceS = 0;                  // secondi dall'ultimo pacchetto sentito
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
   const char* notice = "";
   float batteryV = -1.0f;
@@ -99,6 +114,13 @@ inline const char* kindName(uint8_t k) { return k == 0 ? "testo" : k == 1 ? "fil
 // Lettera in alto a destra, scelta B (27/11/2026): quella della v2 (S = Standard) in condizioni normali; con BOOST o IOF MODE la lettera cambia (B, I) per far vedere il livello a rischio,
 // come la v2 cambia la lettera in T durante l'escursione MeshCom. Nel V3 mobile non ci sono profili: la S e' fissa.
 inline char badgeFor(Power p, Layout l = Layout::B) { return p == Power::Iof ? 'I' : p == Power::Boost ? 'B' : l == Layout::A ? 'V' : l == Layout::C ? '\0' : 'S'; }
+inline const char* voiceModeName(int m) { return m == 0 ? "3200" : m == 1 ? "1200" : "700C"; }
+// Quattro barre dal margine in dB: meno di 3 dB una, meno di 6 due, meno di 10 tre, altrimenti quattro
+inline void signalBars(int marginDb, char* out /* 5 byte */) {
+  const int n = marginDb < 3 ? 1 : marginDb < 6 ? 2 : marginDb < 10 ? 3 : 4;
+  for (int i = 0; i < 4; i++) out[i] = i < n ? '#' : '.';
+  out[4] = 0;
+}
 constexpr int kVolumePlaceholder = 7;        // "Vol 7/10" come la v2: nel V3 non c'e' audio, il valore e' fisso (segnaposto fino alla voce)
 
 // Glifi 10x9 della lettera in alto a destra (stile della v2: tratti da 2 punti)
@@ -106,8 +128,9 @@ inline const char* const* glyph(char b) {
   static const char* const kV[9] = {"XX......XX", "XX......XX", "XX......XX", "XXX....XXX", ".XX....XX.", ".XXX..XXX.", "..XX..XX..", "...XXXX...", "....XX...."};      // variante A
   static const char* const kS[9] = {".XXXXXXXX.", "XXXXXXXXXX", "XX........", "XXXXXXXX..", ".XXXXXXXX.", "..XXXXXXXX", "........XX", "XXXXXXXXXX", ".XXXXXXXX."};      // v2
   static const char* const kB[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};
+  static const char* const kD[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};      // D: voce diretta
   static const char* const kI[9] = {"XXXXXXXXXX", "XXXXXXXXXX", "....XX....", "....XX....", "....XX....", "....XX....", "....XX....", "XXXXXXXXXX", "XXXXXXXXXX"};
-  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : kS;
+  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : kS;
 }
 
 inline void bottom(Screen* s, const Input& in) {
@@ -115,6 +138,49 @@ inline void bottom(Screen* s, const Input& in) {
   else std::snprintf(s->left, sizeof(s->left), "R%d %ddBm", in.rung, in.powerDbm);                                  // A e C: gradino e potenza al posto di Vol (9 caratteri: la riga e' piena)
   formatBatteryText(s->batt, sizeof(s->batt), in.batteryV);
   s->lowBatt = isLowBattery(in.batteryV);
+}
+
+// Voce diretta (03/12/2026). Chiamata: "CERCO..." e il tempo che scorre con la barra; appena risponde appare il NOMINATIVO a caratteri grandi con locatore e distanza, e le barre del segnale;
+// poi la conversazione: nominativo, modo dei due versi, perdita e livello, durata. In alto "VOCE DIRETTA" e, a conversazione stabilita, "V2 OFF": la V2 non e' in ascolto.
+inline void buildVoice(const Input& in, Screen* s) {
+  char b[40], bars[5];
+  s->badge = 'D';
+  signalBars(in.voiceMarginDb, bars);
+  const char* peer = in.voicePeer[0] ? in.voicePeer : "-";
+  if (in.voice == Voice::Calling) {
+    put(s->head, sizeof(s->head), "VOCE DIRETTA");
+    std::snprintf(s->big, sizeof(s->big), "CERCO...");
+    std::snprintf(b, sizeof(b), "Chiamo %.12s", peer);
+    put(s->l38, sizeof(s->l38), b);
+    const int est = in.voiceEstS > 0 ? in.voiceEstS : 14;
+    int p = 100 * in.voiceElapsedS / est;
+    s->bar = p > 95 ? 95 : p;                                   // non arriva a 100 finche' non risponde
+    std::snprintf(s->left, sizeof(s->left), "%d s", in.voiceElapsedS);
+  } else if (in.voice == Voice::Found) {
+    put(s->head, sizeof(s->head), "VOCE DIRETTA");
+    std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
+    if (in.voiceLoc[0] && in.voiceDist[0]) std::snprintf(b, sizeof(b), "%.6s %.8s", in.voiceLoc, in.voiceDist);
+    else if (in.voiceLoc[0]) std::snprintf(b, sizeof(b), "%.6s", in.voiceLoc);
+    else std::snprintf(b, sizeof(b), "Trovato");
+    put(s->l38, sizeof(s->l38), b);
+    s->bar = in.voicePhasePct < 0 ? 0 : in.voicePhasePct > 100 ? 100 : in.voicePhasePct;
+    std::snprintf(s->left, sizeof(s->left), "%ds %s", in.voiceElapsedS, bars);
+  } else if (in.voice == Voice::Connected) {
+    put(s->head, sizeof(s->head), "VOCE DIRETTA V2 OFF");
+    std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
+    std::snprintf(b, sizeof(b), "TX%s RX%s", voiceModeName(in.voiceTxMode), voiceModeName(in.voiceRxMode));
+    put(s->l38, sizeof(s->l38), b);
+    if (in.voiceSilenceS >= 10) std::snprintf(b, sizeof(b), "Nessun segnale %ds", in.voiceSilenceS);
+    else std::snprintf(b, sizeof(b), "Perd %d%%  Liv %s", in.voiceLossPct, bars);
+    put(s->l47, sizeof(s->l47), b);
+    std::snprintf(s->left, sizeof(s->left), "DIR %02d:%02d", in.voiceSessionS / 60 % 100, in.voiceSessionS % 60);
+  } else {                                                       // nessuna risposta
+    put(s->head, sizeof(s->head), "VOCE DIRETTA");
+    std::snprintf(s->big, sizeof(s->big), "NESSUNA");
+    std::snprintf(b, sizeof(b), "risposta da %.8s", peer);
+    put(s->l38, sizeof(s->l38), b);
+    put(s->l47, sizeof(s->l47), "Torno alla V2");
+  }
 }
 
 // Schermata normale o di accoppiamento, secondo lo stato
@@ -134,6 +200,8 @@ inline void build(const Input& in, Screen* s) {
     put(s->l38, sizeof(s->l38), "Imposta il nominativo");
     std::snprintf(b, sizeof(b), "Codice %.8s", in.pairSecret);
     put(s->l47, sizeof(s->l47), b);
+  } else if (in.voice != Voice::None) {
+    buildVoice(in, s);
   } else if (in.sending) {
     std::snprintf(s->big, sizeof(s->big), "INVIO");
     if (in.linkLost) put(s->l38, sizeof(s->l38), "Cerco il collegamento");
