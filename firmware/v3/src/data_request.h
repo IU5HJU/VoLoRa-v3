@@ -1,0 +1,164 @@
+// Richiesta di dati V3 che viaggia in VOCE V2 (decisione del 03/12/2026): prima di passare ai dati V3 la scheda manda, sul canale della voce Standard, un TESTO V2 che dice al nominativo indicato
+// che il mittente vuole inviargli qualcosa; il destinatario risponde SI o NO con i tasti (PTT = SI, volume = NO) e la risposta torna come testo V2. Cosi' si resta in voce e si passa ai dati
+// solo se il destinatario e' d'accordo, senza toccare la V2: il testo e' un normale messaggio V2 (le schede V2 lo mostrano come testo e lo ignorano).
+//   richiesta   "V3 IU5HJU>IK5XYZ IMG 38KB"        (mittente > destinatario, tipo TXT|FILE|IMG, dimensione in B o KB)
+//   risposta    "V3 IK5XYZ>IU5HJU SI"  oppure  "NO"
+//   CQ          "V3 IU5HJU>CQ IMG 38KB 20S"         (nessun dialogo: avviso, poi si passa ai dati dopo 20 s)
+// Logica pura (nessuna dipendenza dalla scheda), provata in tests/test_data_request.cpp. STUDIO: mai eseguita su una scheda.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+namespace v3 {
+namespace dr {
+
+constexpr double kAskWaitS = 20.0;          // il mittente aspetta la risposta
+constexpr double kTextTryS = 10.0;          // il mittente prova a mandare la richiesta (canale occupato...) per questo tempo
+constexpr double kPendingS = 20.0;          // il destinatario puo' rispondere per questo tempo
+constexpr double kCqAnnounceS = 20.0;       // CQ: avviso, poi si passa ai dati
+constexpr size_t kMaxText = 64;
+
+enum class Type : uint8_t { None, Request, Reply, Cq };
+struct Msg {
+  Type type = Type::None;
+  char from[13] = "", to[13] = "";
+  uint8_t kind = 0;                          // 0 testo, 1 file, 2 immagine (come kKindText/File/Image del V3)
+  uint32_t size = 0;                         // byte (arrotondati ai KB dal testo)
+  bool yes = false;
+  uint8_t secs = 0;                          // CQ: fra quanti secondi si passa ai dati
+};
+
+inline const char* kindName(uint8_t k) { return k == 0 ? "TXT" : k == 1 ? "FILE" : "IMG"; }
+inline bool validCall(const char* c) {
+  const size_t n = std::strlen(c);
+  if (n < 3 || n > 12) return false;
+  for (size_t i = 0; i < n; i++) { const char ch = c[i]; if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '/' || ch == '-')) return false; }
+  return true;
+}
+inline bool sameCall(const char* a, const char* b) {
+  for (; *a && *b; a++, b++) { char x = *a, y = *b; if (x >= 'a' && x <= 'z') x = static_cast<char>(x - 32); if (y >= 'a' && y <= 'z') y = static_cast<char>(y - 32); if (x != y) return false; }
+  return *a == *b;
+}
+// "38KB" (da 1000 byte in su, arrotondato per eccesso) oppure "900B"
+inline void formatSize(char* out, size_t cap, uint32_t size) { if (size < 1000) std::snprintf(out, cap, "%uB", static_cast<unsigned>(size)); else std::snprintf(out, cap, "%uKB", static_cast<unsigned>((size + 999) / 1000)); }
+inline void formatWhat(char* out, size_t cap, uint8_t kind, uint32_t size) { char s[16]; formatSize(s, sizeof(s), size); std::snprintf(out, cap, "%.4s %.10s", kindName(kind), s); }
+
+inline size_t encodeRequest(char* out, size_t cap, const char* from, const char* to, uint8_t kind, uint32_t size) { char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s", from, to, kindName(kind), s)); }
+inline size_t encodeReply(char* out, size_t cap, const char* from, const char* to, bool yes) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, yes ? "SI" : "NO")); }
+inline size_t encodeCq(char* out, size_t cap, const char* from, uint8_t kind, uint32_t size, uint8_t secs) { char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %s %uS", from, kindName(kind), s, static_cast<unsigned>(secs))); }
+
+// Il testo e' uno dei nostri? Solo il prefisso "V3 ": se non e' ben formato ritorna false e il testo resta un normale messaggio V2.
+inline bool isOurs(const char* t) { return t[0] == 'V' && t[1] == '3' && t[2] == ' '; }
+inline bool parse(const char* t, Msg* m) {
+  *m = Msg();
+  if (!isOurs(t)) return false;
+  char buf[kMaxText + 1];
+  std::snprintf(buf, sizeof(buf), "%s", t + 3);
+  char* tok[6]; int n = 0;
+  for (char* p = buf; *p && n < 6;) { while (*p == ' ') p++; if (!*p) break; tok[n++] = p; while (*p && *p != ' ') p++; if (*p) *p++ = 0; }
+  if (n < 2) return false;
+  char* gt = std::strchr(tok[0], '>');
+  if (!gt) return false;
+  *gt = 0;
+  std::snprintf(m->from, sizeof(m->from), "%s", tok[0]);
+  std::snprintf(m->to, sizeof(m->to), "%s", gt + 1);
+  if (!validCall(m->from) || (!validCall(m->to) && std::strcmp(m->to, "CQ") != 0)) return false;
+  auto kindOf = [](const char* s, uint8_t* k) { if (!std::strcmp(s, "TXT")) *k = 0; else if (!std::strcmp(s, "FILE")) *k = 1; else if (!std::strcmp(s, "IMG")) *k = 2; else return false; return true; };
+  auto sizeOf = [](const char* s, uint32_t* v) {
+    unsigned x = 0; size_t i = 0;
+    for (; s[i] >= '0' && s[i] <= '9' && i < 8; i++) x = x * 10 + static_cast<unsigned>(s[i] - '0');
+    if (i == 0) return false;
+    if (!std::strcmp(s + i, "KB")) { *v = x * 1000u; return true; }
+    if (!std::strcmp(s + i, "B")) { *v = x; return true; }
+    return false;
+  };
+  if (n == 2 && (!std::strcmp(tok[1], "SI") || !std::strcmp(tok[1], "NO"))) { m->type = Type::Reply; m->yes = tok[1][0] == 'S'; return std::strcmp(m->to, "CQ") != 0; }
+  if (n == 3 && kindOf(tok[1], &m->kind) && sizeOf(tok[2], &m->size)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }
+  if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && sizeOf(tok[2], &m->size)) {
+    unsigned s = 0; size_t i = 0;
+    for (; tok[3][i] >= '0' && tok[3][i] <= '9' && i < 3; i++) s = s * 10 + static_cast<unsigned>(tok[3][i] - '0');
+    if (i == 0 || std::strcmp(tok[3] + i, "S") != 0 || s > 120) return false;
+    m->type = Type::Cq; m->secs = static_cast<uint8_t>(s); return true;
+  }
+  *m = Msg();
+  return false;
+}
+
+// Il mittente: chiede, aspetta, poi via libera ai dati (SI, o CQ dopo l'avviso) oppure rinuncia (NO, nessuna risposta).
+class Asker {
+ public:
+  enum class St : uint8_t { Idle, Ask, Wait, Go, Denied, NoAnswer };
+  St state() const { return st_; }
+  bool cq() const { return cq_; }
+  const char* peer() const { return to_; }
+  const char* what() const { return what_; }
+  // to vuoto = CQ
+  void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
+    st_ = St::Ask; began_ = now; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
+    cq_ = to[0] == 0; formatWhat(what_, sizeof(what_), kind, size);
+    if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS)); else encodeRequest(text_, sizeof(text_), own, to, kind, size);
+  }
+  void reset() { st_ = St::Idle; }
+  void goNow() { st_ = St::Go; }                                     // i dati partono senza dialogo (radio gia' sui dati)
+  const char* textToSend() const { return st_ == St::Ask ? text_ : nullptr; }
+  void textSent(double now) { if (st_ == St::Ask) { st_ = St::Wait; until_ = now + (cq_ ? kCqAnnounceS : kAskWaitS); } }
+  void onReply(const Msg& m) {
+    if (st_ != St::Wait || cq_ || m.type != Type::Reply || !sameCall(m.from, to_) || !sameCall(m.to, own_)) return;
+    st_ = m.yes ? St::Go : St::Denied;
+  }
+  St poll(double now) {
+    if (st_ == St::Ask && now - began_ >= kTextTryS) st_ = St::NoAnswer;
+    else if (st_ == St::Wait && now >= until_) st_ = cq_ ? St::Go : St::NoAnswer;
+    return st_;
+  }
+  int secsLeft(double now) const { return st_ == St::Wait ? static_cast<int>(until_ - now + 0.999) : 0; }
+ private:
+  St st_ = St::Idle;
+  double began_ = 0, until_ = 0;
+  bool cq_ = false;
+  char own_[13] = "", to_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
+};
+
+// Il destinatario: una richiesta per me (o un CQ) resta aperta 20 s; i tasti rispondono; la risposta e' un testo da mandare (si riprova finche' il canale e' libero).
+class Responder {
+ public:
+  enum class St : uint8_t { Idle, Asked, AskedCq, Reply };
+  St state() const { return st_; }
+  bool dialog() const { return st_ == St::Asked || st_ == St::AskedCq; }
+  const char* from() const { return from_; }
+  const char* what() const { return what_; }
+  // ritorna true se la richiesta e' per questa scheda (o un CQ) ed e' stata aperta
+  bool onMsg(const Msg& m, const char* own, double now) {
+    if (st_ != St::Idle && st_ != St::Asked && st_ != St::AskedCq) return false;
+    if (m.type == Type::Request && sameCall(m.to, own)) st_ = St::Asked;
+    else if (m.type == Type::Cq && !sameCall(m.from, own)) st_ = St::AskedCq;
+    else return false;
+    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); formatWhat(what_, sizeof(what_), m.kind, m.size);
+    until_ = now + (st_ == St::AskedCq && m.secs ? static_cast<double>(m.secs) : kPendingS);
+    return true;
+  }
+  // SI/NO dai tasti. Ritorna true se c'era un dialogo. yes()/cq() dicono cosa e' successo
+  bool answer(bool yes, double now) {
+    if (!dialog()) return false;
+    answeredYes_ = yes; wasCq_ = st_ == St::AskedCq;
+    if (wasCq_) { st_ = St::Idle; return true; }                      // CQ: nessuna risposta in aria
+    encodeReply(text_, sizeof(text_), own_, from_, yes);
+    st_ = St::Reply; until_ = now + kPendingS;
+    return true;
+  }
+  bool answeredYes() const { return answeredYes_; }
+  bool wasCq() const { return wasCq_; }
+  const char* textToSend() const { return st_ == St::Reply ? text_ : nullptr; }
+  void textSent() { if (st_ == St::Reply) st_ = St::Idle; }
+  void poll(double now) { if (st_ != St::Idle && now >= until_) st_ = St::Idle; }
+  int secsLeft(double now) const { return dialog() ? static_cast<int>(until_ - now + 0.999) : 0; }
+ private:
+  St st_ = St::Idle;
+  double until_ = 0;
+  bool answeredYes_ = false, wasCq_ = false;
+  char own_[13] = "", from_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
+};
+
+}  // namespace dr
+}  // namespace v3

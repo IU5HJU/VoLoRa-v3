@@ -251,6 +251,15 @@ int main() {
     CHECK(std::string(sc.big) == "SOLO RX", "senza nominativo: SOLO RX come la v2");
     v.noCall = false; v.call = "IU5HJU/P"; v.vox = Input::Vox::Tx; build(v, &sc);
     CHECK(!sc.bigFits && fits(sc), "nominativo di 8 caratteri: la riga grande passa al testo piccolo");
+    // dialogo in voce prima dei dati V3
+    v.noCall = false; v.call = "IU5HJU"; v.vox = Input::Vox::Idle; v.voxMsg = 0; v.dataHold = false; v.voxHaveLast = false; v.voxWarn = "";
+    v.voxDlg = 2; std::snprintf(v.voxDlgPeer, sizeof(v.voxDlgPeer), "IK5XYZ"); std::snprintf(v.voxDlgWhat, sizeof(v.voxDlgWhat), "IMG 38KB"); v.voxDlgSecs = 18; build(v, &sc); dump("dati V3: mi chiedono", sc);
+    CHECK(std::string(sc.big) == "DATI V3?" && std::string(sc.l38) == "IK5XYZ: IMG 38KB" && std::string(sc.l47) == "PTT=SI VOL=NO 18s" && fits(sc), "richiesta ricevuta: chi, cosa, tasti e secondi");
+    v.voxDlg = 1; v.voxDlgSecs = 12; build(v, &sc);
+    CHECK(std::string(sc.big) == "CHIEDO" && std::string(sc.l38) == "a IK5XYZ: IMG 38KB" && std::string(sc.l47) == "Attendo risposta 12s" && fits(sc), "richiesta mandata: attendo");
+    v.voxDlg = 3; build(v, &sc); CHECK(std::string(sc.big) == "CQ DATI" && fits(sc), "avviso CQ ricevuto");
+    v.voxDlg = 4; v.voxDlgSecs = 9; build(v, &sc); CHECK(std::string(sc.big) == "AVVISO CQ" && std::string(sc.l38) == "IMG 38KB: dati tra 9s" && fits(sc), "avviso CQ mandato");
+    v.voxDlg = 2; v.vox = Input::Vox::Rx; v.voxCall = "IZ5FSN"; build(v, &sc); CHECK(std::string(sc.big) == "RX IZ5FSN", "in ricezione prevale la ricezione");
     Input w; w.call = "IU5HJU"; build(w, &sc); CHECK(std::string(sc.left) == "Vol 7/10", "senza voce il volume e' ancora il segnaposto");
   }
   std::printf("firmware/v3 display: %d controlli, %d falliti\n", g_checks, g_fails);

@@ -16,7 +16,7 @@ namespace ble {
 constexpr int kLiveBlocks = 8;            // 8 kB di RAM: una finestra di 16 frame da 15 pezzi sono 3,8 kB (fino a 5 blocchi)
 constexpr int kLiveAhead = 3;             // blocchi chiesti in anticipo oltre quello che serve
 constexpr double kLiveBudgetS = 600.0;
-constexpr uint8_t kDiagStall = 100, kDiagCancelled = 101;     // E_DIAG: oltre ai motivi del protocollo (FailKind 0-7): telefono sparito, annullato
+constexpr uint8_t kDiagStall = 100, kDiagCancelled = 101, kDiagDenied = 102, kDiagNoAnswer = 103;   // 102: il destinatario ha risposto NO alla richiesta in voce; 103: nessuna risposta     // E_DIAG: oltre ai motivi del protocollo (FailKind 0-7): telefono sparito, annullato
 constexpr size_t kRxChunk = 48;           // byte per notifica su data_out (MTU minimo 64 meno 3 meno 5 di intestazione)
 
 struct LiveSink {
@@ -44,6 +44,10 @@ class LiveBridge : public img::ObjectSource {
 
   // per il display
   uint8_t sendKind() const { return kind_; }
+  uint32_t sendSize() const { return size_; }
+  const char* sendDest() const { return dest_; }               // destinatario scelto per l'invio in corso ("" o "CQ": a tutti)
+  // Il dialogo in voce (data_request.h) non e' andato a buon fine: l'invio non parte (E_DIAG con il motivo 102 o 103, poi E_DONE fallito)
+  void abortSend(uint8_t why) { if (!have_) return; diag(why); st_->cancelSend(); finishSend(DONE_FAILED); }
   int sendPct() const { const int t = st_->piecesTotal(); return t > 0 ? 100 * st_->piecesAcked() / t : 0; }
   bool hasPosition() const { return havePos_; }
   // Posizione GPS della scheda (T-Beam): se c'e' un fix e' lei che va nell'OFFER ("la posizione GPS assoluta e' meglio", regole-radioamatoriali.md), altrimenti quella del telefono.
@@ -352,6 +356,7 @@ class LiveBridge : public img::ObjectSource {
     if (have_ || st_->sending() || rxPending_) { err(obj, ERR_BUSY); return true; }
     // sessione
     obj_ = obj; kind_ = kind; size_ = size; crc_ = crc;
+    { const size_t cl = dl < sizeof(dest_) - 1 ? dl : sizeof(dest_) - 1; memcpy(dest_, destPtr, cl); dest_[cl] = 0; }
     nl_ = nl ? nl : 1;
     const uint32_t nPieces = (size + kPiece - 1) / kPiece;
     uint16_t endPieces[kMaxLayers];
@@ -476,6 +481,7 @@ class LiveBridge : public img::ObjectSource {
   TextSendFn textSend_ = nullptr;
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
+  char dest_[13] = "";
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;

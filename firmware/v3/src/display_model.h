@@ -97,6 +97,10 @@ struct Input {
   uint32_t voxLost = 0, voxRecovered = 0;
   char voxDist[12] = "";                  // distanza dall'altra stazione ("12.3km")
   const char* voxWarn = "";               // avviso della voce (STAI RICEVENDO, CANALE OCCUPATO...)
+  // dialogo in voce prima dei dati V3 (data_request.h): 0 nessuno, 1 chiedo io (aspetto la risposta), 2 mi chiedono (PTT = SI, volume = NO), 3 avviso CQ ricevuto, 4 avviso CQ mandato (passo ai dati tra poco)
+  uint8_t voxDlg = 0;
+  char voxDlgPeer[14] = "", voxDlgWhat[16] = "";
+  int voxDlgSecs = 0;
   uint8_t voxMsg = 0;                     // messaggio in casella: 1 vocale, 2 testo
   const char* voxText = "";               // testo del messaggio (profilo Messaggio, 2 righe da 21 caratteri)
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
@@ -213,6 +217,12 @@ inline void buildVox(const Input& in, Screen* s) {
     std::snprintf(s->big, sizeof(s->big), "TX %s", in.call[0] ? in.call : "-");
     std::snprintf(b, sizeof(b), "Trasmissione %d/%d s", in.voxTxS, in.voxMaxS);
     put(s->l38, sizeof(s->l38), b);
+  } else if (in.voxDlg != 0) {                                                         // dialogo in voce: richiesta di dati V3
+    char peer[14]; std::snprintf(peer, sizeof(peer), "%.12s", in.voxDlgPeer[0] ? in.voxDlgPeer : "-");
+    if (in.voxDlg == 2) { std::snprintf(s->big, sizeof(s->big), "DATI V3?"); std::snprintf(b, sizeof(b), "%s: %s", peer, in.voxDlgWhat); put(s->l38, sizeof(s->l38), b); std::snprintf(b, sizeof(b), "PTT=SI VOL=NO %2ds", in.voxDlgSecs); put(s->l47, sizeof(s->l47), b); }
+    else if (in.voxDlg == 3) { std::snprintf(s->big, sizeof(s->big), "CQ DATI"); std::snprintf(b, sizeof(b), "%s: %s", peer, in.voxDlgWhat); put(s->l38, sizeof(s->l38), b); std::snprintf(b, sizeof(b), "PTT=SI VOL=NO %2ds", in.voxDlgSecs); put(s->l47, sizeof(s->l47), b); }
+    else if (in.voxDlg == 4) { std::snprintf(s->big, sizeof(s->big), "AVVISO CQ"); std::snprintf(b, sizeof(b), "%s: dati tra %ds", in.voxDlgWhat, in.voxDlgSecs); put(s->l38, sizeof(s->l38), b); put(s->l47, sizeof(s->l47), "Resto in voce"); }
+    else { std::snprintf(s->big, sizeof(s->big), "CHIEDO"); std::snprintf(b, sizeof(b), "a %s: %s", peer, in.voxDlgWhat); put(s->l38, sizeof(s->l38), b); std::snprintf(b, sizeof(b), "Attendo risposta %ds", in.voxDlgSecs); put(s->l47, sizeof(s->l47), b); }
   } else if (in.voxMsg == 1) {                                                        // messaggio vocale in casella (profilo Messaggio)
     std::snprintf(s->big, sizeof(s->big), "MESSAGGIO");
     put(s->l38, sizeof(s->l38), "Premi PTT: ascolta");

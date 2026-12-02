@@ -488,8 +488,10 @@ static void checkButtons(uint32_t ms) {
     const double nw = nowS();
     const bool wants = station && station->wantsRadio(nw);
     const bool dbusy = station && (station->sending() || (station->receiver().receiving() && nw - station->lastRxAt() < 30.0));
-    if (act.pttToNode && pttEvent != v3::menu::PttButton::Event::None) { bool sw = false; voice->ptt(pttEvent == v3::menu::PttButton::Event::Pressed, ms, nw, wants, dbusy, &sw); }
-    if (act.volumeUp) voice->volumeUp();
+    const bool dlg = voice->dialogActive();
+    if (act.volumeUp && dlg) { voice->answerKey(false, nw); }                        // volume = NO alla richiesta di dati V3
+    else if (act.pttToNode && pttEvent != v3::menu::PttButton::Event::None) { bool sw = false; voice->ptt(pttEvent == v3::menu::PttButton::Event::Pressed, ms, nw, wants, dbusy, &sw); }
+    if (act.volumeUp && !dlg) voice->volumeUp();
     switch (act.beep) {
       case v3::menu::MenuBeep::Open: voice->beep(800, 60); break;
       case v3::menu::MenuBeep::Next: voice->beep(600, 30); break;
@@ -797,8 +799,14 @@ void loop() {
   bool dataMode = true;
 #if defined(VL3_VOICE_V2)
   if (voice && voice->ok()) {                              // radio unica: voce V2 di base, dati V3 a comando (radio_arb.h)
-    const bool wants = station->wantsRadio(now);
+    bool wants = station->wantsRadio(now);
     const bool dbusy = station->sending() || (station->receiver().receiving() && now - station->lastRxAt() < 30.0);
+    {                                                      // dialogo in voce prima dei dati V3: chiedo al destinatario, aspetto SI o NO (data_request.h)
+      int why = 0;
+      const bool go = voice->gateSend(now, station->sending(), bridge ? bridge->sendDest() : "", bridge ? bridge->sendKind() : 0, bridge ? bridge->sendSize() : 0, &why);
+      if (why && bridge) { bridge->abortSend(static_cast<uint8_t>(why)); tlog.addf(now, "invio non partito: %s", why == 102 ? "il destinatario ha risposto NO" : "nessuna risposta alla richiesta in voce"); }
+      if (!go) wants = false;
+    }
     dataMode = voice->loop(millis(), now, wants, dbusy);
     if (bridge) bridge->setRadio(dataMode ? 2 : 1, voice->directStandard() ? 1 : 0, voice->voiceBusy() ? 1 : 0);      // lo stato voce/dati arriva al telefono (E_RADIO)
     static uint32_t lastPosMs = 0;                         // la posizione per la voce: GPS, telefono o locatore fisso (sempre trasmessa)

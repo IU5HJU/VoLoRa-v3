@@ -14,6 +14,7 @@
 #include "radio_lora.h"
 #include "voice_node.h"
 
+#include "data_request.h"
 #include "display_model.h"
 #include "position.h"
 #include "radio_arb.h"
@@ -37,6 +38,8 @@ class Notifier : public lcr::INotifier {
   const char* warn = "";
   uint32_t warnUntilMs = 0;
   uint32_t rxPackets = 0;
+  const lcr::Inbox* inbox = nullptr;             // la casella della VoiceNode (per vedere il testo appena arrivato)
+  bool protoText = false;                        // e' arrivato un testo del dialogo dei dati V3
 
   void txStarted() override { tx = true; txStartMs = millis(); haveLast = false; warn = ""; }
   void txEnded(bool limit) override {
@@ -71,7 +74,10 @@ class Notifier : public lcr::INotifier {
   void beaconReceived(const char* c) override {
     haveLast = true; lastBeacon = true; lastVia = false; snprintf(lastCall, sizeof(lastCall), "%.12s", c); lastDist[0] = 0;
   }
-  void messageReceived(bool isText, const char* c) override { msgKind = isText ? 2 : 1; snprintf(msgCall, sizeof(msgCall), "%.12s", c); audio_.beep(900, 80); }
+  // un testo che comincia con "V3 " e' un dialogo dei dati V3 (data_request.h): lo gestisce l'Host, non e' un messaggio da leggere
+  void messageReceived(bool isText, const char* c) override {
+    if (isText && inbox && dr::isOurs(inbox->text())) { protoText = true; return; }
+    msgKind = isText ? 2 : 1; snprintf(msgCall, sizeof(msgCall), "%.12s", c); audio_.beep(900, 80); }
   void messageOpened(bool isText) override { msgOpen = true; (void)isText; }
   void messageClosed() override { msgKind = 0; msgOpen = false; }
   void setWarn(const char* w, uint32_t ms) { warn = w; warnUntilMs = millis() + ms; }
@@ -122,6 +128,8 @@ class Host {
     cfg.sweepMinDbm = lcr::kMinPowerDbm;
     cfg.sweepRestoreDbm = settings_.powerDbm;
     node_ = new lcr::VoiceNode(cfg, *vradio_, *codec_, audio_->mic(), audio_->speaker(), *notifier_);
+    notifier_->inbox = &node_->inbox();
+    strncpy(call_, settings_.callsign, sizeof(call_) - 1);
     ok_ = true;
     Serial.printf("[voce] V2 pronta: profilo %s, %.3f MHz, SF%d BW%.0f, %d dBm, shift %ld kHz, volume %d\n", prof.name, static_cast<double>(settings_.freqMhz()), prof.sf, static_cast<double>(prof.bwKhz),
                   settings_.powerDbm, static_cast<long>(settings_.shiftKhz), settings_.volume);
@@ -148,7 +156,8 @@ class Host {
   bool ptt(bool pressed, uint32_t ms, double now, bool dataWanted, bool dataBusy, bool* switchedToVoice) {
     *switchedToVoice = false;
     if (!ok_) return false;
-    if (!pressed) { if (arb_.mode() == RadioArb::Mode::Voice) node_->pttReleased(ms); return true; }
+    if (!pressed) { if (pttConsumed_) { pttConsumed_ = false; return true; } if (arb_.mode() == RadioArb::Mode::Voice) node_->pttReleased(ms); return true; }
+    if (resp_.dialog()) { answerKey(true, now); pttConsumed_ = true; return true; }                 // PTT = SI alla richiesta di dati V3
     if (!arb_.pttAllowed(dataWanted, dataBusy)) { notifier_->setWarn("DATI V3 IN CORSO", 1500); return false; }
     const RadioArb::Mode before = arb_.mode();
     const RadioArb::Mode m = arb_.update(now, voiceBusy(), dataWanted, dataBusy, true);
@@ -159,11 +168,13 @@ class Host {
   // Un giro del ciclo principale. Ritorna true se la radio e' sui dati (il chiamante fa girare la Station e il servizio della radio V3).
   bool loop(uint32_t ms, double now, bool dataWanted, bool dataBusy) {
     if (!ok_) return true;
+    lastNow_ = now;
     const RadioArb::Mode before = arb_.mode();
     const RadioArb::Mode m = arb_.update(now, voiceBusy(), dataWanted, dataBusy, false);
     if (m != before) { if (m == RadioArb::Mode::Voice) toVoice(); else toData(); }
     audio_->loop(ms);
     if (m == RadioArb::Mode::Voice) node_->tick(ms);
+    dialogs(ms, now);
     if (notifier_->warn[0] && ms >= notifier_->warnUntilMs) notifier_->warn = "";
     return m == RadioArb::Mode::Data;
   }
@@ -175,6 +186,30 @@ class Host {
     audio_->beep(600, 40);
   }
   void beep(float hz, uint32_t ms) { if (audio_) audio_->beep(hz, ms); }
+  // ---- dialogo in voce prima dei dati V3 (data_request.h) ----
+  bool dialogActive() const { return ok_ && resp_.dialog(); }
+  // PTT (SI) o volume (NO) alla richiesta ricevuta
+  void answerKey(bool yes, double now) {
+    if (!resp_.answer(yes, now)) return;
+    if (yes) { arb_.holdData(now); }                                  // dopo il SI la radio va sui dati ad aspettare (due minuti), anche se per il CQ non c'e' risposta in aria
+    notifier_->setWarn(yes ? "OK: PASSO AI DATI" : "RIFIUTATO", 2500);
+  }
+  // Il mittente: l'invio dal telefono parte solo dopo il dialogo. Ritorna true se i dati possono partire; *abortWhy != 0: rinuncia (NO o nessuna risposta).
+  // Con la radio gia' sui dati (invio precedente, o «Dati V3») non c'e' dialogo.
+  bool gateSend(double now, bool sending, const char* dest, uint8_t kind, uint32_t size, int* abortWhy) {
+    *abortWhy = 0;
+    if (!ok_) return true;
+    if (!sending) { if (asker_.state() != dr::Asker::St::Idle) asker_.reset(); return true; }
+    if (asker_.state() == dr::Asker::St::Idle) {
+      if (arb_.mode() == RadioArb::Mode::Data) asker_.goNow();
+      else asker_.begin(call_, std::strcmp(dest, "CQ") == 0 ? "" : dest, kind, size, now);
+    }
+    const dr::Asker::St s = asker_.poll(now);
+    if (s == dr::Asker::St::Go) return true;
+    if (s == dr::Asker::St::Denied) { *abortWhy = 102; notifier_->setWarn("RICHIESTA: NO", 3000); }
+    else if (s == dr::Asker::St::NoAnswer) { *abortWhy = 103; notifier_->setWarn("NESSUNA RISPOSTA", 3000); }
+    return false;
+  }
   bool applyRadio() {
     if (!vradio_) return false;
     const bool r = vradio_->begin(settings_);
@@ -211,6 +246,14 @@ class Host {
     if (in.vox == disp::Input::Vox::Idle) { snprintf(in.voxDist, sizeof(in.voxDist), "%s", notifier_->lastDist); in.voxRssi = static_cast<int>(lastRssi()); in.voxSnr = lastSnr(); }
     in.voxWarn = notifier_->warn;
     in.voxMsg = notifier_->msgKind;
+    if (resp_.dialog()) {                                               // dialogo in voce: mi chiedono (PTT = SI, volume = NO) oppure un CQ
+      in.voxDlg = resp_.state() == dr::Responder::St::AskedCq ? 3 : 2;
+      snprintf(in.voxDlgPeer, sizeof(in.voxDlgPeer), "%s", resp_.from()); snprintf(in.voxDlgWhat, sizeof(in.voxDlgWhat), "%s", resp_.what()); in.voxDlgSecs = resp_.secsLeft(lastNow_);
+    } else if (asker_.state() == dr::Asker::St::Wait || asker_.state() == dr::Asker::St::Ask) {      // chiedo io (o avviso il CQ)
+      in.voxDlg = asker_.cq() ? 4 : 1;
+      snprintf(in.voxDlgPeer, sizeof(in.voxDlgPeer), "%s", asker_.peer()); snprintf(in.voxDlgWhat, sizeof(in.voxDlgWhat), "%s", asker_.what());
+      in.voxDlgSecs = asker_.state() == dr::Asker::St::Wait ? asker_.secsLeft(lastNow_) : static_cast<int>(dr::kAskWaitS);
+    }
     if (notifier_->msgKind == 2 && node_) in.voxText = node_->inbox().text();
   }
   // Comandi seriali; ritorna true se la riga era una di quelle della voce
@@ -259,11 +302,40 @@ class Host {
   }
 
  private:
+  // un testo del dialogo arrivato; le risposte e le richieste da mandare; i tempi
+  void dialogs(uint32_t ms, double now) {
+    if (notifier_->protoText && !voiceBusy()) {
+      notifier_->protoText = false;
+      dr::Msg m;
+      if (dr::parse(node_->inbox().text(), &m)) {
+        if (m.type == dr::Type::Reply) asker_.onReply(m);
+        else if (resp_.onMsg(m, call_, now)) { audio_->beep(700, 80); audio_->pause(60); audio_->beep(900, 120); Serial.printf("[dati] %s chiede di inviare %s (PTT = SI, volume = NO)\n", m.from, resp_.what()); }
+      }
+      clearInbox(ms);                                                   // il testo del dialogo non resta in casella
+    }
+    resp_.poll(now);
+    if (arb_.mode() != RadioArb::Mode::Voice || voiceBusy()) return;
+    if (const char* t = resp_.textToSend()) {
+      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
+    } else if (const char* q = asker_.textToSend()) {
+      if (node_->sendText(q, ms)) { asker_.textSent(now); Serial.printf("[dati] richiesta mandata: %s\n", q); }
+    }
+  }
+  // Svuota la casella dei messaggi con l'interfaccia pubblica della v2: un clic apre il testo, la pressione seguente lo chiude e lo cancella (nessuna modifica alla v2)
+  void clearInbox(uint32_t ms) {
+    if (!node_->inbox().has()) return;
+    node_->pttPressed(ms); node_->pttReleased(ms + 20); node_->pttPressed(ms + 40); node_->pttReleased(ms + 60);
+    notifier_->msgKind = 0; notifier_->msgOpen = false;
+  }
   // voce -> dati: la radio del V3 si riconfigura sul gradino in uso (il chip riparte con i parametri V3): lo fa la funzione data da main_mobile.cpp
   void toData() { if (toDataHook) toDataHook(); }
   void toVoice() { if (vradio_) vradio_->fskEnd(); }       // fskEnd() della v2 rifa' l'inizializzazione LoRa della voce (reset del chip, parametri del profilo, ascolto)
 
-  bool ok_ = false, direct_ = false;
+  bool ok_ = false, direct_ = false, pttConsumed_ = false;
+  char call_[13] = "";
+  double lastNow_ = 0;
+  dr::Asker asker_;
+  dr::Responder resp_;
   Preferences* prefs_ = nullptr;
   lcr::Settings settings_;
   Codec2Adapter* codec_ = nullptr;

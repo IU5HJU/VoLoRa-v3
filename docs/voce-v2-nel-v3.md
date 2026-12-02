@@ -65,6 +65,20 @@ Decisioni dell'autore (03/12/2026, risposte a scelta multipla):
 
 La Diretta standard e gli altri due non sono equivalenti: la prima è **per molti** (tutti ascoltano con certezza), gli altri due sono **per due stazioni** che negoziano il modo. Il 2,4 GHz resta nella scala dei modi ma **non nel menu** (spento fino alle misure). **Si mette un punto:** in futuro si potranno aggiungere altri modi diretti dentro questo menu. **I nodi in altura** con più copertura resteranno probabilmente in LoRa, **i nodi casalinghi** a cortissima distanza probabilmente in FSK con G.711: si deciderà con le prove sul campo. Poi si lavorerà al **reflector** per la compatibilità piena con il V3.
 
+## 3c. Dalla voce ai dati con una richiesta in voce (decisione del 03/12/2026)
+Per restare in voce e passare ai dati V3 solo se il destinatario è d'accordo, **prima dell'invio** il mittente manda sul canale della voce Standard un **testo V2** (un normale messaggio V2: le schede V2 sulla frequenza lo mostrano come testo e lo ignorano, **la V2 non cambia**). Il formato è fisso ([data_request.h](../firmware/v3/src/data_request.h)):
+| Messaggio | Testo | Chi lo manda |
+|---|---|---|
+| Richiesta | `V3 IU5HJU>IK5XYZ IMG 38KB` (tipo TXT, FILE o IMG; dimensione in B o KB) | il mittente, appena prima di trasmettere i dati |
+| Risposta | `V3 IK5XYZ>IU5HJU SI` oppure `NO` | il destinatario, con i tasti |
+| Avviso CQ | `V3 IU5HJU>CQ IMG 38KB 20S` | il mittente di un invio a tutti |
+- **Tasti:** **PTT = SI**, **volume = NO** (sul display: «DATI V3? IK5XYZ: IMG 38KB, PTT=SI VOL=NO 18s»). Due bip all'arrivo. La richiesta resta aperta 20 s.
+- **SI:** la risposta parte in voce, la radio del destinatario passa sui dati e ascolta (due minuti); il mittente vede il SI e passa ai dati. **NO** o **nessuna risposta in 20 s:** l'invio **non parte**, il telefono riceve il motivo (E_DIAG 102 «il destinatario ha risposto NO» o 103 «nessuna risposta»).
+- **CQ (nessun nominativo):** nessun dialogo. Avviso in voce, poi dopo 20 s si passa ai dati; chi vuole ricevere preme **PTT = SI** (la sua radio va sui dati) o volume = NO (ignora).
+- **Radio già sui dati** (invio precedente o «Dati V3»): nessun dialogo, l'invio parte subito.
+- I testi del dialogo **non restano in casella**: la scheda li cancella con l'interfaccia pubblica della v2 (un clic apre, la pressione seguente chiude), **senza modificare la v2**.
+- **Prove sul PC:** `test_data_request` (34 controlli: formato, malformati, mittente con SI/NO/nessuna risposta/CQ, destinatario) e le schermate in `test_display`. **Non provato su schede**: va verificato che un testo V2 di una V3 si legga su una scheda V2, i tempi della risposta in voce e il passaggio del destinatario ai dati prima dell'HELLO del mittente (che ritenta).
+
 ## 4. Il display
 Schermate della v2 ([display.md della v2](../third_party/VoLoRa-v2/docs/display.md)) nel modello del V3 (`display_model.h`, `buildVox`, 126 controlli in `tests/test_display.cpp`):
 ```
