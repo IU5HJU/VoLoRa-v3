@@ -65,3 +65,19 @@ Alla portata della V2 il modo lento copre quasi tutti i luoghi (94-97 % invece d
 - **Coesistenza**: i modi lenti occupano più a lungo il canale e le V2 non li vedono con il CAD (piano di prova P8 in [piano-prove-schede-v3.md](piano-prove-schede-v3.md)).
 - **Latenza** e comportamento della conversazione con 1-3 s per frase.
 - Formato dei pacchetti di voce e del rapporto nell'intestazione: da definire con domande.
+
+## 7. Decisioni sul formato (03/12/2026, domande a scelta multipla)
+| Punto | Scelta |
+|---|---|
+| **Avvio** | **accordo a voce e voce di menu «Lunga portata»** su entrambe le mobili; poi HELLO, PROBE e MODE-SET a R10 (10-20 s) e scelta del modo. Niente scoperta automatica e niente orologio comune per ora |
+| **Scala dei modi** | **fino a R8 con il 700C**: 3200 a R5 (la V2), 1200 a R7, 700C a R8, pacchetti da 0,5 s (occupazione 34-73 %, latenza sotto 1 s, portata x1,8-2,9). Il 450 a R9 resta fuori da questa versione |
+| **Rapporto nell'intestazione** | nel primo pacchetto di ogni over: **RSSI, SNR, perdita % dei pacchetti dell'over precedente e modo proposto** per il prossimo (circa 5 byte). Nominativo e **posizione** viaggiano sempre, come nel START della V2 |
+| **Canale** | **stessa frequenza della V2, altri parametri** (SF e banda del gradino): le V2 vicine non decodificano e il loro CAD non vede queste trasmissioni, rischio di collisione da misurare (P8) |
+| **Direzioni** | **ciascuna mobile sceglie il proprio modo**, quello che l'altra le ha proposto: antenne e potenze diverse possono dare modi diversi nei due versi |
+| **Partenza** | dal modo scelto con le PROBE (il più veloce che regge con 6 dB di margine), poi si aggiusta a ogni over |
+| **Ritorno alla V2** | **solo a comando dell'operatore** («Esci»): nessun timer |
+
+**Attenzione al ritorno solo manuale:** se l'altra mobile sparisce, la nostra resta sul modo lento e **non ascolta la V2** finché l'operatore non preme «Esci». È una conseguenza di questa scelta (non c'è un timer): il display dovrebbe segnalare in modo ben visibile «voce diretta attiva, V2 non in ascolto» e il tempo dall'ultima ricezione. Da riconsiderare se in prova dà problemi.
+
+**Da definire ancora:** il frame di voce (tipo, intestazione, numero di sequenza), la durata del pacchetto per modo, il riuso di HELLO/PROBE/MODE-SET come sessione di tipo «voce diretta», la soglia di salita e discesa (di partenza quelle delle immagini: 6 dB e 3 dB), la voce di menu e la schermata, e il codec 700C/1200 nel firmware (oggi non c'è nessun codec).
+
