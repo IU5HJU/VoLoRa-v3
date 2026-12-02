@@ -10,6 +10,8 @@ Il codice e i documenti della v2 sono nel submodule `third_party/VoLoRa-v2` (ver
 
 > **Aggiunta del 02/12/2026.** Nodi, ripetitori e stazioni mobili **continuano a poter usare il protocollo V2 per la voce in tempo reale a 3200**; il V3 non la sostituisce. Si sta valutando di far passare **messaggio vocale e testo** sul V3 (più articolato e performante) tenendo i **messaggi di testo predeterminati** inviabili dal dispositivo mobile senza telefono, GPS o NTP, e di recuperare l'ora dai beacon e dalle trasmissioni delle periferiche: decisioni ancora da prendere, vedi [piano-prove-schede-v3.md](piano-prove-schede-v3.md) per la prova di coesistenza (P8).
 
+> **Aggiunta del 03/12/2026.** Nel firmware V3 con la voce ([voce-v2-nel-v3.md](voce-v2-nel-v3.md)) **la voce V2 Standard (3200) è l'unica modalità della v2 che resta, immutata**; Range, Diretta e Messaggio della v2 sono sostituiti da Voce diretta V3 (Lunga portata, Alta qualità) e dal messaggio vocale V3, senza riavvii. **Punto fermo:** il V3 resta compatibile con le infrastrutture V2 esistenti. **Studio futuro:** G.711 per i nodi casalinghi a cortissima distanza e reflector con transcodifica Codec2 ↔ G.711.
+
 ## 1. Cosa significa
 1. **Nessuna modifica ai formati v2:** né ai pacchetti (modi 1-7, flag, sessione, nominativo, posizione), né al significato del bit `RELAYED`, né ai comandi del sysop, né al reflector.
 2. **Le stazioni, i ripetitori e i nodi v2 già installati continuano a funzionare senza aggiornamenti.** Nessun campo nuovo nei pacchetti v2.

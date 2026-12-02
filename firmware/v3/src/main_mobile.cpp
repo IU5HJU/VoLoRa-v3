@@ -411,7 +411,7 @@ static void menuSetup() {
   const MenuItem* all = defaultMenuItems(n);
   for (size_t i = 0; i < n; i++) if (all[i].id == kMenuWifiId) menuItems[menuCount++] = all[i];                 // della v2 esiste per ora solo la voce Wi-Fi
 #if defined(VL3_VOICE_V2)
-  for (size_t i = 0; i < n; i++) if (strncmp(all[i].label, "Modo", 4) == 0) menuItems[menuCount++] = all[i];   // Modo Standard, Range, Messaggio, Diretta (v2)
+  for (size_t i = 0; i < n; i++) if (all[i].id == 2) menuItems[menuCount++] = all[i];          // "Modo Standard": la voce V2, unica modalita' della v2 (Range, Messaggio e Diretta della v2 non ci sono piu')
   menuItems[menuCount++] = {"Dati V3 (ascolto)", kMenuDataId, true};
 #endif
   menuItems[menuCount++] = {"Voce diretta", kMenuVoiceId, true};
@@ -430,7 +430,6 @@ static void menuAction(uint8_t id) {
   using namespace v3::menu;
 #if defined(VL3_VOICE_V2)
   if (voice && voice->ok()) {
-    if (id <= 3) { voice->chooseProfile(id); return; }                      // profilo della v2 (id 0-3): si salva e si riavvia, come la v2
     if (id == kMenuDataId) { voice->arb().holdData(nowS()); setNotice("DATI V3: 2 MINUTI"); return; }
   }
 #endif
@@ -654,7 +653,7 @@ static void handleSerial() {
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VPROF std|rng|msg|dir | VOL n | VMIC dB | VSTATO (voce V2) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }

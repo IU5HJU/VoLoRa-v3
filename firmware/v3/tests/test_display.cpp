@@ -223,9 +223,6 @@ int main() {
     Screen sc; build(v, &sc); dump("voce V2: ascolto", sc);
     CHECK(sc.badge == 'S' && std::string(sc.big) == "ASCOLTO" && std::string(sc.l38) == "Premi PTT per parlare" && std::string(sc.l47) == "V2 10dBm  Pos JN53ab" && std::string(sc.left) == "Vol 5/10" && std::string(sc.head) == "IU5HJU 433.475MHz" && fits(sc), "voce V2 a riposo: come la v2, con potenza e posizione sulla riga libera");
     CHECK(sc.kind == Kind::Normal, "senza telefono collegato la voce V2 non mostra lo schermo di collegamento");
-    v.voxProfile = 'R'; build(v, &sc); CHECK(sc.badge == 'R', "lettera R (Range)");
-    v.voxProfile = 'M'; build(v, &sc); CHECK(sc.badge == 'M', "lettera M (Messaggio)");
-    v.voxProfile = 'D'; build(v, &sc); CHECK(sc.badge == 'D', "lettera D (Diretta)");
     v.voxProfile = 'S'; v.power = Power::Boost; build(v, &sc); CHECK(sc.badge == 'B', "BOOST: la lettera resta B anche con la voce");
     v.power = Power::Normal;
     v.vox = Input::Vox::Rx; v.voxCall = "IZ5FSN"; v.voxRssi = -97; v.voxSnr = 7.5; build(v, &sc); dump("voce V2: ricezione", sc);

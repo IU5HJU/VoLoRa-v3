@@ -123,13 +123,17 @@ Chiamata                    Trovato                     In conversazione        
 
 **Richiesta dell'autore:** un modo diretto in standard V2 (**modo S**) per quando tutti i corrispondenti sono in ottima portata; voce estesa fino a R0 e al 2,4 GHz; due o più stazioni che si sentono bene devono poter usare il massimo delle risorse. **Decisioni:** le risorse vanno in **più qualità** (non più robustezza); il codec sopra Codec2 è **G.711 a 64 kbit/s**; menu con **una voce «Voce diretta»** e sottoscelta; **2,4 GHz nella scala ma spento fino alle misure**.
 
-### I profili del menu «Voce diretta»
+### Il menu (decisioni del 03/12/2026, corrette lo stesso giorno)
+La **voce V2 è la modalità «Standard»** del menu e resta immutata: è il **modo S** (3200 a R5, stessa frequenza, nessuna negoziazione). **«Voce diretta»** sostituisce **Range** e **Diretta** della v2 (erano di fatto una diretta con un po' più di portata) e ha **due sottomenu**; il messaggio della v2 è sostituito dal messaggio vocale V3. **Nessun riavvio** per cambiare modo: la scala R14-R0 e il 2,4 GHz lo permettono a caldo.
+
 | Voce | Modi usati | Negoziazione |
 |---|---|---|
-| **S (V2)** | solo 3200 a R5 (la V2 Standard, stessa frequenza) | **nessuna**: nessun cambio di modo, nessuna soglia |
-| **Lunga portata** | 3200 a R5, 1200 a R7, 700C a R8 | a R10 (HELLO, 3 PROBE, MODE-SET) come da §8 |
-| **Alta qualità** | **G.711 a R0**, **G.711 a R1**, poi i tre modi Codec2 | come sopra; si parte dal modo migliore che regge con 6 dB |
-| **2,4 GHz** | (nella scala, **spento**) | nessuna: modulo Ebyte E28 su seriale, latenza, buffer e capacità non noti |
+| **Modo Standard** (menu principale) | solo 3200 a R5 (la voce V2) | **nessuna**: è la V2 |
+| **Voce diretta → Lunga portata** | 3200 a R5, 1200 a R7, 700C a R8 | a R10 (HELLO, 3 PROBE, MODE-SET) come da §8 |
+| **Voce diretta → Alta qualità** | **G.711 a R0**, **G.711 a R1**, poi i tre modi Codec2 | come sopra; si parte dal modo migliore che regge con 6 dB |
+| **Voce diretta → 2,4 GHz** | (nella scala, **spento**) | nessuna: modulo Ebyte E28 su seriale, latenza, buffer e capacità non noti |
+
+**Studio futuro:** protocollo standard con G.711 per i **nodi casalinghi a cortissima distanza** e **reflector con transcodifica** Codec2 ↔ G.711; il punto fermo resta la compatibilità con le infrastrutture V2.
 
 ### I due modi G.711
 G.711 a 64 kbit/s sono 8 byte per millisecondo: 0,48 s di audio sarebbero 3840 byte, oltre i 255 di un frame. Quindi **un frame VOCE ogni 28 ms con 224 byte di audio** (frame di 228 byte, 246 con START). Il campo modo del frame (3 bit) porta i nuovi valori **3 = G.711 a R1** e **4 = G.711 a R0**; la sequenza a 8 bit gira ogni 7,2 s (un over dura al massimo 8 s: il ricevitore ordina per arrivo).

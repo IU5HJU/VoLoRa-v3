@@ -224,16 +224,15 @@ static void testFlow() {
 static void testVoiceMenu() {
   size_t n = 0;
   const MenuItem* items = voiceMenuItems(n);
-  CHECK(n == 5);
-  CHECK(items[0].id == kVoiceModeSId && !items[0].enabled);
-  CHECK(items[1].id == kVoiceModeLongId && !items[1].enabled);
-  CHECK(items[2].id == kVoiceModeHighId && !items[2].enabled);
-  CHECK(items[3].id == kVoiceMode24Id && !items[3].enabled);   // 2,4 GHz spento fino alle misure
-  CHECK(items[4].id == kVoiceBackId && items[4].enabled);
+  CHECK(n == 4);                                              // il modo S e' "Modo Standard" del menu principale (la voce V2)
+  CHECK(items[0].id == kVoiceModeLongId && !items[0].enabled);
+  CHECK(items[1].id == kVoiceModeHighId && !items[1].enabled);
+  CHECK(items[2].id == kVoiceMode24Id && !items[2].enabled);   // 2,4 GHz spento fino alle misure
+  CHECK(items[3].id == kVoiceBackId && items[3].enabled);
   Menu m(items, n);
-  CHECK(m.open(255, 0) && m.selectedIndex() == 4);            // l'unica voce scegliibile
+  CHECK(m.open(255, 0) && m.selectedIndex() == 3);            // l'unica voce scegliibile
   m.next(10);
-  CHECK(m.selectedIndex() == 4);
+  CHECK(m.selectedIndex() == 3);
   const Menu::Outcome o = m.confirm(20);
   CHECK(o.kind == Menu::Outcome::Kind::Selected && o.id == kVoiceBackId);
 }

@@ -1,7 +1,7 @@
 // Voce V2 dentro il firmware V3 mobile (ambienti mobile_voce_*, -DVL3_VOICE_V2). STUDIO: compila in CI, mai eseguito su una scheda.
 // La voce e' il codice della v2, NON modificato (third_party/VoLoRa-v2, via i collegamenti in lib/): VoiceNode (PTT, pacchetti, parita', profili, messaggio vocale), Codec2, audio I2S (INMP441 e
 // MAX98357A) e radio RadioLora. Qui c'e' solo la colla: le impostazioni dalle preferenze del V3, il notificatore che porta gli eventi sullo schermo del V3 (display_model.h, schermate della v2),
-// la radio unica con i dati V3 (radio_arb.h: voce di base, dati a comando) e i comandi seriali VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO.
+// la radio unica con i dati V3 (radio_arb.h: voce di base, dati a comando) e i comandi seriali VFREQ, VSHIFT, VOL, VMIC, VSTATO. Della v2 resta SOLO la voce Standard (3200): niente Range, Messaggio, Diretta della v2, niente riavvii per cambiare modo.
 // Documentazione: docs/voce-v2-nel-v3.md.
 #pragma once
 #if defined(VL3_VOICE_V2)
@@ -85,8 +85,6 @@ class Notifier : public lcr::INotifier {
 // Il «nodo» della voce con tutto il necessario; nessun oggetto grosso e' statico (la RAM statica del V3 e' al limite): tutto sullo heap.
 class Host {
  public:
-  enum Profile : uint8_t { Range = 0, Message = 1, Standard = 2, Direct = 3 };   // gli id dei profili della v2 (profile.h)
-
   // Da chiamare dopo che la radio del V3 e' partita (BoardRadio::begin) e con il nominativo noto.
   bool begin(const char* call, int powerDbm, Preferences& prefs) {
     prefs_ = &prefs;
@@ -98,8 +96,7 @@ class Host {
     s.powerDbm = powerDbm;
     s.volume = prefs.getInt("vvol", lcr::kDefaultVolume);
     s.micFloorDb = prefs.getInt("vmic", lcr::kDefaultMicFloorDb);
-    s.profile = static_cast<uint8_t>(prefs.getUChar("vprof", lcr::kProfileStandard));
-    if (s.profile >= lcr::kProfileCount) s.profile = lcr::kProfileStandard;
+    s.profile = lcr::kProfileStandard;                // la voce V2 e' la modalita' Standard e resta l'unica della v2 (decisione del 03/12/2026): Range, Messaggio e Diretta della v2 non ci sono piu'
     s.posTx = true;                                  // nominativo, rapporto e posizione sono sempre trasmessi (regole del progetto)
     settings_ = s;
     const lcr::Profile& prof = lcr::profileFor(settings_.profile);
@@ -136,9 +133,7 @@ class Host {
   AudioIo* audio() { return audio_; }
   Notifier* notifier() { return notifier_; }
   uint8_t profileId() const { return settings_.profile; }
-  char profileLetter() const {
-    return settings_.profile == lcr::kProfileMessage ? 'M' : settings_.profile == lcr::kProfileRange ? 'R' : settings_.profile == lcr::kProfileDirect ? 'D' : 'S';
-  }
+  char profileLetter() const { return 'S'; }
   double freqMhz() const { return static_cast<double>(settings_.freqMhz()); }
   float lastRssi() const { return vradio_ ? vradio_->lastRssi() : 0.0f; }
   float lastSnr() const { return vradio_ ? vradio_->lastSnr() : 0.0f; }
@@ -178,14 +173,6 @@ class Host {
   }
   void beep(float hz, uint32_t ms) { if (audio_) audio_->beep(hz, ms); }
   void setPower(int dbm) { if (vradio_) vradio_->setPower(dbm); settings_.powerDbm = dbm; }
-  // Cambio di profilo dal menu: si salva e si riavvia (come la v2: il codec e i parametri radio cambiano).
-  void chooseProfile(uint8_t id) {
-    prefs_->putUChar("vprof", id);
-    Serial.printf("[menu] profilo %s scelto e salvato: riavvio\n", lcr::profileFor(id).name);
-    Serial.flush();
-    delay(800);
-    ESP.restart();
-  }
   // Riempie lo schermo (display_model.h) con lo stato della voce
   void fillDisplay(disp::Input& in, uint32_t ms) {
     in.voxOn = ok_;
@@ -219,11 +206,6 @@ class Host {
       const int kHz = atoi(line + 7);
       if (kHz < -10000 || kHz > 10000) { Serial.println("ERR VSHIFT <kHz> da -10000 a 10000 (0 = simplex)"); return true; }
       prefs_->putInt("vshift", kHz); Serial.printf("OK shift %d kHz salvato: vale dal riavvio\n", kHz); return true;
-    }
-    if (!strncasecmp(line, "VPROF ", 6)) {
-      uint8_t id;
-      if (!lcr::profileFromCode(line + 6, id)) { Serial.println("ERR VPROF std | rng | msg | dir"); return true; }
-      chooseProfile(id); return true;
     }
     if (!strncasecmp(line, "VOL ", 4)) {
       const int v = atoi(line + 4);

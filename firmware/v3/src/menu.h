@@ -67,9 +67,9 @@ constexpr uint8_t kMenuPowerId = 110;        // "Potenza": cambia la potenza nor
 constexpr uint8_t kMenuInfoId = 111;         // "Informazioni": versione, nomi di rete, password
 constexpr uint8_t kMenuGpsId = 112;          // "GPS": acceso o spento (solo T-Beam)
 
-// Voce "Voce diretta" (decisione del 03/12/2026): apre un sottomenu con i modi della voce fra due mobili V3 (docs/voce-diretta-portata.md). La voce verso nodi e ripetitori resta la V2.
+// Voce "Voce diretta" (decisione del 03/12/2026): sostituisce Range e Diretta della v2; apre un sottomenu con i due modi della voce fra due mobili V3 (Lunga portata, Alta qualita') e il 2,4 GHz (docs/voce-diretta-portata.md). La voce verso nodi e ripetitori resta la V2.
 constexpr uint8_t kMenuVoiceId = 113;        // "Voce diretta": apre il sottomenu
-constexpr uint8_t kVoiceModeSId = 120;       // "S (V2)": 3200 a R5 come la V2, stessa frequenza, senza negoziazione, per chi si sente in ottima portata
+constexpr uint8_t kVoiceModeSId = 120;       // (non piu' nel sottomenu: il modo S e' la voce V2, cioe' "Modo Standard" del menu principale)
 constexpr uint8_t kVoiceModeLongId = 121;    // "Lunga portata": negoziazione a R10 e modi 3200 a R5, 1200 a R7, 700C a R8
 constexpr uint8_t kVoiceModeHighId = 122;    // "Alta qualita'": G.711 a 64 kbit/s a R1 o R0 (solo con margine alto)
 constexpr uint8_t kVoiceMode24Id = 123;      // "2,4 GHz": nella scala ma spento fino alle misure
@@ -100,7 +100,6 @@ inline const MenuItem* defaultMenuItems(size_t& count) {
 // Sottomenu della voce diretta. Finche' il codec e la voce V3 non ci sono nel firmware, i modi si vedono con " (presto)" e si puo' solo tornare indietro.
 inline const MenuItem* voiceMenuItems(size_t& count) {
   static const MenuItem kItems[] = {
-      {"S (V2)", kVoiceModeSId, false},
       {"Lunga portata", kVoiceModeLongId, false},
       {"Alta qualita'", kVoiceModeHighId, false},
       {"2,4 GHz", kVoiceMode24Id, false},

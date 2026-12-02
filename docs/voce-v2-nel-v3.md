@@ -8,6 +8,8 @@ Fino al 03/12/2026 il firmware mobile V3 faceva solo immagini, testi e beacon: *
 Decisioni dell'autore (03/12/2026, risposte a scelta multipla):
 - **Una radio sola:** *voce V2 di base, dati a comando*. All'accensione la scheda ascolta e parla in V2 come una scheda V2; i dati V3 (immagini, testi, gruppo di ripetitori) prendono la radio quando servono e la restituiscono da soli.
 - **Schede:** T3 V1.6.1, T-Beam V1.2 con SX1262 e con SX1278 (le schede dove la v2 ha la voce). La Heltec V3 resta senza voce (la v2 non l'ha mai avuta lì).
+- **Della v2 resta solo la voce Standard (3200), immutata** (decisione del 03/12/2026): è la modalità **Standard** del menu. **Range** è sostituita dalla **Voce diretta V3** (era di fatto una diretta con un po' più di portata teorica), con i due sottomenu decisi **Lunga portata** e **Alta qualità** ([voce-diretta-portata.md](voce-diretta-portata.md)); la **Diretta della v2** (stessa voce su frequenza propria) idem; il **Messaggio della v2** è sostituito dal **messaggio vocale V3**, che segue le regole delle immagini ([messaggi-v3.md](messaggi-v3.md)). **Nessun riavvio** per cambiare modo: la scala R14-R0 e il 2,4 GHz del V3 permettono di cambiarlo a caldo.
+- **Punto fermo del protocollo V3:** restare **compatibile con le infrastrutture V2 esistenti** (nodi, ripetitori, reflector, mobili V2). **In futuro** si studierà un protocollo standard con **G.711** per i **nodi casalinghi a cortissima distanza** (qualità audio maggiore) e un **reflector** che gestisca ingressi Codec2 e uscite G.711 e viceversa (transcodifica): è uno **studio futuro**, non è nel firmware né nella V2.
 - **Display:** quello già deciso in [display-v3.md](display-v3.md) (disposizione **B**: la v2 intatta con gli elementi V3 sulla riga libera), con la lettera del profilo e il volume veri.
 
 ## 2. Architettura
@@ -38,18 +40,18 @@ Decisioni dell'autore (03/12/2026, risposte a scelta multipla):
 ## 3. Cosa fa il firmware con la voce
 | Funzione | Dove | Note |
 |---|---|---|
-| Voce in tempo reale **Standard** (Codec2 3200, SF7/BW250, 433,475 MHz di base) | `VoiceNode` della v2 | profilo di base, **modo S** della voce diretta ([voce-diretta-portata.md](voce-diretta-portata.md)) |
-| Profili **Range** (1200, SF8), **Messaggio** (SF12, registra e poi invia), **Diretta** (frequenza propria) | menu «Modo …» | la scelta si salva e la scheda **si riavvia**, come la v2 |
+| Voce in tempo reale **Standard** (Codec2 3200, SF7/BW250, 433,475 MHz di base) | `VoiceNode` della v2 | **l'unica modalità della v2**; è anche il **modo S** della voce diretta |
+| ~~Range, Messaggio, Diretta della v2~~ | **tolti** | sostituiti dalla Voce diretta V3 e dal messaggio vocale V3; **nessun riavvio** per cambiare modo |
 | Parità XOR, sessione per PTT, CAD prima di trasmettere, turno massimo | `VoiceNode` | invariati |
 | Posizione nel pacchetto START | `Host::setPosition` | **sempre trasmessa** (GPS, telefono o locatore fisso `LOC`), regola del progetto |
 | Ripetitori e nodi V2 (shift, flag `RELAYED`, identificativo «ID») | `VoiceNode` | invariati; shift con `VSHIFT kHz` |
 | Messaggio vocale e testi V2 in casella | `VoiceNode`, schermate «MESSAGGIO», «TESTO» | **la lettura a pagine dei testi lunghi non c'è**: si vedono le prime due righe e la seriale |
 | Volume (1-10), tono di conferma | tasto volume breve | |
-| Menu a bordo | volume lungo (2 s) | Modo Standard / Range / Messaggio / Diretta, **Dati V3 (ascolto)**, Voce diretta (V3, «presto»), Wi-Fi, Potenza, GPS, Informazioni |
+| Menu a bordo | volume lungo (2 s) | **Modo Standard** (voce V2), **Dati V3 (ascolto)**, **Voce diretta** (sottomenu Lunga portata, Alta qualità, 2,4 GHz: «presto»), Wi-Fi, Potenza, GPS, Informazioni |
 | Dati V3 (immagini dal telefono, testi, gruppo) | `Station` | a comando, vedi sopra |
-| Comandi seriali della voce | `Host::command` | `VFREQ MHz`, `VSHIFT kHz`, `VPROF std\|rng\|msg\|dir`, `VOL n`, `VMIC dB`, `VSTATO` |
+| Comandi seriali della voce | `Host::command` | `VFREQ MHz`, `VSHIFT kHz`, `VOL n`, `VMIC dB`, `VSTATO` |
 
-**Non incluso (rispetto al firmware V2 completo):** prova di collegamento e prova di potenza, escursione MeshCom, «Invia testo» e comandi SYSOP V2 dal menu, ruoli ripetitore e nodo, pagina di configurazione Wi-Fi della v2 (si usa quella del V3), registrazione `CFG REC`. I testi V3 predeterminati (`TEXT`/`SENDTEXT`) restano quelli del V3 e usano il canale dati.
+**Non incluso (rispetto al firmware V2 completo):** profili Range, Messaggio e Diretta, prova di collegamento e prova di potenza, escursione MeshCom, «Invia testo» e comandi SYSOP V2 dal menu, ruoli ripetitore e nodo, pagina di configurazione Wi-Fi della v2 (si usa quella del V3), registrazione `CFG REC`. I testi V3 predeterminati (`TEXT`/`SENDTEXT`) restano quelli del V3 e usano il canale dati.
 
 ## 4. Il display
 Schermate della v2 ([display.md della v2](../third_party/VoLoRa-v2/docs/display.md)) nel modello del V3 (`display_model.h`, `buildVox`, 126 controlli in `tests/test_display.cpp`):
@@ -66,7 +68,7 @@ Dopo una ricezione           Radio sui dati (attesa)      Invio dati V3
 | Ultimo IZ5FSN 12.3km  |   | V2 non in ascolto     |    | Invio immagine 40%    |
 | persi 3  recup. 2     |   | R10  PTT = voce       |    | [barra ######      ]  |
 ```
-- **Lettera in alto a destra:** il profilo (**S** Standard, **R** Range, **M** Messaggio, **D** Diretta); con BOOST o IOF MODE restano **B** e **I** (livello a rischio). Nuovi glifi R e M.
+- **Lettera in alto a destra:** **S** (la voce V2 Standard); con BOOST o IOF MODE **B** e **I** (livello a rischio); **D** durante la voce diretta V3 (già nel modello).
 - **Volume** vero (`Vol n/10`); il segnaposto resta nel firmware senza voce.
 - **Riga libera a riposo:** `V2 <dBm>  Pos <locatore>` (o `GPS nsat`): è lo spazio che la scelta B riserva al V3.
 - «Ultimo … via RPT» (da ripetitore), «Ultimo … ID» (identificativo del ripetitore), avvisi `STAI RICEVENDO`, `CANALE OCCUPATO`, `LIMITE 30 s`, `IMPOSTA NOMINATIVO`, `DATI V3 IN CORSO` sulla riga 38.
@@ -102,6 +104,7 @@ Ordine consigliato: P20 → P21 → P23 → P22 → P25. **Nessuna di queste pro
 ## 8. Cosa resta da fare
 - Le prove P20-P25, la misura dell'heap e dei tempi di commutazione.
 - **Ascolto a turni** (opzione scartata per ora) o un avviso a chi manda dati a una scheda sulla voce.
+- **Voce diretta V3 e messaggio vocale V3** al posto dei profili tolti (menu pronto, codec e frame no).
 - Lettura a pagine dei testi lunghi, prova di collegamento e prova di potenza della v2.
 - Voce diretta V3 (modo S, lunga portata, alta qualità G.711): il menu c'è, il codec e i frame no ([voce-diretta-portata.md](voce-diretta-portata.md)).
 - Heltec WiFi LoRa 32 V3 con la voce (la v2 non ha mai avuto quell'audio).

@@ -86,7 +86,7 @@ struct Input {
   // voce V2 (firmware con voce, 03/12/2026): schermate della v2 (docs/display.md) con la lettera del profilo e il volume veri. voxOn = false: firmware senza voce, tutto come prima.
   bool voxOn = false;
   enum class Vox : uint8_t { Idle, Rx, Tx } vox = Vox::Idle;
-  char voxProfile = 'S';                  // S Standard, R Range, M Messaggio, D Diretta (la v2)
+  char voxProfile = 'S';                  // S: la voce V2 (Standard), l'unica modalita' della v2 rimasta
   int volume = -1;                        // 1-10; -1 = segnaposto fisso
   bool dataHold = false;                  // la radio e' sul canale dati V3 (in attesa): la voce V2 non e' in ascolto
   const char* voxCall = "";               // chi sta trasmettendo in voce (RX)
@@ -147,9 +147,7 @@ inline const char* const* glyph(char b) {
   static const char* const kB[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};
   static const char* const kD[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};      // D: voce diretta
   static const char* const kI[9] = {"XXXXXXXXXX", "XXXXXXXXXX", "....XX....", "....XX....", "....XX....", "....XX....", "....XX....", "XXXXXXXXXX", "XXXXXXXXXX"};
-  static const char* const kR[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX..XXX...", "XX...XXX..", "XX....XXX.", "XX.....XXX"};   // Range (v2)
-  static const char* const kM[9] = {"XX......XX", "XXX....XXX", "XXXX..XXXX", "XX.XXXX.XX", "XX..XX..XX", "XX......XX", "XX......XX", "XX......XX", "XX......XX"};   // Messaggio (v2)
-  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : b == 'R' ? kR : b == 'M' ? kM : kS;
+  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : kS;
 }
 
 inline void bottom(Screen* s, const Input& in) {
