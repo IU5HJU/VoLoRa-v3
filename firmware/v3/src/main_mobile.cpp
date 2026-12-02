@@ -197,6 +197,8 @@ static int lastPpState = -1;
 static void ppFree() { delete[] ppObj; ppObj = nullptr; ppObjSize = 0; }
 #if defined(VL3_VOICE_V2)
 static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode della v2), radio condivisa con i dati V3
+// Con la voce il setup() usa piu' stack (Codec2, I2S, impostazioni della v2): lo stack del loopTask passa da 8 KB (predefinito) a 12 KB, altrimenti "A stack overflow in task loopTask" e riavvio continuo con il nominativo impostato (04/12/2026)
+size_t getArduinoLoopTaskStackSize(void) { return 12288; }
 #endif
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
@@ -718,7 +720,7 @@ void setup() {
     voice = new v3::vv2::Host();
     voice->toDataHook = []() { radio.setRung(radio.rung()); };
     if (!voice->begin(call, radio.basePowerDbm(), prefs)) { Serial.println("ERRORE: la voce V2 non parte: la scheda resta senza voce (solo dati V3)"); setNotice("VOCE V2 ERRORE"); }
-    Serial.printf("[avvio] heap libero dopo la voce V2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
+    Serial.printf("[avvio] heap libero dopo la voce V2: %u byte, stack libero minimo del loopTask %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   }
   radio.onBasePower = [](int d) { prefs.putInt("pwr", d); if (voice) voice->setPower(d); };
 #endif

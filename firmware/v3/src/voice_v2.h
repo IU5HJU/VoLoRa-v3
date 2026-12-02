@@ -94,7 +94,7 @@ class Host {
   // Da chiamare dopo che la radio del V3 e' partita (BoardRadio::begin) e con il nominativo noto.
   bool begin(const char* call, int powerDbm, Preferences& prefs) {
     prefs_ = &prefs;
-    lcr::Settings s;
+    lcr::Settings& s = settings_;                      // direttamente nel membro (heap): una copia sullo stack costa circa 2 KB e il loopTask ne ha 8
     strncpy(s.callsign, call, lcr::kMaxCallsign);
     const uint32_t f = prefs.getUInt("vfreq", 433475);
     s.freqKhz = s.freqRangeKhz = s.freqMsgKhz = f;
@@ -106,7 +106,6 @@ class Host {
     direct_ = prefs.getBool("vdir", false);
     s.profile = direct_ ? lcr::kProfileDirect : lcr::kProfileStandard;   // Standard = voce V2 con shift; Diretta = stessa voce V2 (stessi parametri e Codec2 3200) su frequenza comune, simplex (decisioni del 03/12/2026)
     s.posTx = true;                                  // nominativo, rapporto e posizione sono sempre trasmessi (regole del progetto)
-    settings_ = s;
     const lcr::Profile& prof = lcr::profileFor(settings_.profile);
     codec_ = new Codec2Adapter();
     if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); return false; }

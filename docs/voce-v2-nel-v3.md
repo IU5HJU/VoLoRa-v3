@@ -118,6 +118,9 @@ La CI compila le tre schede a ogni push (job «Firmware V3 mobile … con VOCE V
 5. **La frequenza della voce (433,475) e quella dei dati V3 (433,700, `FREQ`)** sono impostazioni separate: coerente con la scelta di un canale proprio per il V3.
 6. **Ricezione dei dati a scheda ferma sulla voce:** chi manda un'immagine a una scheda che sta ascoltando la voce **non viene sentito**. Il destinatario deve aver scelto «Dati V3 (ascolto)» (o avere un invio in corso). È la conseguenza della scelta «voce di base»; l'alternativa dell'ascolto a turni resta aperta.
 
+## 6b. Primo guasto trovato in prova (04/12/2026): riavvio continuo con il nominativo impostato
+Prima prova su una T3: **dopo `CALL IZ5FSN` la scheda si riavvia di continuo** con «A stack overflow in task loopTask» subito dopo «display OLED trovato». Causa probabile: con un nominativo impostato `setup()` avvia la voce (Codec2, I2S, impostazioni della v2) e lo **stack del loopTask (8 KB di base)** non basta; senza nominativo la voce non parte e la scheda funziona. **Correzione:** lo stack del loopTask nei firmware con la voce passa a **12 KB**; le impostazioni della v2 (circa 2 KB) non sono più copiate sullo stack. All'avvio la seriale stampa `stack libero minimo del loopTask`. **Se la scheda è già in questo stato:** si installa il firmware corretto (oppure il `mobile_*` senza voce); il nominativo resta salvato. **Non verificato su scheda.**
+
 ## 7. Piano di prova su schede (nuove prove P20-P25, [piano-prove-schede-v3.md](piano-prove-schede-v3.md))
 | # | Prova | Schede | Criterio |
 |---|---|---|---|
