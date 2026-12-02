@@ -83,6 +83,22 @@ struct Input {
   int voiceLossPct = 0;
   int voiceSessionS = 0;                  // durata della conversazione
   int voiceSilenceS = 0;                  // secondi dall'ultimo pacchetto sentito
+  // voce V2 (firmware con voce, 03/12/2026): schermate della v2 (docs/display.md) con la lettera del profilo e il volume veri. voxOn = false: firmware senza voce, tutto come prima.
+  bool voxOn = false;
+  enum class Vox : uint8_t { Idle, Rx, Tx } vox = Vox::Idle;
+  char voxProfile = 'S';                  // S Standard, R Range, M Messaggio, D Diretta (la v2)
+  int volume = -1;                        // 1-10; -1 = segnaposto fisso
+  bool dataHold = false;                  // la radio e' sul canale dati V3 (in attesa): la voce V2 non e' in ascolto
+  const char* voxCall = "";               // chi sta trasmettendo in voce (RX)
+  int voxRssi = 0; double voxSnr = 0;
+  int voxTxS = 0, voxMaxS = 30;           // secondi di trasmissione e limite del turno
+  bool voxHaveLast = false, voxVia = false, voxBeacon = false;
+  const char* voxLastCall = "";
+  uint32_t voxLost = 0, voxRecovered = 0;
+  char voxDist[12] = "";                  // distanza dall'altra stazione ("12.3km")
+  const char* voxWarn = "";               // avviso della voce (STAI RICEVENDO, CANALE OCCUPATO...)
+  uint8_t voxMsg = 0;                     // messaggio in casella: 1 vocale, 2 testo
+  const char* voxText = "";               // testo del messaggio (profilo Messaggio, 2 righe da 21 caratteri)
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
   const char* notice = "";
   float batteryV = -1.0f;
@@ -131,11 +147,13 @@ inline const char* const* glyph(char b) {
   static const char* const kB[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};
   static const char* const kD[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};      // D: voce diretta
   static const char* const kI[9] = {"XXXXXXXXXX", "XXXXXXXXXX", "....XX....", "....XX....", "....XX....", "....XX....", "....XX....", "XXXXXXXXXX", "XXXXXXXXXX"};
-  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : kS;
+  static const char* const kR[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX..XXX...", "XX...XXX..", "XX....XXX.", "XX.....XXX"};   // Range (v2)
+  static const char* const kM[9] = {"XX......XX", "XXX....XXX", "XXXX..XXXX", "XX.XXXX.XX", "XX..XX..XX", "XX......XX", "XX......XX", "XX......XX", "XX......XX"};   // Messaggio (v2)
+  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : b == 'R' ? kR : b == 'M' ? kM : kS;
 }
 
 inline void bottom(Screen* s, const Input& in) {
-  if (in.layout == Layout::B) std::snprintf(s->left, sizeof(s->left), "Vol %d/10", kVolumePlaceholder);          // come la v2 (8 caratteri: la batteria occupa gli altri 12)
+  if (in.layout == Layout::B) std::snprintf(s->left, sizeof(s->left), "Vol %d/10", in.volume >= 1 ? in.volume : kVolumePlaceholder);          // come la v2 (8 caratteri: la batteria occupa gli altri 12)
   else std::snprintf(s->left, sizeof(s->left), "R%d %ddBm", in.rung, in.powerDbm);                                  // A e C: gradino e potenza al posto di Vol (9 caratteri: la riga e' piena)
   formatBatteryText(s->batt, sizeof(s->batt), in.batteryV);
   s->lowBatt = isLowBattery(in.batteryV);
@@ -184,6 +202,54 @@ inline void buildVoice(const Input& in, Screen* s) {
   }
 }
 
+// Voce V2 (03/12/2026), come ui.cpp della v2: ASCOLTO / RX nominativo / TX nominativo, "Ultimo ..." con frame persi e recuperati, avvisi. La riga libera a riposo porta il V3 (potenza e posizione).
+inline void buildVox(const Input& in, Screen* s) {
+  char b[48];
+  if (in.power == Power::Normal) s->badge = in.voxProfile;                        // lettera del profilo; con BOOST o IOF MODE restano B e I (livello a rischio)
+  if (in.vox == Input::Vox::Rx) {
+    std::snprintf(s->big, sizeof(s->big), "RX %s", in.voxCall[0] ? in.voxCall : "...");
+    std::snprintf(b, sizeof(b), "RSSI %d  SNR %.1f", in.voxRssi, in.voxSnr);
+    put(s->l38, sizeof(s->l38), b);
+    if (in.voxDist[0]) { std::snprintf(b, sizeof(b), "Distanza %s", in.voxDist); put(s->l47, sizeof(s->l47), b); }
+  } else if (in.vox == Input::Vox::Tx) {
+    std::snprintf(s->big, sizeof(s->big), "TX %s", in.call[0] ? in.call : "-");
+    std::snprintf(b, sizeof(b), "Trasmissione %d/%d s", in.voxTxS, in.voxMaxS);
+    put(s->l38, sizeof(s->l38), b);
+  } else if (in.voxMsg == 1) {                                                        // messaggio vocale in casella (profilo Messaggio)
+    std::snprintf(s->big, sizeof(s->big), "MESSAGGIO");
+    put(s->l38, sizeof(s->l38), "Premi PTT: ascolta");
+  } else if (in.voxMsg == 2) {                                                        // testo in casella: le prime due righe
+    std::snprintf(s->big, sizeof(s->big), "TESTO");
+    std::snprintf(b, sizeof(b), "%.21s", in.voxText);
+    put(s->l38, sizeof(s->l38), b);
+    if (std::strlen(in.voxText) > 21) { std::snprintf(b, sizeof(b), "%.21s", in.voxText + 21); put(s->l47, sizeof(s->l47), b); }
+  } else if (in.dataHold) {                                                          // radio sul canale dati V3, in attesa
+    std::snprintf(s->big, sizeof(s->big), "DATI V3");
+    put(s->l38, sizeof(s->l38), "V2 non in ascolto");
+    std::snprintf(b, sizeof(b), "R%d  PTT = voce", in.rung);
+    put(s->l47, sizeof(s->l47), b);
+  } else {
+    std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
+    if (in.voxHaveLast) {
+      int n = std::snprintf(b, sizeof(b), "Ultimo %s%s", in.voxLastCall[0] ? in.voxLastCall : "-", in.voxBeacon ? " ID" : (in.voxVia ? " via RPT" : ""));
+      if (in.voxDist[0] && n > 0 && n + 1 + static_cast<int>(std::strlen(in.voxDist)) <= kCols) std::snprintf(b + n, sizeof(b) - n, " %s", in.voxDist);
+      put(s->l38, sizeof(s->l38), b);
+      if (in.voxBeacon) std::snprintf(b, sizeof(b), "RSSI %d  SNR %.1f", in.voxRssi, in.voxSnr);
+      else std::snprintf(b, sizeof(b), "persi %lu  recup. %lu", static_cast<unsigned long>(in.voxLost), static_cast<unsigned long>(in.voxRecovered));
+      put(s->l47, sizeof(s->l47), b);
+    } else {
+      put(s->l38, sizeof(s->l38), "Premi PTT per parlare");
+      char pos[16];
+      if (in.gpsEnabled) { if (in.gpsFix) std::snprintf(pos, sizeof(pos), "GPS %dsat", in.gpsSats); else std::snprintf(pos, sizeof(pos), "GPS --"); }
+      else if (in.hasPos) std::snprintf(pos, sizeof(pos), "Pos %s", in.posText);
+      else std::snprintf(pos, sizeof(pos), "Pos --");
+      std::snprintf(b, sizeof(b), "V2 %ddBm  %s", in.powerDbm, pos);                  // riga libera a riposo: il V3 si aggiunge dove c'e' posto (scelta B)
+      put(s->l47, sizeof(s->l47), b);
+    }
+  }
+  if (in.voxWarn[0]) put(s->l38, sizeof(s->l38), in.voxWarn);                       // come la v2: l'avviso prende la riga 38
+}
+
 // Schermata normale o di accoppiamento, secondo lo stato
 inline void build(const Input& in, Screen* s) {
   *s = Screen();
@@ -203,6 +269,8 @@ inline void build(const Input& in, Screen* s) {
     put(s->l47, sizeof(s->l47), b);
   } else if (in.voice != Voice::None) {
     buildVoice(in, s);
+  } else if (in.voxOn && !in.sending && !in.receiving) {   // voce V2: ha la precedenza sullo schermo di collegamento del telefono
+    buildVox(in, s);
   } else if (in.sending) {
     std::snprintf(s->big, sizeof(s->big), "INVIO");
     if (in.linkLost) put(s->l38, sizeof(s->l38), "Cerco il collegamento");

@@ -1,0 +1,1 @@
+../../../../third_party/VoLoRa-v2/src/codec2_adapter.h

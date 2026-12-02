@@ -30,6 +30,7 @@
 #include "pmu.h"
 #include "radio_board.h"
 #include "testlog.h"
+#include "voice_v2.h"                             // voce V2 (solo con -DVL3_VOICE_V2, ambienti mobile_voce_*)
 
 using namespace v3;
 using namespace v3::img;
@@ -194,6 +195,9 @@ static uint16_t ppLayer = 0;
 static char ppCalls[8][9];
 static int lastPpState = -1;
 static void ppFree() { delete[] ppObj; ppObj = nullptr; ppObjSize = 0; }
+#if defined(VL3_VOICE_V2)
+static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode della v2), radio condivisa con i dati V3
+#endif
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
@@ -221,7 +225,7 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
-static v3::menu::MenuItem menuItems[9];
+static v3::menu::MenuItem menuItems[16];
 static size_t menuCount = 0;
 static v3::menu::Menu* menuM = nullptr;
 static v3::menu::MenuFlow* menuFlow = nullptr;
@@ -231,9 +235,9 @@ static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non
 static v3::menu::PttButton pttButton(30);
 static uint32_t infoUntilMs = 0;                          // voce "Informazioni": fino a quando mostrarla
 static bool volumeArmed = false, pttArmed = false;        // come la v2: un tasto gia' premuto all'accensione non vale
-static const char* menuLabels[9];
-static bool menuEnabled[9];
-static uint8_t menuIds[9];
+static const char* menuLabels[16];
+static bool menuEnabled[16];
+static uint8_t menuIds[16];
 
 // ----- display: si costruisce lo stato e si ridisegna se cambia (display_model.h) -----
 // distanza fra due blocchi di posizione da 7 byte (locatore o GPS); testo vuoto se una delle due non c'e' o non e' valida
@@ -335,11 +339,21 @@ static void updateDisplay(double now) {
     bridge->positionText(in.posText);
     in.haveLast = haveLast; in.lastCall = lastCall; in.lastBytes = lastBytes; in.lastOk = lastOk; in.lastAgoMs = ms - lastAtMs;
   }
+#if defined(VL3_VOICE_V2)
+  if (voice && voice->ok()) {
+    voice->fillDisplay(in, ms);
+    if (!in.dataHold) { in.sending = false; in.receiving = false; }                  // radio sulla voce: gli schermi V3 di invio e ricezione non valgono
+  }
+#endif
   Screen sc;
   v3::menu::Menu* openM = voiceM && voiceM->isOpen() ? voiceM : (menuM && menuM->isOpen() ? menuM : nullptr);
   if (openM) {
     for (size_t i = 0; i < openM->count(); i++) { menuLabels[i] = openM->item(i).label; menuEnabled[i] = openM->item(i).enabled; menuIds[i] = openM->item(i).id; }
+    #if defined(VL3_VOICE_V2)
+    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), voice && voice->ok() && openM == menuM ? voice->profileId() : 255, &sc);
+#else
     v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), 255, &sc);
+#endif
   } else if (ms < infoUntilMs) {                           // voce "Informazioni"
     char l1[24], l2[24], l3[24], l4[24];
     const char* v = LCR_VERSION; const size_t vl = strlen(v);
@@ -396,6 +410,10 @@ static void menuSetup() {
   size_t n = 0;
   const MenuItem* all = defaultMenuItems(n);
   for (size_t i = 0; i < n; i++) if (all[i].id == kMenuWifiId) menuItems[menuCount++] = all[i];                 // della v2 esiste per ora solo la voce Wi-Fi
+#if defined(VL3_VOICE_V2)
+  for (size_t i = 0; i < n; i++) if (strncmp(all[i].label, "Modo", 4) == 0) menuItems[menuCount++] = all[i];   // Modo Standard, Range, Messaggio, Diretta (v2)
+  menuItems[menuCount++] = {"Dati V3 (ascolto)", kMenuDataId, true};
+#endif
   menuItems[menuCount++] = {"Voce diretta", kMenuVoiceId, true};
   menuItems[menuCount++] = {labelPower, kMenuPowerId, true};
   if (gps.present()) menuItems[menuCount++] = {labelGps, kMenuGpsId, true};
@@ -410,6 +428,12 @@ static void menuSetup() {
 
 static void menuAction(uint8_t id) {
   using namespace v3::menu;
+#if defined(VL3_VOICE_V2)
+  if (voice && voice->ok()) {
+    if (id <= 3) { voice->chooseProfile(id); return; }                      // profilo della v2 (id 0-3): si salva e si riavvia, come la v2
+    if (id == kMenuDataId) { voice->arb().holdData(nowS()); setNotice("DATI V3: 2 MINUTI"); return; }
+  }
+#endif
   if (id == kMenuWifiId) { setWifi(!wifiOn); setNotice(wifiOn ? "WI-FI ACCESO" : "WI-FI SPENTO"); }
   else if (id == kMenuPowerId) {
     const int next = boost::nextBasePower(radio.basePowerDbm(), radio.boostState().minDbm());
@@ -431,13 +455,36 @@ static void checkButtons(uint32_t ms) {
   const auto volEvent = volumeButton.update(volumeArmed && volRaw, ms);
   bool idle = true;
   if (station) idle = !station->sending() && !station->receiver().receiving();
+#if defined(VL3_VOICE_V2)
+  const bool voiceOn = voice && voice->ok();
+  if (voiceOn) idle = idle && voice->nodeIdle();
+  const uint8_t curId = voiceOn ? voice->profileId() : 255;
+#else
+  const uint8_t curId = 255;
+#endif
   menuLabels_update();                                    // le voci con un valore dicono lo stato attuale
   if (voiceM->isOpen()) {                                  // sottomenu "Voce diretta": per ora si puo' solo tornare indietro
     const auto vact = voiceFlow->update(pttEvent, volEvent, idle, 255, ms);
     if (vact.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected && vact.outcome.id == v3::menu::kVoiceBackId) menuM->open(255, ms);
     return;
   }
-  const auto act = menuFlow->update(pttEvent, volEvent, idle, 255, ms);
+  const auto act = menuFlow->update(pttEvent, volEvent, idle, curId, ms);
+#if defined(VL3_VOICE_V2)
+  if (voiceOn) {                                                                    // PTT e volume vanno alla voce V2 (con il menu chiuso)
+    const double nw = nowS();
+    const bool wants = station && station->wantsRadio(nw);
+    const bool dbusy = station && (station->sending() || (station->receiver().receiving() && nw - station->lastRxAt() < 30.0));
+    if (act.pttToNode && pttEvent != v3::menu::PttButton::Event::None) { bool sw = false; voice->ptt(pttEvent == v3::menu::PttButton::Event::Pressed, ms, nw, wants, dbusy, &sw); }
+    if (act.volumeUp) voice->volumeUp();
+    switch (act.beep) {
+      case v3::menu::MenuBeep::Open: voice->beep(800, 60); break;
+      case v3::menu::MenuBeep::Next: voice->beep(600, 30); break;
+      case v3::menu::MenuBeep::Confirm: voice->beep(1000, 60); break;
+      case v3::menu::MenuBeep::Cancel: voice->beep(400, 100); break;
+      default: break;
+    }
+  }
+#endif
   if (act.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) {
     if (act.outcome.id == v3::menu::kMenuVoiceId) voiceM->open(255, ms); else menuAction(act.outcome.id);
   }
@@ -603,7 +650,11 @@ static void handleSerial() {
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+#if defined(VL3_VOICE_V2)
+      } else if (voice && voice->command(line)) {
+        // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
+#endif
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VPROF std|rng|msg|dir | VOL n | VMIC dB | VSTATO (voce V2) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }
@@ -630,6 +681,15 @@ void setup() {
   strncpy(call, saved.c_str(), sizeof(call) - 1);
   rebuild();
   gps.begin(prefs.getBool("gps", false));
+#if defined(VL3_VOICE_V2)
+  if (call[0] && radioOk) {                                // la voce V2 parte dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
+    voice = new v3::vv2::Host();
+    voice->toDataHook = []() { radio.setRung(radio.rung()); };
+    if (!voice->begin(call, radio.basePowerDbm(), prefs)) { Serial.println("ERRORE: la voce V2 non parte: la scheda resta senza voce (solo dati V3)"); setNotice("VOCE V2 ERRORE"); }
+    Serial.printf("[avvio] heap libero dopo la voce V2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
+  }
+  radio.onBasePower = [](int d) { prefs.putInt("pwr", d); if (voice) voice->setPower(d); };
+#endif
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
 
   {                                                     // Wi-Fi della scheda: password e pagine pronte, ma la rete resta SPENTA finche' non la accende chi ha l'iPhone
@@ -718,8 +778,23 @@ void loop() {
   checkButtons(millis());
   if (!station) { updateDisplay(nowS()); delay(5); return; }
   const double now = nowS();
-  radio.service(*station, now);
-  station->poll(now);
+  bool dataMode = true;
+#if defined(VL3_VOICE_V2)
+  if (voice && voice->ok()) {                              // radio unica: voce V2 di base, dati V3 a comando (radio_arb.h)
+    const bool wants = station->wantsRadio(now);
+    const bool dbusy = station->sending() || (station->receiver().receiving() && now - station->lastRxAt() < 30.0);
+    dataMode = voice->loop(millis(), now, wants, dbusy);
+    static uint32_t lastPosMs = 0;                         // la posizione per la voce: GPS, telefono o locatore fisso (sempre trasmessa)
+    if (millis() - lastPosMs >= 1000) {
+      lastPosMs = millis();
+      v3::Position vp;
+      const bool have = (bridge && bridge->hasPosition() && v3::positionFromBlock(bridge->positionBlock(), vp)) || (fixedLoc[0] && v3::locatorToPosition(fixedLoc, vp));
+      lcr::Position lp; lp.valid = have && vp.valid; lp.fromGps = vp.fromGps; lp.latE7 = vp.latE7; lp.lonE7 = vp.lonE7;
+      voice->setPosition(lp, have ? vp : v3::Position());
+    }
+  }
+#endif
+  if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
   if (wifiOn) { dns.processNextRequest(); ws.cleanupClients(); }
   logChanges(now);

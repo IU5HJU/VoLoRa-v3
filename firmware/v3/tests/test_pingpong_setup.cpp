@@ -45,7 +45,9 @@ static Out run(int m, double margin, int size, uint64_t seed, double spread, int
   for (int j = 0; j < m; j++) p.relays[j] = call[1 + j].c_str();
   for (int j = 0; j < m; j++) sts[1 + j]->armRelay();
   sts[m + 1]->armD();
+  CHECK(!sts[0]->wantsRadio(0.5), "a riposo la Station non vuole la radio");
   CHECK(sts[0]->startPingPongGroup(p, 1.0), "S deve partire");
+  CHECK(sts[0]->wantsRadio(1.0), "con il gruppo in avvio la Station vuole la radio");
   const int np = layer;
   auto dDone = [&]() { const auto& q = stores[m + 1].p; for (int i = 0; i < np; i++) if (i >= static_cast<int>(q.size()) || q[i].empty()) return false; return true; };
   w.run(1500.0, [&]() { if (failIdx >= 0 && w.t > 0) { /* un relay spento prima dell'avvio: non risponde */ } return dDone() || sts[0]->setupFailed(); });

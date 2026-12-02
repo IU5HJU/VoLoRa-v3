@@ -1,0 +1,1 @@
+../../../../third_party/VoLoRa-v2/src/board_pins_t3_v161.h

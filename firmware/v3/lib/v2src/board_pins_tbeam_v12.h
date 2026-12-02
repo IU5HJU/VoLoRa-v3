@@ -1,0 +1,1 @@
+../../../../third_party/VoLoRa-v2/src/board_pins_tbeam_v12.h
