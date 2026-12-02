@@ -43,7 +43,7 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 ## Voce diretta fra due mobili (03/12/2026, ancora senza codice nel firmware)
 | # | Prova | Schede | Passata se |
 |---|---|---|---|
-| P14 | **Negoziazione a R10** con la chiamata a un nominativo | 2 | collegate in circa 6 s (misura dell'HELLO) o 13 s (3 PROBE); lo schermo mostra il tempo, il nominativo e le barre |
+| P14 | **Negoziazione a R10** con la chiamata a un nominativo | 2 | collegate in circa **13 s con 3 PROBE** (decisione del 03/12/2026); lo schermo mostra il tempo, il nominativo e le barre |
 | P15 | **Modi 3200 R5, 1200 R7, 700C R8** a distanze crescenti | 2 | la perdita di pacchetti per modo e la distanza alla quale supera il 20 % confermano (o smentiscono) i rapporti di portata x1,2 / 1,6 / 2,2 |
 | P16 | **Comprensibilità** del 700C e del 1200 con buchi | 2 + ascoltatore | il parlato si capisce con il 10 % di pacchetti persi |
 | P17 | **Coesistenza** con una V2 sulla stessa frequenza durante la voce diretta | 3 | la V2 vicina non perde pacchetti; la voce diretta non viene coperta |

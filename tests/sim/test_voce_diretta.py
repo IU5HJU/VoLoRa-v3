@@ -48,6 +48,7 @@ for probes, lo, hi in ((0, 4.0, 9.0), (3, 11.0, 16.0), (8, 21.0, 26.0)):
     ts = [vd.negotiation_timeline(10.0, s, probes=probes)["totale"] for s in range(1, 11)]
     check(lo <= statistics.median(ts) <= hi, "negoziazione con %d PROBE: %.1f s (atteso %g-%g s)" % (probes, statistics.median(ts), lo, hi))
 r = vd.negotiation_timeline(10.0, 1)
+check(vd.PROBES == 3 and 11.0 <= r["totale"] <= 16.0, "di base la negoziazione usa 3 PROBE: %.1f s (scelta del 03/12/2026)" % r["totale"])
 check(r["ok"] and [e[1] for e in r["eventi"]][0] == "CERCO" and [e[1] for e in r["eventi"]][-1] == "COLLEGATI" and "TROVATO" in [e[1] for e in r["eventi"]], "fasi dello schermo: CERCO, TROVATO, MISURO, SCELGO, COLLEGATI")
 check(all(r["eventi"][i][0] <= r["eventi"][i + 1][0] for i in range(len(r["eventi"]) - 1)), "i tempi delle fasi crescono")
 nr = vd.negotiation_timeline(-30.0, 1)

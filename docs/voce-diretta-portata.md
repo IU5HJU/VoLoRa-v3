@@ -74,7 +74,7 @@ Alla portata della V2 il modo lento copre quasi tutti i luoghi (94-97 % invece d
 | **Rapporto nell'intestazione** | nel primo pacchetto di ogni over: **RSSI, SNR, perdita % dei pacchetti dell'over precedente e modo proposto** per il prossimo (circa 5 byte). Nominativo e **posizione** viaggiano sempre, come nel START della V2 |
 | **Canale** | **stessa frequenza della V2, altri parametri** (SF e banda del gradino): le V2 vicine non decodificano e il loro CAD non vede queste trasmissioni, rischio di collisione da misurare (P8) |
 | **Direzioni** | **ciascuna mobile sceglie il proprio modo**, quello che l'altra le ha proposto: antenne e potenze diverse possono dare modi diversi nei due versi |
-| **Partenza** | dal modo scelto con le PROBE (il più veloce che regge con 6 dB di margine), poi si aggiusta a ogni over |
+| **Partenza** | dal modo scelto con le PROBE (il più veloce che regge con 6 dB di margine), poi si aggiusta a ogni over; **3 PROBE** nella negoziazione (circa 13 s) |
 | **Ritorno alla V2** | **solo a comando dell'operatore** («Esci»): nessun timer |
 
 **Attenzione al ritorno solo manuale:** se l'altra mobile sparisce, la nostra resta sul modo lento e **non ascolta la V2** finché l'operatore non preme «Esci». È una conseguenza di questa scelta (non c'è un timer): il display dovrebbe segnalare in modo ben visibile «voce diretta attiva, V2 non in ascolto» e il tempo dall'ultima ricezione. Da riconsiderare se in prova dà problemi.
@@ -96,7 +96,7 @@ Frame di 196, 76 e 46 byte (più 18 con START): in aria 0,16, 0,23 e 0,31 s, cio
 
 **Regole del modo** (`tools/voce_diretta.py`): si sceglie il modo di qualità migliore che regge con **6 dB di margine** (il più robusto basta con 3 dB, sotto non c'è collegamento); chi ascolta propone un modo **più robusto** se la perdita dell'over supera il **20 %** e uno **più veloce** dopo **2 over con perdita sotto il 2 %** se il margine regge; la proposta viaggia nel primo pacchetto dell'over successivo e si applica all'over dopo.
 
-**Tempi della negoziazione a R10** (dal simulatore, mediana di 30 prove): **6,2 s** se la misura è quella che la risposta all'HELLO porta già (RSSI e SNR, senza PROBE), **13,4 s** con 3 PROBE, **23,2 s** con 8 PROBE come le immagini; con un collegamento al limite i ritentativi dell'HELLO (ogni 5 s) aggiungono 10 s. Quindi i «10/20 secondi» dipendono da una scelta ancora da fare: **quanti PROBE** (0, 3 o 8).
+**Tempi della negoziazione a R10** (dal simulatore, mediana di 30 prove): **6,2 s** se la misura è quella che la risposta all'HELLO porta già (RSSI e SNR, senza PROBE), **13,4 s** con 3 PROBE, **23,2 s** con 8 PROBE come le immagini; con un collegamento al limite i ritentativi dell'HELLO (ogni 5 s) aggiungono 10 s. **Scelta del 03/12/2026: 3 PROBE**, circa 13 s a R10 (con un collegamento al limite fino a 23 s per i ritentativi). Il «10/20 secondi» è quindi 13 s di norma.
 
 **Conversazione simulata** (24 over, portata V2 assunta di 2 km a n = 2,7): over usabili con la V2 fissa e con il modo adattivo: a 0,6x 100 % e 100 %; a 1,0x 83 % e 100 %; a **1,4x 0 % e 100 %**; a 1,8x 0 % e 99 %; a 2,2x 0 % e 84 %. Da vicino resta il 3200; il modo non ondeggia (al massimo 6 cambi in 24 over, in media meno di 3).
 
@@ -112,7 +112,7 @@ Chiamata                    Trovato                     In conversazione        
 | 7 s                   |   | 9s ###.               |   | DIR 03:25             |   | Vol 7/10              |
 ```
 - **D** in alto a destra segna la voce diretta (nuovo glifo). «V2 OFF» è l'avviso che la V2 non è in ascolto; dopo 10 s senza pacchetti la riga dice «Nessun segnale 12s».
-- La barra della chiamata arriva al massimo al 95 % finché il corrispondente non risponde; da lì la barra segue le fasi (trovato 40 %, misura 70 %, scelta 90 %).
+- La barra della chiamata arriva al massimo al 95 % finché il corrispondente non risponde; da lì la barra segue le fasi: trovato 30 %, **misura 3 PROBE da 30 a 80 %** (un terzo ciascuna), scelta 90 %.
 - Le **barre del segnale** vengono dal margine in dB (sotto 3 una, sotto 6 due, sotto 10 tre, oltre quattro).
 - **Più corrispondenti:** con la chiamata a un nominativo la questione non si pone nella chiamata; **in una conversazione a due** gli altri V3 che sentono sono ignorati. Resta da decidere cosa far vedere se un'altra mobile V3 prova a chiamare mentre siamo in voce diretta (oggi: niente, la V2 è sorda).
 - Da fare ancora: la voce di menu «Lunga portata» per scegliere il corrispondente (lista delle ultime stazioni sentite), le transizioni di schermo dal firmware e un modo per far sentire l'attesa (tono o vibrazione, se la scheda ha un buzzer).

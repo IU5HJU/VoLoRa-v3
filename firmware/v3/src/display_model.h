@@ -76,8 +76,8 @@ struct Input {
   char voiceLoc[8] = "";                  // locatore del corrispondente, noto dopo la risposta
   char voiceDist[12] = "";                // distanza ("2.1km")
   int voiceElapsedS = 0;                  // secondi dall'inizio della chiamata
-  int voiceEstS = 14;                     // durata stimata della negoziazione (barra)
-  int voicePhasePct = 0;                  // avanzamento della negoziazione 0-100 (trovato, misura, scelta)
+  int voiceEstS = 13;                     // durata stimata della negoziazione con 3 PROBE (barra)
+  int voicePhasePct = 0;                  // avanzamento della negoziazione 0-100: trovato 30, misura da 30 a 80 (un terzo per PROBE), scelta 90
   int voiceMarginDb = 0;                  // margine del collegamento sul modo in uso (per le barre)
   int voiceTxMode = 0, voiceRxMode = 0;
   int voiceLossPct = 0;

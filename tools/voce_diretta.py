@@ -72,10 +72,13 @@ def propose(current, level_dbm, loss_pct, good_overs):
 
 
 # ---------------------------------------------------------------------------------------------------------- negoziazione iniziale
-def negotiation_timeline(margin_r10_db, seed=1, fade_db=1.5, probes=0):
+PROBES = 3                 # raffica di PROBE della negoziazione (decisione del 03/12/2026): circa 13 s a R10
+
+
+def negotiation_timeline(margin_r10_db, seed=1, fade_db=1.5, probes=PROBES):
     """Fasi e tempi (secondi) della negoziazione a R10 con una mobile che risponde a un nominativo: HELLO con ritentativi ogni 5 s (massimo 25 s), risposta, PROBE, MODE-SET, ACK.
-    `margin_r10_db` e' il margine del collegamento a R10. Con probes=0 (di base) la misura e' quella che la risposta all'HELLO porta gia' (RSSI e SNR, come nelle immagini: niente raffica);
-    con probes=3 o 8 si aggiunge una raffica di PROBE e il loro rapporto. Ritorna dict(ok, motivo, eventi=[(t, fase, dettaglio)], totale). Fasi: CERCO, TROVATO, MISURO, SCELGO, COLLEGATI."""
+    `margin_r10_db` e' il margine del collegamento a R10. Con probes=3 (di base, scelta del 03/12/2026) si manda una raffica di 3 PROBE e si usa il loro rapporto; con probes=0 la misura e' quella che la risposta all'HELLO porta gia' (RSSI e SNR, come nelle immagini: niente raffica);
+    con probes=8 e' la raffica delle immagini. Ritorna dict(ok, motivo, eventi=[(t, fase, dettaglio)], totale). Fasi: CERCO, TROVATO, MISURO, SCELGO, COLLEGATI."""
     rng = random.Random(seed)
     air = lambda n: pi.frame_airtime_s(10, n)
     guard = 0.15
