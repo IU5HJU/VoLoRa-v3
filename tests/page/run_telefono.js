@@ -58,6 +58,14 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => (window.__board.sentTexts || []).includes('Arrivo tra 10 minuti')), `[${scheme}] Invia: la scheda manda il testo 2 (C_TEXT_SEND)`);
     await page.evaluate(() => { const t = new TextEncoder(); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono arrivato')), pos = [0, ...Array.from(t.encode('JN53ab'))]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
     check(await wait(() => /Testo da IK5XYZ \(JN53ab\), RSSI -76 dBm, SNR 7 dB: Sono arrivato/.test(document.getElementById('lasttext').textContent)), `[${scheme}] un testo arrivato dalla radio compare con nominativo, posizione, RSSI e SNR`);
+    // stato della radio (E_RADIO, 03/12/2026): voce V2 / dati V3 dai firmware con la voce
+    check(await page.isHidden('#radiostato'), `[${scheme}] senza E_RADIO (firmware senza voce) la riga della radio non compare`);
+    await page.evaluate(() => window.__board.ev(0x8E, 1, 0, 0));
+    check(await wait(() => /sulla voce V2 \(Modo Standard\)/.test(document.getElementById('radiostato').textContent) && /Dati V3 \(ascolto\)/.test(document.getElementById('radiostato').textContent)), `[${scheme}] E_RADIO voce: la pagina dice che la radio e' sulla voce e come ricevere`);
+    await page.evaluate(() => window.__board.ev(0x8E, 1, 1, 1));
+    check(await wait(() => /diretta standard/.test(document.getElementById('radiostato').textContent) && /in uso ora/.test(document.getElementById('radiostato').textContent)), `[${scheme}] E_RADIO voce occupata, diretta standard`);
+    await page.evaluate(() => window.__board.ev(0x8E, 2, 0, 0));
+    check(await wait(() => /sui DATI V3/.test(document.getElementById('radiostato').textContent)), `[${scheme}] E_RADIO dati: la pagina dice che la radio e' sui dati`);
 
     // app Android: l'ora del fix GPS con la sua eta' (plugin nativo) viene mandata come sorgente 2, dopo quella di sistema
     const n0 = await page.evaluate(() => window.__board.timeCmds.length);

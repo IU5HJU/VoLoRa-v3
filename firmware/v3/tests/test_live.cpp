@@ -34,6 +34,7 @@ struct Phone : LiveSink {
   void log(const char* l) override { logs.push_back(l); }
   std::vector<int> errs;
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
+  std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
   std::vector<std::vector<uint8_t>> texts, rxTexts;   // E_TEXT (risposte ai comandi dei testi) ed E_TEXT_RX (testi arrivati dalla radio)
   std::vector<uint8_t> rx;
   uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom;
@@ -64,6 +65,7 @@ struct Phone : LiveSink {
     else if (d[0] == E_ERR) errs.push_back(d[3]);
     else if (d[0] == E_PROGRESS) progress++;
     else if (d[0] == E_CLOCK) clocks.emplace_back(d, d + n);
+    else if (d[0] == E_RADIO) radios.emplace_back(d, d + n);
     else if (d[0] == E_DIAG && n == 12) { diagWhy = d[3]; diagLayers = d[4]; diagBytes = bd::rd(d + 5, 3); diagRung = d[8]; diagPct = d[9]; diagSecs = static_cast<int>(bd::rd(d + 10, 2)); }
     else if (d[0] == E_RX) {
       rxEvents++;
@@ -378,6 +380,23 @@ int main() {
       const size_t cl = e[3];
       CHECK(cl == 6 && std::string(e.begin() + 4, e.begin() + 4 + cl) == "IU5HJU" && e[4 + cl] == 0 && e[5 + cl] == 'J' && std::string(e.begin() + 4 + cl + 9, e.end()) == "Arrivo tra 10 minuti", "E_TEXT_RX: nominativo, posizione (sempre) e testo");
     }
+  }
+  // 10b. stato della radio voce/dati (03/12/2026): E_RADIO solo se la scheda ha la voce (setRadio), alla connessione e a ogni cambiamento
+  {
+    Rig r(15, -100.0);
+    r.brA.poll(1.0);
+    CHECK(r.pA.radios.empty(), "senza voce (setRadio mai chiamato) E_RADIO non si manda mai");
+    r.brA.setRadio(1, 0, 0);
+    r.brA.poll(2.0);
+    CHECK(r.pA.radios.size() == 1 && r.pA.radios[0].size() == 4 && r.pA.radios[0][1] == 1 && r.pA.radios[0][2] == 0 && r.pA.radios[0][3] == 0, "E_RADIO voce, Modo Standard, libera");
+    r.brA.setRadio(1, 0, 0); r.brA.poll(3.0);
+    CHECK(r.pA.radios.size() == 1, "lo stesso stato non si rimanda");
+    r.brA.setRadio(2, 1, 1); r.brA.poll(4.0);
+    CHECK(r.pA.radios.size() == 2 && r.pA.radios[1][1] == 2 && r.pA.radios[1][2] == 1 && r.pA.radios[1][3] == 1, "E_RADIO dati, diretta standard, occupata");
+    r.brA.onDisconnect(); r.brA.setRadio(1, 0, 0); r.brA.poll(5.0);
+    CHECK(r.pA.radios.size() == 2, "senza telefono collegato non si manda");
+    r.brA.onConnect(); r.brA.poll(6.0);
+    CHECK(r.pA.radios.size() == 3 && r.pA.radios[2][1] == 1, "alla connessione lo stato corrente arriva da solo");
   }
   // 10c. orologio dal telefono (30/11/2026): C_TIME aggiorna l'orologio UTC della scheda, vince l'incertezza minore
   {

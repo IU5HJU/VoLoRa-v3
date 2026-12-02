@@ -59,7 +59,14 @@ class LiveBridge : public img::ObjectSource {
   const uint8_t* positionBlock() const { return pos_; }
   // "JN53ab" (locatore) o "GPS" (posizione assoluta) in out (almeno 7 byte)
   void positionText(char* out) const { if (!havePos_) { out[0] = 0; return; } if (pos_[0] == 0) { memcpy(out, pos_ + 1, 6); out[6] = 0; } else strcpy(out, "GPS"); }
-  void onConnect() { connected_ = true; updateGate(); }
+  // Stato della radio condivisa fra voce V2 e dati V3 (solo firmware con la voce, 03/12/2026): E_RADIO [modo, sotto-modo, occupata]. modo 1 = radio sulla voce V2, 2 = radio sui dati V3;
+  // sotto-modo 0 = Modo Standard, 1 = Diretta standard; occupata 1 = la voce sta trasmettendo o ricevendo. Il primo setRadio() accende l'evento; senza, il ponte non lo manda mai (i firmware
+  // senza voce restano com'erano). Si manda alla connessione e a ogni cambiamento.
+  void setRadio(uint8_t mode, uint8_t sub, uint8_t busy) {
+    if (radioOn_ && radio_[0] == mode && radio_[1] == sub && radio_[2] == busy) return;
+    radioOn_ = true; radio_[0] = mode; radio_[1] = sub; radio_[2] = busy; radioDirty_ = true;
+  }
+  void onConnect() { connected_ = true; radioDirty_ = true; updateGate(); }
   void onDisconnect() {
     connected_ = false;
     for (int i = 0; i < kLiveBlocks; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
@@ -168,6 +175,7 @@ class LiveBridge : public img::ObjectSource {
   // il tempo passa (chiamare spesso)
   void poll(double now) {
     pollText();
+    if (radioOn_ && radioDirty_ && connected_) { const uint8_t o[4] = {E_RADIO, radio_[0], radio_[1], radio_[2]}; radioDirty_ = false; notify(o, 4); }
     now_ = now;
     pumpRx();
     watchRx();
@@ -468,6 +476,8 @@ class LiveBridge : public img::ObjectSource {
   TextSendFn textSend_ = nullptr;
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
+  bool radioOn_ = false, radioDirty_ = false;
+  uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
   uint8_t phonePos_[7] = {0}, gpsPos_[7] = {0};
   double now_ = 0, stallSince_ = 0, lastProgress_ = 0, beganAt_ = 0;

@@ -43,6 +43,7 @@
     <p id="modo" class="hint"></p>
     <p id="stato" class="muted" role="status">Non collegato.</p>
     <p id="info" class="muted" hidden></p>
+    <p id="radiostato" class="muted" hidden role="status"></p>
   </section>
 
   <section>
@@ -121,7 +122,7 @@
 const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
 const CHARS = { cmd: 'c49a1434-9f1b-4af8-9826-951953e47edb', data_in: 'c49a1435-9f1b-4af8-9826-951953e47edb', evt: 'c49a1436-9f1b-4af8-9826-951953e47edb', data_out: 'c49a1437-9f1b-4af8-9826-951953e47edb' };
 const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SET: 0x20, TEXT_GET: 0x21, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14 };
-const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D };
+const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E };
 // Come arriva alla scheda: 'ble' (Web Bluetooth, la pagina viene da https) oppure 'ws' (la pagina e' servita dalla scheda sul suo Wi-Fi e parla con lei via WebSocket: funziona offline e
 // senza Web Bluetooth, che esige una pagina https). Si sceglie da solo: pagina http servita da un indirizzo che non e' localhost = scheda. Forzabile con ?modo=ws oppure ?modo=ble.
 const MODE = (() => {
@@ -170,6 +171,7 @@ function decEvent(b) {
     const pos = pb[0] === 0 ? dec.decode(new Uint8Array(pb.slice(1))) : 'GPS';
     return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, from: dec.decode(b.slice(4, p)), pos, ident: b[p + 7], text: dec.decode(b.slice(p + 9)) };
   }
+  if (c === E.RADIO) { if (b.length !== 4) return null; return { c, mode: b[1], sub: b[2], busy: b[3] }; }
   if (c === E.CLOCK) { if (b.length !== 5) return null; return { c, adopted: b[1], src: b[2], sigma: rd(b, 3, 2) }; }
   if (!need || b.length !== need) return null;
   const obj = rd(b, 1, 2);
@@ -250,7 +252,7 @@ async function connetti() {
   refreshButtons();
 }
 function onDisconnect() {
-  S.connected = false; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
+  S.connected = false; $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
   log('collegamento caduto');
   if (!S.wanted) { setStato('Scollegato.'); return; }
   setStato('Collegamento caduto: mi ricollego…', 'err');
@@ -287,6 +289,15 @@ function onEvt(b) {
     $('lasttext').textContent = `Testo da ${ev.from} (${ev.pos}), RSSI ${ev.rssi} dBm, SNR ${ev.snr} dB: ${ev.text}`;
     $('lasttext').className = 'ok';
     log(`testo ricevuto da ${ev.from}`);
+    return;
+  }
+  if (ev.c === E.RADIO) {
+    const el = $('radiostato');
+    const voce = ev.sub ? 'diretta standard' : 'Modo Standard';
+    el.hidden = false;
+    if (ev.mode === 1) { el.textContent = ev.busy ? `Radio: sulla VOCE V2 (${voce}), in uso ora: l'invio parte quando la voce finisce.` : `Radio: sulla voce V2 (${voce}). L'invio parte da solo; per RICEVERE scegli "Dati V3 (ascolto)" dal menu della scheda.`; el.className = 'muted'; }
+    else { el.textContent = 'Radio: sui DATI V3 (la voce V2 non \u00e8 in ascolto: torna da sola 20 s dopo l\'ultima attivit\u00e0).'; el.className = 'ok'; }
+    log(`radio: ${ev.mode === 1 ? 'voce V2 (' + voce + ')' : 'dati V3'}${ev.busy ? ', voce in uso' : ''}`);
     return;
   }
   if (ev.c === E.CLOCK) { log(`orologio della scheda: ${ev.adopted ? 'ora aggiornata' : 'ora non cambiata (ne ha una piu\' precisa)'}, sorgente ${CLOCK_SRC[ev.src] || ev.src}, incertezza ${ev.sigma} ms`); return; }

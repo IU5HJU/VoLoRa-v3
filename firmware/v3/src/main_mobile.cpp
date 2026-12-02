@@ -800,6 +800,7 @@ void loop() {
     const bool wants = station->wantsRadio(now);
     const bool dbusy = station->sending() || (station->receiver().receiving() && now - station->lastRxAt() < 30.0);
     dataMode = voice->loop(millis(), now, wants, dbusy);
+    if (bridge) bridge->setRadio(dataMode ? 2 : 1, voice->directStandard() ? 1 : 0, voice->voiceBusy() ? 1 : 0);      // lo stato voce/dati arriva al telefono (E_RADIO)
     static uint32_t lastPosMs = 0;                         // la posizione per la voce: GPS, telefono o locatore fisso (sempre trasmessa)
     if (millis() - lastPosMs >= 1000) {
       lastPosMs = millis();

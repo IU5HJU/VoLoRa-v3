@@ -49,6 +49,7 @@ Decisioni dell'autore (03/12/2026, risposte a scelta multipla):
 | Ripetitori e nodi V2 (shift, flag `RELAYED`, identificativo «ID») | `VoiceNode` | invariati; shift con `VSHIFT kHz` |
 | Messaggio vocale e testi V2 in casella | `VoiceNode`, schermate «MESSAGGIO», «TESTO» | **la lettura a pagine dei testi lunghi non c'è**: si vedono le prime due righe e la seriale |
 | Volume (1-10), tono di conferma | tasto volume breve | |
+| Stato voce/dati al telefono | evento BLE `E_RADIO` ([ble-telefono.md](ble-telefono.md)) | la pagina e l'app mostrano se la radio è sulla voce o sui dati |
 | Menu a bordo | volume lungo (2 s) | **Modo Standard** (voce V2), **Dati V3 (ascolto)**, **Voce diretta** (sottomenu **Diretta standard**, Alte prestazioni «presto», Alta qualità «presto»), Wi-Fi, Potenza, GPS, Informazioni |
 | Dati V3 (immagini dal telefono, testi, gruppo) | `Station` | a comando, vedi sopra |
 | Comandi seriali della voce | `Host::command` | `VFREQ MHz` (Standard), `VFREQD MHz` (diretta standard), `VSHIFT kHz`, `VOL n`, `VMIC dB`, `VSTATO` |
