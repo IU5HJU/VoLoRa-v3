@@ -134,6 +134,11 @@ class Station {
   bool sendOk() const { return snd_ && snd_->ok(); }
   FailKind sendFailure() const { return snd_ ? snd_->failure() : FAIL_NONE; }
   int layersDelivered() const { return snd_ ? snd_->layersDelivered() : 0; }
+  // diagnostica della negoziazione dei gradini (solo con un invio in corso)
+  bool negHasLevel() const { return snd_ && snd_->hasLevel(); }
+  double negLevel() const { return snd_ ? snd_->levelEstimate() : 0.0; }
+  uint16_t negCommonMask() const { return snd_ ? snd_->commonRungMask() : 0; }
+  bool negPeerKnown() const { return snd_ && snd_->peerCapsKnown(); }
   uint32_t bytesDelivered() const { return snd_ ? snd_->bytesDelivered() : 0; }
   // ultimo frame sentito (per il display)
   double lastRssi() const { return lastRssi_; }

@@ -513,7 +513,21 @@ static void logChanges(double now) {
   static int rung = -1, seenDone = 0;
   static bool lost = false;
   if (!station) return;
-  if (station->link().rung != rung) { rung = station->link().rung; tlog.addf(now, "gradino R%d", rung); }
+  if (station->link().rung != rung) {
+    rung = station->link().rung;
+    if (station->sending() && station->negPeerKnown()) tlog.addf(now, "gradino R%d (%s), livello stimato %s%.0f dBm", rung, kRungs[rung].lora ? "LoRa" : "FSK", station->negHasLevel() ? "" : "non ancora ", station->negHasLevel() ? station->negLevel() : 0.0);
+    else tlog.addf(now, "gradino R%d (%s)", rung, kRungs[rung].lora ? "LoRa" : "FSK");
+  }
+  { static bool seenNeg = false;                                // all'inizio di ogni invio: i gradini che le due schede hanno in comune e il piu' veloce che il livello permette (docs/negoziazione-fsk.md)
+    if (!station->sending()) seenNeg = false;
+    else if (!seenNeg && station->negPeerKnown() && station->negHasLevel()) {
+      seenNeg = true;
+      const uint16_t m = station->negCommonMask(); char b[64] = ""; size_t n = 0;
+      for (int r = 0; r < kRungCount && n + 5 < sizeof(b); r++) if (m >> r & 1) n += snprintf(b + n, sizeof(b) - n, "R%d ", r);
+      int best = -1; for (int r = 0; r < kRungCount; r++) if ((m >> r & 1) && station->negLevel() - sensitivityDbm(r) >= kMarginUpDb) { best = r; break; }
+      tlog.addf(now, "negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: %s", station->negLevel(), b, best >= 0 ? (String("R") + best).c_str() : "nessuno (livello basso)");
+    }
+  }
   if (station->setupState() != lastPpState) {               // avvio del gruppo: si vede sul registro e sulla seriale
     lastPpState = station->setupState();
     if (station->setupFailed()) tlog.add(now, "avvio del gruppo FALLITO (nessun ripetitore ha risposto?)");

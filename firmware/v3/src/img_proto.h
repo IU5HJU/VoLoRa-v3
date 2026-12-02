@@ -498,6 +498,11 @@ class Sender {
   int nPieces() const { return nPieces_; }
   int piecesAcked() const { int n = 0; for (int i = 0; i < nPieces_; i++) if (acked(i)) n++; return n; }
 
+  // Diagnostica della negoziazione (03/12/2026): livello stimato dalla risposta all'HELLO o dalle PROBE (dBm), maschera dei gradini comuni con l'altra scheda e il gradino piu' veloce con margine
+  bool hasLevel() const { return hasRssiEst_ || hasHelloMetrics_; }
+  double levelEstimate() const { return hasHelloMetrics_ ? helloRssi_ : rssiEst_; }
+  uint16_t commonRungMask() const { return commonMask(sx1262_, mask(), peerSx1262_, caps_.rungMask); }
+  bool peerCapsKnown() const { return peerKnown_; }
  private:
   struct BurstItem { bool abort; int start; int pieces; uint8_t flags; uint8_t widx; };
 
