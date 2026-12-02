@@ -46,6 +46,12 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P14 | **Negoziazione a R10** con la chiamata a un nominativo | 2 | collegate in circa **13 s con 3 PROBE** (decisione del 03/12/2026); lo schermo mostra il tempo, il nominativo e le barre |
 | P15 | **Modi 3200 R5, 1200 R7, 700C R8** a distanze crescenti | 2 | la perdita di pacchetti per modo e la distanza alla quale supera il 20 % confermano (o smentiscono) i rapporti di portata x1,2 / 1,6 / 2,2 |
 | P16 | **Comprensibilità** del 700C e del 1200 con buchi | 2 + ascoltatore | il parlato si capisce con il 10 % di pacchetti persi |
+| P20 | **Firmware con la voce V2, avvio**: parte, display «ASCOLTO» con S, heap libero, `VSTATO` | 1 | `[voce] V2 pronta`; heap stampato |
+| P21 | **Audio** (INMP441, MAX98357A) del firmware con voce | 1 | livelli come la v2 |
+| P22 | **Voce V3 → V2** (PTT sulla V3, ascolto su scheda V2 Standard) | 1 V3 + 1 V2 | voce intelligibile |
+| P23 | **Voce V2 → V3** | 1 V3 + 1 V2 | voce intelligibile, `RX nominativo` sul display |
+| P24 | **Via ripetitore V2** (RELAYED, «via RPT», «ID») | 1 V3 + ripetitore V2 | come una scheda V2 |
+| P25 | **Voce ↔ dati** (PTT durante un invio, invio durante una frase, ritorno alla voce dopo 20 s): tempi dei cambi, frame persi | 2 V3 | nessun blocco |
 | P19 | **Gruppo e ping-pong da seriale** (`PPGROUP`, `PPRELAY`, `PPD`): S + 2 ripetitori + D, oggetto di prova da 3000 byte a R9, ora dai beacon o dal telefono su S e sui ripetitori | 4 | `PPSTATO` su S passa a «avviato» entro circa 2 minuti e D riceve l'oggetto intero (registro: «ricevuto … CRC giusto»); prima senza GPS con ora dai beacon, poi con ripetitore spento a metà |
 | P18 | **G.711 a R0/R1** (alta qualità): tenuta della commutazione TX/RX a 28 ms e occupazione reale 45-68 %; sensibilità FSK misurata | 2 | frame persi sotto il 2 % a -90 dBm |
 | P17 | **Coesistenza** con una V2 sulla stessa frequenza durante la voce diretta | 3 | la V2 vicina non perde pacchetti; la voce diretta non viene coperta |

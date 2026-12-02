@@ -1,0 +1,107 @@
+# La voce V2 dentro il firmware V3 mobile: piano, architettura e stato
+
+**Stato (03/12/2026):** il firmware esiste e **compila in CI** (ambienti `mobile_voce_t3`, `mobile_voce_tbeam1262`, `mobile_voce_tbeam1278`); **non è mai stato eseguito su una scheda**. La logica nuova (arbitro della radio, schermate) è provata sul PC; la voce vera (audio, Codec2, radio, PTT) è il codice della v2, che la v2 ha già provato su schede, ma **l'insieme V2 + V3 sulla stessa scheda non è provato**. Le prove da fare sono nel §7.
+
+## 1. Il problema e le decisioni
+Fino al 03/12/2026 il firmware mobile V3 faceva solo immagini, testi e beacon: **una scheda V3 non parlava in voce** e non poteva dialogare con le schede V2. Regole di progetto che restano ([compatibilita-v2.md](compatibilita-v2.md)): l'infrastruttura V2 non si modifica; nodi, ripetitori e mobili **usano la V2 per la voce in tempo reale a 3200**; il V3 riusa il codice V2 invece di riscriverlo.
+
+Decisioni dell'autore (03/12/2026, risposte a scelta multipla):
+- **Una radio sola:** *voce V2 di base, dati a comando*. All'accensione la scheda ascolta e parla in V2 come una scheda V2; i dati V3 (immagini, testi, gruppo di ripetitori) prendono la radio quando servono e la restituiscono da soli.
+- **Schede:** T3 V1.6.1, T-Beam V1.2 con SX1262 e con SX1278 (le schede dove la v2 ha la voce). La Heltec V3 resta senza voce (la v2 non l'ha mai avuta lì).
+- **Display:** quello già deciso in [display-v3.md](display-v3.md) (disposizione **B**: la v2 intatta con gli elementi V3 sulla riga libera), con la lettera del profilo e il volume veri.
+
+## 2. Architettura
+```
+            ┌──────────────── main_mobile.cpp (V3) ────────────────┐
+ PTT, VOL ─►│ menu e tasti (menu.h)   display OLED (display_model.h) │
+            │                                                          │
+            │  RadioArb (radio_arb.h): voce di base, dati a comando   │
+            │      │                                  │                │
+            │   modo VOCE                          modo DATI           │
+            │      ▼                                  ▼                │
+            │ vv2::Host (voice_v2.h)         Station V3 (medium.h)    │
+            └──────┬───────────────────────────────┬──────────────────┘
+                   ▼                               ▼
+   codice della v2, NON modificato          driver radio V3 (radio_board.h)
+   VoiceNode, Codec2, AudioIo, RadioLora           BoardRadio, rung R0-R14
+                   └──────────── stesso chip radio ───────────┘
+```
+- **Il codice della v2 non è copiato né modificato:** `firmware/v3/lib/voicecore` è un collegamento simbolico a `third_party/VoLoRa-v2/lib/voicecore`; `firmware/v3/lib/v2src/` contiene i collegamenti ai file `radio_lora`, `audio_io`, `codec2_adapter`, pin e `user_config.h`. La CI scarica il submodule (`submodules: true`).
+- **`vv2::Host`** (`voice_v2.h`) è la colla: impostazioni dalle preferenze del V3, `Notifier` (porta gli eventi della `VoiceNode` sullo schermo V3), PTT, volume, comandi seriali.
+- **`RadioArb`** (`radio_arb.h`, provato in `tests/test_radio_arb.cpp`, 20 controlli) decide chi ha la radio:
+  - **Voce → dati** quando la `Station` ha lavoro (`Station::wantsRadio`: invio dal telefono, avvio del gruppo, ping-pong, testi, beacon in scadenza) **e la voce è a riposo**; o con la voce di menu **«Dati V3 (ascolto)»** (due minuti sul canale dati, per ricevere).
+  - **Dati → voce** da soli **20 s** dopo l'ultima attività, o subito con un PTT a dati fermi.
+  - **PTT con i dati in corso:** rifiutato, avviso «DATI V3 IN CORSO».
+  - Il cambio riconfigura il chip: voce → dati con `BoardRadio::setRung`, dati → voce con `RadioLora::fskEnd()` della v2 (reset del chip e parametri del profilo).
+- **Tutto sullo heap:** la RAM statica del V3 era già al limite (`.dram0.bss`): `Host`, `AudioIo`, `Codec2Adapter`, `RadioLora`, `VoiceNode` sono creati con `new`. **Il margine di heap a runtime non è misurato**: il V3 (Bluetooth NimBLE, Wi-Fi, Station) più la voce potrebbe non starci sulla T3; l'avvio stampa `[avvio] heap libero dopo la voce V2`.
+
+## 3. Cosa fa il firmware con la voce
+| Funzione | Dove | Note |
+|---|---|---|
+| Voce in tempo reale **Standard** (Codec2 3200, SF7/BW250, 433,475 MHz di base) | `VoiceNode` della v2 | profilo di base, **modo S** della voce diretta ([voce-diretta-portata.md](voce-diretta-portata.md)) |
+| Profili **Range** (1200, SF8), **Messaggio** (SF12, registra e poi invia), **Diretta** (frequenza propria) | menu «Modo …» | la scelta si salva e la scheda **si riavvia**, come la v2 |
+| Parità XOR, sessione per PTT, CAD prima di trasmettere, turno massimo | `VoiceNode` | invariati |
+| Posizione nel pacchetto START | `Host::setPosition` | **sempre trasmessa** (GPS, telefono o locatore fisso `LOC`), regola del progetto |
+| Ripetitori e nodi V2 (shift, flag `RELAYED`, identificativo «ID») | `VoiceNode` | invariati; shift con `VSHIFT kHz` |
+| Messaggio vocale e testi V2 in casella | `VoiceNode`, schermate «MESSAGGIO», «TESTO» | **la lettura a pagine dei testi lunghi non c'è**: si vedono le prime due righe e la seriale |
+| Volume (1-10), tono di conferma | tasto volume breve | |
+| Menu a bordo | volume lungo (2 s) | Modo Standard / Range / Messaggio / Diretta, **Dati V3 (ascolto)**, Voce diretta (V3, «presto»), Wi-Fi, Potenza, GPS, Informazioni |
+| Dati V3 (immagini dal telefono, testi, gruppo) | `Station` | a comando, vedi sopra |
+| Comandi seriali della voce | `Host::command` | `VFREQ MHz`, `VSHIFT kHz`, `VPROF std\|rng\|msg\|dir`, `VOL n`, `VMIC dB`, `VSTATO` |
+
+**Non incluso (rispetto al firmware V2 completo):** prova di collegamento e prova di potenza, escursione MeshCom, «Invia testo» e comandi SYSOP V2 dal menu, ruoli ripetitore e nodo, pagina di configurazione Wi-Fi della v2 (si usa quella del V3), registrazione `CFG REC`. I testi V3 predeterminati (`TEXT`/`SENDTEXT`) restano quelli del V3 e usano il canale dati.
+
+## 4. Il display
+Schermate della v2 ([display.md della v2](../third_party/VoLoRa-v2/docs/display.md)) nel modello del V3 (`display_model.h`, `buildVox`, 126 controlli in `tests/test_display.cpp`):
+```
+A riposo                     Ricevo (RX)                  Trasmetto (TX)
+| IU5HJU 433.475MHz     |S  | IU5HJU 433.475MHz     |S   | IU5HJU 433.475MHz     |S
+| ASCOLTO     (grande)  |   | RX IZ5FSN   (grande)  |    | TX IU5HJU   (grande)  |
+| Premi PTT per parlare |   | RSSI -97  SNR 7.5     |    | Trasmissione 12/30 s  |
+| V2 10dBm  Pos JN53ab  |   | Distanza 12.3km       |    |                       |
+| Vol 5/10 (Batt=4.12V) |   | Vol 5/10 (Batt=4.12V) |    | Vol 5/10 (Batt=4.12V) |
+
+Dopo una ricezione           Radio sui dati (attesa)      Invio dati V3
+| ASCOLTO     (grande)  |   | DATI V3     (grande)  |    | INVIO       (grande)  |
+| Ultimo IZ5FSN 12.3km  |   | V2 non in ascolto     |    | Invio immagine 40%    |
+| persi 3  recup. 2     |   | R10  PTT = voce       |    | [barra ######      ]  |
+```
+- **Lettera in alto a destra:** il profilo (**S** Standard, **R** Range, **M** Messaggio, **D** Diretta); con BOOST o IOF MODE restano **B** e **I** (livello a rischio). Nuovi glifi R e M.
+- **Volume** vero (`Vol n/10`); il segnaposto resta nel firmware senza voce.
+- **Riga libera a riposo:** `V2 <dBm>  Pos <locatore>` (o `GPS nsat`): è lo spazio che la scelta B riserva al V3.
+- «Ultimo … via RPT» (da ripetitore), «Ultimo … ID» (identificativo del ripetitore), avvisi `STAI RICEVENDO`, `CANALE OCCUPATO`, `LIMITE 30 s`, `IMPOSTA NOMINATIVO`, `DATI V3 IN CORSO` sulla riga 38.
+- Con il telefono non collegato **la voce ha la precedenza** sullo schermo di collegamento: lo schermo del codice Bluetooth compare solo con i dati V3 in corso o senza voce.
+
+## 5. Come si compila e si installa
+```bash
+cd firmware/v3
+git submodule update --init            # il codice della v2
+pio run -e mobile_voce_t3              # oppure mobile_voce_tbeam1262, mobile_voce_tbeam1278
+```
+La CI compila le tre schede a ogni push (job «Firmware V3 mobile … con VOCE V2»); i binari sono negli artefatti `firmware-v3-mobile_voce_*` (quattro file: bootloader, partizioni, firmware, boot_app0; le impostazioni NVS restano). Partizione `huge_app` (3 MB). **Servono i moduli audio della v2** (INMP441 e MAX98357A, [pinout della v2](../third_party/VoLoRa-v2/docs/pinout.md), [verifica-hardware-audio](../third_party/VoLoRa-v2/docs/verifica-hardware-audio.md)) e il PTT esterno sulla T3 (GPIO0 verso massa).
+
+## 6. Rischi noti (da chiudere con la prova)
+1. **Heap a runtime** (NimBLE + Station + Codec2 + audio): non misurato. Se manca, la voce non parte (`ERRORE: la voce V2 non parte`) e la scheda resta con i soli dati.
+2. **Tempo di commutazione** voce ↔ dati: ogni cambio rifà il reset e la configurazione del chip (decine di millisecondi); la **durata reale** e l'effetto su una frase V2 in arrivo non sono misurati. La voce non viene mai interrotta (i dati aspettano), ma un invio dal telefono può aspettare la fine di una conversazione.
+3. **Due oggetti sulla stessa radio** (`RadioLora` della v2 e `BoardRadio` del V3): ciascuno rifà l'inizializzazione completa a ogni cambio, quindi non ereditano stato l'uno dall'altro; l'interrupt DIO è riassegnato a ogni cambio. Da verificare che nessun interrupt vecchio resti armato.
+4. **Potenza:** la voce usa la potenza di base del V3 (`POWER`/menu); BOOST e IOF MODE non si applicano alla voce.
+5. **La frequenza della voce (433,475) e quella dei dati V3 (433,700, `FREQ`)** sono impostazioni separate: coerente con la scelta di un canale proprio per il V3.
+6. **Ricezione dei dati a scheda ferma sulla voce:** chi manda un'immagine a una scheda che sta ascoltando la voce **non viene sentito**. Il destinatario deve aver scelto «Dati V3 (ascolto)» (o avere un invio in corso). È la conseguenza della scelta «voce di base»; l'alternativa dell'ascolto a turni resta aperta.
+
+## 7. Piano di prova su schede (nuove prove P20-P25, [piano-prove-schede-v3.md](piano-prove-schede-v3.md))
+| # | Prova | Schede | Criterio |
+|---|---|---|---|
+| P20 | **Avvio**: il firmware parte, display, heap, `VSTATO` | 1 | `[voce] V2 pronta`, heap libero stampato, schermata «ASCOLTO» con lettera S |
+| P21 | **Audio**: microfono e altoparlante (livelli in seriale con PTT) | 1 | stessi valori della v2 (docs della v2 sulla verifica audio) |
+| P22 | **Voce V3 → V2**: PTT sulla V3, ascolto su una scheda V2 Standard | 1 V3 + 1 V2 | voce intelligibile, nominativo e RSSI sul display V2 |
+| P23 | **Voce V2 → V3**: PTT sulla V2, ascolto sulla V3 | 1 V3 + 1 V2 | voce intelligibile, `RX nominativo`, `persi/recup.` sul display V3 |
+| P24 | **Via ripetitore V2**: flag `RELAYED`, «Ultimo … via RPT», identificativo «ID» | 1 V3 + ripetitore V2 | come una scheda V2 |
+| P25 | **Voce ↔ dati**: durante un invio dal telefono premere il PTT; durante una frase V2 chiedere un invio; dopo 20 s la radio torna sulla voce | 2 V3 | nessun blocco; tempi dei cambi misurati; frame V3 persi e frasi V2 interrotte contati |
+Ordine consigliato: P20 → P21 → P23 → P22 → P25. **Nessuna di queste prove è stata fatta.**
+
+## 8. Cosa resta da fare
+- Le prove P20-P25, la misura dell'heap e dei tempi di commutazione.
+- **Ascolto a turni** (opzione scartata per ora) o un avviso a chi manda dati a una scheda sulla voce.
+- Lettura a pagine dei testi lunghi, prova di collegamento e prova di potenza della v2.
+- Voce diretta V3 (modo S, lunga portata, alta qualità G.711): il menu c'è, il codec e i frame no ([voce-diretta-portata.md](voce-diretta-portata.md)).
+- Heltec WiFi LoRa 32 V3 con la voce (la v2 non ha mai avuto quell'audio).
