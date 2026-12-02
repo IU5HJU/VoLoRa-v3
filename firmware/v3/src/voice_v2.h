@@ -91,12 +91,14 @@ class Host {
     lcr::Settings s;
     strncpy(s.callsign, call, lcr::kMaxCallsign);
     const uint32_t f = prefs.getUInt("vfreq", 433475);
-    s.freqKhz = s.freqRangeKhz = s.freqDirKhz = s.freqMsgKhz = f;
+    s.freqKhz = s.freqRangeKhz = s.freqMsgKhz = f;
     s.shiftKhz = prefs.getInt("vshift", 0);
     s.powerDbm = powerDbm;
     s.volume = prefs.getInt("vvol", lcr::kDefaultVolume);
     s.micFloorDb = prefs.getInt("vmic", lcr::kDefaultMicFloorDb);
-    s.profile = lcr::kProfileStandard;                // la voce V2 e' la modalita' Standard e resta l'unica della v2 (decisione del 03/12/2026): Range, Messaggio e Diretta della v2 non ci sono piu'
+    s.freqDirKhz = prefs.getUInt("vfreqd", f);        // frequenza della diretta standard (di base come lo Standard)
+    direct_ = prefs.getBool("vdir", false);
+    s.profile = direct_ ? lcr::kProfileDirect : lcr::kProfileStandard;   // Standard = voce V2 con shift; Diretta = stessa voce V2 (stessi parametri e Codec2 3200) su frequenza comune, simplex (decisioni del 03/12/2026)
     s.posTx = true;                                  // nominativo, rapporto e posizione sono sempre trasmessi (regole del progetto)
     settings_ = s;
     const lcr::Profile& prof = lcr::profileFor(settings_.profile);
@@ -133,7 +135,8 @@ class Host {
   AudioIo* audio() { return audio_; }
   Notifier* notifier() { return notifier_; }
   uint8_t profileId() const { return settings_.profile; }
-  char profileLetter() const { return 'S'; }
+  char profileLetter() const { return direct_ ? 'D' : 'S'; }
+  bool directStandard() const { return direct_; }
   double freqMhz() const { return static_cast<double>(settings_.freqMhz()); }
   float lastRssi() const { return vradio_ ? vradio_->lastRssi() : 0.0f; }
   float lastSnr() const { return vradio_ ? vradio_->lastSnr() : 0.0f; }
@@ -172,7 +175,23 @@ class Host {
     audio_->beep(600, 40);
   }
   void beep(float hz, uint32_t ms) { if (audio_) audio_->beep(hz, ms); }
+  bool applyRadio() {
+    if (!vradio_) return false;
+    const bool r = vradio_->begin(settings_);
+    if (arb_.mode() == RadioArb::Mode::Data) toData();                 // la radio era sui dati: si rimette com'era
+    return r;
+  }
   void setPower(int dbm) { if (vradio_) vradio_->setPower(dbm); settings_.powerDbm = dbm; }
+  // «Diretta standard» (menu Voce diretta) o «Modo Standard»: la stessa voce V2 (stessi parametri radio, Codec2 3200, stessi pacchetti: si sente con ogni scheda V2 sulla stessa frequenza), ma la diretta usa la
+  // frequenza comune FREQDIR e trasmette sulla stessa frequenza con cui ascolta (niente shift, simplex). Cambio a caldo, senza riavvio: la radio della v2 si reinizializza (ogni cambio lascia nello
+  // heap i due piccoli oggetti RadioLib della v2, circa 300 byte: i cambi sono rari).
+  bool setDirectStandard(bool on) {
+    if (!ok_) return false;
+    direct_ = on;
+    prefs_->putBool("vdir", on);
+    settings_.profile = on ? lcr::kProfileDirect : lcr::kProfileStandard;
+    return applyRadio();
+  }
   // Riempie lo schermo (display_model.h) con lo stato della voce
   void fillDisplay(disp::Input& in, uint32_t ms) {
     in.voxOn = ok_;
@@ -199,13 +218,24 @@ class Host {
     if (!strncasecmp(line, "VFREQ ", 6)) {
       const double mhz = atof(line + 6);
       if (mhz < 400.0 || mhz > 480.0) { Serial.println("ERR VFREQ <MHz>, per esempio VFREQ 433.475 (campo della radio)"); return true; }
-      prefs_->putUInt("vfreq", static_cast<uint32_t>(mhz * 1000.0 + 0.5));
-      Serial.printf("OK frequenza della voce %.3f MHz salvata: vale dal riavvio (RIAVVIA)\n", mhz); return true;
+      settings_.freqKhz = settings_.freqRangeKhz = settings_.freqMsgKhz = static_cast<uint32_t>(mhz * 1000.0 + 0.5);
+      prefs_->putUInt("vfreq", settings_.freqKhz);
+      applyRadio();
+      Serial.printf("OK frequenza della voce Standard %.3f MHz salvata e applicata\n", mhz); return true;
+    }
+    if (!strncasecmp(line, "VFREQD ", 7)) {
+      const double mhz = atof(line + 7);
+      if (mhz < 400.0 || mhz > 480.0) { Serial.println("ERR VFREQD <MHz>, per esempio VFREQD 433.500 (frequenza comune della diretta standard)"); return true; }
+      settings_.freqDirKhz = static_cast<uint32_t>(mhz * 1000.0 + 0.5);
+      prefs_->putUInt("vfreqd", settings_.freqDirKhz);
+      applyRadio();
+      Serial.printf("OK frequenza della diretta standard %.3f MHz salvata e applicata\n", mhz); return true;
     }
     if (!strncasecmp(line, "VSHIFT ", 7)) {
       const int kHz = atoi(line + 7);
       if (kHz < -10000 || kHz > 10000) { Serial.println("ERR VSHIFT <kHz> da -10000 a 10000 (0 = simplex)"); return true; }
-      prefs_->putInt("vshift", kHz); Serial.printf("OK shift %d kHz salvato: vale dal riavvio\n", kHz); return true;
+      settings_.shiftKhz = kHz; prefs_->putInt("vshift", kHz); applyRadio();
+      Serial.printf("OK shift %d kHz salvato e applicato (solo Standard: la diretta e' simplex)\n", kHz); return true;
     }
     if (!strncasecmp(line, "VOL ", 4)) {
       const int v = atoi(line + 4);
@@ -233,7 +263,7 @@ class Host {
   void toData() { if (toDataHook) toDataHook(); }
   void toVoice() { if (vradio_) vradio_->fskEnd(); }       // fskEnd() della v2 rifa' l'inizializzazione LoRa della voce (reset del chip, parametri del profilo, ascolto)
 
-  bool ok_ = false;
+  bool ok_ = false, direct_ = false;
   Preferences* prefs_ = nullptr;
   lcr::Settings settings_;
   Codec2Adapter* codec_ = nullptr;

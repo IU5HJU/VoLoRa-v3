@@ -220,14 +220,14 @@ static void testFlow() {
   CHECK(a.pttToNode);
 }
 
-// Sottomenu "Voce diretta" (03/12/2026): modi non ancora disponibili, solo "Indietro" si sceglie
+// Sottomenu "Voce diretta" (03/12/2026): tre modi e "Indietro"
 static void testVoiceMenu() {
   size_t n = 0;
   const MenuItem* items = voiceMenuItems(n);
-  CHECK(n == 4);                                              // il modo S e' "Modo Standard" del menu principale (la voce V2)
-  CHECK(items[0].id == kVoiceModeLongId && !items[0].enabled);
-  CHECK(items[1].id == kVoiceModeHighId && !items[1].enabled);
-  CHECK(items[2].id == kVoiceMode24Id && !items[2].enabled);   // 2,4 GHz spento fino alle misure
+  CHECK(n == 4);
+  CHECK(std::strcmp(items[0].label, "Diretta standard") == 0 && items[0].id == kVoiceModeSId && !items[0].enabled);   // senza la voce V2 e' "presto"
+  CHECK(items[1].id == kVoiceModeLongId && !items[1].enabled && std::strcmp(items[1].label, "Alte prestazioni") == 0);
+  CHECK(items[2].id == kVoiceModeHighId && !items[2].enabled);
   CHECK(items[3].id == kVoiceBackId && items[3].enabled);
   Menu m(items, n);
   CHECK(m.open(255, 0) && m.selectedIndex() == 3);            // l'unica voce scegliibile
@@ -235,6 +235,15 @@ static void testVoiceMenu() {
   CHECK(m.selectedIndex() == 3);
   const Menu::Outcome o = m.confirm(20);
   CHECK(o.kind == Menu::Outcome::Kind::Selected && o.id == kVoiceBackId);
+  // con la voce V2 la diretta standard si sceglie, e con il segno * se e' quella in uso
+  const MenuItem* w = voiceMenuItems(n, true);
+  CHECK(w[0].enabled && !w[1].enabled && !w[2].enabled);
+  Menu m2(w, n);
+  CHECK(m2.open(kVoiceModeSId, 0) && m2.selectedIndex() == 0);
+  CHECK(m2.confirm(5).kind == Menu::Outcome::Kind::Closed);   // gia' in uso: nessun cambio
+  CHECK(m2.open(255, 6) && m2.selectedIndex() == 0);
+  const Menu::Outcome o2 = m2.confirm(7);
+  CHECK(o2.kind == Menu::Outcome::Kind::Selected && o2.id == kVoiceModeSId);
 }
 
 int main() {

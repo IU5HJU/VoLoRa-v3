@@ -42,20 +42,20 @@ check(vd.propose(0, -100, 30.0, 0) == (1, 0) and vd.propose(2, -100, 30.0, 0) ==
 mo, g = vd.propose(2, -100, 0.0, 0)
 mo, g = vd.propose(2, -100, 0.0, g)
 check(mo == 1 and g == 0, "due over buoni di fila e margine: sale di un modo")
-# estensione del 03/12/2026: modo S, lunga portata, alta qualita' (G.711 a R1/R0), gruppo, 2,4 GHz spento
+# estensione del 03/12/2026: modo S, alte prestazioni, alta qualita' (G.711 a R1/R0), gruppo, 2,4 GHz spento
 check(len(vd.MODI) == 5 and all(m[0] < 8 for m in vd.MODI), "5 modi nel campo del modo a 3 bit")
 check(all(len(fm.enc_voce(m[0], 1, bytes(m[4]))) == vd.frame_len(m[0]) for m in vd.MODI), "lunghezza dei frame VOCE = frame_len per tutti i modi (anche G.711)")
 check(all(vd.frame_len(m[0], True) <= 255 for m in vd.MODI), "ogni frame VOCE (anche con START) sta nei 255 byte")
 check(abs(vd.occupancy(4) - 0.45) < 0.03 and abs(vd.occupancy(3) - 0.68) < 0.03, "G.711: occupazione 45 % a R0 e 68 % a R1 (frame da 224 byte ogni 28 ms)")
 check(vd.PERIODO_S[3] * 8000 == 224 and vd.MODI[3][2] == 64000, "224 byte ogni 28 ms sono 64 kbit/s")
-check(vd.best_mode(-60, "S") == 0 and vd.best_mode(-120, "S") == 0, "profilo S: sempre 3200 a R5, nessuna scelta")
-check(vd.best_mode(-60, "ALTA") == 4 and vd.best_mode(-60, "LUNGA") == 0, "con molto margine l'alta qualita' sceglie G.711 a R0, la lunga portata resta a 3200")
+check(vd.best_mode(-60, "S") == 0 and vd.best_mode(-120, "S") == 0, "profilo S (diretta standard): sempre 3200 a R5, nessuna scelta")
+check(vd.best_mode(-60, "ALTA") == 4 and vd.best_mode(-60, "ALTE") == 0, "con molto margine l'alta qualita' sceglie G.711 a R0, la alte prestazioni resta a 3200")
 check(vd.best_mode(-96.5, "ALTA") == 3 and vd.best_mode(-100, "ALTA") == 0, "scala ALTA: G.711 a R1, poi i modi Codec2")
-check(vd.best_mode(-118, "ALTA") == 1 and vd.best_mode(-125, "ALTA") == 2 and vd.best_mode(-127.5, "ALTA") is None, "sotto l'ottima portata l'alta qualita' si comporta come la lunga portata")
+check(vd.best_mode(-118, "ALTA") == 1 and vd.best_mode(-125, "ALTA") == 2 and vd.best_mode(-127.5, "ALTA") is None, "sotto l'ottima portata l'alta qualita' si comporta come la alte prestazioni")
 check(vd.group_mode([-60, -90, -118], "ALTA") == 1 and vd.group_mode([-60, -70], "ALTA") == 4, "gruppo: decide la stazione piu' debole")
 check(vd.propose(4, -60, 30.0, 0, "ALTA") == (3, 0) and vd.propose(3, -60, 30.0, 0, "ALTA") == (0, 0), "perdita alta: da G.711 R0 a R1 a Codec2")
 check(vd.propose(0, -60, 0.0, 1, "ALTA") == (3, 0), "dal 3200 si risale a G.711 con margine")
-check(vd.propose(0, -60, 0.0, 1, "LUNGA")[0] == 0, "in lunga portata G.711 non c'e'")
+check(vd.propose(0, -60, 0.0, 1, "ALTE")[0] == 0, "in alte prestazioni G.711 non c'e'")
 check(vd.MODO_24GHZ_ATTIVO is False, "2,4 GHz nella scala ma spento fino alle misure")
 # portata (calibrazione di sim_voce_portata): l'alta qualita' funziona solo vicino
 near = [o["usable"] for sd in range(1, 6) for o in vd.conversation(200, 24, sd, True, profilo="ALTA")]

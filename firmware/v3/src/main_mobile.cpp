@@ -350,7 +350,7 @@ static void updateDisplay(double now) {
   if (openM) {
     for (size_t i = 0; i < openM->count(); i++) { menuLabels[i] = openM->item(i).label; menuEnabled[i] = openM->item(i).enabled; menuIds[i] = openM->item(i).id; }
     #if defined(VL3_VOICE_V2)
-    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), voice && voice->ok() && openM == menuM ? voice->profileId() : 255, &sc);
+    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), voice && voice->ok() ? (openM == menuM ? (voice->directStandard() ? v3::menu::kMenuVoiceId : 2) : (voice->directStandard() ? v3::menu::kVoiceModeSId : 255)) : 255, &sc);
 #else
     v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), 255, &sc);
 #endif
@@ -421,7 +421,11 @@ static void menuSetup() {
   menuM = new Menu(menuItems, menuCount);
   menuFlow = new MenuFlow(*menuM);
   size_t vn = 0;
+#if defined(VL3_VOICE_V2)
+  const MenuItem* vi = voiceMenuItems(vn, voice && voice->ok());     // la diretta standard c'e' solo con la voce V2
+#else
   const MenuItem* vi = voiceMenuItems(vn);
+#endif
   voiceM = new Menu(vi, vn);
   voiceFlow = new MenuFlow(*voiceM);
 }
@@ -430,6 +434,10 @@ static void menuAction(uint8_t id) {
   using namespace v3::menu;
 #if defined(VL3_VOICE_V2)
   if (voice && voice->ok()) {
+    if (id == 2) {                                                          // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
+      if (voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
+      return;
+    }
     if (id == kMenuDataId) { voice->arb().holdData(nowS()); setNotice("DATI V3: 2 MINUTI"); return; }
   }
 #endif
@@ -457,14 +465,21 @@ static void checkButtons(uint32_t ms) {
 #if defined(VL3_VOICE_V2)
   const bool voiceOn = voice && voice->ok();
   if (voiceOn) idle = idle && voice->nodeIdle();
-  const uint8_t curId = voiceOn ? voice->profileId() : 255;
+  const uint8_t curId = voiceOn ? (voice->directStandard() ? v3::menu::kMenuVoiceId : 2) : 255;      // il segno * del menu principale: Modo Standard o Voce diretta
+  const uint8_t subCur = voiceOn && voice->directStandard() ? v3::menu::kVoiceModeSId : 255;           // il segno * del sottomenu Voce diretta
 #else
   const uint8_t curId = 255;
+  const uint8_t subCur = 255;
 #endif
   menuLabels_update();                                    // le voci con un valore dicono lo stato attuale
   if (voiceM->isOpen()) {                                  // sottomenu "Voce diretta": per ora si puo' solo tornare indietro
-    const auto vact = voiceFlow->update(pttEvent, volEvent, idle, 255, ms);
-    if (vact.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected && vact.outcome.id == v3::menu::kVoiceBackId) menuM->open(255, ms);
+    const auto vact = voiceFlow->update(pttEvent, volEvent, idle, subCur, ms);
+    if (vact.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) {
+      if (vact.outcome.id == v3::menu::kVoiceBackId) menuM->open(curId, ms);
+#if defined(VL3_VOICE_V2)
+      else if (vact.outcome.id == v3::menu::kVoiceModeSId && voiceOn) { voice->setDirectStandard(true); setNotice("DIRETTA STANDARD"); }
+#endif
+    }
     return;
   }
   const auto act = menuFlow->update(pttEvent, volEvent, idle, curId, ms);
@@ -485,7 +500,9 @@ static void checkButtons(uint32_t ms) {
   }
 #endif
   if (act.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) {
-    if (act.outcome.id == v3::menu::kMenuVoiceId) voiceM->open(255, ms); else menuAction(act.outcome.id);
+    if (act.outcome.id == v3::menu::kMenuVoiceId) {
+      voiceM->open(subCur, ms);
+    } else menuAction(act.outcome.id);
   }
 }
 

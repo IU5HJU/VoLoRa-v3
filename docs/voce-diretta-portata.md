@@ -123,15 +123,16 @@ Chiamata                    Trovato                     In conversazione        
 
 **Richiesta dell'autore:** un modo diretto in standard V2 (**modo S**) per quando tutti i corrispondenti sono in ottima portata; voce estesa fino a R0 e al 2,4 GHz; due o più stazioni che si sentono bene devono poter usare il massimo delle risorse. **Decisioni:** le risorse vanno in **più qualità** (non più robustezza); il codec sopra Codec2 è **G.711 a 64 kbit/s**; menu con **una voce «Voce diretta»** e sottoscelta; **2,4 GHz nella scala ma spento fino alle misure**.
 
-### Il menu (decisioni del 03/12/2026, corrette lo stesso giorno)
-La **voce V2 è la modalità «Standard»** del menu e resta immutata: è il **modo S** (3200 a R5, stessa frequenza, nessuna negoziazione). **«Voce diretta»** sostituisce **Range** e **Diretta** della v2 (erano di fatto una diretta con un po' più di portata) e ha **due sottomenu**; il messaggio della v2 è sostituito dal messaggio vocale V3. **Nessun riavvio** per cambiare modo: la scala R14-R0 e il 2,4 GHz lo permettono a caldo.
+### Il menu (decisioni del 03/12/2026, corrette e completate lo stesso giorno)
+La **voce V2 è la modalità «Standard»** del menu e resta immutata: è il **modo S** (3200 a R5, stessa frequenza, nessuna negoziazione). **«Voce diretta»** sostituisce **Range** della v2 (era di fatto una diretta con un po' più di portata) e ha **tre sottomenu**: **Diretta standard** (la V2 tal quale su frequenza comune, per tutti i partecipanti di un QSO a breve distanza: l'unico modo sicuro, provato sul campo), **Alte prestazioni** e **Alta qualità** (per comunicazioni punto-punto ad alte prestazioni, a lunga distanza o a cortissima distanza); il messaggio della v2 è sostituito dal messaggio vocale V3. **Nessun riavvio** per cambiare modo: la scala R14-R0 e il 2,4 GHz lo permettono a caldo.
 
 | Voce | Modi usati | Negoziazione |
 |---|---|---|
-| **Modo Standard** (menu principale) | solo 3200 a R5 (la voce V2) | **nessuna**: è la V2 |
-| **Voce diretta → Lunga portata** | 3200 a R5, 1200 a R7, 700C a R8 | a R10 (HELLO, 3 PROBE, MODE-SET) come da §8 |
+| **Modo Standard** (menu principale) | solo 3200 a R5 (la voce V2, con lo shift dei ripetitori) | **nessuna**: è la V2 |
+| **Voce diretta → Diretta standard** | 3200 a R5, **frequenza comune**, simplex | nessuna: è la V2 |
+| **Voce diretta → Alte prestazioni** | 3200 a R5, 1200 a R7, 700C a R8 | a R10 (HELLO, 3 PROBE, MODE-SET) come da §8 |
 | **Voce diretta → Alta qualità** | **G.711 a R0**, **G.711 a R1**, poi i tre modi Codec2 | come sopra; si parte dal modo migliore che regge con 6 dB |
-| **Voce diretta → 2,4 GHz** | (nella scala, **spento**) | nessuna: modulo Ebyte E28 su seriale, latenza, buffer e capacità non noti |
+| (2,4 GHz) | nella scala dei modi, **non nel menu**, spento | modulo Ebyte E28 su seriale: latenza, buffer e capacità non noti |
 
 **Studio futuro:** protocollo standard con G.711 per i **nodi casalinghi a cortissima distanza** e **reflector con transcodifica** Codec2 ↔ G.711; il punto fermo resta la compatibilità con le infrastrutture V2.
 

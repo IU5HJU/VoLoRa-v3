@@ -37,8 +37,8 @@ PERIODO_S = {0: PACKET_S, 1: PACKET_S, 2: PACKET_S, 3: 0.028, 4: 0.028}   # inte
 ROBUSTO = 2
 # Profili del menu "Voce diretta": ordine dei modi dal migliore al piu' robusto
 PROFILI = {
-    "S": [0],                              # S (V2): sempre 3200 a R5, nessuna negoziazione
-    "LUNGA": [0, 1, 2],                    # lunga portata: come la decisione del 03/12/2026
+    "S": [0],                              # Diretta standard: la V2 tal quale (3200 a R5), nessuna negoziazione
+    "ALTE": [0, 1, 2],                    # alte prestazioni: come la decisione del 03/12/2026
     "ALTA": [4, 3, 0, 1, 2],               # alta qualita': G.711 se il margine lo permette, altrimenti si scende ai modi Codec2
 }
 LADDER = PROFILI["ALTA"]
@@ -160,7 +160,7 @@ def negotiation_timeline(margin_r10_db, seed=1, fade_db=1.5, probes=PROBES):
 
 
 # ---------------------------------------------------------------------------------------------------------- conversazione a over
-def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n=2.7, shadow_db=0.0, extra_loss_db=20.7, profilo="LUNGA"):
+def conversation(dist_m, n_overs=24, seed=1, adaptive=True, fixed_mode=0, path_n=2.7, shadow_db=0.0, extra_loss_db=20.7, profilo="ALTE"):
     """Due mobili a `dist_m` metri si alternano in over da 3-8 s. Ritorna un dizionario per over (chi parla, modo, perdita %, usabile). `extra_loss_db`: calibrazione di
     tools/sim_voce_portata.py (la V2 a 2 km con n = 2,7: e' un'assunzione). Con adaptive=False usa sempre fixed_mode (0 = la V2).
     Ciclo adattivo: chi ascolta un over calcola la proposta di modo per chi ha parlato (propose) e la mette nel proprio START dell'over successivo; se quel primo pacchetto
