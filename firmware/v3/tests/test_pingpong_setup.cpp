@@ -50,6 +50,8 @@ static Out run(int m, double margin, int size, uint64_t seed, double spread, int
   auto dDone = [&]() { const auto& q = stores[m + 1].p; for (int i = 0; i < np; i++) if (i >= static_cast<int>(q.size()) || q[i].empty()) return false; return true; };
   w.run(1500.0, [&]() { if (failIdx >= 0 && w.t > 0) { /* un relay spento prima dell'avvio: non risponde */ } return dDone() || sts[0]->setupFailed(); });
   Out r; r.t = w.t; r.members = sts[0]->setupMembers(); r.setupFailed = sts[0]->setupFailed();
+  sts[0]->stopPingPong();
+  CHECK(!sts[0]->pingPongActive() && sts[0]->setupDone(), "PPSTOP: motore e avvio fermati");
   r.ok = dDone() && stores[m + 1].joined(static_cast<size_t>(size)) == obj;
   return r;
 }

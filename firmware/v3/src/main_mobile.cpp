@@ -186,6 +186,14 @@ static GpsBoard gps;
 static v3::PresetTexts& presetTexts = *new v3::PresetTexts();   // nell'heap: la RAM statica delle schede ESP32 classiche e' al limite (sforata di 16-40 byte dalla CI del 02/12/2026)
 //                  // i cinque testi predeterminati (TEXT1...TEXT5): si impostano dalla seriale e dalle pagine, si salvano
 static char fixedLoc[7] = {0};                        // locatore fisso del dispositivo (LOC JN53ml): posizione dei testi inviati senza telefono ne' GPS
+// Gruppo di ripetitori e ping-pong (docs/allineamento-mesh.md): S manda l'oggetto con PPGROUP, i ripetitori si armano con PPRELAY, D con PPD. L'oggetto di prova e' generato qui (schema fisso);
+// l'oggetto vero dal telefono non e' ancora collegato al ping-pong. Serve un orologio UTC valido su S e sui ripetitori (GPS, telefono o beacon).
+static uint8_t* ppObj = nullptr;
+static size_t ppObjSize = 0;
+static uint16_t ppLayer = 0;
+static char ppCalls[8][9];
+static int lastPpState = -1;
+static void ppFree() { delete[] ppObj; ppObj = nullptr; ppObjSize = 0; }
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
@@ -441,6 +449,11 @@ static void logChanges(double now) {
   static bool lost = false;
   if (!station) return;
   if (station->link().rung != rung) { rung = station->link().rung; tlog.addf(now, "gradino R%d", rung); }
+  if (station->setupState() != lastPpState) {               // avvio del gruppo: si vede sul registro e sulla seriale
+    lastPpState = station->setupState();
+    if (station->setupFailed()) tlog.add(now, "avvio del gruppo FALLITO (nessun ripetitore ha risposto?)");
+    else if (station->setupDone() && station->pingPongActive()) tlog.addf(now, "gruppo avviato: %d ripetitori, ping-pong in corso", station->setupMembers());
+  }
   if (station->link().lost != lost) { lost = station->link().lost; tlog.add(now, lost ? "collegamento perso: ricerca" : "collegamento ritrovato"); }
   const Receiver& rx = station->receiver();
   if (rx.doneCount() < seenDone) seenDone = 0;
@@ -485,6 +498,40 @@ static void handleSerial() {
         for (int k = 0; k < 6 && line[4 + k]; k++) lc[k] = static_cast<char>(k < 2 || k > 3 ? (k < 2 ? toupper(line[4 + k]) : tolower(line[4 + k])) : line[4 + k]);
         if (strlen(lc) == 6 && v3::locatorToPosition(lc, lp)) { memcpy(fixedLoc, lc, 7); prefs.putString("loc", lc); Serial.printf("OK locatore %s (salvato): e' la posizione dei testi senza telefono ne' GPS\n", lc); }
         else Serial.println("ERR LOC: servono 6 caratteri, per esempio JN53ml");
+      } else if (!strncasecmp(line, "PPGROUP ", 8) || !strncasecmp(line, "PPRELAY", 7) || !strncasecmp(line, "PPD", 3) || !strncasecmp(line, "PPSTOP", 6) || !strncasecmp(line, "PPSTATO", 7)) {
+        if (!station) { Serial.println("ERR scheda non pronta"); continue; }
+        if (!strncasecmp(line, "PPSTATO", 7)) {
+          Serial.printf("PP: attivo %s, avvio %d (fermo/ripetitore armato/D armato/...), ora UTC %s, membri %d, avvio fallito %s\n", station->pingPongActive() ? "si" : "no", station->setupState(), utcClock.valid() ? "valida" : "NON valida", station->setupMembers(), station->setupFailed() ? "si" : "no");
+        } else if (!strncasecmp(line, "PPSTOP", 6)) {
+          station->stopPingPong(); ppFree(); Serial.println("OK ping-pong fermato");
+        } else if (station->sending() || station->pingPongActive()) {
+          Serial.println("ERR invio o ping-pong in corso (PPSTOP per fermare)");
+        } else if (!strncasecmp(line, "PPRELAY", 7)) {
+          station->armRelay(); Serial.println("OK ripetitore armato: aspetto l'OFFER di S (il mio nominativo deve stare nell'elenco)");
+        } else if (!strncasecmp(line, "PPD", 3)) {
+          station->armD(); Serial.println("OK destinatario D armato: imparo ripetitori e parametri dall'OFFER dei ripetitori");
+        } else {
+          // PPGROUP <destinatario> <rip1,rip2,...> <byte> [gradino] [guardia_ms]
+          char* sp = nullptr;
+          char tmp[160]; strncpy(tmp, line + 8, sizeof(tmp) - 1); tmp[sizeof(tmp) - 1] = 0;
+          const char* dest = strtok_r(tmp, " ", &sp); const char* rl = strtok_r(nullptr, " ", &sp); const char* sz = strtok_r(nullptr, " ", &sp);
+          const char* rg = strtok_r(nullptr, " ", &sp); const char* gd = strtok_r(nullptr, " ", &sp);
+          const long size = sz ? atol(sz) : 0;
+          int nr = 0;
+          if (rl) { char rb[100]; strncpy(rb, rl, sizeof(rb) - 1); rb[sizeof(rb) - 1] = 0; char* sp2 = nullptr; for (char* t = strtok_r(rb, ",", &sp2); t && nr < 8; t = strtok_r(nullptr, ",", &sp2)) { strncpy(ppCalls[nr], t, 8); ppCalls[nr][8] = 0; for (char* c = ppCalls[nr]; *c; c++) *c = static_cast<char>(toupper(*c)); nr++; } }
+          if (!dest || nr < 1 || size < 16 || size > 24000) { Serial.println("ERR uso: PPGROUP <destinatario> <rip1,rip2,...> <byte 16-24000> [gradino 3-12] [guardia ms]"); continue; }
+          if (!utcClock.valid()) { Serial.println("ERR serve un'ora UTC valida (GPS, telefono o beacon): vedi ORA"); continue; }
+          ppFree(); ppObjSize = static_cast<size_t>(size); ppObj = new (std::nothrow) uint8_t[ppObjSize];
+          if (!ppObj) { Serial.println("ERR memoria insufficiente"); continue; }
+          for (size_t i = 0; i < ppObjSize; i++) ppObj[i] = static_cast<uint8_t>((i * 7 + 3) & 255);
+          ppLayer = static_cast<uint16_t>((ppObjSize + kPiece - 1) / kPiece);
+          Station::PpGroupParams gp;
+          gp.dest = dest; gp.nRelays = nr; for (int i = 0; i < nr; i++) gp.relays[i] = ppCalls[i];
+          gp.rung = rg ? atoi(rg) : 9; gp.guardS = gd ? atoi(gd) / 1000.0 : 0.15;
+          gp.obj = ppObj; gp.size = ppObjSize; gp.layerEnds = &ppLayer; gp.nl = 1; gp.crc = v3::mesh::crc32(ppObj, ppObjSize);
+          if (station->startPingPongGroup(gp, nowSec())) Serial.printf("OK avvio del gruppo: %d ripetitori, %u byte, R%d, guardia %.0f ms (circa 10 s per ripetitore prima dei dati)\n", nr, static_cast<unsigned>(ppObjSize), gp.rung, gp.guardS * 1000);
+          else { ppFree(); Serial.println("ERR avvio rifiutato (ora non valida o parametri)"); }
+        }
       } else if (!strncasecmp(line, "BEACON ", 7)) {
         beaconOn = !strncasecmp(line + 7, "ON", 2);
         prefs.putBool("beacon", beaconOn);
@@ -556,7 +603,7 @@ static void handleSerial() {
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | TEXT [n [testo|NONE]] | SENDTEXT n | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }

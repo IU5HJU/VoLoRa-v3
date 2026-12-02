@@ -2,7 +2,7 @@
 
 > **Stato: si è cominciato dal NUCLEO. Nessun codice V3 è mai stato eseguito su una scheda.** Il firmware di misura ([firmware-misura.md](firmware-misura.md)) compila per T3 e T-Beam (la CI lo verifica) ma non è stato provato sulle schede. Questa pagina dice cosa c'è e cosa manca.
 
-> **Aggiornamento 03/12/2026:** il firmware mobile (`main_mobile.cpp`) compila in CI per T3, T-Beam e Heltec, ma **non contiene** ping-pong, mittente di gruppo, ruolo di nodo (SYSOP), codec e voce diretta: sono nel nucleo C++ o nel riferimento Python. Tabella completa in [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md) §6b. **G.711 non è pronto per una prova su schede.**
+> **Aggiornamento 03/12/2026:** il firmware mobile (`main_mobile.cpp`) compila in CI per T3, T-Beam e Heltec, ma contiene il ping-pong e il mittente di gruppo **solo come comandi seriali con un oggetto di prova** (`PPGROUP`, `PPRELAY`, `PPD`, `PPSTATO`, `PPSTOP`), e **non contiene** ruolo di nodo (SYSOP), codec e voce diretta. Tabella completa in [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md) §6b. **G.711 non è pronto per una prova su schede.**
 
 ## Come è organizzato
 Il codice V3 si scrive in due strati, come già fatto per il firmware di misura (`misura_core.h`):

@@ -80,6 +80,7 @@ class Station {
     strncpy(spDest_, p.dest, 12); spDest_[12] = 0; sp_.dest = spDest_;
     suAt_ = now; return true;
   }
+  void stopPingPong() { endPp(); su_ = Su::None; }                      // ferma tutto: motore e avvio (comando PPSTOP)
   void armRelay() { su_ = Su::R_Armed; }
   void armD() { su_ = Su::D_Armed; dFirstAt_ = -1; }
   bool setupDone() const { return su_ == Su::None; }

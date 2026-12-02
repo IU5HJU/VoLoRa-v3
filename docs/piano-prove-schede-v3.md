@@ -46,6 +46,7 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P14 | **Negoziazione a R10** con la chiamata a un nominativo | 2 | collegate in circa **13 s con 3 PROBE** (decisione del 03/12/2026); lo schermo mostra il tempo, il nominativo e le barre |
 | P15 | **Modi 3200 R5, 1200 R7, 700C R8** a distanze crescenti | 2 | la perdita di pacchetti per modo e la distanza alla quale supera il 20 % confermano (o smentiscono) i rapporti di portata x1,2 / 1,6 / 2,2 |
 | P16 | **Comprensibilità** del 700C e del 1200 con buchi | 2 + ascoltatore | il parlato si capisce con il 10 % di pacchetti persi |
+| P19 | **Gruppo e ping-pong da seriale** (`PPGROUP`, `PPRELAY`, `PPD`): S + 2 ripetitori + D, oggetto di prova da 3000 byte a R9, ora dai beacon o dal telefono su S e sui ripetitori | 4 | `PPSTATO` su S passa a «avviato» entro circa 2 minuti e D riceve l'oggetto intero (registro: «ricevuto … CRC giusto»); prima senza GPS con ora dai beacon, poi con ripetitore spento a metà |
 | P18 | **G.711 a R0/R1** (alta qualità): tenuta della commutazione TX/RX a 28 ms e occupazione reale 45-68 %; sensibilità FSK misurata | 2 | frame persi sotto il 2 % a -90 dBm |
 | P17 | **Coesistenza** con una V2 sulla stessa frequenza durante la voce diretta | 3 | la V2 vicina non perde pacchetti; la voce diretta non viene coperta |
 
