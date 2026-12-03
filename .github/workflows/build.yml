@@ -149,6 +149,8 @@ jobs:
             board: Heltec WiFi LoRa 32 V3 completa (Bluetooth + Wi-Fi)
           - env: mobile_voce_t3
             board: T3 V1.6.1 con VOCE V2 + dati V3
+          - env: mobile_voce_t3_senzawifi
+            board: T3 con VOCE V2 SENZA Wi-Fi (misura RAM)
           - env: mobile_voce_tbeam1262
             board: T-Beam V1.2 SX1262 con VOCE V2 + dati V3
           - env: mobile_voce_tbeam1278

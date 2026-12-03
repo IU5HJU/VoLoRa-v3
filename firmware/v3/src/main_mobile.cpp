@@ -7,12 +7,16 @@
 // Il buffer e' il telefono: la scheda tiene 8 blocchi da 1 kB e li chiede a richiesta (E_PULL); nessuna microSD. Gli oggetti dalla radio si accettano solo col telefono collegato.
 // Seriale a 115200 baud: CALL, FREQ, WIFI, GPS, TCXO, ORA, BOOST, IOF, DISPLAY, LOG, STATO.
 #include <Arduino.h>
+#if !defined(VL3_NO_WIFI)                       // senza Wi-Fi (firmware per la T3 con la voce e poca RAM): niente punto di accesso, server web, WebSocket, DNS, pagina per iPhone
 #include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
+#endif
 #include <NimBLEDevice.h>
+#if !defined(VL3_NO_WIFI)
 #include <WiFi.h>
 
 #include "web_assets.h"
+#endif
 #include <Preferences.h>
 #include <SPI.h>
 #include <esp_system.h>
@@ -102,6 +106,7 @@ static void bleEvt(const uint8_t* d, size_t n) { if (!chEvt) return; chEvt->setV
 static void bleData(const uint8_t* d, size_t n) { if (!chDataOut) return; chDataOut->setValue(d, n); chDataOut->notify(); }
 
 // ---------------------------------------------------------------- collegamento col telefono: Wi-Fi della scheda (punto di accesso), pagina servita dalla scheda, WebSocket (iPhone)
+#if !defined(VL3_NO_WIFI)
 static AsyncWebServer webServer(80);
 static AsyncWebSocket ws("/ws");
 static DNSServer dns;
@@ -131,6 +136,12 @@ static void sendGz(AsyncWebServerRequest* r, const char* type, const uint8_t* d,
   resp->addHeader("Cache-Control", "no-store");
   r->send(resp);
 }
+
+#else
+static char wifiSsid[24] = "", wifiPass[12] = "";
+static void wsEvt(const uint8_t*, size_t) {}
+static void wsData(const uint8_t*, size_t) {}
+#endif
 
 // verso il telefono: dal collegamento che ha un telefono
 static void linkEvt(const uint8_t* d, size_t n) { if (wsLink) wsEvt(d, n); else if (bleLink) bleEvt(d, n); }
@@ -285,13 +296,16 @@ static void updateDisplay(double now) {
   in.bleConnected = bleConnected;
   static String top, bottom;
   static char code[12];
+#if !defined(VL3_NO_WIFI)
   if (wifiOn) {                                          // Wi-Fi della scheda (iPhone): rete, password a 8 cifre, indirizzo
     top = String("WiFi ") + wifiName();
     bottom = String("http://") + WiFi.softAPIP().toString();
     in.pairTop = top.c_str();
     in.pairSecret = wifiPass;
     in.pairBottom = bottom.c_str();
-  } else {                                               // Bluetooth (Android): codice a 6 cifre; ogni 4 s un richiamo per chi ha l'iPhone
+  } else
+#endif
+  {                                                      // Bluetooth (Android): codice a 6 cifre; ogni 4 s un richiamo per chi ha l'iPhone
     snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(passkey % 1000000u));
     const bool hint = (millis() / 4000) % 2 == 1;
     top = hint ? String("iPhone: VOL lungo") : String("Collega il telefono");
@@ -371,6 +385,7 @@ static void updateDisplay(double now) {
 }
 
 // ---- Wi-Fi della scheda, solo su richiesta (iPhone). Con il Wi-Fi acceso il Bluetooth tace: un solo telefono alla volta ----
+#if !defined(VL3_NO_WIFI)
 static void setWifi(bool on) {
   if (on == wifiOn) return;
   if (on) {
@@ -397,6 +412,9 @@ static void setWifi(bool on) {
     tlog.add(nowSec(), "Wi-Fi spento: Bluetooth acceso");
   }
 }
+#else
+static void setWifi(bool) { Serial.println("Wi-Fi non presente in questo firmware (variante senza Wi-Fi)"); }
+#endif
 
 // ---- tasti e menu a bordo, come la v2 (menu.h): PTT (T3 GPIO0, T-Beam GPIO38) e volume (GPIO15, esterno e facoltativo, verso massa): schemi dei collegamenti della v2 (docs/images/collegamenti-*.png).
 //   volume lungo (2 s) a scheda ferma = apre il menu; nel menu: PTT breve = voce successiva, volume breve = conferma, volume lungo = esce, 10 s senza tasti = esce.
@@ -411,7 +429,9 @@ static void menuSetup() {
   using namespace v3::menu;
   size_t n = 0;
   const MenuItem* all = defaultMenuItems(n);
-  for (size_t i = 0; i < n; i++) if (all[i].id == kMenuWifiId) menuItems[menuCount++] = all[i];                 // della v2 esiste per ora solo la voce Wi-Fi
+#if !defined(VL3_NO_WIFI)
+  for (size_t i = 0; i < n; i++) if (all[i].id == kMenuWifiId) menuItems[menuCount++] = all[i];
+#endif                 // della v2 esiste per ora solo la voce Wi-Fi
 #if defined(VL3_VOICE_V2)
   for (size_t i = 0; i < n; i++) if (all[i].id == 2) menuItems[menuCount++] = all[i];          // "Modo Standard": la voce V2, unica modalita' della v2 (Range, Messaggio e Diretta della v2 non ci sono piu')
   menuItems[menuCount++] = {"Dati V3 (ascolto)", kMenuDataId, true};
@@ -718,6 +738,7 @@ void setup() {
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
 
+#if !defined(VL3_NO_WIFI)
   {                                                     // Wi-Fi della scheda: password e pagine pronte, ma la rete resta SPENTA finche' non la accende chi ha l'iPhone
     String pw = prefs.getString("wpass", "");
     if (pw.length() != 8) { char b[12]; snprintf(b, sizeof(b), "%08u", static_cast<unsigned>(esp_random() % 100000000u)); pw = b; prefs.putString("wpass", pw); }   // 8 cifre, salvate (come la v2)
@@ -748,6 +769,7 @@ void setup() {
     webServer.addHandler(&ws);
     Serial.printf("pagina del telefono nel firmware: %u byte compressi; Wi-Fi spento (WIFI ON o tasto BOOT 2 s per l'iPhone)\n", static_cast<unsigned>(kPageHtmlLen + kPageJsLen));
   }
+#endif
   passkey = 100000 + (esp_random() % 900000);           // codice a 6 cifre per l'accoppiamento (sulla seriale; lo schermo OLED dopo)
   NimBLEDevice::init(bleName().c_str());
   Serial.printf("nome Bluetooth: %s\n", bleName().c_str());
@@ -839,7 +861,9 @@ void loop() {
 #endif
   if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
+#if !defined(VL3_NO_WIFI)
   if (wifiOn) { dns.processNextRequest(); ws.cleanupClients(); }
+#endif
   logChanges(now);
   updateDisplay(now);
   delay(1);
