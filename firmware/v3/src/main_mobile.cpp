@@ -46,7 +46,7 @@ static const char* kDataOut = "c49a1437-9f1b-4af8-9826-951953e47edb";
 
 // ---------------------------------------------------------------- coda fra i callback del BLE (altro task) e il ciclo principale
 struct Frame { uint8_t kind; uint8_t len; uint8_t d[250]; };      // kind: 0 comando, 1 dati, 2 Bluetooth collegato, 3 Bluetooth scollegato, 4 WebSocket collegato, 5 WebSocket scollegato
-constexpr int kQueue = 48;                    // i messaggi del WebSocket arrivano a raffica
+constexpr int kQueue = 24;                    // coda fra il Bluetooth e il ciclo principale (era 48 con il WebSocket: 6 KB invece di 12)
 static Frame queue[kQueue];
 static volatile int qHead = 0, qTail = 0;
 static volatile uint32_t qDropped = 0;
@@ -128,13 +128,15 @@ struct PhoneSink : ble::LiveSink {
 static PhoneSink phone;
 
 // ---------------------------------------------------------------- RAM per gli oggetti che arrivano dalla radio
-static uint8_t rxBuf[kRxMax];
-static uint8_t rxLen[kRxMax / kPiece];
+// I buffer (32 KB + 2 KB) stanno sullo HEAP e si allocano solo in modo Dati (04/12/2026): in modo Voce la RAM serve alla voce V2 (167 KB) e le immagini non ci sono.
+static uint8_t* rxBuf = nullptr;
+static uint8_t* rxLen = nullptr;
+static size_t rxCap = 0;                       // byte del buffer di ricezione (0 = modo Voce: nessun oggetto dalla radio)
 static uint16_t rxPieces = 0;
 struct RamStore : Store {
-  void reset(uint16_t n) override { rxPieces = n > kRxMax / kPiece ? kRxMax / kPiece : n; memset(rxLen, 0, sizeof(rxLen)); }
-  void put(uint16_t i, const uint8_t* d, size_t n) override { if (i < rxPieces && n <= kPiece) { memcpy(rxBuf + static_cast<size_t>(i) * kPiece, d, n); rxLen[i] = static_cast<uint8_t>(n); } }
-  size_t get(uint16_t i, uint8_t* out) override { if (i >= rxPieces) return 0; memcpy(out, rxBuf + static_cast<size_t>(i) * kPiece, rxLen[i]); return rxLen[i]; }
+  void reset(uint16_t n) override { const size_t cap = rxCap / kPiece; rxPieces = n > cap ? static_cast<uint16_t>(cap) : n; if (rxLen) memset(rxLen, 0, cap); }
+  void put(uint16_t i, const uint8_t* d, size_t n) override { if (rxBuf && i < rxPieces && n <= kPiece) { memcpy(rxBuf + static_cast<size_t>(i) * kPiece, d, n); rxLen[i] = static_cast<uint8_t>(n); } }
+  size_t get(uint16_t i, uint8_t* out) override { if (!rxBuf || i >= rxPieces) return 0; memcpy(out, rxBuf + static_cast<size_t>(i) * kPiece, rxLen[i]); return rxLen[i]; }
 };
 static RamStore store;
 
@@ -161,6 +163,7 @@ static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode dell
 // Con la voce il setup() usa piu' stack (Codec2, I2S, impostazioni della v2): lo stack del loopTask passa da 8 KB (predefinito) a 12 KB, altrimenti "A stack overflow in task loopTask" e riavvio continuo con il nominativo impostato (04/12/2026)
 size_t getArduinoLoopTaskStackSize(void) { return 12288; }
 #endif
+static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
@@ -177,7 +180,8 @@ static void rebuild() {
   delete station;
   station = new Station(reinterpret_cast<const uint8_t*>(call), strlen(call), kBoardSx1262, kTcxo, &radio, &store, kWindowFrames, true,
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
-  bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, kRxMax);
+  bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
+  bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
   bridge->setClock(&utcClock);
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
@@ -338,7 +342,7 @@ static void menuSetup() {
   const MenuItem* all = defaultMenuItems(n);
 #if defined(VL3_VOICE_V2)
   for (size_t i = 0; i < n; i++) if (all[i].id == 2) menuItems[menuCount++] = all[i];          // "Modo Standard": la voce V2, unica modalita' della v2 (Range, Messaggio e Diretta della v2 non ci sono piu')
-  menuItems[menuCount++] = {"Dati V3 (ascolto)", kMenuDataId, true};
+  menuItems[menuCount++] = {voiceMode ? "Passa ai DATI (riavvio)" : "Passa alla VOCE (riavvio)", kMenuDataId, true};
 #endif
   menuItems[menuCount++] = {"Voce diretta", kMenuVoiceId, true};
   menuItems[menuCount++] = {labelPower, kMenuPowerId, true};
@@ -356,15 +360,28 @@ static void menuSetup() {
   voiceFlow = new MenuFlow(*voiceM);
 }
 
+#if defined(VL3_VOICE_V2)
+// Modo Voce <-> Dati (04/12/2026): la RAM del T3 non basta per la voce V2 e per le immagini insieme; si salva il modo e si riavvia (la v2 faceva lo stesso per la pagina di configurazione)
+static void switchMode(bool toVoice) {
+  prefs.putBool("vmodo", toVoice);
+  Serial.printf("[modo] passo al modo %s: riavvio\n", toVoice ? "VOCE" : "DATI");
+  tlog.addf(nowSec(), "passo al modo %s", toVoice ? "VOCE" : "DATI");
+  Serial.flush();
+  delay(400);
+  ESP.restart();
+}
+#endif
 static void menuAction(uint8_t id) {
   using namespace v3::menu;
+#if defined(VL3_VOICE_V2)
+  if (id == kMenuDataId) { setNotice(voiceMode ? "RIAVVIO: DATI" : "RIAVVIO: VOCE"); switchMode(!voiceMode); return; }
+#endif
 #if defined(VL3_VOICE_V2)
   if (voice && voice->ok()) {
     if (id == 2) {                                                          // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
       if (voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
       return;
     }
-    if (id == kMenuDataId) { voice->arb().holdData(nowS()); setNotice("DATI V3: 2 MINUTI"); return; }
   }
 #endif
   if (id == kMenuPowerId) {
@@ -519,6 +536,12 @@ static void handleSerial() {
         const char* t = line + 9;
         if (!v3::mesh::isValidText(t, strlen(t))) Serial.println("ERR testo non valido (1-150 caratteri ASCII stampabili, senza { e })");
         else if (sendTextNow(t, strlen(t))) Serial.println("OK invio del testo");
+#if defined(VL3_VOICE_V2)
+      } else if (!strncasecmp(line, "MODO", 4)) {                   // MODO VOCE | MODO DATI: cambia il modo e riavvia; MODO mostra quello in uso
+        if (!strncasecmp(line + 4, " VOCE", 5)) switchMode(true);
+        else if (!strncasecmp(line + 4, " DATI", 5)) switchMode(false);
+        else Serial.printf("modo %s (MODO VOCE | MODO DATI: cambia e riavvia)\n", voiceMode ? "VOCE" : "DATI");
+#endif
       } else if (!strncasecmp(line, "LOC ", 4)) {
         v3::Position lp;
         char lc[7] = {0};
@@ -629,7 +652,7 @@ static void handleSerial() {
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }
@@ -653,6 +676,16 @@ void setup() {
   beaconOn = prefs.getBool("beacon", false);
   const String saved = prefs.getString("call", "");
   strncpy(call, saved.c_str(), sizeof(call) - 1);
+#if defined(VL3_VOICE_V2)
+  voiceMode = prefs.getBool("vmodo", false);              // modo Voce o Dati (4/12/2026): di base Dati, come il firmware senza voce
+#endif
+  if (!voiceMode) {                                       // modo Dati: i buffer di ricezione delle immagini (34 KB); in modo Voce restano liberi per la voce V2
+    rxBuf = new (std::nothrow) uint8_t[kRxMax];
+    rxLen = new (std::nothrow) uint8_t[kRxMax / kPiece];
+    rxCap = rxBuf && rxLen ? kRxMax : 0;
+    if (!rxCap) Serial.println("ERRORE: memoria insufficiente per il buffer di ricezione delle immagini");
+  }
+  Serial.printf("[avvio] modo %s, buffer di ricezione %u byte, heap libero %u byte\n", voiceMode ? "VOCE (voce V2, niente immagini)" : "DATI (immagini, voce spenta)", static_cast<unsigned>(rxCap), static_cast<unsigned>(ESP.getFreeHeap()));
   rebuild();
   gps.begin(prefs.getBool("gps", false));
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
@@ -688,7 +721,7 @@ void setup() {
   pinMode(pins::kVolume, INPUT_PULLUP);                  // volume (facoltativo): se manca resta alto e non fa nulla
   Serial.printf("[avvio] heap libero dopo il Bluetooth: %u byte (blocco massimo %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
 #if defined(VL3_VOICE_V2)
-  if (call[0] && radioOk) {                                // la voce V2 parte dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
+  if (voiceMode && call[0] && radioOk) {                   // la voce V2 parte solo in modo Voce, dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
     voice = new v3::vv2::Host();
     voice->toDataHook = []() { radio.setRung(radio.rung()); };
     if (!voice->begin(call, radio.basePowerDbm(), prefs)) { Serial.printf("ERRORE: la voce V2 non parte (%s): la scheda resta senza voce (solo dati V3)\n", voice->failReason()); setNotice("VOCE V2 ERRORE"); }
@@ -744,6 +777,7 @@ void loop() {
   const double now = nowS();
   bool dataMode = true;
 #if defined(VL3_VOICE_V2)
+  if (!voiceMode && bridge) bridge->setRadio(3, 0, 0);         // modo Dati: la voce e' spenta (E_RADIO modo 3)
   if (voice && voice->ok()) {                              // radio unica: voce V2 di base, dati V3 a comando (radio_arb.h)
     bool wants = station->wantsRadio(now);
     const bool dbusy = station->sending() || (station->receiver().receiving() && now - station->lastRxAt() < 30.0);

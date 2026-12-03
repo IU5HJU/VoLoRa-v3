@@ -143,7 +143,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: impostala qui sopra', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve alla voce V2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: impostala qui sopra', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -300,9 +300,10 @@ function onEvt(b) {
     const el = $('radiostato');
     const voce = ev.sub ? 'diretta standard' : 'Modo Standard';
     el.hidden = false;
-    if (ev.mode === 1) { el.textContent = ev.busy ? `Radio: sulla VOCE V2 (${voce}), in uso ora: l'invio parte quando la voce finisce.` : `Radio: sulla voce V2 (${voce}). L'invio parte da solo; per RICEVERE scegli "Dati V3 (ascolto)" dal menu della scheda.`; el.className = 'muted'; }
-    else { el.textContent = 'Radio: sui DATI V3 (la voce V2 non \u00e8 in ascolto: torna da sola 20 s dopo l\'ultima attivit\u00e0).'; el.className = 'ok'; }
-    log(`radio: ${ev.mode === 1 ? 'voce V2 (' + voce + ')' : 'dati V3'}${ev.busy ? ', voce in uso' : ''}`);
+    if (ev.mode === 3) { el.textContent = 'Scheda in modo DATI: la voce V2 è spenta (la RAM serve alle immagini). Per parlare in voce passa al modo Voce dal menu della scheda (riavvio).'; el.className = 'ok'; }
+    else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili, testi e Sysop sì. Per le immagini passa ai Dati dal menu della scheda (riavvio).`; el.className = 'muted'; }
+    else { el.textContent = 'Scheda in modo VOCE: la radio è sul canale dati per un testo; torna da sola alla voce 20 s dopo.'; el.className = 'ok'; }
+    log(`radio: ${ev.mode === 3 ? 'modo Dati (voce spenta)' : ev.mode === 1 ? 'modo Voce (' + voce + ')' : 'modo Voce, radio sui dati'}${ev.busy ? ', voce in uso' : ''}`);
     return;
   }
   if (ev.c === E.CLOCK) { log(`orologio della scheda: ${ev.adopted ? 'ora aggiornata' : 'ora non cambiata (ne ha una piu\' precisa)'}, sorgente ${CLOCK_SRC[ev.src] || ev.src}, incertezza ${ev.sigma} ms`); return; }

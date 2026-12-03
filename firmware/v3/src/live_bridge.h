@@ -54,6 +54,8 @@ class LiveBridge : public img::ObjectSource {
   // Blocco di 7 byte: byte 0 = 1, poi latitudine e longitudine a 24 bit (position.h). Senza fix: setGps(nullptr).
   // Orologio UTC della scheda (clock.h): il comando C_TIME del telefono lo aggiorna; senza questo puntatore la scheda risponde 'non adottata'.
   void setClock(UtcClock* c) { clock_ = c; }
+  // Modo Voce (firmware con voce, 04/12/2026): niente invio e niente ricezione di oggetti (la RAM e' della voce); il testo e il Sysop restano. L'invio risponde ERR_MODE.
+  void setObjectsEnabled(bool on) { objectsOn_ = on; }
   // Testi (03/12/2026): i testi predeterminati stanno nell'app; la scheda riceve C_TEXT_SEND [lunghezza, testo] e li manda come frame TESTO (la scheda costruisce il frame con la sua posizione, due copie).
   // Risposta E_TEXT [esito (1 = invio partito)]. I testi ricevuti dalla radio arrivano come E_TEXT_RX.
   typedef bool (*TextSendFn)(const char* text, size_t len, void* ctx);
@@ -326,6 +328,7 @@ class LiveBridge : public img::ObjectSource {
     const size_t nm = b[p];
     if (n != p + 1 + nm) return false;
     if (!detail::utf8Valid(b + p + 1, nm)) return false;
+    if (!objectsOn_) { err(obj, ERR_MODE); return true; }
     if (call_[0] == 0) { err(obj, ERR_NO_CALL); return true; }
     if (kind != kKindText && kind != kKindFile && kind != kKindImage) { err(obj, ERR_BAD_KIND); return true; }
     if (!havePos_) { err(obj, ERR_NO_POSITION); return true; }
@@ -457,6 +460,7 @@ class LiveBridge : public img::ObjectSource {
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
   char dest_[13] = "";
+  bool objectsOn_ = true;
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;

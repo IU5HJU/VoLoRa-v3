@@ -372,6 +372,20 @@ int main() {
       CHECK(cl == 6 && std::string(e.begin() + 4, e.begin() + 4 + cl) == "IU5HJU" && e[4 + cl] == 0 && e[5 + cl] == 'J' && std::string(e.begin() + 4 + cl + 9, e.end()) == "Arrivo tra 10 minuti", "E_TEXT_RX: nominativo, posizione (sempre) e testo");
     }
   }
+  // 10a. modo Voce (04/12/2026): oggetti spenti (ERR_MODE), poi riaccesi
+  {
+    Rig r(18, -100.0);
+    std::vector<uint8_t> data(2000, 7);
+    r.pA.errs.clear();
+    r.brA.setObjectsEnabled(false);
+    auto bg = encBegin(5, kKindFile, data, {static_cast<uint32_t>(data.size())});
+    r.brA.onCommand(bg.data(), bg.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_MODE && !r.brA.busy(), "modo Voce: C_BEGIN rifiutato con ERR_MODE, nessun invio");
+    r.brA.setObjectsEnabled(true);
+    bg = encBegin(6, kKindFile, data, {static_cast<uint32_t>(data.size())});
+    r.brA.onCommand(bg.data(), bg.size());
+    CHECK(r.pA.errs.size() == 2 && r.pA.errs[1] != ERR_MODE, "modo Dati: lo stesso comando non da' ERR_MODE (qui manca la posizione: %d)", r.pA.errs.back());
+  }
   // 10b. stato della radio voce/dati (03/12/2026): E_RADIO solo se la scheda ha la voce (setRadio), alla connessione e a ogni cambiamento
   {
     Rig r(15, -100.0);

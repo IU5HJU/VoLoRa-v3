@@ -130,6 +130,19 @@ Dopo la correzione dello stack la T3 stampa **`i2s_alloc_dma_buffer … Error ma
 ## 6d. Misure della memoria sulla T3 (04/12/2026, prima prova dopo lo snellimento)
 Heap libero in avvio: **165 080 byte dopo la Station, 144 420 dopo il Bluetooth, 142 916 all'ingresso della voce.** Poi **dopo Codec2 101 860 (costa 41 KB)** e **dopo l'audio 26 812 (costa 75 KB)**; la scheda abortisce quando alloca il **VoiceNode (50 KB: `sizeof` = 50 280, dentro ci sono 29 KB di `RxStream`)**. **La voce V2 chiede circa 167 KB; ne restano 143: mancano circa 25 KB**, e per ricevere le immagini ne servono altri (buffer di ricezione da 32 KB nella RAM statica, mittente da 12 KB sullo heap). **Correzione immediata:** la soglia della voce passa a 170 KB (misurata): sulla T3 la voce **salta** con «MEMORIA INSUFFICIENTE» e la scheda resta con i soli dati V3, senza riavvii. **Per far stare la voce servono scelte** (vedi la domanda posta all'autore): tutto il codice della voce è della v2 e non si modifica.
 
+## 6e. DUE MODI: Voce e Dati, con riavvio (decisione del 04/12/2026)
+Con le misure del §6d la voce V2 (167 KB) e le immagini (buffer di ricezione da 34 KB, mittente da 12 KB) **non stanno insieme** nella RAM del T3. Scelta dell'autore: **due modi nello stesso firmware, con riavvio** (come la v2 per la sua pagina di configurazione):
+| | **Modo Dati** (di base) | **Modo Voce** |
+|---|---|---|
+| Voce V2 (PTT, Codec2, Standard e Diretta standard) | spenta | **attiva** |
+| Immagini dal telefono e dalla radio | **sì** (buffer da 34 KB sullo heap) | **no**: il telefono riceve **ERR_MODE (10)**, la radio non accetta oggetti |
+| Testi (C_TEXT_SEND), registro, Sysop dall'app | testi e registro; Sysop **no** (serve la voce) | **sì** (il testo usa il canale dati per un attimo e torna alla voce dopo 20 s) |
+| Bluetooth con il telefono | sì | sì |
+- **Cambio:** voce di menu **«Passa alla VOCE (riavvio)» / «Passa ai DATI (riavvio)»** o comando seriale `MODO VOCE` / `MODO DATI`; il modo si salva (`vmodo`) e vale dopo il riavvio. **Di base si parte in modo Dati** (come il firmware senza voce).
+- **Telefono:** `E_RADIO` ha il modo **3 = modo Dati (voce spenta)**; la pagina lo dice e spiega come passare alla voce; in modo Voce dice che le immagini non ci sono.
+- **Memoria in modo Voce:** libera circa 183 KB all'ingresso della voce (143 KB di prima + 34 KB di buffer + 6 KB della coda del Bluetooth): la soglia di 170 KB passa. **Non provato su scheda:** resta da verificare quanta memoria resta dopo la voce (la riga `[voce] heap libero a voce pronta`).
+- La **richiesta in voce prima dei dati** (§3c) **non si usa** finché il passaggio fra i modi richiede un riavvio: resta nel codice.
+
 ## 7. Piano di prova su schede (nuove prove P20-P25, [piano-prove-schede-v3.md](piano-prove-schede-v3.md))
 | # | Prova | Schede | Criterio |
 |---|---|---|---|
