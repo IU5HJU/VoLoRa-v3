@@ -16,22 +16,10 @@ static void testTexts() {
   std::vector<std::unique_ptr<Station>> sts;
   for (int i = 0; i < 3; i++) { sts.emplace_back(new Station(reinterpret_cast<const uint8_t*>(calls[i]), 6, false, false, &w.radio[i], &stores[i], kWindowFrames, true)); w.st[i] = sts[i].get(); }
   w.link(0, 1, sensitivityDbm(10) + 20); w.link(0, 2, sensitivityDbm(10) + 20);
-  PresetTexts p;
-  TextResult r = textCommand("TEXT 1 Arrivo tra 10 minuti", p);
-  CHECK(r.cmd == TextCmd::Reply && std::string(r.reply) == "OK text1=Arrivo tra 10 minuti", "TEXT 1: %s", r.reply);
-  r = textCommand("text 2 a{b", p); CHECK(std::string(r.reply).rfind("ERR", 0) == 0 && p.count() == 1, "testo con graffe rifiutato");
-  r = textCommand("TEXT 7 ok", p); CHECK(std::string(r.reply).rfind("ERR", 0) == 0, "posto 7 rifiutato");
-  r = textCommand("TEXT 1", p); CHECK(std::string(r.reply) == "TEXT1=Arrivo tra 10 minuti", "lettura");
-  r = textCommand("TEXT", p); CHECK(std::string(r.reply).find("TEXT1=Arrivo") == 0 && std::string(r.reply).find("TEXT5=") != std::string::npos, "elenco: %s", r.reply);
-  r = textCommand("SENDTEXT 2", p); CHECK(std::string(r.reply).rfind("ERR", 0) == 0 && r.cmd == TextCmd::Reply, "SENDTEXT di un posto vuoto");
-  r = textCommand("SENDTEXT 1", p); CHECK(r.cmd == TextCmd::Send && r.slot == 1, "SENDTEXT 1");
-  r = textCommand("CALL IU5HJU", p); CHECK(r.cmd == TextCmd::NotMine, "gli altri comandi non sono dei testi");
-  r = textCommand("TEXT 1 NONE", p); CHECK(p.count() == 0, "NONE svuota");
-  p.set(1, "Arrivo tra 10 minuti", 20);
-  // invio dal posto 1: due copie, una sola consegna
+  // invio di un testo (viene dall'app): due copie, una sola consegna
   const uint8_t pos7[7] = {0, 'J', 'N', '5', '3', 'm', 'l'};
   uint8_t fr[200];
-  size_t n = mesh::encTesto(fr, sizeof fr, "IU5HJU", pos7, 7, p.get(1), strlen(p.get(1)));
+  size_t n = mesh::encTesto(fr, sizeof fr, "IU5HJU", pos7, 7, "Arrivo tra 10 minuti", 20);
   CHECK(n > 0 && sts[0]->sendText(fr, n, 1.0), "invio avviato");
   w.run(10.0, [&]() { return false; });
   CHECK(sts[1]->textCount() == 1 && sts[2]->textCount() == 1, "una consegna per ricevente nonostante due copie (%u, %u)", sts[1]->textCount(), sts[2]->textCount());

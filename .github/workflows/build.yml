@@ -74,8 +74,6 @@ jobs:
         run: python3 tests/sim/test_ora_beacon.py
       - name: Testi predeterminati e frame TESTO
         run: python3 tests/sim/test_testi.py
-      - name: Nodo SYSOP V3
-        run: python3 tests/sim/test_sysop_node.py
       - name: Portata della voce diretta
         run: python3 tests/sim/test_voce_portata.py
       - name: Voce diretta fra mobili (formato, modo, negoziazione)

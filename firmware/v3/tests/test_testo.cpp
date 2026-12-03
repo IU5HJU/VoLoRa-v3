@@ -19,7 +19,6 @@ int main(int argc, char** argv) {
   std::ifstream f(std::string(argc > 1 ? argv[1] : "tests/vettori") + "/testoframe.txt");
   if (!f) { std::printf("manca testoframe.txt\n"); return 1; }
   std::string line;
-  PresetTexts pr;
   TextDedupe dd;
   while (std::getline(f, line)) {
     std::istringstream is(line);
@@ -41,15 +40,6 @@ int main(int argc, char** argv) {
       const bool got = mesh::decodeTesto(b.data(), b.size(), &t);
       CHECK(got == (ok != 0), "TXDEC %s: decodifica %d, attesa %d", id.c_str(), got, ok);
       if (ok && got) { int ident; std::string text; is >> ident >> text; const auto tx = unhex(text); CHECK(t.ident == ident && std::string(t.text) == std::string(tx.begin(), tx.end()), "TXDEC %s: campi", id.c_str()); }
-    } else if (kind == "PRNEW") {
-      pr = PresetTexts();
-    } else if (kind == "PRSET") {
-      int n, ok, cnt; std::string txt, eq, got; is >> n >> txt >> eq >> ok >> cnt >> got;
-      const auto t = unhex(txt);
-      CHECK(pr.set(n, reinterpret_cast<const char*>(t.data()), t.size()) == (ok != 0), "PRSET %s: accettato", id.c_str());
-      CHECK(pr.count() == cnt, "PRSET %s: conteggio %d, atteso %d", id.c_str(), pr.count(), cnt);
-      const auto g = unhex(got);
-      CHECK(std::string(pr.get(n)) == std::string(g.begin(), g.end()), "PRSET %s: testo", id.c_str());
     } else if (kind == "DDNEW") {
       dd = TextDedupe();
     } else if (kind == "DDSEEN") {
@@ -57,6 +47,6 @@ int main(int argc, char** argv) {
       CHECK(dd.isCopy(call.c_str(), static_cast<uint8_t>(ident), now) == (cp != 0), "DDSEEN %s: copia", id.c_str());
     }
   }
-  std::printf("firmware/v3 testi predeterminati (texts.h, TESTO 14/12): %d controlli, %d falliti\n", g_checks, g_fails);
+  std::printf("firmware/v3 testi (texts.h: frame TESTO 14/12 e scarto della copia): %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

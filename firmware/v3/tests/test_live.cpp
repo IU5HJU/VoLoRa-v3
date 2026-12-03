@@ -337,40 +337,31 @@ int main() {
     std::printf("destinatario diverso: E_DONE %d dopo %.0f s, E_RX %d\n", r.pA.done, r.w.t, r.pB.rxEvents);
     CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "destinatario ZZ9ZZ: B non e' il destinatario, nessuna consegna e nessun E_RX (%d, %d)", r.pA.done, r.pB.rxEvents);
   }
-  // 10d. testi predeterminati dalla pagina (02/12/2026): C_TEXT_SET, C_TEXT_GET, C_TEXT_SEND e il testo arrivato dalla radio (E_TEXT_RX)
+  // 10d. testi dall'app (03/12/2026): C_TEXT_SEND [lunghezza, testo] (i testi predeterminati stanno nell'app), E_TEXT [esito] e il testo arrivato dalla radio (E_TEXT_RX)
   {
     Rig r(17, -100.0);
-    struct Ctx { Rig* r; PresetTexts* p; int saved = 0; int sentSlot = 0; } cx{&r, nullptr};
-    PresetTexts presets;
-    cx.p = &presets;
-    r.brA.setTexts(&presets, [](int, void* c) { static_cast<Ctx*>(c)->saved++; }, [](int slot, void* c) {
+    struct Ctx { Rig* r; int sent = 0; std::string last; } cx{&r};
+    r.brA.setTextSender([](const char* t, size_t l, void* c) {
       Ctx* x = static_cast<Ctx*>(c);
       uint8_t fr[200]; const uint8_t pos7[7] = {0, 'J', 'N', '5', '3', 'a', 'b'};
-      const char* t = x->p->get(slot);
-      const size_t n = mesh::encTesto(fr, sizeof fr, "IU5HJU", pos7, 3, t, strlen(t));
-      x->sentSlot = slot;
+      const size_t n = mesh::encTesto(fr, sizeof fr, "IU5HJU", pos7, 3, t, l);
+      x->sent++; x->last.assign(t, l);
       return n && x->r->a.sendText(fr, n, x->r->w.t);
     }, &cx);
-    auto setCmd = [](int slot, const char* t) { std::vector<uint8_t> b; b.push_back(C_TEXT_SET); b.push_back(static_cast<uint8_t>(slot)); b.push_back(static_cast<uint8_t>(strlen(t))); b.insert(b.end(), t, t + strlen(t)); return b; };
-    auto cm = setCmd(2, "Arrivo tra 10 minuti");
-    r.brA.onCommand(cm.data(), cm.size());
-    CHECK(r.pA.texts.size() == 1 && r.pA.texts[0][1] == 2 && r.pA.texts[0][2] == 1 && std::string(r.pA.texts[0].begin() + 4, r.pA.texts[0].end()) == "Arrivo tra 10 minuti" && cx.saved == 1, "C_TEXT_SET: accettato, E_TEXT con il testo, salvato");
-    auto bad = setCmd(3, "a{b");
+    auto sendCmd = [](const char* t) { std::vector<uint8_t> b; b.push_back(C_TEXT_SEND); b.push_back(static_cast<uint8_t>(strlen(t))); b.insert(b.end(), t, t + strlen(t)); return b; };
+    auto bad = sendCmd("a{b");
     r.brA.onCommand(bad.data(), bad.size());
-    CHECK(r.pA.texts.size() == 2 && r.pA.texts[1][1] == 3 && r.pA.texts[1][2] == 0 && cx.saved == 1 && presets.count() == 1, "C_TEXT_SET con graffe: rifiutato (esito 0), non salvato");
-    const uint8_t get0[] = {C_TEXT_GET, 0};
-    r.brA.onCommand(get0, sizeof(get0));
-    CHECK(r.pA.texts.size() == 7, "C_TEXT_GET 0: una E_TEXT per ognuno dei cinque posti (%zu)", r.pA.texts.size());
-    const uint8_t badSlot[] = {C_TEXT_SET, 6, 1, 'x'};
+    CHECK(r.pA.texts.size() == 1 && r.pA.texts[0].size() == 2 && r.pA.texts[0][1] == 0 && cx.sent == 0, "C_TEXT_SEND con graffe: rifiutato (esito 0), niente invio");
+    const uint8_t empty[] = {C_TEXT_SEND, 0};
     const size_t errs0 = r.pA.errs.size();
-    r.brA.onCommand(badSlot, sizeof(badSlot));
-    CHECK(r.pA.errs.size() == errs0 + 1, "posto 6: comando errato");
-    const uint8_t empty[] = {C_TEXT_SEND, 4};
     r.brA.onCommand(empty, sizeof(empty));
-    CHECK(r.pA.texts.back()[1] == 4 && r.pA.texts.back()[2] == 0, "C_TEXT_SEND di un posto vuoto: esito 0");
-    const uint8_t snd[] = {C_TEXT_SEND, 2};
-    r.brA.onCommand(snd, sizeof(snd));
-    CHECK(r.pA.texts.back()[1] == 2 && r.pA.texts.back()[2] == 1 && cx.sentSlot == 2, "C_TEXT_SEND 2: invio partito");
+    CHECK(r.pA.errs.size() == errs0 + 1 && cx.sent == 0, "C_TEXT_SEND vuoto: comando errato");
+    const uint8_t shortCmd[] = {C_TEXT_SEND, 5, 'a', 'b'};
+    r.brA.onCommand(shortCmd, sizeof(shortCmd));
+    CHECK(r.pA.errs.size() == errs0 + 2 && cx.sent == 0, "C_TEXT_SEND con lunghezza sbagliata: comando errato");
+    auto ok = sendCmd("Arrivo tra 10 minuti");
+    r.brA.onCommand(ok.data(), ok.size());
+    CHECK(r.pA.texts.size() == 2 && r.pA.texts[1][1] == 1 && cx.sent == 1 && cx.last == "Arrivo tra 10 minuti", "C_TEXT_SEND: invio partito, E_TEXT esito 1");
     r.runFor(15.0);
     CHECK(r.b.textCount() == 1 && std::string(r.b.lastText().text) == "Arrivo tra 10 minuti", "il testo arriva alla scheda B (una sola volta)");
     r.brB.poll(r.w.t);

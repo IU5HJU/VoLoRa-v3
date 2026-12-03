@@ -569,14 +569,6 @@ def genera_testo(out):
                 L.append("TXDEC %d.%d %s = 1 %d %s" % (i, k, bytes(b).hex(), d["ident"], d["text"].encode("ascii").hex()))
             else:
                 L.append("TXDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
-    for sid in range(30):
-        p = tt.PresetTexts()
-        L.append("PRNEW %d" % sid)
-        for step in range(r.randint(3, 12)):
-            n = r.randint(0, 6)
-            txt = r.choice(["NONE", "Arrivo tra 10 minuti", "x" * 151, "a{b", "ok", ""])
-            ok = p.set(n, txt)
-            L.append("PRSET %d %d %s = %d %d %s" % (sid, n, txt.encode("ascii").hex() or "-", int(ok), p.count(), p.get(n).encode("ascii").hex() or "-"))
     for sid in range(40):
         d = tt.TextDedupe()
         L.append("DDNEW %d" % sid)
@@ -612,42 +604,6 @@ def genera_voce(out):
         h = vm.parse_header(head)
         L.append("VCPLAY %d %s %s = %s %d" % (i, head.hex(), "".join("1" if x else "0" for x in have), "-" if h is None else str(h[1]), vm.playable_frames(head, have)))
     with open(os.path.join(out, "voce.txt"), "w") as f:
-        f.write("\n".join(L) + "\n")
-
-
-def genera_sysop(out):
-    """sysop.txt: il nodo che esegue i comandi SYSOP V3 (tools/sysop_node.py) con frame firmati, mutati, di altri nominativi e di testo da remoto. Porta in C++ in firmware/v3/src/sysop.h."""
-    import frame_mesh as fmesh
-    import sysop_node as sn
-    r = random.Random(20261208)
-    L = []
-    key = bytes(range(16))
-    for sid in range(40):
-        node = sn.SysopNode(key, "IU5HJU", "IZ5NODO")
-        L.append("SYSNEW %d" % sid)
-        now = 0.0
-        counter = 0
-        for step in range(r.randint(5, 20)):
-            now += r.choice([1.0, 30.0, 61.0, 600.0])
-            kind = r.choice(["cmd"] * 6 + ["testo", "mut", "other", "low"])
-            counter += r.choice([1, 1, 2])
-            cmd = r.choice([1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 99])
-            arg = {4: r.choice([1, 5, 1440, 0, 2000]), 7: r.choice([2, 10, 17, 1, 20]), 18: r.choice([1, 30, 255, 0]), 19: r.choice([0, 1, 3, 4]), 21: r.choice([1348, 0, 65535]), 22: r.choice([0, 9, 14, 15])}.get(cmd, r.choice([0, 0, 0, 1]))
-            if kind == "testo":
-                slot = r.randint(0, 5)
-                fr = fmesh.enc_sysop_testo(key, "IU5HJU", slot, counter, r.choice(["Arrivo tra 10 minuti", "OK", "Ripetitore VoLoRa"]))
-            elif kind == "other":
-                fr = fmesh.enc_sysop(key, "IK5XYZ", cmd, arg, counter)
-            elif kind == "low":
-                fr = fmesh.enc_sysop(key, "IU5HJU", cmd, arg, max(1, counter - 3))
-            else:
-                fr = fmesh.enc_sysop(key, "IU5HJU", cmd, arg, counter)
-                if kind == "mut":
-                    b = bytearray(fr); b[r.randrange(2, len(b))] ^= 1 << r.randrange(8); fr = bytes(b)
-            resp = node.handle(fr, now)
-            L.append("SYSRX %d %.17g %s = %s" % (sid, now, fr.hex(), resp.hex() if resp else "-"))
-            L.append("SYSST %d %.17g = %d %d %d %d %d %d %d %s %s" % (sid, now, int(node.tx_off), node.power, int(node.lock_v2), node.wait_min, node.force, node.freq_khz, node.rung, node.ident.encode().hex(), ",".join(t.encode().hex() or "-" for t in node.texts)))
-    with open(os.path.join(out, "sysop.txt"), "w") as f:
         f.write("\n".join(L) + "\n")
 
 
@@ -757,8 +713,7 @@ def genera(out):
     genera_beacon(out)
     genera_testo(out)
     genera_voce(out)
-    genera_sysop(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "sysop"] + genera_frames(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce"] + genera_frames(out)
 
 
 if __name__ == "__main__":

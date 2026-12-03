@@ -47,9 +47,7 @@ module.exports = `
     else if (b[0] === 0x02) { board.pos = true; board.posBytes = Array.from(b.slice(1)); }
     else if (b[0] === 0x30) { board.logReqs = (board.logReqs || 0) + 1; const t = new TextEncoder().encode(board.logText || 'riga uno\\nriga due\\n'); const half = Math.ceil(t.length / 2); evt.notify(w(0x8F, 0, 0, Array.from(t.slice(0, half)))); evt.notify(w(0x8F, 1, 1, Array.from(t.slice(half)))); }
     else if (b[0] === 0x03) { board.timeCmds = (board.timeCmds || []); board.timeCmds.push(Array.from(b)); evt.notify(w(0x8B, 1, 1, be(100, 2))); }
-    else if (b[0] === 0x20) { const slot = b[1], len = b[2]; const t = new TextDecoder().decode(b.slice(3, 3 + len)); const okv = slot >= 1 && slot <= 5 && /^[\x20-\x7E]{1,150}$/.test(t) && !/[{}]/.test(t); if (okv) { board.texts = board.texts || {}; board.texts[slot] = t; } const cur = (board.texts || {})[slot] || ''; const e = Array.from(new TextEncoder().encode(cur)); evt.notify(w(0x8C, slot, okv ? 1 : 0, e.length, e)); }
-    else if (b[0] === 0x21) { board.textGets = (board.textGets || 0) + 1; for (const slot of (b[1] ? [b[1]] : [1, 2, 3, 4, 5])) { const cur = (board.texts || {})[slot] || ''; const e = Array.from(new TextEncoder().encode(cur)); evt.notify(w(0x8C, slot, 1, e.length, e)); } }
-    else if (b[0] === 0x22) { const slot = b[1]; const cur = (board.texts || {})[slot] || ''; board.sentTexts = board.sentTexts || []; if (cur) board.sentTexts.push(cur); evt.notify(w(0x8C, slot, cur ? 1 : 0, 0)); }
+    else if (b[0] === 0x22) { const len = b[1]; const t = new TextDecoder().decode(b.slice(2, 2 + len)); const okv = len >= 1 && b.length === 2 + len && /^[\\x20-\\x7E]{1,150}$/.test(t) && !/[{}]/.test(t); board.sentTexts = board.sentTexts || []; if (okv) board.sentTexts.push(t); evt.notify(w(0x8C, okv ? 1 : 0)); }
     else if (b[0] === 0x10) {
       const obj = rd(b, 1, 2), kind = b[3], size = rd(b, 4, 3), crc = rd(b, 7, 4), nl = b[15];
       const lends = Array.from({ length: nl }, (_, i) => rd(b, 16 + 3 * i, 3));

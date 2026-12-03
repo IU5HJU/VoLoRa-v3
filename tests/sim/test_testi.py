@@ -36,11 +36,6 @@ check(len(fm.enc_testo("IU5HJU", {"loc": "JN53ml"}, 0, "ok")) == 19, "il frame p
 check(imf.OBJ_BLOCK == 0 and imf.OBJ_TEXT == 2 and imf.OBJ_VOICE == 3, "tipi di oggetto: blocco 0, testo 2, voce 3")
 o = imf.decode(imf.enc_offer(1, "IU5HJU", imf.OBJ_TEXT, 40, 16, 3, 0, 0, [3], 0x1234))
 check(o["objtype"] == imf.OBJ_TEXT, "OFFER di un testo libero: tipo oggetto 2")
-# cinque testi
-p = tt.PresetTexts()
-check(p.set(1, "Arrivo tra 10 minuti") and p.get(1) == "Arrivo tra 10 minuti" and p.count() == 1, "TEXT1 impostato")
-check(not p.set(6, "ok") and not p.set(0, "ok") and not p.set(2, "x" * 151) and p.count() == 1, "posti 0 e 6 e testi non validi rifiutati")
-check(p.set(1, "NONE") and p.get(1) == "" and p.count() == 0, "NONE svuota il posto")
 # doppia copia e scarto
 check(tt.send_schedule(10.0) == [10.0, 11.0], "doppia copia a un secondo")
 dd = tt.TextDedupe()
