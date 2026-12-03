@@ -6,6 +6,7 @@
 #pragma once
 #if defined(VL3_VOICE_V2)
 
+#include <cstdarg>
 #include <new>
 #include <driver/i2s.h>
 #include <esp_heap_caps.h>
@@ -24,6 +25,15 @@
 
 namespace v3 {
 namespace vv2 {
+
+// Registro della scheda (comando LOG e C_LOG del telefono): chi lo imposta riceve una riga per ogni evento della voce (04/12/2026: prima in modo Voce il registro restava vuoto)
+inline void (*voiceLogHook)(const char* line) = nullptr;
+static inline void vlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+static inline void vlog(const char* fmt, ...) {
+  if (!voiceLogHook) return;
+  char b[100]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
+  voiceLogHook(b);
+}
 
 // Eventi della VoiceNode -> stato per lo schermo (come UiNotifier della v2, senza disegnare)
 class Notifier : public lcr::INotifier {
@@ -44,13 +54,15 @@ class Notifier : public lcr::INotifier {
   const lcr::Inbox* inbox = nullptr;             // la casella della VoiceNode (per vedere il testo appena arrivato)
   bool protoText = false;                        // e' arrivato un testo del dialogo dei dati V3
 
-  void txStarted() override { tx = true; txStartMs = millis(); haveLast = false; warn = ""; }
+  void txStarted() override { tx = true; txStartMs = millis(); haveLast = false; warn = ""; vlog("trasmissione iniziata (PTT)"); }
   void txEnded(bool limit) override {
     tx = false;
+    vlog("trasmissione finita dopo %lu s%s", static_cast<unsigned long>((millis() - txStartMs) / 1000), limit ? " (limite di tempo)" : "");
     if (limit) { snprintf(limitBuf_, sizeof(limitBuf_), "LIMITE %d s", maxTurnS); setWarn(limitBuf_, 2000); }
     audio_.beep(1000, 50);                       // «roger»: fine della trasmissione
   }
   void pttDenied(lcr::DenyReason r) override {
+    vlog("PTT negato (motivo %d)", static_cast<int>(r));
     switch (r) {
       case lcr::DenyReason::Receiving: setWarn("STAI RICEVENDO", 1500); break;
       case lcr::DenyReason::ChannelBusy: setWarn("CANALE OCCUPATO", 1500); break;
@@ -60,7 +72,7 @@ class Notifier : public lcr::INotifier {
       case lcr::DenyReason::NoDestination: setWarn("IMPOSTA DESTINAT.", 1500); break;
     }
   }
-  void rxStarted() override { rx = true; rxCall[0] = 0; dist[0] = 0; viaNow = false; warn = ""; }
+  void rxStarted() override { rx = true; rxCall[0] = 0; dist[0] = 0; viaNow = false; warn = ""; vlog("ricezione iniziata"); }
   void rxCallsign(const char* c) override { snprintf(rxCall, sizeof(rxCall), "%.12s", c); }
   void rxPosition(const lcr::Position& p) override {
     v3::Position a; a.valid = p.valid; a.fromGps = p.fromGps; a.latE7 = p.latE7; a.lonE7 = p.lonE7;
@@ -72,14 +84,17 @@ class Notifier : public lcr::INotifier {
     rx = false; haveLast = true; lastBeacon = false; lastVia = viaNow; lastLost = lost; lastRecovered = recovered;
     snprintf(lastCall, sizeof(lastCall), "%.12s", c[0] ? c : rxCall);
     snprintf(lastDist, sizeof(lastDist), "%s", dist);
+    vlog("ricezione finita da %s, frame persi %lu, recuperati %lu%s", lastCall, static_cast<unsigned long>(lost), static_cast<unsigned long>(recovered), viaNow ? ", via ripetitore" : "");
     Serial.printf("RX fine: %s, frame persi %lu, pacchetti recuperati %lu\n", lastCall, static_cast<unsigned long>(lost), static_cast<unsigned long>(recovered));
   }
   void beaconReceived(const char* c) override {
     haveLast = true; lastBeacon = true; lastVia = false; snprintf(lastCall, sizeof(lastCall), "%.12s", c); lastDist[0] = 0;
+    vlog("beacon ricevuto da %s", c);
   }
   // un testo che comincia con "V3 " e' un dialogo dei dati V3 (data_request.h): lo gestisce l'Host, non e' un messaggio da leggere
   void messageReceived(bool isText, const char* c) override {
     if (isText && inbox && dr::isOurs(inbox->text())) { protoText = true; return; }
+    vlog("%s ricevuto da %s", isText ? "testo" : "messaggio vocale", c);
     msgKind = isText ? 2 : 1; snprintf(msgCall, sizeof(msgCall), "%.12s", c); audio_.beep(900, 80); }
   void messageOpened(bool isText) override { msgOpen = true; (void)isText; }
   void messageClosed() override { msgKind = 0; msgOpen = false; }

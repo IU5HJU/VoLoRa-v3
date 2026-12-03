@@ -729,9 +729,13 @@ void setup() {
   Serial.printf("[avvio] heap libero dopo il Bluetooth: %u byte (blocco massimo %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
 #if defined(VL3_VOICE_V2)
   if (voiceMode && call[0] && radioOk) {                   // la voce V2 parte solo in modo Voce, dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
+    v3::vv2::voiceLogHook = [](const char* l) { tlog.addf(nowSec(), "voce: %s", l); };     // gli eventi della voce vanno nel registro (LOG e C_LOG)
     voice = new v3::vv2::Host();
     voice->toDataHook = []() { radio.setRung(radio.rung()); };
-    if (!voice->begin(call, radio.basePowerDbm(), prefs)) { Serial.printf("ERRORE: la voce V2 non parte (%s): la scheda resta senza voce (solo dati V3)\n", voice->failReason()); setNotice("VOCE V2 ERRORE"); }
+    const bool voiceOk = voice->begin(call, radio.basePowerDbm(), prefs);
+    if (voiceOk) tlog.addf(nowSec(), "voce V2 pronta (heap libero %u byte)", static_cast<unsigned>(ESP.getFreeHeap()));
+    else tlog.addf(nowSec(), "voce V2 NON partita: %s", voice->failReason());
+    if (!voiceOk) { Serial.printf("ERRORE: la voce V2 non parte (%s): la scheda resta senza voce (solo dati V3)\n", voice->failReason()); setNotice("VOCE V2 ERRORE"); }
     Serial.printf("[avvio] heap libero dopo la voce V2: %u byte, stack libero minimo del loopTask %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   }
   radio.onBasePower = [](int d) { prefs.putInt("pwr", d); if (voice) voice->setPower(d); };
