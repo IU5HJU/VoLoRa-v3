@@ -47,19 +47,16 @@ static const char* kDataOut = "c49a1437-9f1b-4af8-9826-951953e47edb";
 
 // ---------------------------------------------------------------- coda fra i callback del BLE (altro task) e il ciclo principale
 struct Frame { uint8_t kind; uint8_t len; uint8_t d[250]; };      // kind: 0 comando, 1 dati, 2 Bluetooth collegato, 3 Bluetooth scollegato, 4 WebSocket collegato, 5 WebSocket scollegato
-#if defined(VL3_VOICE_V2)
-constexpr int kQueue = 12;                    // con la voce la RAM e' al limite (Codec2 non parte con 8 KB in meno): 3 KB invece di 6 (04/12/2026)
-#else
-constexpr int kQueue = 24;
-#endif
-//                   // coda fra il Bluetooth e il ciclo principale (era 48 con il WebSocket: 6 KB invece di 12)
-static Frame queue[kQueue];
+// La coda sta sullo heap, grande secondo il modo (04/12/2026): 12 posti in modo Voce (la RAM e' al limite), 24 in modo Dati (le immagini arrivano a raffiche dal telefono: con 12 posti si perdevano pezzi
+// e l'invio restava fermo). Si crea in setup() prima del Bluetooth.
+static Frame* queue = nullptr;
+static int kQueue = 24;
 static volatile int qHead = 0, qTail = 0;
 static volatile uint32_t qDropped = 0;
 static portMUX_TYPE qMux = portMUX_INITIALIZER_UNLOCKED;
 
 static void push(uint8_t kind, const uint8_t* d, size_t n) {
-  if (n > sizeof(queue[0].d)) { qDropped++; return; }
+  if (!queue || n > sizeof(queue[0].d)) { qDropped++; return; }
   portENTER_CRITICAL(&qMux);
   const int next = (qHead + 1) % kQueue;
   if (next == qTail) { qDropped++; portEXIT_CRITICAL(&qMux); return; }
@@ -72,7 +69,7 @@ static void push(uint8_t kind, const uint8_t* d, size_t n) {
 static bool pop(Frame* out) {
   bool ok = false;
   portENTER_CRITICAL(&qMux);
-  if (qTail != qHead) { *out = queue[qTail]; qTail = (qTail + 1) % kQueue; ok = true; }
+  if (queue && qTail != qHead) { *out = queue[qTail]; qTail = (qTail + 1) % kQueue; ok = true; }
   portEXIT_CRITICAL(&qMux);
   return ok;
 }
@@ -249,7 +246,7 @@ static void phaseTextsNow(char* l1, size_t n1, char* l2, size_t n2, int pct) {
 }
 
 // Coda dei passi per l'OLED: ogni passo della negoziazione resta sullo schermo almeno un secondo (una negoziazione che va bene li fa tutti nella stessa frazione di secondo)
-struct PhaseShow { char l1[24], l2[24]; double hold; };
+struct PhaseShow { char l1[24], l2[24]; double hold; uint8_t ev[8]; };
 static PhaseShow phQ[8];
 static int phQHead = 0, phQTail = 0;
 static PhaseShow phCur; static double phCurUntil = 0; static bool phCurOn = false;
@@ -258,18 +255,18 @@ static void phasePush(const PhaseView& v, double now) {
   v3::img::phaseTexts(v, e.l1, sizeof(e.l1), e.l2, sizeof(e.l2));
   if (!e.l1[0]) return;
   tlog.addf(now, "invio: %s%s%s", e.l1, e.l2[0] ? " - " : "", e.l2);
-  uint8_t o[8];
+  uint8_t* o = e.ev;
   o[0] = ble::E_PHASE; o[1] = v.phase; o[2] = static_cast<uint8_t>(v.cur);
   o[3] = v.target < 0 ? 0xFF : static_cast<uint8_t>(v.target);
   o[4] = static_cast<uint8_t>(v.probeRec); o[5] = static_cast<uint8_t>(v.probeExp);
   o[6] = static_cast<uint8_t>(static_cast<int8_t>(v.hasLevel ? (v.level < -127 ? -127 : v.level > 0 ? 0 : v.level) : 0));
   o[7] = v.probeFresh ? 1 : 0;
-  linkEvt(o, 8);
+  // l'evento per l'app non parte qui (a raffica rischiava di riempire i buffer del Bluetooth e di far perdere le richieste di blocchi): parte quando il passo appare sull'OLED, uno alla volta
   phQ[phQHead] = e; phQHead = (phQHead + 1) % 8; if (phQHead == phQTail) phQTail = (phQTail + 1) % 8;
 }
 static void phaseShow(double now, char* l1, size_t n1, char* l2, size_t n2, int pct) {
   if (!station || !station->sending()) { phQHead = phQTail = 0; phCurOn = false; l1[0] = l2[0] = 0; return; }
-  if ((!phCurOn || now >= phCurUntil) && phQTail != phQHead) { phCur = phQ[phQTail]; phQTail = (phQTail + 1) % 8; phCurOn = true; phCurUntil = now + phCur.hold; }
+  if ((!phCurOn || now >= phCurUntil) && phQTail != phQHead) { phCur = phQ[phQTail]; phQTail = (phQTail + 1) % 8; phCurOn = true; phCurUntil = now + phCur.hold; linkEvt(phCur.ev, 8); }
   if (phCurOn && now < phCurUntil) { snprintf(l1, n1, "%s", phCur.l1); snprintf(l2, n2, "%s", phCur.l2); return; }
   phCurOn = false;
   phaseTextsNow(l1, n1, l2, n2, pct);
@@ -725,6 +722,9 @@ void setup() {
 #if defined(VL3_VOICE_V2)
   voiceMode = prefs.getBool("vmodo", false);              // modo Voce o Dati (4/12/2026): di base Dati, come il firmware senza voce
 #endif
+  kQueue = voiceMode ? 12 : 24;
+  queue = new (std::nothrow) Frame[kQueue];
+  if (!queue) Serial.println("ERRORE: memoria insufficiente per la coda del Bluetooth");
   if (!voiceMode) {                                       // modo Dati: i buffer di ricezione delle immagini (34 KB); in modo Voce restano liberi per la voce V2
     rxBuf = new (std::nothrow) uint8_t[kRxMax];
     rxLen = new (std::nothrow) uint8_t[kRxMax / kPiece];
