@@ -459,27 +459,24 @@ static void checkButtons(uint32_t ms) {
 
 // registro delle prove: cambi di gradino, ricerca del collegamento, oggetti ricevuti
 // Registro della scheda al telefono (C_LOG, 03/12/2026: al posto della pagina /log del Wi-Fi): E_LOG [seq, flag (bit 0 = ultimo pezzo), byte]; un pezzo da 100 byte ogni 40 ms
-static char* logBuf = nullptr;
+static bool logActive = false;
 static size_t logLen = 0, logPos = 0;
 static uint8_t logSeq = 0;
 static uint32_t logLastMs = 0;
+// Il registro si manda a pezzi leggendo direttamente dall'anello (nessun buffer da 3 kB: in modo Voce l'heap utile e' di pochi kB e `new` fallito abortisce, 04/12/2026)
 static void startLogSend() {
-  delete[] logBuf;
-  logBuf = new (std::nothrow) char[v3::TestLog::kBytes + 8];
-  if (!logBuf) return;
-  tlog.dump(logBuf, v3::TestLog::kBytes + 8);
-  logLen = strlen(logBuf); logPos = 0; logSeq = 0; logLastMs = 0;
+  logLen = tlog.size(); logPos = 0; logSeq = 0; logLastMs = 0; logActive = true;
 }
 static void pumpLogSend(uint32_t ms) {
-  if (!logBuf || ms - logLastMs < 40) return;
+  if (!logActive || ms - logLastMs < 40) return;
   logLastMs = ms;
   uint8_t o[3 + 100];
-  const size_t n = logLen - logPos < 100 ? logLen - logPos : 100;
-  o[0] = ble::E_LOG; o[1] = logSeq++; o[2] = (logPos + n >= logLen) ? 1 : 0;
-  memcpy(o + 3, logBuf + logPos, n);
+  const size_t want = logLen - logPos < 100 ? logLen - logPos : 100;
+  const size_t n = tlog.copy(logPos, reinterpret_cast<char*>(o + 3), want);
+  o[0] = ble::E_LOG; o[1] = logSeq++; o[2] = (n < want || logPos + n >= logLen) ? 1 : 0;
   logPos += n;
   linkEvt(o, 3 + n);
-  if (o[2] & 1) { delete[] logBuf; logBuf = nullptr; }
+  if (o[2] & 1) logActive = false;
 }
 
 static void logChanges(double now) {
@@ -614,7 +611,7 @@ static void handleSerial() {
         else { prefs.putUInt("khz", static_cast<uint32_t>(fp.khz + 0.5)); rebuild(); Serial.printf("OK frequenza %.3f MHz (salvata): impostala uguale sull'altra scheda\n", fp.khz / 1000.0); }
       } else if (!strncasecmp(line, "LOG", 3)) {                          // registro delle prove: LOG stampa, LOG CLEAR lo svuota
         if (!strncasecmp(line + 3, " CLEAR", 6)) { tlog.clear(); Serial.println("registro svuotato"); }
-        else { char* buf = new char[v3::TestLog::kBytes + 8]; tlog.dump(buf, v3::TestLog::kBytes + 8); Serial.print("--- registro delle prove ---\n"); Serial.print(buf); Serial.print("--- fine ---\n"); delete[] buf; }
+        else { Serial.print("--- registro delle prove ---\n"); char b[65]; const size_t tot = tlog.size(); for (size_t off = 0; off < tot;) { const size_t n = tlog.copy(off, b, 64); if (!n) break; b[n] = 0; Serial.print(b); off += n; } Serial.print("--- fine ---\n"); }
       } else if (!strncasecmp(line, "TCXO", 4)) {                         // TCXO ON/OFF (salvato): dichiara che la scheda ha un TCXO, cosi' annuncia anche R12-R14; TCXO mostra lo stato
         const char* a = line + 4;
         while (*a == ' ') a++;

@@ -45,10 +45,22 @@ class TestLog {
     out[n] = 0;
     return n;
   }
+  // lunghezza del contenuto leggibile (dalla riga piu' vecchia ancora intera) e copia di un pezzo: servono a mandare il registro senza un buffer da 3-6 kB (in modo Voce la RAM non c'e')
+  size_t size() const { size_t st, tot, sk; span(st, tot, sk); return tot - sk; }
+  size_t copy(size_t offset, char* out, size_t n) const {
+    size_t st, tot, sk; span(st, tot, sk);
+    size_t w = 0;
+    for (size_t i = sk + offset; i < tot && w < n; i++) out[w++] = buf_[(st + i) % kBytes];
+    return w;
+  }
   uint32_t lines() const { return lines_; }
   void clear() { head_ = 0; full_ = false; lines_ = 0; }
 
  private:
+  void span(size_t& start, size_t& total, size_t& skip) const {
+    start = full_ ? head_ : 0; total = full_ ? kBytes : head_; skip = 0;
+    if (full_) { while (skip < total && buf_[(start + skip) % kBytes] != '\n') skip++; skip++; }
+  }
   void put(char c) { buf_[head_] = c; head_ = (head_ + 1) % kBytes; if (head_ == 0) full_ = true; }
   char buf_[kBytes];
   size_t head_ = 0;
