@@ -25,3 +25,16 @@ Per distinguere A da B il firmware ora scrive nel registro (`LOG`, pagina del te
 
 ## Prova da fare (piano P27, [piano-prove-schede-v3.md](piano-prove-schede-v3.md))
 Due T3 a un metro con le antenne, `FREQ` uguale, invio di 20 kB e lettura del registro: **si deve vedere R0**. Se si vede lo scivolamento R0 → R1 → R2 → R3, il problema è nel cambio di modo FSK: provare a portare `kGuardS` a 0,5 s per escludere il tempo di riconfigurazione, poi controllare banda di ricezione e lunghezza dei frame FSK.
+
+
+## Aggiornamento 04/12/2026: ora si vede (OLED, app, registro)
+
+**Il dato che mancava.** Nel log di due T3 vicinissime (RSSI -10 dBm) un invio di testo è finito a **R4** e un secondo a **R6**, cioè su gradini **LoRa**: sulla carta con quel livello il mittente sceglie R0 (FSK 150 kbit/s). Questo è **compatibile con il caso B** descritto sopra (la prova a R0 non riesce e il mittente scende R1, R2, R4...), ma il log non mostrava i passi: **non è una prova**.
+
+**Cosa si vede ora**, per ogni invio, nell'ordine:
+- **OLED:** invece di «INVIO» con la sola percentuale compaiono due righe per ogni passo, ciascuno per almeno un secondo: `Cerco il destinatario / HELLO R10 LoRa`, `Misuro il livello / livello -42 dBm`, `Passo a R0 FSK / 150 kbit/s`, `Provo R0 FSK`, `R0 FSK: 8 su 8 / livello -40 dBm` (oppure `R0 FSK: nessuna / risposta, scendo`), poi `Invio a R0 FSK` e `R0 FSK 45%` con la barra.
+- **App:** un elenco sotto la barra con gli stessi passi e i dettagli (banda, SF, livello), con l'FSK in evidenza (evento `E_PHASE`, `docs/ble-telefono.md`).
+- **Registro** (`LOG` o pulsante dell'app): righe `invio: ...` con le ore.
+La lettura è quella del caso A/B: se la prova a R0 dà «nessuna» o «N su 8» sotto il 90%, **si vede a che punto scende**.
+
+**Provato sul PC** (`tests/test_send_phase.cpp`: due SX1278 simulate a -40 dBm negoziano R0 FSK e i passi sono tutti nella coda); **non provato su scheda.**

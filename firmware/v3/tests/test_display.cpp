@@ -72,6 +72,11 @@ int main() {
   CHECK(std::strcmp(s.l38, "Invio file 100%") == 0 && s.bar == 100, "100%%");
   in.sendPct = 20; in.linkLost = true; build(in, &s);
   CHECK(std::strcmp(s.l38, "Cerco il collegamento") == 0 && s.bar < 0 && fits(s), "collegamento perso: cerco");
+  in.linkLost = false; in.sendPct = 0; std::snprintf(in.sendL1, sizeof(in.sendL1), "R0 FSK: 8 su 8"); std::snprintf(in.sendL2, sizeof(in.sendL2), "livello -42 dBm"); build(in, &s); dump("negoziazione: risultato della prova", s);
+  CHECK(std::strcmp(s.big, "INVIO") == 0 && std::strcmp(s.l38, "R0 FSK: 8 su 8") == 0 && std::strcmp(s.l47, "livello -42 dBm") == 0 && s.bar < 0 && fits(s), "fase dell'invio: negoziazione su due righe");
+  in.sendPct = 45; std::snprintf(in.sendL1, sizeof(in.sendL1), "R0 FSK 45%%"); in.sendL2[0] = 0; build(in, &s);
+  CHECK(std::strcmp(s.l38, "R0 FSK 45%") == 0 && s.bar == 45 && fits(s), "trasferimento: gradino e percentuale con la barra");
+  in.sendL1[0] = in.sendL2[0] = 0; in.sendPct = 20;
   in.linkLost = false; in.sending = false;
   // ricezione
   in.receiving = true; in.rxCall = "IZ5FSN"; in.rxPct = 0; in.rssi = -97.4; in.snr = 7.5; build(in, &s);

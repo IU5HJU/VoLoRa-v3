@@ -91,3 +91,12 @@ Eventi (scheda → telefono): **E_TEXT `0x8C`** `[slot, esito (1 = ok), lunghezz
 **Dialogo in voce (03/12/2026):** con i firmware con la voce l'invio a un nominativo parte dopo la richiesta in voce ([voce-v2-nel-v3.md](voce-v2-nel-v3.md) §3c). Se il destinatario risponde NO o non risponde in 20 s l'invio non parte: **E_DIAG** con motivo **102** (NO) o **103** (nessuna risposta), poi E_DONE fallito. Il telefono non deve fare nulla di nuovo.
 
 La pagina del telefono ha la sezione «2b. Testi predeterminati» (cinque campi con Salva e Invia, lettura alla connessione, ultimo testo ricevuto). **MTU:** un E_TEXT_RX può arrivare a circa 175 byte: serve un MTU di almeno 185 (come per i blocchi dell'oggetto). Provato sul PC (`tests/test_live.cpp`, `tests/page/run_telefono.js` con la scheda finta); il collegamento in `main_mobile.cpp` si compila solo in CI.
+
+
+## E_PHASE (0x92): le fasi dell'invio (04/12/2026)
+
+La scheda manda al telefono un evento **a ogni passo dell'invio**, così la negoziazione dei modi e il trasferimento si vedono sull'app (elenco sotto la barra di avanzamento) e nel registro della scheda. Solo osservazione: non cambia il protocollo radio.
+
+`E_PHASE 0x92 [fase, gradino in uso, gradino provato (255 = nessuno), ricevute, attese, livello (int8, dBm), risultato (1 = il risultato della prova è arrivato)]` — 8 byte in tutto.
+
+Fasi: 1 HELLO (cerco il destinatario, a R10), 2 misura del livello, 3 cambio di gradino (MODE_SET), 4 prova (PROBE; con «risultato» = 1 le PROBE ricevute su attese), 5 trasferimento, 6 risincronizzazione. **R0-R2 sono FSK**, R3-R14 LoRa: l'app evidenzia i passi sull'FSK. Dalle schede arrivano anche nel registro (`LOG`) come righe `invio: ...` e sull'OLED come due righe (vedi `docs/display-v3.md`).

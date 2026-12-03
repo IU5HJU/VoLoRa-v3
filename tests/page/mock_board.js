@@ -57,6 +57,7 @@ module.exports = `
       if (board.sess) { ev(0x82, be(obj, 2), 1); return; }
       board.sess = { obj, kind, size, crc, dest, name, lends, n: Math.ceil(size / BLOCK), idx: 0, cache: new Map(), partial: new Map(), asked: new Set(), sent: new Map() };
       ev(0x81, be(obj, 2), be(7, 3), 5, be(BLOCK, 2)); prefetch(); setTimeout(radioStep, 15);
+      if (board.phases) { ev(0x92, 1, 10, 255, 0, 0, 0, 0); ev(0x92, 2, 10, 255, 0, 0, 214, 0); ev(0x92, 3, 10, 0, 0, 0, 214, 0); ev(0x92, 4, 0, 0, 0, 0, 214, 0); ev(0x92, 4, 0, 0, 8, 8, 214, 1); ev(0x92, 5, 0, 255, 0, 0, 214, 0); }
     } else if (b[0] === 0x12) { const s = board.sess; if (s && s.obj === rd(b, 1, 2)) { board.sess = null; ev(0x86, be(s.obj, 2), 2); } }
     else if (b[0] === 0x13) { const s = board.sess; board.resumed++; if (s) { s.asked.clear(); s.partial.clear(); prefetch(); setTimeout(radioStep, 15); } }
     else if (b[0] === 0x14) board.rxAck = rd(b, 1, 2);

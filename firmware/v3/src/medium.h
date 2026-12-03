@@ -139,6 +139,16 @@ class Station {
   double negLevel() const { return snd_ ? snd_->levelEstimate() : 0.0; }
   uint16_t negCommonMask() const { return snd_ ? snd_->commonRungMask() : 0; }
   bool negPeerKnown() const { return snd_ && snd_->peerCapsKnown(); }
+  // fase dell'invio (osservazione per l'OLED e l'app): 0 nessuna, 1 HELLO, 2 misura, 3 cambio di gradino, 4 prova, 5 trasferimento, 6 risincronizzazione
+  uint8_t sendPhase() const { return snd_ ? snd_->phase() : 0; }
+  int sendPhaseTarget() const { return snd_ ? snd_->phaseTarget() : -1; }
+  uint32_t sendPhaseSeq() const { return snd_ ? snd_->phaseSeq() : 0; }
+  bool popPhaseEvent(PhaseView* v) { return snd_ && snd_->popPhaseEvent(v); }
+  bool probeFresh() const { return snd_ && snd_->probeFresh(); }
+  int probeRung() const { return snd_ ? snd_->probeRung() : -1; }
+  int probeReceived() const { return snd_ ? snd_->probeReceived() : 0; }
+  int probeExpected() const { return snd_ ? snd_->probeExpected() : 0; }
+  double probeLevel() const { return snd_ ? snd_->probeLevel() : 0.0; }
   uint32_t bytesDelivered() const { return snd_ ? snd_->bytesDelivered() : 0; }
   // ultimo frame sentito (per il display)
   double lastRssi() const { return lastRssi_; }

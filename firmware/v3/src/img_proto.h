@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "estimate.h"
+#include "send_phase.h"
 #include "frames.h"
 #include "limits.h"
 #include "mesh_group.h"
@@ -503,6 +504,26 @@ class Sender {
   double levelEstimate() const { return hasHelloMetrics_ ? helloRssi_ : rssiEst_; }
   uint16_t commonRungMask() const { return commonMask(sx1262_, mask(), peerSx1262_, caps_.rungMask); }
   bool peerCapsKnown() const { return peerKnown_; }
+  // Fase dell'invio per l'OLED e l'app (04/12/2026): cosa sta facendo il mittente e a quale gradino. Solo osservazione: non cambia il protocollo.
+  enum Phase : uint8_t { PH_IDLE = 0, PH_HELLO = 1, PH_MEASURE = 2, PH_SWITCH = 3, PH_PROBE = 4, PH_TRANSFER = 5, PH_RESYNC = 6 };
+  uint8_t phase() const { return phase_; }
+  int phaseTarget() const { return phaseTarget_; }        // gradino a cui si sta passando (PH_SWITCH) o che si sta provando (PH_PROBE); -1 se non c'e'
+  uint32_t phaseSeq() const { return phaseSeq_; }         // cresce a ogni cambio di fase: serve a scrivere una riga di registro per ogni passo
+  int probeRung() const { return probeShownRung_; }       // ultimo gradino provato e il risultato (PROBE ricevute su attese, livello stimato)
+  int probeReceived() const { return probeRec_; }
+  int probeExpected() const { return probeExp_; }
+  double probeLevel() const { return probeLevel_; }
+  bool probeFresh() const { return probeFresh_; }          // il risultato della prova e' arrivato (la fase PH_PROBE resta la stessa)
+  // Coda dei passi (osservazione): a ogni cambio di fase e a ogni risultato di prova si accoda un evento; il guscio li ritira e li scrive nel registro, sull'OLED e all'app.
+  // Servono perche' una negoziazione che va bene passa da misura, cambio, prova e trasferimento nella stessa chiamata e lo stato istantaneo non farebbe vedere niente.
+  bool popPhaseEvent(PhaseView* out) { if (evTail_ == evHead_) return false; *out = ev_[evTail_]; evTail_ = (evTail_ + 1) % kEvQ; return true; }
+  void noteProbe(int rung, bool ok, int rec, int exp, double level) { probeShownRung_ = rung; probeRec_ = ok ? rec : 0; probeExp_ = ok ? exp : 0; probeLevel_ = ok ? level : 0; probeFresh_ = true; phaseSeq_++; pushEv(); }
+  void setPhase(uint8_t p, int target = -1) { if (phase_ != p || phaseTarget_ != target) { phase_ = p; phaseTarget_ = target; probeFresh_ = false; phaseSeq_++; pushEv(); } }
+  void pushEv() {
+    PhaseView v; v.sending = true; v.phase = phase_; v.cur = rung_; v.target = phaseTarget_; v.probeFresh = probeFresh_; v.probeRung = probeShownRung_; v.probeRec = probeRec_; v.probeExp = probeExp_;
+    v.hasLevel = probeFresh_ ? (probeExp_ > 0) : hasLevel(); v.level = probeFresh_ ? probeLevel_ : levelEstimate();
+    ev_[evHead_] = v; evHead_ = (evHead_ + 1) % kEvQ; if (evHead_ == evTail_) evTail_ = (evTail_ + 1) % kEvQ;      // piena: si perde il piu' vecchio
+  }
  private:
   struct BurstItem { bool abort; int start; int pieces; uint8_t flags; uint8_t widx; };
 
@@ -816,7 +837,7 @@ class Sender {
       fails = 0;
       for (attempt = 0; attempt < 8; attempt++) {
         if (s.hasHelloMetrics_) { m_ok = true; rec = 1; exp = 1; rssi = s.helloRssi_; snr = s.helloSnr_; s.hasHelloMetrics_ = false; }
-        else { VL_CO_AWAIT(probe, ); m_ok = probe.ok; rec = probe.rec; exp = probe.exp; rssi = probe.rssi; snr = probe.snr; }
+        else { s.setPhase(PH_PROBE, s.rung_); VL_CO_AWAIT(probe, ); m_ok = probe.ok; rec = probe.rec; exp = probe.exp; rssi = probe.rssi; snr = probe.snr; s.noteProbe(s.rung_, m_ok, rec, exp, rssi); }
         if (!m_ok) {
           fails++;
           if (fails >= 2) { VL_CO_AWAIT(resync, ); fails = 0; }
@@ -827,16 +848,20 @@ class Sender {
         target = s.predictedBest(rssi, al, nAl, kMarginUpDb);
         if (target == s.rung_) VL_CO_FINISH;
         if (target > s.rung_ && rec >= kProbeOk * exp) VL_CO_FINISH;
+        s.setPhase(PH_SWITCH, target);
         VL_CO_AWAIT(sw, target);
-        if (!sw.ok) { VL_CO_AWAIT(resync, ); continue; }
+        if (!sw.ok) { s.setPhase(PH_RESYNC); VL_CO_AWAIT(resync, ); continue; }
         for (;;) {
+          s.setPhase(PH_PROBE, s.rung_);
           VL_CO_AWAIT(probe, );
+          s.noteProbe(s.rung_, probe.ok, probe.rec, probe.exp, probe.rssi);
           if (probe.ok && probe.rec >= kProbeOk * probe.exp) VL_CO_FINISH;
           slower = -1;
           for (int i = 0; i < nAl; i++) if (al[i] > s.rung_) { slower = al[i]; break; }
           if (slower < 0) VL_CO_FINISH;
+          s.setPhase(PH_SWITCH, slower);
           VL_CO_AWAIT(sw, slower);
-          if (!sw.ok) { VL_CO_AWAIT(resync, ); break; }
+          if (!sw.ok) { s.setPhase(PH_RESYNC); VL_CO_AWAIT(resync, ); break; }
         }
       }
       VL_CO_FAIL(FAIL_NEGOZIAZIONE);
@@ -1048,13 +1073,16 @@ class Sender {
   struct Top { int pc = 0; bool done = false; Action tmp; Hello hello; HelloGroup helloG; OfferGroup offerG; Negotiate neg; Transfer xfer;
     Action step(Sender& s) {
       VL_CO_BEGIN
+      s.setPhase(PH_HELLO);
       if (s.group_) {
         VL_CO_AWAIT(helloG, );
         VL_CO_AWAIT(offerG, );
       } else {
         VL_CO_AWAIT(hello, );
       }
+      s.setPhase(PH_MEASURE);
       VL_CO_AWAIT(neg, );
+      s.setPhase(PH_TRANSFER);
       VL_CO_AWAIT(xfer, );
       VL_CO_END;
     } };
@@ -1097,6 +1125,8 @@ class Sender {
   bool peerKnown_ = false, peerSx1262_ = false, hasHelloMetrics_ = false, hasRssiEst_ = false, justReconnected_ = false;
   double helloRssi_ = 0, rssiEst_ = 0;      // livelli stimati (dBm)
   int helloSnr_ = 0, kNow_ = 0, probeRung_ = 0;
+  uint8_t phase_ = 0; int phaseTarget_ = -1; uint32_t phaseSeq_ = 0; int probeShownRung_ = -1, probeRec_ = 0, probeExp_ = 0; double probeLevel_ = 0; bool probeFresh_ = false;
+  static constexpr int kEvQ = 12; PhaseView ev_[kEvQ]; int evHead_ = 0, evTail_ = 0;
   double tHello_ = 0, tTransfer0_ = 0;
   int resLayers_ = 0;
   uint32_t resBytes_ = 0;

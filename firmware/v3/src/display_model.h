@@ -59,6 +59,7 @@ struct Input {
   bool sending = false;
   int sendPct = 0;
   uint8_t sendKind = 0;                                    // 0 testo, 1 file, 2 immagine
+  char sendL1[24] = "", sendL2[24] = "";                   // fase dell'invio (negoziazione, prova, trasferimento) e dettaglio, scritte dal guscio (04/12/2026); vuote: schermata di prima
   // ricezione dalla radio
   bool receiving = false;
   const char* rxCall = "";
@@ -282,6 +283,7 @@ inline void build(const Input& in, Screen* s) {
   } else if (in.sending) {
     std::snprintf(s->big, sizeof(s->big), "INVIO");
     if (in.linkLost) put(s->l38, sizeof(s->l38), "Cerco il collegamento");
+    else if (in.sendL1[0]) { put(s->l38, sizeof(s->l38), in.sendL1); if (in.sendL2[0]) put(s->l47, sizeof(s->l47), in.sendL2); }     // fase e gradino: negoziazione e invio si vedono
     else if (in.sendPct <= 0) put(s->l38, sizeof(s->l38), "Trasmetto messaggio");
     else { std::snprintf(b, sizeof(b), "Invio %s %d%%", kindName(in.sendKind), in.sendPct); put(s->l38, sizeof(s->l38), b); }
     if (in.sendPct > 0 && !in.linkLost) s->bar = in.sendPct > 100 ? 100 : in.sendPct;

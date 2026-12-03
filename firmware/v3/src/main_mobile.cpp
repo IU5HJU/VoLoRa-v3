@@ -18,6 +18,7 @@
 #include "gps_board.h"
 #include "position.h"
 #include "texts.h"
+#include "send_phase.h"
 #include "live_bridge.h"
 #include "menu.h"
 #include "pmu.h"
@@ -235,6 +236,45 @@ static void feedGps(uint32_t ms) {
   bridge->setGps(nullptr);
 }
 
+// Fase dell'invio come testo (send_phase.h): la vista si prende dal mittente della Station
+static void phaseTextsNow(char* l1, size_t n1, char* l2, size_t n2, int pct) {
+  PhaseView v;
+  v.sending = station && station->sending();
+  if (v.sending) {
+    v.phase = station->sendPhase(); v.cur = station->link().rung; v.target = station->sendPhaseTarget();
+    v.probeFresh = station->probeFresh(); v.probeRung = station->probeRung(); v.probeRec = station->probeReceived(); v.probeExp = station->probeExpected();
+    v.hasLevel = station->negHasLevel(); v.level = v.probeFresh ? station->probeLevel() : station->negLevel(); v.pct = pct;
+  }
+  v3::img::phaseTexts(v, l1, n1, l2, n2);
+}
+
+// Coda dei passi per l'OLED: ogni passo della negoziazione resta sullo schermo almeno un secondo (una negoziazione che va bene li fa tutti nella stessa frazione di secondo)
+struct PhaseShow { char l1[24], l2[24]; double hold; };
+static PhaseShow phQ[8];
+static int phQHead = 0, phQTail = 0;
+static PhaseShow phCur; static double phCurUntil = 0; static bool phCurOn = false;
+static void phasePush(const PhaseView& v, double now) {
+  PhaseShow e; e.hold = v.probeFresh ? 1.6 : 0.9;
+  v3::img::phaseTexts(v, e.l1, sizeof(e.l1), e.l2, sizeof(e.l2));
+  if (!e.l1[0]) return;
+  tlog.addf(now, "invio: %s%s%s", e.l1, e.l2[0] ? " - " : "", e.l2);
+  uint8_t o[8];
+  o[0] = ble::E_PHASE; o[1] = v.phase; o[2] = static_cast<uint8_t>(v.cur);
+  o[3] = v.target < 0 ? 0xFF : static_cast<uint8_t>(v.target);
+  o[4] = static_cast<uint8_t>(v.probeRec); o[5] = static_cast<uint8_t>(v.probeExp);
+  o[6] = static_cast<uint8_t>(static_cast<int8_t>(v.hasLevel ? (v.level < -127 ? -127 : v.level > 0 ? 0 : v.level) : 0));
+  o[7] = v.probeFresh ? 1 : 0;
+  linkEvt(o, 8);
+  phQ[phQHead] = e; phQHead = (phQHead + 1) % 8; if (phQHead == phQTail) phQTail = (phQTail + 1) % 8;
+}
+static void phaseShow(double now, char* l1, size_t n1, char* l2, size_t n2, int pct) {
+  if (!station || !station->sending()) { phQHead = phQTail = 0; phCurOn = false; l1[0] = l2[0] = 0; return; }
+  if ((!phCurOn || now >= phCurUntil) && phQTail != phQHead) { phCur = phQ[phQTail]; phQTail = (phQTail + 1) % 8; phCurOn = true; phCurUntil = now + phCur.hold; }
+  if (phCurOn && now < phCurUntil) { snprintf(l1, n1, "%s", phCur.l1); snprintf(l2, n2, "%s", phCur.l2); return; }
+  phCurOn = false;
+  phaseTextsNow(l1, n1, l2, n2, pct);
+}
+
 static void updateDisplay(double now) {
   static int seenDone = 0;
   static char lastCall[16] = "";
@@ -293,6 +333,7 @@ static void updateDisplay(double now) {
     in.sending = station->sending();
     in.sendPct = bridge->sendPct();
     in.sendKind = bridge->sendKind();
+    phaseShow(now, in.sendL1, sizeof(in.sendL1), in.sendL2, sizeof(in.sendL2), in.sendPct);
     in.receiving = rx.receiving() && now - station->lastRxAt() < 30.0;
     in.rxCall = reinterpret_cast<const char*>(rx.peerCall());
     in.rxPct = rx.piecesOffered() > 0 ? 100 * rx.piecesHave() / rx.piecesOffered() : 0;
@@ -498,6 +539,7 @@ static void logChanges(double now) {
       tlog.addf(now, "negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: %s", station->negLevel(), b, best >= 0 ? (String("R") + best).c_str() : "nessuno (livello basso)");
     }
   }
+  { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); }          // un passo per riga di registro, per evento all'app e per schermata dell'OLED
   if (station->setupState() != lastPpState) {               // avvio del gruppo: si vede sul registro e sulla seriale
     lastPpState = station->setupState();
     if (station->setupFailed()) tlog.add(now, "avvio del gruppo FALLITO (nessun ripetitore ha risposto?)");

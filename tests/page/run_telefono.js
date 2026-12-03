@@ -247,6 +247,15 @@ const MOCK = require('./mock_board.js');
     const ok3 = await p3.waitForFunction(() => window.__board && window.__board.pos && /GPS assoluta/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false);
     check(ok3, 'con il GPS consentito: alla connessione la posizione (GPS assoluta) passa da sola alla scheda');
     check((await p3.textContent('#pos')).includes('43.87489'), 'la posizione mostrata e quella del GPS del telefono');
+    // fasi dell'invio dalla scheda (E_PHASE): la negoziazione si vede passo per passo, con l'FSK in evidenza
+    await p3.evaluate(() => { window.__board.phases = true; });
+    await p3.fill('#testo', 'Prova delle fasi');
+    await p3.click('#invia');
+    const okFasi = await p3.waitForFunction(() => document.querySelectorAll('#fasi li').length >= 6, null, { timeout: 6000 }).then(() => true, () => false);
+    check(okFasi, 'le fasi dell\'invio compaiono come elenco (HELLO, misura, cambio, prova, risultato, trasferimento)');
+    const fasi = await p3.$$eval('#fasi li', els => els.map(e => e.textContent + (e.className ? ' [' + e.className + ']' : '')));
+    check(fasi[0].startsWith('Cerco il destinatario') && fasi[2].startsWith('Passo a R0 FSK') && fasi[4].includes('8 su 8 ricevute') && fasi[4].includes('regge') && fasi[5].startsWith('Invio a R0 FSK'), 'i testi delle fasi sono giusti: ' + fasi.join(' | '));
+    check(fasi[2].includes('[fsk]') && fasi[5].includes('[fsk]'), 'i passi sui gradini FSK sono evidenziati');
     await ctx3.close();
   }
   // senza Web Bluetooth (iPhone): avviso e pulsante spento
