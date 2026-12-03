@@ -139,6 +139,8 @@ class Station {
   double negLevel() const { return snd_ ? snd_->levelEstimate() : 0.0; }
   uint16_t negCommonMask() const { return snd_ ? snd_->commonRungMask() : 0; }
   bool negPeerKnown() const { return snd_ && snd_->peerCapsKnown(); }
+  void setBurstGapS(double g) { burstGapS_ = g < 0 ? 0 : g > 0.1 ? 0.1 : g; }
+  double burstGapS() const { return burstGapS_; }
   // fase dell'invio (osservazione per l'OLED e l'app): 0 nessuna, 1 HELLO, 2 misura, 3 cambio di gradino, 4 prova, 5 trasferimento, 6 risincronizzazione
   uint8_t sendPhase() const { return snd_ ? snd_->phase() : 0; }
   int sendPhaseTarget() const { return snd_ ? snd_->phaseTarget() : -1; }
@@ -230,6 +232,7 @@ class Station {
         if (ex_.act.kind == Action::Probe) { ex_.st = Exec::WaitReply; ex_.expect = PROBE_REPORT; ex_.deadline = now + idleProbe() + replyWait(); }
         else { ans_ = Answer(); ex_.st = Exec::Resume; }
       }
+      if ((ex_.act.kind == Action::Probe || ex_.act.kind == Action::Burst || ex_.act.kind == Action::GProbe) && ex_.sent < ex_.act.count) ex_.notBefore = now + burstGapS_;      // pausa fra i frame di una raffica: il ricevitore vero ha bisogno di rimettersi in ascolto (di base 0: nel simulatore il ricevitore e' perfetto)
     }
     txKind_ = Tx::None;
   }
@@ -262,6 +265,7 @@ class Station {
   }
 
  private:
+  double burstGapS_ = 0.0;
   struct Exec {
     enum St { Idle, Resume, Sending, WaitReply, Timer, GCollect } st = Idle;
     Action act;

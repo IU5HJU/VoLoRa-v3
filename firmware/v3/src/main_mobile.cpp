@@ -169,6 +169,8 @@ static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode dell
 size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
+static uint32_t gapMs = 6;                           // pausa fra i frame di una raffica (PROBE e dati), in ms: il ricevitore vero deve rimettersi in ascolto; GAP <ms> la cambia (04/12/2026)
+static uint32_t loopMaxUs = 0;                       // durata massima di un giro del ciclo principale dall'ultimo STATO: se e' lunga, la radio non viene servita in tempo
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
@@ -190,6 +192,7 @@ static void rebuild() {
   bridge->setClock(&utcClock);
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
+  station->setBurstGapS(gapMs / 1000.0);
   if (beaconOn) station->startBeacon(call, 30.0, nowSec());
   if (bleConnected) bridge->onConnect(); else bridge->onDisconnect();
 }
@@ -702,17 +705,22 @@ static void handleSerial() {
           Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
                         static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
         }
+      } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 6)
+        const long v = atol(line + 3);
+        if (line[3] && v >= 0 && v <= 50) { gapMs = static_cast<uint32_t>(v); prefs.putUInt("gap", gapMs); if (station) station->setBurstGapS(gapMs / 1000.0); Serial.printf("OK pausa fra i frame di una raffica: %u ms (salvata)\n", static_cast<unsigned>(gapMs)); }
+        else Serial.printf("pausa fra i frame di una raffica: %u ms. GAP <0-50> per cambiarla\n", static_cast<unsigned>(gapMs));
       } else if (!strncasecmp(line, "STATO", 5)) {
         if (!station) { Serial.println("nessun nominativo (CALL xxx)"); continue; }
         const ble::LiveBridge::Stats& s = bridge->stats();
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
+        Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs)); loopMaxUs = 0;
 #if defined(VL3_VOICE_V2)
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GAP <ms> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }
@@ -734,6 +742,7 @@ void setup() {
   if (kTcxo) Serial.println("TCXO dichiarato (salvato): annuncio anche R12-R14. TCXO OFF per toglierlo");
   { const String l = prefs.getString("loc", ""); if (l.length() == 6) { memcpy(fixedLoc, l.c_str(), 6); fixedLoc[6] = 0; } }
   beaconOn = prefs.getBool("beacon", false);
+  gapMs = prefs.getUInt("gap", 6);
   const String saved = prefs.getString("call", "");
   strncpy(call, saved.c_str(), sizeof(call) - 1);
 #if defined(VL3_VOICE_V2)
@@ -808,6 +817,7 @@ void setup() {
 }
 
 void loop() {
+  static uint32_t lastUs = 0; { const uint32_t u = micros(); if (lastUs && u - lastUs > loopMaxUs) loopMaxUs = u - lastUs; lastUs = u; }
   Frame f;
   while (pop(&f)) {
     if (f.kind == 2 || f.kind == 3) {                    // un telefono si collega (2) o si scollega (3) via Bluetooth

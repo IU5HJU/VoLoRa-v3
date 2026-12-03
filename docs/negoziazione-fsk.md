@@ -38,3 +38,12 @@ Due T3 a un metro con le antenne, `FREQ` uguale, invio di 20 kB e lettura del re
 La lettura è quella del caso A/B: se la prova a R0 dà «nessuna» o «N su 8» sotto il 90%, **si vede a che punto scende**.
 
 **Provato sul PC** (`tests/test_send_phase.cpp`: due SX1278 simulate a -40 dBm negoziano R0 FSK e i passi sono tutti nella coda); **non provato su scheda.**
+
+
+## Prime letture su scheda (04/12/2026, due T3 SX1278, livello da -47 a -49 dBm)
+
+Con l'elenco dei passi nell'app e il registro (`invio: ...`) la negoziazione si legge:
+- **R0 FSK (150 kbit/s)**: prove da 4 e 5 su 8 ricevute (non regge: serve il 90%, cioè 8 su 8). **R1 FSK (100 kbit/s): 8 su 8, regge** (schermata del 04/12 alle 22:37: l'invio è passato su R1; è il **primo invio su FSK** su schede vere). R2 FSK: 4, 7 su 8.
+- **LoRa**: R4 (500 kHz, SF7) 6 e 7 su 8; R5 7 su 8; R6 (250 kHz, SF8) 8 su 8.
+- Quindi **l'FSK viene tentato e funziona** (R1), ma ai gradini più veloci si perde **circa 1 PROBE su 8 anche a segnale fortissimo**, e il mittente scende. La perdita cala quando i simboli e il preambolo sono più lunghi (R6 8 su 8): **ipotesi** (non provata) che i frame di una raffica partano uno dietro l'altro senza pausa e il ricevitore non faccia in tempo a rimettersi in ascolto (a 150 kbit/s il preambolo FSK dura 0,1 ms) oppure che il ciclo principale (display, Bluetooth) ritardi il servizio della radio.
+- **Strumenti per verificarla** (04/12/2026): `GAP <ms>` imposta una pausa fra i frame di una raffica (di base 6 ms, salvata; `GAP 0` per l'attesa nulla di prima); `STATO` mostra la durata massima di un giro del ciclo principale. Si confronta il numero di PROBE ricevute con `GAP 0`, `6`, `15`.
