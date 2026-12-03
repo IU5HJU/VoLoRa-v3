@@ -161,13 +161,10 @@ class Host {
     Serial.printf("[voce] blocchi riservati, heap libero %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     if (!nodeMem_ || !audioMem_) {
       free(nodeMem_); free(audioMem_); nodeMem_ = audioMem_ = nullptr; Serial.println("ERRORE memoria per il nodo voce o per l'audio"); failWhy = "memoria insufficiente"; return false; }
-    // Lo stack del task del microfono (8 KB, creato dentro AudioIo::begin) vuole un blocco contiguo di DRAM: dopo Codec2 non ce ne sono piu' (misurato: massimo 6,6 KB). Lo si tiene fermo e si libera subito prima dell'audio.
-    void* stackHold = heap_caps_malloc(9216, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    Serial.printf("[voce] blocco per lo stack del microfono: %s\n", stackHold ? "riservato" : "NON trovato");
-    codec_ = new Codec2Adapter();
-    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; free(stackHold); delete codec_; codec_ = nullptr; free(nodeMem_); free(audioMem_); nodeMem_ = audioMem_ = nullptr; return false; }
-    Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
-    if (stackHold) { free(stackHold); stackHold = nullptr; }
+    // ORDINE (misurato sulla T3, 04/12/2026): prima l'audio, poi Codec2. L'audio vuole 22 KB di buffer DMA in tanti pezzi e uno stack da 8 KB in un blocco solo; dopo Codec2 l'heap non ha piu' blocchi da 8 KB (massimo 6,6 KB) e il task del microfono non nasce.
+    // Il blocco grande che serve a Codec2 si tiene fermo (codecHold) mentre parte l'audio e si libera subito prima di Codec2.
+    void* codecHold = heap_caps_malloc(36000, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    Serial.printf("[voce] blocco per Codec2: %s\n", codecHold ? "riservato" : "NON trovato");
     audio_ = new (audioMem_) AudioIo();
     Serial.printf("[voce] heap libero prima dell'avvio audio: %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     if (!audio_->begin()) {                                                  // l'audio non e' partito (nessun task avviato): si libera tutto
@@ -180,9 +177,16 @@ class Host {
         Serial.printf("[voce] diagnosi audio: driver I2S %s (codice %d), blocco da 8704 byte %s, blocco massimo DMA %u\n", st == ESP_OK ? "INSTALLATO" : "NON installato", static_cast<int>(st), t ? "TROVATO" : "NON trovato", static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)));
         if (t) free(t);
       }
-      failWhy = "audio I2S"; audio_->~AudioIo(); audio_ = nullptr; delete codec_; codec_ = nullptr; free(audioMem_); free(nodeMem_); nodeMem_ = audioMem_ = nullptr; return false;
+      i2s_driver_uninstall(I2S_NUM_0);
+      failWhy = "audio I2S"; audio_->~AudioIo(); audio_ = nullptr; free(codecHold); free(audioMem_); free(nodeMem_); nodeMem_ = audioMem_ = nullptr; return false;
     }
-    Serial.printf("[voce] heap libero dopo l'audio: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
+    Serial.printf("[voce] heap libero dopo l'audio: %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    free(codecHold); codecHold = nullptr;
+    codec_ = new Codec2Adapter();
+    if (!codec_->begin(prof.codecMode)) {                                    // il task del microfono gira gia': l'oggetto audio resta dov'e' (niente delete), la voce non parte
+      Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false;
+    }
+    Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_->setVolumeStep(settings_.volume);
     audio_->setMicFloor(settings_.micFloorDb);
     vradio_ = new RadioLora();
