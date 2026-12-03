@@ -246,6 +246,7 @@ async function connetti() {
       await attach(server);
       await new Promise(r => setTimeout(r, 300));   // la scheda finisce l'accoppiamento prima del primo comando
       S.connected = true; S.wanted = true;
+      wakeLock(true);                                 // lo schermo resta acceso finche' la scheda e' collegata (prima solo durante un invio: il telefono andava in blocco a meta' di una negoziazione)
       setStato('Collegato a ' + (S.dev.name || 'scheda') + '.', 'ok');
     }
     await writeCmd(new Uint8Array([C.HELLO, 1]));
@@ -257,7 +258,7 @@ async function connetti() {
   refreshButtons();
 }
 function onDisconnect() {
-  S.connected = false; $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
+  S.connected = false; wakeLock(false); $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
   log('collegamento caduto');
   if (!S.wanted) { setStato('Scollegato.'); return; }
   setStato('Collegamento caduto: mi ricollego…', 'err');
@@ -335,16 +336,17 @@ function onEvt(b) {
   else if (ev.c === E.PULL) { if (ev.off + ev.len > t.data.length || ev.len === 0) { log('richiesta fuori dall\'oggetto scartata'); return; } S.pulls.push([ev.off, ev.len]); servi(); }
   else if (ev.c === E.PROGRESS) { $('barra').hidden = false; $('barra').value = ev.pct; msg(`In radio: ${ev.pct}%, mancano circa ${fmtS(ev.eta)} (R${ev.rung} ${rungKind(ev.rung)}).`); }
   else if (ev.c === E.DIAG) { t.diag = ev; log(`riepilogo: ${DIAG_MOTIVI[ev.why] || 'motivo ' + ev.why}; livelli ${ev.layers}, ${ev.bytes} byte, R${ev.rung}, ${ev.pct}% confermato, ${ev.secs} s`); }
-  else if (ev.c === E.ERR) { t.state = 'error'; wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
+  else if (ev.c === E.ERR) { t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
   else if (ev.c === E.DONE) {
     t.state = 'done'; $('barra').hidden = false; $('barra').value = ev.status === 0 ? 100 : $('barra').value;
     const why = t.diag && t.diag.why ? ' Motivo: ' + (DIAG_MOTIVI[t.diag.why] || t.diag.why) + (t.diag.layers ? ` (consegnati ${t.diag.layers} livelli, ${t.diag.bytes} byte)` : '') + '.' : '';
     msg((ev.status === 0 ? 'Consegnato in radio.' : ev.status === 2 ? 'Annullato.' : 'Trasmissione radio fallita.') + (ev.status === 0 ? '' : why), ev.status === 0 ? 'ok' : 'err');
-    wakeLock(false);
+    if (!S.connected) wakeLock(false);              // a invio finito lo schermo resta acceso se la scheda e' ancora collegata
   }
   refreshButtons();
 }
 // Durante un invio lungo lo schermo del telefono non deve spegnersi: un collegamento che cade per 60 s fa fallire l'invio
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.connected) wakeLock(true); });   // il browser rilascia il blocco quando la pagina va in secondo piano: si riprende al ritorno
 async function wakeLock(on) {
   if (window.__keepAwake) { await window.__keepAwake(on); return; }       // nell'app Android: il plugin dello schermo acceso
   try {

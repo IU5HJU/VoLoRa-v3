@@ -43,3 +43,8 @@ La scheda usa l'ora UTC per i turni ([firmware-v3.md](firmware-v3.md), orologio)
 ## Collegamento e posizione in un solo passo (04/12/2026)
 
 I due primi passi della pagina (1 Collegamento, 2 Posizione) sono uniti: **appena la scheda è collegata la pagina chiede da sola la posizione al GPS del telefono** (il permesso della posizione, che Android chiede già per il Bluetooth, vale anche per questo) e la manda alla scheda. Se il GPS non c'è o il permesso è negato, sotto il tasto di collegamento resta il campo del **locatore**; il tasto «Riprova col GPS del telefono» ripete la richiesta. Se nel frattempo si è scritto il locatore, un errore del GPS non lo cancella. L'avviso «posizione non nota» della scheda al collegamento non si mostra più (era normale ma inutile). Provato con la scheda finta (`tests/page/run_telefono.js`: GPS consentito → posizione alla scheda senza toccare nulla); **non provato su un telefono vero con l'APK**.
+
+
+## Schermo acceso finché la scheda è collegata (04/12/2026)
+
+Prima lo schermo del telefono restava acceso solo durante un invio: a collegamento fatto, ma senza un invio in corso, il telefono andava in blocco da solo e con lui l'app (negoziazione e invio a metà, poi il collegamento Bluetooth che scade). Ora **lo schermo resta acceso per tutto il tempo del collegamento** con la scheda (nell'app: il plugin dello schermo acceso; nel browser: Screen Wake Lock, ripreso quando la pagina torna in primo piano) e si libera quando la scheda si scollega. Costo: più batteria del telefono mentre l'app è collegata. Provato con la scheda finta (`tests/page/run_telefono.js`, `run_app_shim.js`); **non provato su un telefono vero**.

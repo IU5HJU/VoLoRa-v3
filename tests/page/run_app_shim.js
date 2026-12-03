@@ -58,7 +58,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   check(wr.calls.includes('getMtu') && wr.calls.includes('priority'), 'si legge l\'MTU e si chiede la priorita\' alta del collegamento');
   check(wr.max > 0 && wr.max <= 182, 'nessun pacchetto oltre MTU-3 = 182 byte (il piu\' lungo: ' + wr.max + ')');
   const ka = await page.evaluate(() => window.__keepAwakeCalls);
-  check(ka.includes(true) && ka[ka.length - 1] === false, 'lo schermo resta acceso durante l\'invio e si libera alla fine (' + JSON.stringify(ka) + ')');
+  check(ka.includes(true) && ka[ka.length - 1] === true, 'lo schermo resta acceso finche\' la scheda e\' collegata, anche a invio finito (' + JSON.stringify(ka) + ')');
   // ricezione dalla radio
   await page.evaluate(() => window.__board.radioReceive(77, 0, new TextEncoder().encode('ciao dalla radio'), 'IZ5FSN'));
   await page.waitForFunction(() => /ciao dalla radio/.test(document.getElementById('ricevuti').textContent), null, { timeout: 5000 });
