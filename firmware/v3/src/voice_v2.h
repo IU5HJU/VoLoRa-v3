@@ -6,6 +6,7 @@
 #pragma once
 #if defined(VL3_VOICE_V2)
 
+#include <new>
 #include <Arduino.h>
 #include <Preferences.h>
 
@@ -151,13 +152,16 @@ class Host {
     s.profile = direct_ ? lcr::kProfileDirect : lcr::kProfileStandard;   // Standard = voce V2 con shift; Diretta = stessa voce V2 (stessi parametri e Codec2 3200) su frequenza comune, simplex (decisioni del 03/12/2026)
     s.posTx = true;                                  // nominativo, rapporto e posizione sono sempre trasmessi (regole del progetto)
     const lcr::Profile& prof = lcr::profileFor(settings_.profile);
+    // Il VoiceNode (50 KB in un blocco solo) si riserva PER PRIMO: dopo Codec2 e audio l'heap e' frammentato e il blocco non si trova piu' (abort misurato sulla T3: 67 KB liberi ma nessun blocco da 50 KB).
+    nodeMem_ = malloc(sizeof(lcr::VoiceNode));
+    if (!nodeMem_) { Serial.println("ERRORE memoria per il nodo voce"); failWhy = "memoria insufficiente"; return false; }
     codec_ = new Codec2Adapter();
-    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; return false; }
+    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false; }
     Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_ = new AudioIo();
     if (!audio_->begin()) {                                                  // l'audio non e' partito (nessun task avviato): si libera tutto
       Serial.printf("ERRORE audio I2S non parte (memoria? microfono e amplificatore collegati?), heap libero %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
-      failWhy = "audio I2S"; delete audio_; audio_ = nullptr; delete codec_; codec_ = nullptr; return false;
+      failWhy = "audio I2S"; delete audio_; audio_ = nullptr; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false;
     }
     Serial.printf("[voce] heap libero dopo l'audio: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_->setVolumeStep(settings_.volume);
@@ -176,7 +180,7 @@ class Host {
     cfg.sweepMinDbm = lcr::kMinPowerDbm;
     cfg.sweepRestoreDbm = settings_.powerDbm;
     tap_ = new TapRadio(*vradio_);
-    node_ = new lcr::VoiceNode(cfg, *tap_, *codec_, audio_->mic(), audio_->speaker(), *notifier_);
+    node_ = new (nodeMem_) lcr::VoiceNode(cfg, *tap_, *codec_, audio_->mic(), audio_->speaker(), *notifier_);
     notifier_->inbox = &node_->inbox();
     strncpy(call_, settings_.callsign, sizeof(call_) - 1);
     ok_ = true;
@@ -406,6 +410,7 @@ class Host {
   Notifier* notifier_ = nullptr;
   TapRadio* tap_ = nullptr;
   lcr::VoiceNode* node_ = nullptr;
+  void* nodeMem_ = nullptr;
   RadioArb arb_;
 };
 
