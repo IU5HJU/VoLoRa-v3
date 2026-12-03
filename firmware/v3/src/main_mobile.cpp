@@ -46,7 +46,12 @@ static const char* kDataOut = "c49a1437-9f1b-4af8-9826-951953e47edb";
 
 // ---------------------------------------------------------------- coda fra i callback del BLE (altro task) e il ciclo principale
 struct Frame { uint8_t kind; uint8_t len; uint8_t d[250]; };      // kind: 0 comando, 1 dati, 2 Bluetooth collegato, 3 Bluetooth scollegato, 4 WebSocket collegato, 5 WebSocket scollegato
-constexpr int kQueue = 24;                    // coda fra il Bluetooth e il ciclo principale (era 48 con il WebSocket: 6 KB invece di 12)
+#if defined(VL3_VOICE_V2)
+constexpr int kQueue = 12;                    // con la voce la RAM e' al limite (Codec2 non parte con 8 KB in meno): 3 KB invece di 6 (04/12/2026)
+#else
+constexpr int kQueue = 24;
+#endif
+//                   // coda fra il Bluetooth e il ciclo principale (era 48 con il WebSocket: 6 KB invece di 12)
 static Frame queue[kQueue];
 static volatile int qHead = 0, qTail = 0;
 static volatile uint32_t qDropped = 0;
@@ -161,8 +166,8 @@ static void ppFree() { delete[] ppObj; ppObj = nullptr; ppObjSize = 0; }
 #if defined(VL3_VOICE_V2)
 static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode della v2), radio condivisa con i dati V3
 // Con la voce il setup() usa piu' stack (Codec2, I2S, impostazioni della v2): lo stack del loopTask passa da 8 KB (predefinito) a 12 KB, altrimenti "A stack overflow in task loopTask" e riavvio continuo con il nominativo impostato (04/12/2026)
-// 20 KB dal 04/12/2026: con 12 KB la voce partiva ma il primo PTT (codifica Codec2, FEC, pacchetto) dava "Stack canary watchpoint triggered (loopTask)"
-size_t getArduinoLoopTaskStackSize(void) { return 20480; }
+// 16 KB dal 04/12/2026: con 12 KB la voce partiva ma il primo PTT (codifica Codec2, FEC, pacchetto) dava "Stack canary watchpoint triggered (loopTask)"; con 20 KB Codec2 non trovava piu' memoria (heap 8 KB in meno)
+size_t getArduinoLoopTaskStackSize(void) { return 16384; }
 #endif
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)

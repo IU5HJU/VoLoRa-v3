@@ -11,7 +11,11 @@ namespace v3 {
 
 class TestLog {
  public:
+#if defined(VL3_VOICE_V2)
+  static constexpr size_t kBytes = 3072;             // circa 30 righe: nei firmware con voce la RAM statica serve a Codec2 (04/12/2026)
+#else
   static constexpr size_t kBytes = 6144;             // circa 60 righe
+#endif
   // aggiunge una riga "[ 123.4 s] testo"; quando l'anello e' pieno si perdono le righe piu' vecchie
   void add(double tSec, const char* text) {
     char line[160];
