@@ -32,15 +32,20 @@ class LiveBridge : public img::ObjectSource {
   LiveBridge(LiveSink* sink, img::Station* st, const char* call, bool sx1262, uint16_t rungMask, img::Store* rxStore, uint32_t rxMax)
       : sink_(sink), st_(st), sx1262_(sx1262), rungMask_(rungMask), rxStore_(rxStore), rxMax_(rxMax) {
     strncpy(call_, call ? call : "", sizeof(call_) - 1);
+    nSlots_ = rxMax > 0 ? kLiveBlocks : 1;
+    slot_ = new Slot[nSlots_];
     updateGate();
   }
+  ~LiveBridge() { delete[] slot_; }
+  LiveBridge(const LiveBridge&) = delete;
+  LiveBridge& operator=(const LiveBridge&) = delete;
 
   struct Stats { uint32_t pulls = 0, repulls = 0, blocksIn = 0, dropped = 0, badFrames = 0, maxStallMs = 0, rxObjects = 0; bool crcMismatch = false; };
   const Stats& stats() const { return stats_; }
   bool connected() const { return connected_; }
   bool busy() const { return have_; }
   bool rxBusy() const { return rxPending_; }          // sta ancora passando al telefono un oggetto arrivato dalla radio
-  uint32_t held() const { uint32_t h = 0; for (int i = 0; i < kLiveBlocks; i++) if (slot_[i].blk >= 0) h += slot_[i].fill; return h; }
+  uint32_t held() const { uint32_t h = 0; for (int i = 0; i < nSlots_; i++) if (slot_[i].blk >= 0) h += slot_[i].fill; return h; }
 
   // per il display
   uint8_t sendKind() const { return kind_; }
@@ -74,7 +79,7 @@ class LiveBridge : public img::ObjectSource {
   void onConnect() { connected_ = true; radioDirty_ = true; updateGate(); }
   void onDisconnect() {
     connected_ = false;
-    for (int i = 0; i < kLiveBlocks; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
+    for (int i = 0; i < nSlots_; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
     asked_ = 0;
     rxPending_ = false;                  // quello che si stava passando al telefono si perde: il mittente lo ripropone quando il telefono c'e'
     updateGate();
@@ -216,7 +221,7 @@ class LiveBridge : public img::ObjectSource {
   void err(uint16_t obj, uint8_t code) { uint8_t o[4]; o[0] = E_ERR; detail::wr(o + 1, obj, 2); o[3] = code; notify(o, 4); }
   uint32_t nblocks() const { return (size_ + kBlock - 1) / kBlock; }
   uint32_t blockLen(uint32_t k) const { const uint32_t rest = size_ - k * kBlock; return rest < kBlock ? rest : kBlock; }
-  int findSlot(uint32_t k) const { for (int i = 0; i < kLiveBlocks; i++) if (slot_[i].blk == static_cast<int>(k)) return i; return -1; }
+  int findSlot(uint32_t k) const { for (int i = 0; i < nSlots_; i++) if (slot_[i].blk == static_cast<int>(k)) return i; return -1; }
   int findComplete(uint32_t k) const { const int i = findSlot(k); return (i >= 0 && slot_[i].complete) ? i : -1; }
   void updateGate() { st_->receiver().setAccepting(connected_ && !have_ && !rxPending_, rxMax_); }
 
@@ -249,7 +254,7 @@ class LiveBridge : public img::ObjectSource {
   void finishSend(uint8_t status) {
     const uint16_t obj = obj_;
     have_ = false;
-    for (int i = 0; i < kLiveBlocks; i++) { slot_[i].blk = -1; slot_[i].fill = 0; slot_[i].complete = false; }
+    for (int i = 0; i < nSlots_; i++) { slot_[i].blk = -1; slot_[i].fill = 0; slot_[i].complete = false; }
     asked_ = 0;
     stallSince_ = 0;
     done(obj, status);
@@ -267,7 +272,7 @@ class LiveBridge : public img::ObjectSource {
   }
   int allocSlot(uint32_t k, uint32_t k0, uint32_t k1) {
     int best = -1;
-    for (int i = 0; i < kLiveBlocks; i++) {
+    for (int i = 0; i < nSlots_; i++) {
       if (!evictable(i, k0, k1)) continue;
       if (slot_[i].blk < 0) { best = i; break; }
       if (best < 0 || slot_[i].used < slot_[best].used) best = i;
@@ -351,7 +356,7 @@ class LiveBridge : public img::ObjectSource {
     }
     endPieces[nl_ - 1] = static_cast<uint16_t>(nPieces);    // l'ultimo livello e' l'oggetto intero
     endBytes_[nl_ - 1] = size;
-    for (int i = 0; i < kLiveBlocks; i++) { slot_[i].blk = -1; slot_[i].fill = 0; slot_[i].complete = false; slot_[i].used = 0; }
+    for (int i = 0; i < nSlots_; i++) { slot_[i].blk = -1; slot_[i].fill = 0; slot_[i].complete = false; slot_[i].used = 0; }
     asked_ = 0; served_ = 0; crcNext_ = 0; crcRun_ = 0; stallSince_ = 0; pct_ = 0; lastProgress_ = now_;
     have_ = true;
     beganAt_ = now_;
@@ -476,7 +481,8 @@ class LiveBridge : public img::ObjectSource {
   bool prefOk_[kMaxLayers] = {false};
   uint32_t crcRun_ = 0, crcNext_ = 0, useTick_ = 0;
   uint64_t asked_ = 0, served_ = 0;
-  Slot slot_[kLiveBlocks];
+  Slot* slot_ = nullptr;                       // sullo heap: senza oggetti (modo Voce, rxMax 0) ne basta uno solo e si risparmiano circa 7 kB
+  int nSlots_ = kLiveBlocks;
   struct Last { uint16_t obj; uint8_t status; } last_[4];
   int lastN_ = 0;
   // oggetto in ingresso
