@@ -210,7 +210,18 @@ function refreshButtons() {
 }
 
 // ---------------------------------------------------------------- trasporto: Bluetooth LE
-async function writeCmd(bytes) { await S.ch.cmd.writeValue(bytes); }
+// Un "Write timeout" sporadico (scheda occupata col primo accoppiamento cifrato o con la voce) non e' un guasto: si riprova fino a 3 volte, con una pausa crescente.
+async function writeCmd(bytes) {
+  for (let i = 0; ; i++) {
+    try { await S.ch.cmd.writeValue(bytes); return; }
+    catch (e) {
+      const m = String(e && e.message || e);
+      if (i >= 2 || !/timeout|busy|in progress|GATT operation/i.test(m) || !S.connected) throw e;
+      log('scrittura riprovata (' + m + ')');
+      await new Promise(r => setTimeout(r, 400 * (i + 1)));
+    }
+  }
+}
 async function writeData(bytes) {
   if (S.ch.data_in.writeValueWithoutResponse) await S.ch.data_in.writeValueWithoutResponse(bytes); else await S.ch.data_in.writeValue(bytes);
 }
@@ -231,6 +242,7 @@ async function connetti() {
       const server = await S.dev.gatt.connect();
       if (S.dev.mtu && S.dev.mtu > 23) { S.chunk = Math.min(240, S.dev.mtu - 3); log('MTU ' + S.dev.mtu + ': pacchetti da ' + S.chunk + ' byte'); }   // oltre MTU-3 la scheda scarta il pacchetto
       await attach(server);
+      await new Promise(r => setTimeout(r, 300));   // la scheda finisce l'accoppiamento prima del primo comando
       S.connected = true; S.wanted = true;
       setStato('Collegato a ' + (S.dev.name || 'scheda') + '.', 'ok');
     }
