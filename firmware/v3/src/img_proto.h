@@ -432,6 +432,7 @@ class Sender {
     callLen_ = callLen > kMaxCall ? kMaxCall : callLen; memcpy(call_, call, callLen_);
     for (int i = 0; i < nl && i < kMaxLayers; i++) layerEnds_[i] = layerEnds[i];
     nPieces_ = static_cast<int>((objLen + kPiece - 1) / kPiece);
+    memset(acked_, 0, sizeof(acked_));      // prima del trasferimento il bitmap non era azzerato: con l'oggetto sullo heap l'avanzamento mostrava un 47% inventato gia' al primo contatto (04/12/2026)
   }
   // Una ripresa: il mezzo passa ora, gradino, "in ricerca" e la risposta all'azione precedente (la prima volta: Answer vuota). Ritorna la prossima azione.
   Action resume(const Answer& a, double t, int rung, bool lost) {
