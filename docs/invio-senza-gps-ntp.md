@@ -1,5 +1,7 @@
 # Invio senza GPS, senza NTP, senza telefono
 
+> **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
+
 **Stato (02/12/2026):** frame, comandi, ricezione e scarto della seconda copia sono **scritti e provati sul PC** (Python, C++ con vettori, Station vere, pagina del telefono con la scheda finta). Il collegamento in `main_mobile.cpp` si compila solo in CI. **Nessuna prova su schede.**
 
 Richiesta dell'autore (02/12/2026): il dispositivo mobile deve poter mandare **da solo** alcuni messaggi di testo predeterminati, **senza l'appoggio del cellulare, del GPS o dell'NTP**. È la particolarità che rende il V3 utile anche quando tutto il resto manca: un portatile in una valle senza copertura, con la sola radio.

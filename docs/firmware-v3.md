@@ -1,5 +1,7 @@
 # Firmware V3: piano e stato (26/11/2026)
 
+> **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
+
 > **Stato: si è cominciato dal NUCLEO. Nessun codice V3 è mai stato eseguito su una scheda.** Il firmware di misura ([firmware-misura.md](firmware-misura.md)) compila per T3 e T-Beam (la CI lo verifica) ma non è stato provato sulle schede. Questa pagina dice cosa c'è e cosa manca.
 
 > **Aggiornamento 03/12/2026:** il firmware mobile (`main_mobile.cpp`) compila in CI per T3, T-Beam e Heltec, ma contiene il ping-pong e il mittente di gruppo **solo come comandi seriali con un oggetto di prova** (`PPGROUP`, `PPRELAY`, `PPD`, `PPSTATO`, `PPSTOP`), e **non contiene** ruolo di nodo (SYSOP), codec e voce diretta. Tabella completa in [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md) §6b. **La voce V2 c'è negli ambienti `mobile_voce_*`** ([voce-v2-nel-v3.md](voce-v2-nel-v3.md)), compilati in CI e mai provati. **G.711 non è pronto per una prova su schede.**

@@ -43,6 +43,7 @@ Studio del **protocollo VoLoRa V3**: firmware **specializzati per ruolo** (ogni 
 - [docs/messaggi-v3.md](docs/messaggi-v3.md): messaggio vocale e testo come oggetti V3, comandi SYSOP V3 (la voce in tempo reale resta V2 a 3200).
 - [docs/allineamento-mesh.md](docs/allineamento-mesh.md): Mesh, GRUPPO, ping-pong a orologio e porting in C++.
 - [docs/piano-prove-schede-v3.md](docs/piano-prove-schede-v3.md): piano di prova su schede vere (P0-P25).
+- [docs/snellimento-firmware.md](docs/snellimento-firmware.md): **Wi-Fi e pagina per iPhone tolti, Sysop e testi predeterminati nell'app**, misure della RAM.
 - [docs/voce-v2-nel-v3.md](docs/voce-v2-nel-v3.md): **firmware V3 con la voce V2** (ambienti `mobile_voce_*`): radio unica voce/dati, schermate, piano di prova (compila in CI, mai provato su schede).
 - [docs/voce-diretta-portata.md](docs/voce-diretta-portata.md): voce diretta fra due mobili con modi lenti: simulazione della portata (idea, nessun codice).
 - [docs/punti-aperti.md](docs/punti-aperti.md): decisioni ancora da prendere.

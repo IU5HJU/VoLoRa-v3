@@ -1,5 +1,7 @@
 # Messaggi vocali e testo sul V3, testi predeterminati, ora dai beacon (decisioni del 02/12/2026)
 
+> **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
+
 **Stato (02/12/2026):** decisioni prese e **in buona parte realizzate sul PC** (frame TESTO, testi predeterminati, ora dai beacon, formato della voce, SYSOP V3); **nulla provato su schede**. Pagine collegate: [coordinamento-orario.md](coordinamento-orario.md), [invio-senza-gps-ntp.md](invio-senza-gps-ntp.md), [stato-v3-02-12-2026.md](stato-v3-02-12-2026.md). Vincolo di partenza: nodi, ripetitori e stazioni mobili **continuano a usare il protocollo V2 per la voce in tempo reale a 3200**, che il V3 non sostituisce ([compatibilita-v2.md](compatibilita-v2.md)).
 
 ## 1. Messaggio vocale e testo libero come oggetti V3

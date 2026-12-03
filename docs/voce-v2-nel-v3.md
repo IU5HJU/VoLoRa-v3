@@ -1,5 +1,7 @@
 # La voce V2 dentro il firmware V3 mobile: piano, architettura e stato
 
+> **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
+
 **Stato (03/12/2026):** il firmware esiste e **compila in CI** (ambienti `mobile_voce_t3`, `mobile_voce_tbeam1262`, `mobile_voce_tbeam1278`); **non è mai stato eseguito su una scheda**. La logica nuova (arbitro della radio, schermate) è provata sul PC; la voce vera (audio, Codec2, radio, PTT) è il codice della v2, che la v2 ha già provato su schede, ma **l'insieme V2 + V3 sulla stessa scheda non è provato**. Le prove da fare sono nel §7.
 
 ## 1. Il problema e le decisioni

@@ -1,5 +1,7 @@
 # Prove in laboratorio con due schede V3 (procedura)
 
+> **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
+
 **Regola di partenza (27/11/2026):** per le prove la **pagina del telefono sta nella scheda** e non serve Internet ("Internet non è affidabile"). Le due schede e un telefono bastano.
 
 ## Stato delle prove (cosa è provato su schede vere)
