@@ -245,29 +245,45 @@ static void phaseTextsNow(char* l1, size_t n1, char* l2, size_t n2, int pct) {
   v3::img::phaseTexts(v, l1, n1, l2, n2);
 }
 
-// Coda dei passi per l'OLED: ogni passo della negoziazione resta sullo schermo almeno un secondo (una negoziazione che va bene li fa tutti nella stessa frazione di secondo)
-struct PhaseShow { char l1[24], l2[24]; double hold; uint8_t ev[8]; };
-static PhaseShow phQ[8];
+// I passi della negoziazione arrivano in una frazione di secondo e vanno mostrati con calma: due code distinte (04/12/2026).
+//  - phQ: i passi da mostrare sull'OLED, ciascuno per un po' (se se ne accumulano molti si accorcia il tempo, non si buttano i piu' vecchi finche' c'e' posto);
+//  - evQ: gli eventi per l'app, uno ogni 120 ms (non a raffica: il Bluetooth li perdeva) e anche a invio finito, cosi' l'elenco nell'app arriva fino in fondo.
+struct PhaseShow { char l1[24], l2[24]; double hold; };
+static PhaseShow phQ[16];
 static int phQHead = 0, phQTail = 0;
 static PhaseShow phCur; static double phCurUntil = 0; static bool phCurOn = false;
+static uint8_t evQ[32][8];
+static int evHead = 0, evTail = 0;
+static double evLastAt = 0;
 static void phasePush(const PhaseView& v, double now) {
   PhaseShow e; e.hold = v.probeFresh ? 1.6 : 0.9;
   v3::img::phaseTexts(v, e.l1, sizeof(e.l1), e.l2, sizeof(e.l2));
   if (!e.l1[0]) return;
   tlog.addf(now, "invio: %s%s%s", e.l1, e.l2[0] ? " - " : "", e.l2);
   Serial.printf("[invio] %s%s%s\n", e.l1, e.l2[0] ? " - " : "", e.l2);          // anche sulla seriale: il log che si incolla mostra i passi della negoziazione
-  uint8_t* o = e.ev;
+  uint8_t* o = evQ[evHead];
   o[0] = ble::E_PHASE; o[1] = v.phase; o[2] = static_cast<uint8_t>(v.cur);
   o[3] = v.target < 0 ? 0xFF : static_cast<uint8_t>(v.target);
   o[4] = static_cast<uint8_t>(v.probeRec); o[5] = static_cast<uint8_t>(v.probeExp);
   o[6] = static_cast<uint8_t>(static_cast<int8_t>(v.hasLevel ? (v.level < -127 ? -127 : v.level > 0 ? 0 : v.level) : 0));
   o[7] = v.probeFresh ? 1 : 0;
-  // l'evento per l'app non parte qui (a raffica rischiava di riempire i buffer del Bluetooth e di far perdere le richieste di blocchi): parte quando il passo appare sull'OLED, uno alla volta
-  phQ[phQHead] = e; phQHead = (phQHead + 1) % 8; if (phQHead == phQTail) phQTail = (phQTail + 1) % 8;
+  evHead = (evHead + 1) % 32; if (evHead == evTail) evTail = (evTail + 1) % 32;
+  phQ[phQHead] = e; phQHead = (phQHead + 1) % 16; if (phQHead == phQTail) phQTail = (phQTail + 1) % 16;
+}
+// un evento per l'app ogni 120 ms, anche dopo la fine dell'invio
+static void phaseFlush(double now) {
+  if (evTail == evHead || now - evLastAt < 0.12) return;
+  evLastAt = now;
+  linkEvt(evQ[evTail], 8);
+  evTail = (evTail + 1) % 32;
 }
 static void phaseShow(double now, char* l1, size_t n1, char* l2, size_t n2, int pct) {
   if (!station || !station->sending()) { phQHead = phQTail = 0; phCurOn = false; l1[0] = l2[0] = 0; return; }
-  if ((!phCurOn || now >= phCurUntil) && phQTail != phQHead) { phCur = phQ[phQTail]; phQTail = (phQTail + 1) % 8; phCurOn = true; phCurUntil = now + phCur.hold; linkEvt(phCur.ev, 8); }
+  if ((!phCurOn || now >= phCurUntil) && phQTail != phQHead) {
+    const int backlog = (phQHead - phQTail + 16) % 16;
+    phCur = phQ[phQTail]; phQTail = (phQTail + 1) % 16; phCurOn = true;
+    phCurUntil = now + (backlog > 3 ? 0.3 : phCur.hold);                    // in ritardo sulla radio: ogni passo resta meno
+  }
   if (phCurOn && now < phCurUntil) { snprintf(l1, n1, "%s", phCur.l1); snprintf(l2, n2, "%s", phCur.l2); return; }
   phCurOn = false;
   phaseTextsNow(l1, n1, l2, n2, pct);
@@ -537,7 +553,7 @@ static void logChanges(double now) {
       tlog.addf(now, "negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: %s", station->negLevel(), b, best >= 0 ? (String("R") + best).c_str() : "nessuno (livello basso)");
     }
   }
-  { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); }          // un passo per riga di registro, per evento all'app e per schermata dell'OLED
+  { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); phaseFlush(now); }          // un passo per riga di registro, per evento all'app e per schermata dell'OLED
   if (station->setupState() != lastPpState) {               // avvio del gruppo: si vede sul registro e sulla seriale
     lastPpState = station->setupState();
     if (station->setupFailed()) tlog.add(now, "avvio del gruppo FALLITO (nessun ripetitore ha risposto?)");
