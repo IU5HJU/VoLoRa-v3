@@ -88,6 +88,42 @@ class Notifier : public lcr::INotifier {
   char limitBuf_[24] = "";
 };
 
+// La radio della v2 con un orecchio: i pacchetti del modo 5 (risposte dei ripetitori ai comandi del Sysop) si copiano da parte e si mandano al telefono (E_SYSOP_RX), che li verifica con la chiave
+// custodita dall'app. La VoiceNode della v2 li vede lo stesso (senza chiave li scarta). Tutto il resto passa uguale alla radio vera.
+class TapRadio : public lcr::IRadio {
+ public:
+  explicit TapRadio(RadioLora& r) : r_(r) {}
+  bool channelBusy() override { return r_.channelBusy(); }
+  bool send(const uint8_t* d, size_t n) override { return r_.send(d, n); }
+  void startReceive() override { r_.startReceive(); }
+  bool setMeshcom(bool on) override { return r_.setMeshcom(on); }
+  bool setParams(const lcr::Profile& p, uint32_t f) override { return r_.setParams(p, f); }
+  bool setPower(int dbm) override { return r_.setPower(dbm); }
+  bool fskBegin(float a, float b, float c, int d, int e) override { return r_.fskBegin(a, b, c, d, e); }
+  bool fskSend(uint8_t p, uint16_t n) override { return r_.fskSend(p, n); }
+  void fskEnd() override { r_.fskEnd(); }
+  size_t receive(uint8_t* buf, size_t cap, int* rssi) override {
+    const size_t n = r_.receive(buf, cap, rssi);
+    if (n >= 6 && (buf[0] >> 4) == 2 && (buf[0] & 0x0F) == 5 && n <= sizeof(sysopBuf_)) {          // modo 5 (Sysop) della v2
+      memcpy(sysopBuf_, buf, n); sysopLen_ = n; sysopRssi_ = static_cast<int8_t>(r_.lastRssi()); sysopSnr_ = static_cast<int8_t>(r_.lastSnr());
+    }
+    return n;
+  }
+  bool hasSnr() const override { return r_.hasSnr(); }
+  float lastSnr() const override { return r_.lastSnr(); }
+  // un pacchetto del Sysop in attesa di andare al telefono: lo si prende una volta sola
+  size_t takeSysop(uint8_t* out, size_t cap, int8_t* rssi, int8_t* snr) {
+    if (!sysopLen_ || sysopLen_ > cap) { sysopLen_ = 0; return 0; }
+    const size_t n = sysopLen_; memcpy(out, sysopBuf_, n); *rssi = sysopRssi_; *snr = sysopSnr_; sysopLen_ = 0;
+    return n;
+  }
+ private:
+  RadioLora& r_;
+  uint8_t sysopBuf_[64];
+  size_t sysopLen_ = 0;
+  int8_t sysopRssi_ = 0, sysopSnr_ = 0;
+};
+
 // Il «nodo» della voce con tutto il necessario; nessun oggetto grosso e' statico (la RAM statica del V3 e' al limite): tutto sullo heap.
 class Host {
  public:
@@ -139,7 +175,8 @@ class Host {
     cfg.sweepMaxDbm = lcr::kMaxPowerDbm;
     cfg.sweepMinDbm = lcr::kMinPowerDbm;
     cfg.sweepRestoreDbm = settings_.powerDbm;
-    node_ = new lcr::VoiceNode(cfg, *vradio_, *codec_, audio_->mic(), audio_->speaker(), *notifier_);
+    tap_ = new TapRadio(*vradio_);
+    node_ = new lcr::VoiceNode(cfg, *tap_, *codec_, audio_->mic(), audio_->speaker(), *notifier_);
     notifier_->inbox = &node_->inbox();
     strncpy(call_, settings_.callsign, sizeof(call_) - 1);
     ok_ = true;
@@ -224,6 +261,17 @@ class Host {
     else if (s == dr::Asker::St::NoAnswer) { *abortWhy = 103; notifier_->setWarn("NESSUNA RISPOSTA", 3000); }
     return false;
   }
+  // Sysop (dall'app): il telefono manda il pacchetto V2 del modo 5 gia' firmato; la scheda lo trasmette tale e quale (due copie, come la v2). Esiti per E_SYSOP: 1 accettato, 0 rifiutato (canale occupato,
+  // si sta trasmettendo o ricevendo), 2 pacchetto non valido, 3 il nominativo del comando non e' quello della scheda.
+  uint8_t sysopTx(const uint8_t* wire, size_t n, uint32_t ms) {
+    if (!ok_) return 0xFE;
+    lcr::Packet p;
+    if (!lcr::decodePacket(wire, n, p) || p.mode != lcr::kModeSysop || p.payloadLen != lcr::kSysopCommandBytes || (p.payload[0] & lcr::kSysopReplyBit) || p.session == 0) return 2;
+    if (strncmp(p.callsign, call_, lcr::kMaxCallsign) != 0) return 3;
+    if (arb_.mode() != RadioArb::Mode::Voice) { notifier_->setWarn("DATI V3 IN CORSO", 1500); return 0; }
+    return node_->sendSingle(p, ms) ? 1 : 0;
+  }
+  size_t takeSysopRx(uint8_t* out, size_t cap, int8_t* rssi, int8_t* snr) { return tap_ ? tap_->takeSysop(out, cap, rssi, snr) : 0; }
   bool applyRadio() {
     if (!vradio_) return false;
     const bool r = vradio_->begin(settings_);
@@ -356,6 +404,7 @@ class Host {
   AudioIo* audio_ = nullptr;
   RadioLora* vradio_ = nullptr;
   Notifier* notifier_ = nullptr;
+  TapRadio* tap_ = nullptr;
   lcr::VoiceNode* node_ = nullptr;
   RadioArb arb_;
 };

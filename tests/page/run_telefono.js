@@ -60,6 +60,55 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => /Testo inviato/.test(document.getElementById('textstat').textContent)), `[${scheme}] E_TEXT esito 1: la pagina dice che il testo e' partito`);
     await page.evaluate(() => { const t = new TextEncoder(); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono arrivato')), pos = [0, ...Array.from(t.encode('JN53ab'))]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
     check(await wait(() => /Testo da IK5XYZ \(JN53ab\), RSSI -76 dBm, SNR 7 dB: Sono arrivato/.test(document.getElementById('lasttext').textContent)), `[${scheme}] un testo arrivato dalla radio compare con nominativo, posizione, RSSI e SNR`);
+    // Sysop nell'app (03/12/2026): il telefono firma il comando V2 (site/sysop.js), la scheda lo trasmette (C_SYSOP_TX), la risposta firmata si verifica nel telefono (E_SYSOP_RX)
+    {
+      const Sysop = require('../../site/sysop.js');
+      const vet = fs.readFileSync(path.join(__dirname, '../sysop/vettori.txt'), 'utf8').split('\n').filter(Boolean);
+      const rpls = vet.filter(l => l.startsWith('RPL ')).map(l => { const [a, b] = l.split(' = '); const f = a.split(' '); return { key: f[2], code: +f[4], result: +f[5], counter: +f[6], wire: b.split(' ')[0] }; });
+      const good = rpls.find(r => r.result === 0), low = rpls.find(r => r.result === 4);
+      check(await page.isVisible('#sysopsec'), `[${scheme}] la sezione Sysop c'e'`);
+      await page.fill('#syscall', 'IU5HJU');
+      await page.fill('#syskey', 'zz');
+      await page.click('#syskeysave');
+      check(/non valida/.test(await page.textContent('#sysstat')), `[${scheme}] una chiave non valida non si salva`);
+      await page.click('#syskeynew');
+      const k = await page.inputValue('#syskey');
+      check(/^[0-9a-f]{32}$/.test(k) && await page.evaluate(() => localStorage.getItem('vl3.sysop.chiave')) === k, `[${scheme}] chiave nuova: 32 caratteri esadecimali, salvata nel telefono`);
+      await page.fill('#syskey', good.key);
+      await page.fill('#syscall', 'IU5HJU');
+      await page.click('#syskeysave');
+      await page.evaluate(() => localStorage.setItem('vl3.sysop.contatore', '0'));
+      await page.selectOption('#syscmd', '4');
+      await page.fill('#sysparam', '30');
+      await page.click('#syssend');
+      check(await wait(() => (window.__board.sysopTxCount || 0) >= 1), `[${scheme}] Invia: la scheda riceve il comando firmato (C_SYSOP_TX)`);
+      const sent = await page.evaluate(() => window.__board.sysopTx);
+      const exp = await Sysop.buildCommand({ call: 'IU5HJU', keyHex: good.key, session: 1, code: 4, param: 30, counter: 1 });
+      check(Buffer.from(sent).equals(Buffer.from(exp)), `[${scheme}] il pacchetto e' quello che firma la v2 (SPEGNI A TEMPO 30 min, contatore 1)`);
+      check(await wait(() => /trasmesso \(due copie\)/.test(document.getElementById('sysstat').textContent)) && await page.evaluate(() => localStorage.getItem('vl3.sysop.contatore')) === '1', `[${scheme}] E_SYSOP esito 1: trasmesso, contatore salvato`);
+      const hexb = h => Array.from(Buffer.from(h, 'hex'));
+      await page.evaluate(w => window.__board.ev(0x91, 0xA6, 6, w), hexb(good.wire));
+      check(await wait(() => /IZ0RPT: eseguito/.test(document.getElementById('sysreply').textContent) && /RSSI -90 dBm/.test(document.getElementById('sysreply').textContent)), `[${scheme}] la risposta firmata si verifica nel telefono e si mostra`);
+      const wrongKey = rpls.find(r => r.key !== good.key);
+      await page.evaluate(w => window.__board.ev(0x91, 0xA6, 6, w), hexb(wrongKey.wire));
+      check(await wait(() => /firma non torna/.test(document.getElementById('sysreply').textContent)), `[${scheme}] una risposta firmata con un'altra chiave e' rifiutata`);
+      // contatore troppo basso: la risposta porta l'ultimo accettato, il telefono si risincronizza e rimanda una volta
+      await page.fill('#syskey', low.key); await page.click('#syskeysave');
+      await page.evaluate(() => localStorage.setItem('vl3.sysop.contatore', '0'));
+      await page.selectOption('#syscmd', '1');
+      const before = await page.evaluate(() => window.__board.sysopTxCount);
+      await page.click('#syssend');
+      await page.waitForFunction(n => window.__board.sysopTxCount === n + 1, before);
+      await page.evaluate(w => window.__board.ev(0x91, 0xA6, 6, w), hexb(low.wire));
+      check(await page.waitForFunction(n => window.__board.sysopTxCount === n + 2, before).then(() => true, () => false), `[${scheme}] risposta 'contatore basso': il telefono rimanda il comando una volta`);
+      const re = await page.evaluate(() => window.__board.sysopTx);
+      const exp2 = await Sysop.buildCommand({ call: 'IU5HJU', keyHex: low.key, session: Sysop.nextSession(low.counter + 1), code: 1, param: 0, counter: low.counter + 1 });
+      check(Buffer.from(re).equals(Buffer.from(exp2)), `[${scheme}] il comando rimandato porta il contatore ${low.counter + 1} (ultimo accettato + 1)`);
+      await page.evaluate(() => { window.__board.sysopEsito = 254; });
+      await page.click('#syssend');
+      check(await wait(() => /non ha la voce V2/.test(document.getElementById('sysstat').textContent)), `[${scheme}] firmware senza voce: la pagina lo dice`);
+      await page.evaluate(() => { window.__board.sysopEsito = 1; });
+    }
     // registro della scheda via Bluetooth (C_LOG, E_LOG a pezzi): 03/12/2026, al posto della pagina /log del Wi-Fi
     check(await page.isVisible('#regscheda'), `[${scheme}] collegati: il pulsante del registro della scheda compare`);
     await page.click('#regbtn');

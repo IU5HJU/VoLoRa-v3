@@ -46,6 +46,7 @@ module.exports = `
     if (b[0] === 0x01) { const call = Array.from(board.call).map(c => c.charCodeAt(0)); evt.notify(w(0x80, 1, 0, be(0xFFF, 2), be(BLOCK, 3), be(65536, 3), board.pos ? 1 : 0, call.length, call)); }
     else if (b[0] === 0x02) { board.pos = true; board.posBytes = Array.from(b.slice(1)); }
     else if (b[0] === 0x30) { board.logReqs = (board.logReqs || 0) + 1; const t = new TextEncoder().encode(board.logText || 'riga uno\\nriga due\\n'); const half = Math.ceil(t.length / 2); evt.notify(w(0x8F, 0, 0, Array.from(t.slice(0, half)))); evt.notify(w(0x8F, 1, 1, Array.from(t.slice(half)))); }
+    else if (b[0] === 0x31) { board.sysopTx = Array.from(b.slice(1)); board.sysopTxCount = (board.sysopTxCount || 0) + 1; evt.notify(w(0x90, board.sysopEsito === undefined ? 1 : board.sysopEsito)); }
     else if (b[0] === 0x03) { board.timeCmds = (board.timeCmds || []); board.timeCmds.push(Array.from(b)); evt.notify(w(0x8B, 1, 1, be(100, 2))); }
     else if (b[0] === 0x22) { const len = b[1]; const t = new TextDecoder().decode(b.slice(2, 2 + len)); const okv = len >= 1 && b.length === 2 + len && /^[\\x20-\\x7E]{1,150}$/.test(t) && !/[{}]/.test(t); board.sentTexts = board.sentTexts || []; if (okv) board.sentTexts.push(t); evt.notify(w(0x8C, okv ? 1 : 0)); }
     else if (b[0] === 0x10) {

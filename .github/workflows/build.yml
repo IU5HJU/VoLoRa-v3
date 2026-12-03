@@ -36,6 +36,8 @@ jobs:
         run: python3 tests/sim/test_sim_mesh.py
       - name: Prove codice a fontana
         run: python3 tests/sim/test_fontana.py
+      - name: Sysop dell'app (JavaScript contro il codice della v2)
+        run: python3 tests/sim/test_sysop_app.py
       - name: Prove frame mesh
         run: python3 tests/sim/test_frame_mesh.py
       - name: Prove elezione voting

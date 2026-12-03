@@ -719,9 +719,25 @@ void loop() {
       tlog.addf(nowSec(), "telefono %s (Bluetooth)", up ? "collegato" : "scollegato");
     }
     else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_LOG) startLogSend();
+    else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_SYSOP_TX) {                   // comando del Sysop gia' firmato dall'app (V2, modo 5): la scheda lo trasmette tale e quale in voce V2
+      uint8_t esito = 0xFE;                                                              // 0xFE = questo firmware non ha la voce V2
+#if defined(VL3_VOICE_V2)
+      if (voice && voice->ok()) esito = voice->sysopTx(f.d + 1, f.len - 1, millis());
+#endif
+      const uint8_t o[2] = {ble::E_SYSOP, esito};
+      linkEvt(o, 2);
+      tlog.addf(nowSec(), "comando Sysop dal telefono: %s", esito == 1 ? "trasmesso" : esito == 0xFE ? "senza voce V2" : "rifiutato");
+    }
     else if (bridge) { if (f.kind == 0) bridge->onCommand(f.d, f.len); else if (f.kind == 1) bridge->onData(f.d, f.len); }
   }
   handleSerial();
+#if defined(VL3_VOICE_V2)
+  if (voice && voice->ok()) {                                                            // risposta di un ripetitore a un comando del Sysop: al telefono, che la verifica con la chiave
+    uint8_t w[64]; int8_t rs, sn;
+    const size_t wn = voice->takeSysopRx(w, sizeof(w), &rs, &sn);
+    if (wn) { uint8_t o[3 + 64]; o[0] = ble::E_SYSOP_RX; o[1] = static_cast<uint8_t>(rs); o[2] = static_cast<uint8_t>(sn); memcpy(o + 3, w, wn); linkEvt(o, 3 + wn); }
+  }
+#endif
   pumpLogSend(millis());
   checkButtons(millis());
   if (!station) { updateDisplay(nowS()); delay(5); return; }

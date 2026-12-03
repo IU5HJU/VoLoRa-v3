@@ -16,5 +16,6 @@ html = html.replace('<script src="jpeg_prog.js"></script>', '<script src="shim.j
 html = html.split('href="firmware-v3.html"').join('href="https://iu5hju.github.io/VoLoRa-v3/firmware-v3.html"');       // fuori dall'app questa pagina non c'e'
 fs.writeFileSync(path.join(www, 'index.html'), html);
 fs.copyFileSync(path.join(site, 'jpeg_prog.js'), path.join(www, 'jpeg_prog.js'));
+fs.copyFileSync(path.join(site, 'sysop.js'), path.join(www, 'sysop.js'));
 esbuild.buildSync({ entryPoints: [path.join(root, 'src', 'entry.js')], bundle: true, format: 'iife', minify: false, outfile: path.join(www, 'shim.js'), logLevel: 'warning' });
 console.log('www pronta: ' + fs.readdirSync(www).map(f => f + ' ' + fs.statSync(path.join(www, f)).size).join(', '));

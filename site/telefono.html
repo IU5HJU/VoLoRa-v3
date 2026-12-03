@@ -104,6 +104,22 @@
     <div id="ricevuti"><p class="muted">Niente per ora.</p></div>
   </section>
 
+  <section id="sysopsec">
+    <h2>Sysop</h2>
+    <p class="hint">Comanda un ripetitore o un nodo V2 (modo 5, codici 1-7). <strong>Il telefono genera e firma il comando</strong> (HMAC-SHA256 con la chiave a 32 caratteri esadecimali) e la scheda lo trasmette tale e quale in voce V2: serve un firmware con la voce. La chiave sta solo nel telefono; metti la stessa sul ripetitore (<code>CFG SET SYSOPKEY</code> della v2).</p>
+    <div class="row"><label for="syskey">Chiave</label><input id="syskey" type="password" maxlength="32" autocomplete="off" spellcheck="false" placeholder="32 caratteri esadecimali"><button type="button" class="sec" id="syskeynew">Nuova</button><button type="button" class="sec" id="syskeyshow">Mostra</button><button type="button" class="sec" id="syskeysave">Salva</button></div>
+    <div class="row"><label for="syscall">Il tuo nominativo</label><input id="syscall" type="text" maxlength="8" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><label for="syscmd">Comando</label>
+      <select id="syscmd">
+        <option value="1">STATO</option><option value="2">SPEGNI</option><option value="4">SPEGNI A TEMPO (minuti)</option><option value="3">RIACCENDI</option>
+        <option value="5">RIAVVIA</option><option value="6">IDENTIFICA</option><option value="7">POTENZA (dBm)</option>
+      </select>
+      <input id="sysparam" type="number" min="0" max="1440" value="15" style="width:5em" hidden>
+      <button type="button" id="syssend">Invia comando</button></div>
+    <p id="sysstat" class="muted">Contatore: 0.</p>
+    <p id="sysreply" class="muted"></p>
+  </section>
+
   <section>
     <h2>Registro</h2>
     <pre id="log"></pre>
@@ -114,14 +130,15 @@
     </div>
   </section>
 </main>
+<script src="sysop.js"></script>
 <script src="jpeg_prog.js"></script>
 <script>
 'use strict';
 // Servizio BLE della specifica docs/ble-telefono.md (UUID scelti a caso il 26/11/2026)
 const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
 const CHARS = { cmd: 'c49a1434-9f1b-4af8-9826-951953e47edb', data_in: 'c49a1435-9f1b-4af8-9826-951953e47edb', evt: 'c49a1436-9f1b-4af8-9826-951953e47edb', data_out: 'c49a1437-9f1b-4af8-9826-951953e47edb' };
-const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14, LOG: 0x30 };
-const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F };
+const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14, LOG: 0x30, SYSOP_TX: 0x31 };
+const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91 };
 // La pagina parla con la scheda solo via Bluetooth LE (Web Bluetooth, nell'app Android o in Chrome). Il Wi-Fi della scheda e la pagina per iPhone sono stati tolti dal firmware (03/12/2026).
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
@@ -163,6 +180,8 @@ function decEvent(b) {
     const pos = pb[0] === 0 ? dec.decode(new Uint8Array(pb.slice(1))) : 'GPS';
     return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, from: dec.decode(b.slice(4, p)), pos, ident: b[p + 7], text: dec.decode(b.slice(p + 9)) };
   }
+  if (c === E.SYSOP) { if (b.length !== 2) return null; return { c, esito: b[1] }; }
+  if (c === E.SYSOP_RX) { if (b.length < 3 + 24) return null; return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, wire: b.slice(3) }; }
   if (c === E.LOG) { if (b.length < 3) return null; return { c, seq: b[1], last: !!(b[2] & 1), data: b.slice(3) }; }
   if (c === E.RADIO) { if (b.length !== 4) return null; return { c, mode: b[1], sub: b[2], busy: b[3] }; }
   if (c === E.CLOCK) { if (b.length !== 5) return null; return { c, adopted: b[1], src: b[2], sigma: rd(b, 3, 2) }; }
@@ -261,6 +280,7 @@ function onEvt(b) {
     log(`testo ricevuto da ${ev.from}`);
     return;
   }
+  if (ev.c === E.SYSOP || ev.c === E.SYSOP_RX) { sysopEvent(ev); return; }
   if (ev.c === E.LOG) {                                              // registro della scheda a pezzi (C_LOG): seq da 0, l'ultimo pezzo ha il bit 0 dei flag
     if (ev.seq === 0) S.logParts = [];
     S.logParts = S.logParts || [];
@@ -409,6 +429,68 @@ function saveTexts(a) { try { localStorage.setItem(TEXT_KEY, JSON.stringify(a));
     });
   }
 })();
+// ---- Sysop (03/12/2026): comandi V2 firmati dal telefono (site/sysop.js), trasmessi dalla scheda in voce V2 ----
+const SYS = { key: 'vl3.sysop.chiave', call: 'vl3.sysop.nominativo', counter: 'vl3.sysop.contatore' };
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+function sysCounter() { return parseInt(lsGet(SYS.counter, '0'), 10) || 0; }
+function sysShowCounter() { $('sysstat').textContent = `Contatore: ${sysCounter()}.`; $('sysstat').className = 'muted'; }
+(function buildSysop() {
+  $('syskey').value = lsGet(SYS.key, '');
+  $('syscall').value = lsGet(SYS.call, '');
+  const needsParam = () => ['4', '7'].includes($('syscmd').value);
+  const syncParam = () => { $('sysparam').hidden = !needsParam(); if ($('syscmd').value === '7') { $('sysparam').max = 22; if (+$('sysparam').value > 22 || +$('sysparam').value === 15) $('sysparam').value = 17; } else { $('sysparam').max = 1440; if ($('syscmd').value === '4' && +$('sysparam').value > 1440) $('sysparam').value = 15; } };
+  $('syscmd').addEventListener('change', syncParam); syncParam();
+  $('syskeynew').addEventListener('click', () => { const k = Sysop.newKeyHex(); $('syskey').value = k; $('syskey').type = 'text'; lsSet(SYS.key, k); lsSet(SYS.counter, '0'); $('sysstat').textContent = 'Chiave nuova salvata (contatore azzerato). Mettila uguale sul ripetitore.'; $('sysstat').className = 'ok'; });
+  $('syskeyshow').addEventListener('click', () => { const t = $('syskey'); t.type = t.type === 'password' ? 'text' : 'password'; $('syskeyshow').textContent = t.type === 'password' ? 'Mostra' : 'Nascondi'; });
+  $('syskeysave').addEventListener('click', () => {
+    const k = $('syskey').value.trim().toLowerCase();
+    if (!Sysop.validKeyHex(k)) { $('sysstat').textContent = 'Chiave non valida: servono 32 caratteri esadecimali (0-9, a-f).'; $('sysstat').className = 'err'; return; }
+    $('syskey').value = k; lsSet(SYS.key, k);
+    const c = $('syscall').value.trim().toUpperCase(); $('syscall').value = c; if (c) lsSet(SYS.call, c);
+    $('sysstat').textContent = 'Chiave e nominativo salvati nel telefono.'; $('sysstat').className = 'ok';
+  });
+  $('syssend').addEventListener('click', () => sysopSend(false));
+})();
+async function sysopSend(retry) {
+  const keyHex = $('syskey').value.trim().toLowerCase(), call = $('syscall').value.trim().toUpperCase();
+  const code = parseInt($('syscmd').value, 10);
+  const param = ['4', '7'].includes($('syscmd').value) ? parseInt($('sysparam').value, 10) : 0;
+  const err = m => { $('sysstat').textContent = m; $('sysstat').className = 'err'; };
+  if (!Sysop.validKeyHex(keyHex)) return err('Manca la chiave: premi Nuova (o incolla quella del ripetitore) e Salva.');
+  if (!Sysop.validCall(call)) return err('Scrivi il tuo nominativo (lo stesso del sysop sul ripetitore).');
+  if (!S.connected) return err('Collega prima la scheda.');
+  if (code === 4 && !(param >= 1 && param <= Sysop.MAX_OFF_MIN)) return err('Minuti da 1 a ' + Sysop.MAX_OFF_MIN + '.');
+  if (code === 7 && !(param >= 2 && param <= 22)) return err('Potenza in dBm (da 2 a 22; il ripetitore la limita ai suoi valori).');
+  lsSet(SYS.call, call); lsSet(SYS.key, keyHex);
+  const counter = sysCounter() + 1;
+  let wire;
+  try { wire = await Sysop.buildCommand({ call, keyHex, session: Sysop.nextSession(counter), code, param, counter }); } catch (e) { return err('Comando non valido: ' + e.message); }
+  S.sysopPending = { counter, code, param, retried: !!retry };
+  $('sysstat').textContent = `Comando ${$('syscmd').selectedOptions[0].textContent} (contatore ${counter}) mandato alla scheda…`; $('sysstat').className = 'muted';
+  await writeCmd(new Uint8Array([C.SYSOP_TX, ...wire]));
+  log(`Sysop: comando ${code} parametro ${param} contatore ${counter}`);
+}
+const SYS_ESITI = { 1: 'trasmesso (due copie): aspetto la risposta del ripetitore', 0: "la scheda non l'ha trasmesso (canale occupato, ricezione o trasmissione in corso, o radio sui dati)", 2: 'pacchetto non valido', 3: 'il nominativo del comando non e\' quello della scheda (CALL)', 254: 'questo firmware non ha la voce V2: serve un firmware con la voce' };
+async function sysopEvent(ev) {
+  if (ev.c === E.SYSOP) {
+    const p = S.sysopPending;
+    if (ev.esito === 1 && p) { lsSet(SYS.counter, String(p.counter)); }
+    $('sysstat').textContent = 'Sysop: ' + (SYS_ESITI[ev.esito] || ('esito ' + ev.esito)) + (ev.esito === 1 ? '.' : '.') + (ev.esito === 1 ? ` Contatore ${sysCounter()}.` : '');
+    $('sysstat').className = ev.esito === 1 ? 'ok' : 'err';
+    if (ev.esito !== 1) S.sysopPending = null;
+    return;
+  }
+  const r = await Sysop.parseReply(ev.wire, $('syskey').value.trim().toLowerCase());
+  if (!r) { $('sysreply').textContent = `Risposta Sysop ricevuta ma la firma non torna (chiave diversa da quella del ripetitore?). RSSI ${ev.rssi} dBm.`; $('sysreply').className = 'err'; log('Sysop: risposta con firma errata'); return; }
+  $('sysreply').textContent = `${Sysop.describeReply(r)} RSSI ${ev.rssi} dBm, SNR ${ev.snr} dB.`; $('sysreply').className = r.result === 0 ? 'ok' : 'err';
+  log('Sysop: ' + Sysop.describeReply(r));
+  if (r.result === 4) {                                                // contatore troppo basso: la risposta porta l'ultimo accettato, ci si risincronizza e si rimanda una volta
+    lsSet(SYS.counter, String(r.counter)); sysShowCounter();
+    const p = S.sysopPending;
+    if (p && !p.retried) { log('Sysop: contatore risincronizzato a ' + r.counter + ', rimando il comando'); await sysopSend(true); }
+  }
+}
 const CLOCK_SRC = { 0: 'nessuna', 1: 'ora di sistema del telefono', 2: 'GPS del telefono', 3: 'GPS della scheda' };
 async function sendPos() { if (S.pos && S.connected) await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); }
 function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt; $('pos').className = 'ok'; sendPos().catch(e => log('posizione: ' + e)); }
