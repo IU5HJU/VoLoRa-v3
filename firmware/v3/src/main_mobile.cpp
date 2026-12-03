@@ -255,6 +255,7 @@ static void phasePush(const PhaseView& v, double now) {
   v3::img::phaseTexts(v, e.l1, sizeof(e.l1), e.l2, sizeof(e.l2));
   if (!e.l1[0]) return;
   tlog.addf(now, "invio: %s%s%s", e.l1, e.l2[0] ? " - " : "", e.l2);
+  Serial.printf("[invio] %s%s%s\n", e.l1, e.l2[0] ? " - " : "", e.l2);          // anche sulla seriale: il log che si incolla mostra i passi della negoziazione
   uint8_t* o = e.ev;
   o[0] = ble::E_PHASE; o[1] = v.phase; o[2] = static_cast<uint8_t>(v.cur);
   o[3] = v.target < 0 ? 0xFF : static_cast<uint8_t>(v.target);
