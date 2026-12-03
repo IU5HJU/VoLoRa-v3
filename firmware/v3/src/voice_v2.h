@@ -182,6 +182,8 @@ class Host {
     }
     Serial.printf("[voce] heap libero dopo l'audio: %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     free(codecHold); codecHold = nullptr;
+    Serial.printf("[voce] blocco per Codec2 liberato: heap libero %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char* fn) { ets_printf("[voce] ALLOCAZIONE FALLITA: %u byte, caps 0x%x, in %s\n", static_cast<unsigned>(size), static_cast<unsigned>(caps), fn ? fn : "?"); });   // diagnosi: Codec2 asserisce se un'allocazione fallisce
     codec_ = new Codec2Adapter();
     if (!codec_->begin(prof.codecMode)) {                                    // il task del microfono gira gia': l'oggetto audio resta dov'e' (niente delete), la voce non parte
       Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false;
