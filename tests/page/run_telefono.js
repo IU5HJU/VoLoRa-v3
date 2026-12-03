@@ -35,7 +35,8 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__tel.info && window.__tel.info.chip === 'SX1278'), `[${scheme}] collegata: la scheda risponde con INFO`);
     let b = await B();
     check(b.filters && b.filters.filters[0].services[0] === 'c49a1433-9f1b-4af8-9826-951953e47edb', `[${scheme}] la pagina cerca il servizio con l'UUID della specifica`);
-    check((await page.textContent('#info')).includes('IU5HJU') && (await page.textContent('#info')).includes('posizione non nota'), `[${scheme}] la pagina mostra chip, nominativo e che manca la posizione`);
+    check((await page.textContent('#info')).includes('IU5HJU') && !(await page.textContent('#info')).includes('non nota'), `[${scheme}] la pagina mostra chip e nominativo, senza l'avviso inutile «posizione non nota»`);
+    check(await wait(() => !/al collegamento la chiedo/.test(document.getElementById('pos').textContent), 3000), `[${scheme}] alla connessione la pagina chiede da sola la posizione al GPS del telefono (passi 1 e 2 uniti)`);
 
     // ora UTC dal telefono alla scheda (C_TIME)
     check(await wait(() => (window.__board.timeCmds || []).length >= 1), `[${scheme}] alla connessione la pagina manda l'ora UTC alla scheda (C_TIME)`);
@@ -235,6 +236,18 @@ const MOCK = require('./mock_board.js');
     check(noScroll, `[${scheme}] nessuno scorrimento orizzontale a 390 px`);
     check(errors.length === 0, `[${scheme}] nessun errore nella console: ${errors.join(' | ')}`);
     await ctx.close();
+  }
+  // con il GPS del telefono consentito: la posizione arriva da sola alla scheda, senza toccare nulla (passi 1 e 2 uniti)
+  {
+    const ctx3 = await browser.newContext({ viewport: { width: 390, height: 900 }, permissions: ['geolocation'], geolocation: { latitude: 43.87489, longitude: 11.05226 } });
+    const p3 = await ctx3.newPage();
+    await p3.addInitScript(MOCK);
+    await p3.goto(`http://127.0.0.1:${port}/telefono.html`);
+    await p3.click('#connetti');
+    const ok3 = await p3.waitForFunction(() => window.__board && window.__board.pos && /GPS assoluta/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false);
+    check(ok3, 'con il GPS consentito: alla connessione la posizione (GPS assoluta) passa da sola alla scheda');
+    check((await p3.textContent('#pos')).includes('43.87489'), 'la posizione mostrata e quella del GPS del telefono');
+    await ctx3.close();
   }
   // senza Web Bluetooth (iPhone): avviso e pulsante spento
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 900 } });

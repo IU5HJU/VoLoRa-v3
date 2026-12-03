@@ -36,7 +36,7 @@
   <p class="hint"><strong>Firmware sperimentali con la voce V2</strong> (<code>mobile_voce_*</code>): la scheda ascolta e parla in voce e usa la radio per i dati solo a comando. <strong>Un invio a un nominativo comincia con una richiesta in voce</strong> (un testo V2: «V3 IU5HJU&gt;IK5XYZ IMG 38KB»): il destinatario risponde con i tasti, <strong>PTT = SI, volume = NO</strong>, e solo con il SI si passa ai dati; con il NO o senza risposta in 20 s l&rsquo;invio non parte. Un invio a tutti (CQ) manda un avviso e passa ai dati dopo 20 s. Con la radio già sui dati non c&rsquo;è dialogo. In alternativa si sceglie <strong>&laquo;Dati V3 (ascolto)&raquo;</strong> dal menu della scheda (due minuti). Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
   <section>
-    <h2>1. Collegamento</h2>
+    <h2>1. Collegamento e posizione</h2>
     <div id="nobt" class="warn" hidden>Questo browser non supporta il Bluetooth LE dalle pagine web (Web Bluetooth). Usa <strong>l'app Android VoLoRa-V3</strong> oppure Chrome su Android o su computer. <strong>L'iPhone non è supportato</strong> (il Wi-Fi della scheda e la pagina per iPhone sono stati tolti).</div>
     <button type="button" id="connetti">Collega la scheda</button>
     <button type="button" class="sec" id="scollega" disabled>Scollega</button>
@@ -44,17 +44,14 @@
     <p id="stato" class="muted" role="status">Non collegato.</p>
     <p id="info" class="muted" hidden></p>
     <p id="radiostato" class="muted" hidden role="status"></p>
-  </section>
-
-  <section>
-    <h2>2. Posizione</h2>
-    <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta): la scheda rifiuta l'invio senza posizione se non ha un GPS proprio.</p>
-    <button type="button" id="gps">Usa il GPS del telefono</button>
+    <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso); se il GPS non c'è, scrivi il locatore qui sotto.</p>
+    <p id="pos" class="muted">Posizione: al collegamento la chiedo al GPS del telefono.</p>
+    <button type="button" class="sec" id="gps">Riprova col GPS del telefono</button>
     <label for="loc">oppure locatore (6 caratteri, per esempio JN53ab)</label>
     <input id="loc" type="text" maxlength="6" placeholder="JN53ab" autocomplete="off" spellcheck="false">
     <button type="button" class="sec" id="usaloc">Usa il locatore</button>
-    <p id="pos" class="muted">Posizione non impostata.</p>
   </section>
+
 
   <section>
     <h2>2b. Testi predeterminati</h2>
@@ -143,7 +140,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve alla voce V2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: impostala qui sopra', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve alla voce V2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -247,7 +244,7 @@ async function connetti() {
       setStato('Collegato a ' + (S.dev.name || 'scheda') + '.', 'ok');
     }
     await writeCmd(new Uint8Array([C.HELLO, 1]));
-    if (S.pos) await sendPos();
+    if (S.pos) await sendPos(); else chiediGps();      // la posizione si prende dal GPS del telefono appena la scheda e' collegata (il permesso si chiede in quel momento)
     await sendTime();                                  // l'ora del telefono (NTP o GPS del sistema) alla scheda, per i turni dall'orologio: subito e ogni 5 minuti
     if (!S.timeTimer) S.timeTimer = setInterval(() => { if (S.connected) sendTime(); }, 300000);
     if (S.tx && ['begin', 'sending'].includes(S.tx.state)) await writeCmd(cmdObj(C.RESUME, S.tx.obj));   // dopo un'interruzione la scheda richiede i blocchi che le servono
@@ -321,7 +318,7 @@ function onEvt(b) {
   if (ev.c === E.CLOCK) { log(`orologio della scheda: ${ev.adopted ? 'ora aggiornata' : 'ora non cambiata (ne ha una piu\' precisa)'}, sorgente ${CLOCK_SRC[ev.src] || ev.src}, incertezza ${ev.sigma} ms`); return; }
   if (ev.c === E.INFO) {
     S.info = ev; $('info').hidden = false;
-    $('info').textContent = `Scheda ${ev.chip}, nominativo ${ev.call || '(non impostato)'}, ${ev.posKnown ? 'posizione nota' : 'posizione non nota'}, blocco ${ev.block} byte.`;
+    $('info').textContent = `Scheda ${ev.chip}, nominativo ${ev.call || '(non impostato)'}${ev.posKnown ? ', posizione nota alla scheda' : ''}, blocco ${ev.block} byte.`;
     log('INFO ' + ev.chip + ' ' + ev.call);
     return;
   }
@@ -507,12 +504,16 @@ async function sysopEvent(ev) {
 const CLOCK_SRC = { 0: 'nessuna', 1: 'ora di sistema del telefono', 2: 'GPS del telefono', 3: 'GPS della scheda' };
 async function sendPos() { if (S.pos && S.connected) await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); }
 function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt; $('pos').className = 'ok'; sendPos().catch(e => log('posizione: ' + e)); }
-$('gps').addEventListener('click', () => {
-  if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione.'; $('pos').className = 'err'; return; }
-  $('pos').textContent = 'Cerco la posizione…'; $('pos').className = 'muted';
-  navigator.geolocation.getCurrentPosition(p => setPos({ lat: p.coords.latitude, lon: p.coords.longitude }, `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)} (GPS assoluta)`),
-    e => { $('pos').textContent = 'GPS non disponibile (' + e.message + '). Scrivi il locatore.'; $('pos').className = 'err'; }, { enableHighAccuracy: true, timeout: 20000 });
-});
+let gpsBusy = false;
+function chiediGps() {
+  if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione: scrivi il locatore.'; $('pos').className = 'err'; return; }
+  if (gpsBusy) return;
+  gpsBusy = true;
+  $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted';
+  navigator.geolocation.getCurrentPosition(p => { gpsBusy = false; setPos({ lat: p.coords.latitude, lon: p.coords.longitude }, `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)} (GPS assoluta)`); },
+    e => { gpsBusy = false; if (S.pos) return; $('pos').textContent = 'GPS non disponibile (' + e.message + '). Scrivi il locatore.'; $('pos').className = 'err'; }, { enableHighAccuracy: true, timeout: 20000 });   // se nel frattempo hai scritto il locatore, l'errore non lo cancella
+}
+$('gps').addEventListener('click', chiediGps);
 $('usaloc').addEventListener('click', () => {
   const v = $('loc').value.trim();
   if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { $('pos').textContent = 'Locatore non valido: due lettere, due cifre, due lettere (per esempio JN53ab).'; $('pos').className = 'err'; return; }
