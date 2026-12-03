@@ -91,9 +91,17 @@ class Notifier : public lcr::INotifier {
 // Il «nodo» della voce con tutto il necessario; nessun oggetto grosso e' statico (la RAM statica del V3 e' al limite): tutto sullo heap.
 class Host {
  public:
-  // Da chiamare dopo che la radio del V3 e' partita (BoardRadio::begin) e con il nominativo noto.
+  // La voce chiede circa 100 KB di heap (Codec2 e il suo registro, audio I2S con i buffer DMA, VoiceNode con la casella dei messaggi): stima da verificare con le righe [voce] heap dell'avvio.
+  // Se ne manca, la voce NON parte (e non lascia nulla allocato) e la scheda continua con i soli dati V3: prima la memoria finiva e il Bluetooth abortiva in un ciclo di riavvii.
+  static constexpr uint32_t kNeedHeap = 100000;
+  uint32_t heapAtStart = 0;
+  const char* failWhy = "";
+  // Da chiamare DOPO il Bluetooth (che vuole blocchi grandi di memoria) e con il nominativo noto.
   bool begin(const char* call, int powerDbm, Preferences& prefs) {
     prefs_ = &prefs;
+    heapAtStart = ESP.getFreeHeap();
+    Serial.printf("[voce] heap libero %u byte (blocco massimo %u), la voce ne chiede circa %u\n", static_cast<unsigned>(heapAtStart), static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<unsigned>(kNeedHeap));
+    if (heapAtStart < kNeedHeap) { failWhy = "memoria insufficiente"; Serial.println("[voce] MEMORIA INSUFFICIENTE: la voce V2 non parte (solo dati V3)"); return false; }
     lcr::Settings& s = settings_;                      // direttamente nel membro (heap): una copia sullo stack costa circa 2 KB e il loopTask ne ha 8
     strncpy(s.callsign, call, lcr::kMaxCallsign);
     const uint32_t f = prefs.getUInt("vfreq", 433475);
@@ -108,9 +116,14 @@ class Host {
     s.posTx = true;                                  // nominativo, rapporto e posizione sono sempre trasmessi (regole del progetto)
     const lcr::Profile& prof = lcr::profileFor(settings_.profile);
     codec_ = new Codec2Adapter();
-    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); return false; }
+    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; return false; }
+    Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_ = new AudioIo();
-    if (!audio_->begin()) { Serial.println("ERRORE audio I2S non parte (microfono e amplificatore collegati?)"); return false; }
+    if (!audio_->begin()) {                                                  // l'audio non e' partito (nessun task avviato): si libera tutto
+      Serial.printf("ERRORE audio I2S non parte (memoria? microfono e amplificatore collegati?), heap libero %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
+      failWhy = "audio I2S"; delete audio_; audio_ = nullptr; delete codec_; codec_ = nullptr; return false;
+    }
+    Serial.printf("[voce] heap libero dopo l'audio: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_->setVolumeStep(settings_.volume);
     audio_->setMicFloor(settings_.micFloorDb);
     vradio_ = new RadioLora();
@@ -130,11 +143,13 @@ class Host {
     notifier_->inbox = &node_->inbox();
     strncpy(call_, settings_.callsign, sizeof(call_) - 1);
     ok_ = true;
+    Serial.printf("[voce] heap libero a voce pronta: %u byte (usati %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(heapAtStart - ESP.getFreeHeap()));
     Serial.printf("[voce] V2 pronta: profilo %s, %.3f MHz, SF%d BW%.0f, %d dBm, shift %ld kHz, volume %d\n", prof.name, static_cast<double>(settings_.freqMhz()), prof.sf, static_cast<double>(prof.bwKhz),
                   settings_.powerDbm, static_cast<long>(settings_.shiftKhz), settings_.volume);
     return true;
   }
   bool ok() const { return ok_; }
+  const char* failReason() const { return failWhy; }
   void (*toDataHook)() = nullptr;
   RadioArb& arb() { return arb_; }
   const RadioArb& arb() const { return arb_; }

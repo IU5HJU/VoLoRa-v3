@@ -42,7 +42,7 @@ class Station {
     memcpy(call_, call, callLen_);
     radio_->setRung(link_.rung);
   }
-  ~Station() { endPp(); if (snd_) snd_->~Sender(); }
+  ~Station() { endPp(); delete snd_; delete[] ppMem_; }
   Station(const Station&) = delete;
   Station& operator=(const Station&) = delete;
 
@@ -92,9 +92,9 @@ class Station {
   // La stazione segue gli slot del GRUPPO con l'ora UTC del suo UtcClock (`localOffsetS`: scarto fra il tempo che le passa poll() e il suo millis(), 0 sulla scheda).
   // Finche' l'orologio non e' sotto la guardia del GRUPPO (5 sigma <= guardia) la stazione sta zitta: i turni a orologio restano sospesi.
   void setClock(UtcClock* c, double localOffsetS = 0.0) { clock_ = c; clockOff_ = localOffsetS; }
-  bool startPingPongS(const ppe::Cfg& cfg, const uint8_t* obj, size_t size) { endPp(); setRung(cfg.rung); new (ppMem_) ppe::PpS(cfg, obj, size); ppRole_ = Pp::S; ppGuardMs_ = cfg.guard * 1000.0; return true; }
-  bool startPingPongRelay(const ppe::Cfg& cfg, int idx, uint16_t sessD) { endPp(); setRung(cfg.rung); new (ppMem_) ppe::PpRelay(cfg, idx, &rx_, store_, sessD); ppRole_ = Pp::Relay; ppGuardMs_ = cfg.guard * 1000.0; return true; }
-  bool startPingPongD(const ppe::Cfg& cfg) { endPp(); setRung(cfg.rung); new (ppMem_) ppe::PpD(cfg, &rx_); ppRole_ = Pp::D; ppGuardMs_ = cfg.guard * 1000.0; return true; }
+  bool startPingPongS(const ppe::Cfg& cfg, const uint8_t* obj, size_t size) { endPp(); ppEnsure(); setRung(cfg.rung); new (ppMem_) ppe::PpS(cfg, obj, size); ppRole_ = Pp::S; ppGuardMs_ = cfg.guard * 1000.0; return true; }
+  bool startPingPongRelay(const ppe::Cfg& cfg, int idx, uint16_t sessD) { endPp(); ppEnsure(); setRung(cfg.rung); new (ppMem_) ppe::PpRelay(cfg, idx, &rx_, store_, sessD); ppRole_ = Pp::Relay; ppGuardMs_ = cfg.guard * 1000.0; return true; }
+  bool startPingPongD(const ppe::Cfg& cfg) { endPp(); ppEnsure(); setRung(cfg.rung); new (ppMem_) ppe::PpD(cfg, &rx_); ppRole_ = Pp::D; ppGuardMs_ = cfg.guard * 1000.0; return true; }
   bool pingPongActive() const { return ppRole_ != Pp::None; }
   // La Station ha bisogno della radio sul canale dati V3: invio, avvio del gruppo, ping-pong, testi o risposte in coda, beacon in scadenza. Serve alla radio unica con la voce V2 (radio_arb.h).
   bool wantsRadio(double now) const {
@@ -116,8 +116,8 @@ class Station {
   // Variante con sorgente esterna (per esempio il telefono): `src` deve restare valida fino alla fine dell'invio.
   bool startSend(ObjectSource* obj, size_t len, const uint16_t* layerEnds, int nl, double budgetS, uint16_t sess, int probesR10 = kProbeCount, uint8_t objType = 0, const uint8_t* pos7 = nullptr, const uint8_t* dest = nullptr, size_t destLen = 0) {
     if ((snd_ && !snd_->finished()) || len == 0 || len > 65536 || nl < 1 || nl > kMaxLayers) return false;
-    if (snd_) snd_->~Sender();
-    snd_ = new (sndMem_) Sender(sess, call_, callLen_, sx1262_, tcxo_, obj, len, layerEnds, nl, budgetS, window_, probesR10, unsupported_, objType, khz_);
+    delete snd_; snd_ = nullptr;
+    snd_ = new Sender(sess, call_, callLen_, sx1262_, tcxo_, obj, len, layerEnds, nl, budgetS, window_, probesR10, unsupported_, objType, khz_);
     if (pos7) snd_->setPosition(pos7);
     snd_->setDest(dest, destLen);
     ex_ = Exec();
@@ -126,7 +126,7 @@ class Station {
     return true;
   }
   // Annulla l'invio in corso (il mezzo lascia perdere: nessun ABORT in aria, il ricevente chiude per silenzio)
-  void cancelSend() { if (snd_ && !snd_->finished()) { snd_->~Sender(); snd_ = nullptr; ex_ = Exec(); ans_ = Answer(); } }
+  void cancelSend() { if (snd_ && !snd_->finished()) { delete snd_; snd_ = nullptr; ex_ = Exec(); ans_ = Answer(); } }
   int piecesAcked() const { return snd_ ? snd_->piecesAcked() : 0; }
   int piecesTotal() const { return snd_ ? snd_->nPieces() : 0; }
   bool sending() const { return snd_ && !snd_->finished(); }
@@ -609,7 +609,11 @@ class Station {
   char beaconCall_[9] = {0};
   uint8_t beaconBuf_[16];
   double beaconInterval_ = 30.0, beaconAt_ = 0;
-  alignas(16) unsigned char ppMem_[sizeof(ppe::PpS) > sizeof(ppe::PpRelay) ? sizeof(ppe::PpS) : sizeof(ppe::PpRelay)];
+  // Il motore del ping-pong (circa 9 KB) e il mittente (circa 12 KB) si allocano sullo heap solo quando servono (prima stavano dentro la Station: 27 KB sempre occupati; la RAM della T3 e' al limite, 04/12/2026)
+  static constexpr size_t kPpMem = sizeof(ppe::PpS) > sizeof(ppe::PpRelay) ? sizeof(ppe::PpS) : sizeof(ppe::PpRelay);
+  static_assert(alignof(ppe::PpS) <= 8 && alignof(ppe::PpRelay) <= 8 && alignof(ppe::PpD) <= 8 && alignof(Sender) <= 8, "l'allocazione sullo heap dell'ESP32 e' allineata a 8 byte");
+  unsigned char* ppMem_ = nullptr;
+  void ppEnsure() { if (!ppMem_) ppMem_ = new unsigned char[kPpMem]; }
   bool sx1262_, tcxo_;
   int window_;
   uint16_t unsupported_;
@@ -618,7 +622,6 @@ class Station {
   size_t callLen_ = 0;
   Link link_;
   Receiver rx_;
-  alignas(Sender) unsigned char sndMem_[sizeof(Sender)];
   Sender* snd_ = nullptr;
   MemSource mem_{nullptr, 0};
   Exec ex_;

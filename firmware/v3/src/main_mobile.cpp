@@ -715,15 +715,7 @@ void setup() {
   strncpy(call, saved.c_str(), sizeof(call) - 1);
   rebuild();
   gps.begin(prefs.getBool("gps", false));
-#if defined(VL3_VOICE_V2)
-  if (call[0] && radioOk) {                                // la voce V2 parte dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
-    voice = new v3::vv2::Host();
-    voice->toDataHook = []() { radio.setRung(radio.rung()); };
-    if (!voice->begin(call, radio.basePowerDbm(), prefs)) { Serial.println("ERRORE: la voce V2 non parte: la scheda resta senza voce (solo dati V3)"); setNotice("VOCE V2 ERRORE"); }
-    Serial.printf("[avvio] heap libero dopo la voce V2: %u byte, stack libero minimo del loopTask %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-  }
-  radio.onBasePower = [](int d) { prefs.putInt("pwr", d); if (voice) voice->setPower(d); };
-#endif
+  Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
 
   {                                                     // Wi-Fi della scheda: password e pagine pronte, ma la rete resta SPENTA finche' non la accende chi ha l'iPhone
@@ -784,6 +776,16 @@ void setup() {
   Serial.printf("BLE acceso. Codice di accoppiamento: %06u\n", static_cast<unsigned>(passkey));
   pinMode(pins::kPtt, pins::kPttHasInternalPullup ? INPUT_PULLUP : INPUT);   // PTT: come la v2
   pinMode(pins::kVolume, INPUT_PULLUP);                  // volume (facoltativo): se manca resta alto e non fa nulla
+  Serial.printf("[avvio] heap libero dopo il Bluetooth: %u byte (blocco massimo %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+#if defined(VL3_VOICE_V2)
+  if (call[0] && radioOk) {                                // la voce V2 parte dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
+    voice = new v3::vv2::Host();
+    voice->toDataHook = []() { radio.setRung(radio.rung()); };
+    if (!voice->begin(call, radio.basePowerDbm(), prefs)) { Serial.printf("ERRORE: la voce V2 non parte (%s): la scheda resta senza voce (solo dati V3)\n", voice->failReason()); setNotice("VOCE V2 ERRORE"); }
+    Serial.printf("[avvio] heap libero dopo la voce V2: %u byte, stack libero minimo del loopTask %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+  }
+  radio.onBasePower = [](int d) { prefs.putInt("pwr", d); if (voice) voice->setPower(d); };
+#endif
   menuSetup();
   {                                                      // perche' la scheda si e' riavviata: un blocco o un calo di tensione in trasmissione fa cadere il Bluetooth e sembra "telefono sparito"
     const esp_reset_reason_t rr = esp_reset_reason();
