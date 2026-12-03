@@ -7,6 +7,8 @@
 #if defined(VL3_VOICE_V2)
 
 #include <new>
+#include <driver/i2s.h>
+#include <esp_heap_caps.h>
 #include <Arduino.h>
 #include <Preferences.h>
 
@@ -163,8 +165,17 @@ class Host {
     if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); free(audioMem_); nodeMem_ = audioMem_ = nullptr; return false; }
     Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_ = new (audioMem_) AudioIo();
+    Serial.printf("[voce] heap libero prima dell'avvio audio: %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     if (!audio_->begin()) {                                                  // l'audio non e' partito (nessun task avviato): si libera tutto
       Serial.printf("ERRORE audio I2S non parte (memoria? microfono e amplificatore collegati?), heap libero %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      {                                                                      // diagnosi: il driver I2S e' installato? E un blocco da 8 KB (stack del task del microfono) si trova?
+        i2s_pin_config_t nop = {};
+        nop.mck_io_num = nop.bck_io_num = nop.ws_io_num = nop.data_out_num = nop.data_in_num = I2S_PIN_NO_CHANGE;
+        const esp_err_t st = i2s_set_pin(I2S_NUM_0, &nop);
+        void* t = heap_caps_malloc(8704, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        Serial.printf("[voce] diagnosi audio: driver I2S %s (codice %d), blocco da 8704 byte %s, blocco massimo DMA %u\n", st == ESP_OK ? "INSTALLATO" : "NON installato", static_cast<int>(st), t ? "TROVATO" : "NON trovato", static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)));
+        if (t) free(t);
+      }
       failWhy = "audio I2S"; audio_->~AudioIo(); audio_ = nullptr; delete codec_; codec_ = nullptr; free(audioMem_); free(nodeMem_); nodeMem_ = audioMem_ = nullptr; return false;
     }
     Serial.printf("[voce] heap libero dopo l'audio: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
