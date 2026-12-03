@@ -37,7 +37,6 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_radio_arb
 	./build/test_data_request
 	$(MAKE) -s oled-real
-	python3 tools/embed_site.py --check ../../site build/web_assets.h
 build/test_medium: tests/test_medium.cpp tests/sim_world.h src/medium.h src/img_proto.h src/frames.h src/limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_medium.cpp

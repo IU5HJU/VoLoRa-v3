@@ -1,22 +1,11 @@
 // Firmware V3, scheda MOBILE COMPLETA: telefono -> ponte -> mezzo -> radio vera, e radio -> ponte -> telefono. STUDIO: mai eseguito su una scheda.
-// Il telefono si collega in due modi, con lo stesso protocollo di comandi ed eventi (docs/ble-telefono.md), UNO ALLA VOLTA:
-//  - Bluetooth LE (sempre acceso all'avvio): per Android, con l'app VoLoRa-V3.apk (app/, docs/app-android.md).
-//  - Wi-Fi della scheda, SPENTO ALL'AVVIO e acceso solo da chi ne ha bisogno (iPhone): tasto BOOT premuto 2 s oppure WIFI ON sulla seriale. La scheda crea il Wi-Fi "VoLoRa-<NOMINATIVO>",
-//    SERVE LA PAGINA DEL TELEFONO (incorporata nel firmware, niente Internet) su http://192.168.4.1 e parla con la pagina via WebSocket (/ws). Con il Wi-Fi acceso il Bluetooth tace.
+// Il telefono si collega con il Bluetooth LE (sempre acceso), con l'app Android VoLoRa-V3.apk (app/, docs/app-android.md): protocollo di comandi ed eventi in docs/ble-telefono.md.
+// Il Wi-Fi della scheda, la pagina per iPhone e il WebSocket sono stati TOLTI il 03/12/2026 (RAM e flash).
 // Nucleo: src/live_bridge.h (ponte collegato al mezzo), src/medium.h (stazione), src/radio_board.h (driver RadioLib).
 // Il buffer e' il telefono: la scheda tiene 8 blocchi da 1 kB e li chiede a richiesta (E_PULL); nessuna microSD. Gli oggetti dalla radio si accettano solo col telefono collegato.
-// Seriale a 115200 baud: CALL, FREQ, WIFI, GPS, TCXO, ORA, BOOST, IOF, DISPLAY, LOG, STATO.
+// Seriale a 115200 baud: CALL, FREQ, GPS, TCXO, ORA, BOOST, IOF, DISPLAY, LOG, STATO.
 #include <Arduino.h>
-#if !defined(VL3_NO_WIFI)                       // senza Wi-Fi (firmware per la T3 con la voce e poca RAM): niente punto di accesso, server web, WebSocket, DNS, pagina per iPhone
-#include <DNSServer.h>
-#include <ESPAsyncWebServer.h>
-#endif
 #include <NimBLEDevice.h>
-#if !defined(VL3_NO_WIFI)
-#include <WiFi.h>
-
-#include "web_assets.h"
-#endif
 #include <Preferences.h>
 #include <SPI.h>
 #include <esp_system.h>
@@ -86,13 +75,12 @@ static bool pop(Frame* out) {
 static NimBLECharacteristic* chEvt = nullptr;
 static NimBLECharacteristic* chDataOut = nullptr;
 static uint32_t passkey = 0;
-static bool wifiOn = false;                              // il Wi-Fi della scheda e' acceso (solo su richiesta: iPhone)
-static bool bleLink = false, wsLink = false;             // quale collegamento ha un telefono
+static bool bleLink = false;                             // un telefono e' collegato via Bluetooth
 static bool bleConnected = false;                        // (nome storico) un telefono e' collegato, in uno dei due modi
 
 class ServerCb : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, ble_gap_conn_desc*) override { push(2, nullptr, 0); }
-  void onDisconnect(NimBLEServer*) override { push(3, nullptr, 0); if (!wifiOn) NimBLEDevice::startAdvertising(); }
+  void onDisconnect(NimBLEServer*) override { push(3, nullptr, 0); NimBLEDevice::startAdvertising(); }
   uint32_t onPassKeyRequest() override { return passkey; }
   void onAuthenticationComplete(ble_gap_conn_desc* desc) override { Serial.printf("[ble] accoppiamento %s\n", desc->sec_state.encrypted ? "completato (cifrato)" : "NON cifrato"); }
 };
@@ -105,48 +93,11 @@ class DataCb : public NimBLECharacteristicCallbacks {
 static void bleEvt(const uint8_t* d, size_t n) { if (!chEvt) return; chEvt->setValue(d, n); chEvt->notify(); }
 static void bleData(const uint8_t* d, size_t n) { if (!chDataOut) return; chDataOut->setValue(d, n); chDataOut->notify(); }
 
-// ---------------------------------------------------------------- collegamento col telefono: Wi-Fi della scheda (punto di accesso), pagina servita dalla scheda, WebSocket (iPhone)
-#if !defined(VL3_NO_WIFI)
-static AsyncWebServer webServer(80);
-static AsyncWebSocket ws("/ws");
-static DNSServer dns;
-static char wifiSsid[24] = "", wifiPass[12] = "";
-static AsyncWebSocketClient* wsClient = nullptr;        // un solo telefono alla volta
 
-// messaggi WebSocket: il primo byte e' il canale (0 comando, 1 dati dal telefono; 2 evento, 3 dati verso il telefono)
-static void wsEvt(const uint8_t* d, size_t n) { uint8_t m[260]; if (n + 1 > sizeof(m)) return; m[0] = 2; memcpy(m + 1, d, n); ws.binaryAll(m, n + 1); }
-static void wsData(const uint8_t* d, size_t n) { uint8_t m[260]; if (n + 1 > sizeof(m)) return; m[0] = 3; memcpy(m + 1, d, n); ws.binaryAll(m, n + 1); }
-static void onWsEvent(AsyncWebSocket*, AsyncWebSocketClient* c, AwsEventType type, void* arg, uint8_t* data, size_t len) {
-  if (type == WS_EVT_CONNECT) {
-    if (wsClient && wsClient != c && wsClient->status() == WS_CONNECTED) wsClient->close();     // il telefono nuovo prende il posto del vecchio
-    wsClient = c;
-    push(4, nullptr, 0);
-  } else if (type == WS_EVT_DISCONNECT) {
-    if (c == wsClient) { wsClient = nullptr; push(5, nullptr, 0); }
-  } else if (type == WS_EVT_DATA) {
-    const AwsFrameInfo* info = static_cast<const AwsFrameInfo*>(arg);
-    if (c != wsClient || !(info->final && info->index == 0 && info->len == len && info->opcode == WS_BINARY) || len < 2) return;
-    if (data[0] == 0) push(0, data + 1, len - 1);
-    else if (data[0] == 1) push(1, data + 1, len - 1);
-  }
-}
-static void sendGz(AsyncWebServerRequest* r, const char* type, const uint8_t* d, size_t n) {
-  AsyncWebServerResponse* resp = r->beginResponse(200, type, d, n);
-  resp->addHeader("Content-Encoding", "gzip");
-  resp->addHeader("Cache-Control", "no-store");
-  r->send(resp);
-}
-
-#else
-static char wifiSsid[24] = "", wifiPass[12] = "";
-static void wsEvt(const uint8_t*, size_t) {}
-static void wsData(const uint8_t*, size_t) {}
-#endif
-
-// verso il telefono: dal collegamento che ha un telefono
-static void linkEvt(const uint8_t* d, size_t n) { if (wsLink) wsEvt(d, n); else if (bleLink) bleEvt(d, n); }
-static void linkData(const uint8_t* d, size_t n) { if (wsLink) wsData(d, n); else if (bleLink) bleData(d, n); }
-static const char* linkWord() { return wsLink ? "Wi-Fi" : "Bluetooth"; }
+// verso il telefono: solo Bluetooth (il Wi-Fi e il WebSocket sono stati tolti)
+static void linkEvt(const uint8_t* d, size_t n) { if (bleLink) bleEvt(d, n); }
+static void linkData(const uint8_t* d, size_t n) { if (bleLink) bleData(d, n); }
+static const char* linkWord() { return "Bluetooth"; }
 
 static v3::TestLog tlog;
 static double nowSec() { return esp_timer_get_time() / 1e6; }
@@ -217,8 +168,6 @@ static char call[13] = "";
 
 // Nome Bluetooth: "VoLoRa-V3 <NOMINATIVO>", cosi' si riconoscono piu' schede (senza nominativo: "VoLoRa-V3"). Cambia con CALL: la scheda si riavvia per annunciarlo.
 static String bleName() { return call[0] ? String("VoLoRa-V3 ") + call : String("VoLoRa-V3"); }
-// Con il Wi-Fi: la rete si chiama "VoLoRa-<NOMINATIVO>" (senza nominativo "VoLoRa-V3"), cosi' con due schede accese si sa quale e' quale
-static String wifiName() { return call[0] ? String("VoLoRa-") + call : String("VoLoRa-V3"); }
 
 static double nowS() { return esp_timer_get_time() / 1e6; }
 
@@ -296,20 +245,10 @@ static void updateDisplay(double now) {
   in.bleConnected = bleConnected;
   static String top, bottom;
   static char code[12];
-#if !defined(VL3_NO_WIFI)
-  if (wifiOn) {                                          // Wi-Fi della scheda (iPhone): rete, password a 8 cifre, indirizzo
-    top = String("WiFi ") + wifiName();
-    bottom = String("http://") + WiFi.softAPIP().toString();
-    in.pairTop = top.c_str();
-    in.pairSecret = wifiPass;
-    in.pairBottom = bottom.c_str();
-  } else
-#endif
-  {                                                      // Bluetooth (Android): codice a 6 cifre; ogni 4 s un richiamo per chi ha l'iPhone
+{                                                      // Bluetooth (Android, app VoLoRa-V3): codice di accoppiamento a 6 cifre
     snprintf(code, sizeof(code), "%06u", static_cast<unsigned>(passkey % 1000000u));
-    const bool hint = (millis() / 4000) % 2 == 1;
-    top = hint ? String("iPhone: VOL lungo") : String("Collega il telefono");
-    bottom = hint ? String("poi voce Wi-Fi") : bleName();
+    top = String("Collega il telefono");
+    bottom = bleName();
     in.pairTop = top.c_str();
     in.pairSecret = code;
     in.pairBottom = bottom.c_str();
@@ -375,51 +314,20 @@ static void updateDisplay(double now) {
     const char* v = LCR_VERSION; const size_t vl = strlen(v);
     snprintf(l1, sizeof(l1), "fw %s", vl > 18 ? v + (vl - 18) : v);
     snprintf(l2, sizeof(l2), "BT %s", bleName().c_str());
-    snprintf(l3, sizeof(l3), "WiFi %s", wifiName().c_str());
-    snprintf(l4, sizeof(l4), "Pass %s", wifiPass);
-    v3::disp::buildInfo(in, l1, l2, l3, l4, "http://192.168.4.1", &sc);
+    snprintf(l3, sizeof(l3), "Dati %.3f MHz", radio.frequencyKhz() / 1000.0);
+    snprintf(l4, sizeof(l4), "Codice BT %06u", static_cast<unsigned>(passkey % 1000000u));
+    v3::disp::buildInfo(in, l1, l2, l3, l4, "App VoLoRa-V3 (Android)", &sc);
   } else {
     build(in, &sc);
   }
   oled.show(sc, ms, in.sending || in.receiving);
 }
 
-// ---- Wi-Fi della scheda, solo su richiesta (iPhone). Con il Wi-Fi acceso il Bluetooth tace: un solo telefono alla volta ----
-#if !defined(VL3_NO_WIFI)
-static void setWifi(bool on) {
-  if (on == wifiOn) return;
-  if (on) {
-    if (bleLink) { Serial.println("[wifi] il telefono Bluetooth viene scollegato"); }
-    NimBLEDevice::getAdvertising()->stop();
-    for (auto& c : NimBLEDevice::getServer()->getPeerDevices()) NimBLEDevice::getServer()->disconnect(c);
-    WiFi.mode(WIFI_MODE_NULL);
-    WiFi.mode(WIFI_AP);
-    if (!WiFi.softAP(wifiSsid, wifiPass, 1, 0, 2)) { Serial.println("ERRORE: il punto di accesso Wi-Fi non parte"); NimBLEDevice::getAdvertising()->start(); WiFi.mode(WIFI_OFF); return; }
-    dns.start(53, "*", WiFi.softAPIP());            // ogni nome porta alla scheda: il telefono trova le sue pagine e tiene la rete come buona anche senza Internet
-    webServer.begin();
-    wifiOn = true;
-    Serial.printf("Wi-Fi ACCESO: rete \"%s\", password %s, pagina su http://%s/ (il Bluetooth e' spento)\n", wifiSsid, wifiPass, WiFi.softAPIP().toString().c_str());
-    tlog.add(nowSec(), "Wi-Fi acceso (iPhone): Bluetooth spento");
-  } else {
-    wifiOn = false;
-    ws.closeAll();
-    dns.stop();
-    webServer.end();
-    WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_OFF);
-    NimBLEDevice::getAdvertising()->start();
-    Serial.println("Wi-Fi spento: Bluetooth di nuovo acceso");
-    tlog.add(nowSec(), "Wi-Fi spento: Bluetooth acceso");
-  }
-}
-#else
-static void setWifi(bool) { Serial.println("Wi-Fi non presente in questo firmware (variante senza Wi-Fi)"); }
-#endif
 
 // ---- tasti e menu a bordo, come la v2 (menu.h): PTT (T3 GPIO0, T-Beam GPIO38) e volume (GPIO15, esterno e facoltativo, verso massa): schemi dei collegamenti della v2 (docs/images/collegamenti-*.png).
 //   volume lungo (2 s) a scheda ferma = apre il menu; nel menu: PTT breve = voce successiva, volume breve = conferma, volume lungo = esce, 10 s senza tasti = esce.
 // Nel V3 non c'e' il PTT: fuori dal menu i tasti non fanno altro. Le voci della v2 che nel V3 non esistono ancora non si mostrano (restano nel codice: MenuItem::enabled).
-// Voci V3 decise con l'autore (27/11/2026): Wi-Fi (c'e' anche nella v2), Potenza, Informazioni, GPS (solo T-Beam).
+// Voci V3 decise con l'autore (27/11/2026): Potenza, Informazioni, GPS (solo T-Beam); il Wi-Fi e' stato tolto (03/12/2026).
 static char labelPower[24] = "Potenza", labelGps[24] = "GPS";
 static void menuLabels_update() {
   snprintf(labelPower, sizeof(labelPower), "Potenza %d dBm", radio.basePowerDbm());
@@ -429,9 +337,6 @@ static void menuSetup() {
   using namespace v3::menu;
   size_t n = 0;
   const MenuItem* all = defaultMenuItems(n);
-#if !defined(VL3_NO_WIFI)
-  for (size_t i = 0; i < n; i++) if (all[i].id == kMenuWifiId) menuItems[menuCount++] = all[i];
-#endif                 // della v2 esiste per ora solo la voce Wi-Fi
 #if defined(VL3_VOICE_V2)
   for (size_t i = 0; i < n; i++) if (all[i].id == 2) menuItems[menuCount++] = all[i];          // "Modo Standard": la voce V2, unica modalita' della v2 (Range, Messaggio e Diretta della v2 non ci sono piu')
   menuItems[menuCount++] = {"Dati V3 (ascolto)", kMenuDataId, true};
@@ -463,8 +368,7 @@ static void menuAction(uint8_t id) {
     if (id == kMenuDataId) { voice->arb().holdData(nowS()); setNotice("DATI V3: 2 MINUTI"); return; }
   }
 #endif
-  if (id == kMenuWifiId) { setWifi(!wifiOn); setNotice(wifiOn ? "WI-FI ACCESO" : "WI-FI SPENTO"); }
-  else if (id == kMenuPowerId) {
+  if (id == kMenuPowerId) {
     const int next = boost::nextBasePower(radio.basePowerDbm(), radio.boostState().minDbm());
     if (radio.setBasePowerDbm(next)) { prefs.putInt("pwr", next); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", next); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", next); }
   } else if (id == kMenuGpsId) {
@@ -531,6 +435,30 @@ static void checkButtons(uint32_t ms) {
 }
 
 // registro delle prove: cambi di gradino, ricerca del collegamento, oggetti ricevuti
+// Registro della scheda al telefono (C_LOG, 03/12/2026: al posto della pagina /log del Wi-Fi): E_LOG [seq, flag (bit 0 = ultimo pezzo), byte]; un pezzo da 100 byte ogni 40 ms
+static char* logBuf = nullptr;
+static size_t logLen = 0, logPos = 0;
+static uint8_t logSeq = 0;
+static uint32_t logLastMs = 0;
+static void startLogSend() {
+  delete[] logBuf;
+  logBuf = new (std::nothrow) char[v3::TestLog::kBytes + 8];
+  if (!logBuf) return;
+  tlog.dump(logBuf, v3::TestLog::kBytes + 8);
+  logLen = strlen(logBuf); logPos = 0; logSeq = 0; logLastMs = 0;
+}
+static void pumpLogSend(uint32_t ms) {
+  if (!logBuf || ms - logLastMs < 40) return;
+  logLastMs = ms;
+  uint8_t o[3 + 100];
+  const size_t n = logLen - logPos < 100 ? logLen - logPos : 100;
+  o[0] = ble::E_LOG; o[1] = logSeq++; o[2] = (logPos + n >= logLen) ? 1 : 0;
+  memcpy(o + 3, logBuf + logPos, n);
+  logPos += n;
+  linkEvt(o, 3 + n);
+  if (o[2] & 1) { delete[] logBuf; logBuf = nullptr; }
+}
+
 static void logChanges(double now) {
   static int rung = -1, seenDone = 0;
   static bool lost = false;
@@ -649,7 +577,7 @@ static void handleSerial() {
         strncpy(call, c2, sizeof(call) - 1);
         rebuild();
         Serial.printf("OK nominativo %s\n", call);
-        if (changed) { Serial.printf("riavvio per annunciare i nomi \"%s\" (Bluetooth) e \"%s\" (Wi-Fi)...\n", bleName().c_str(), wifiName().c_str()); Serial.flush(); delay(300); ESP.restart(); }
+        if (changed) { Serial.printf("riavvio per annunciare il nome Bluetooth \"%s\"...\n", bleName().c_str()); Serial.flush(); delay(300); ESP.restart(); }
       } else if (const FreqParse fp = parseFreq(line, kBoardSx1262); fp.cmd != FreqCmd::NotFreq) {
         if (fp.cmd == FreqCmd::Show) Serial.printf("frequenza %.3f MHz (campo del chip %s)\n", radio.frequencyKhz() / 1000.0, kBoardSx1262 ? "150-960 MHz" : "137-175 e 410-525 MHz");
         else if (fp.cmd == FreqCmd::Invalid) Serial.printf("ERR FREQ %s\n", fp.why);
@@ -658,12 +586,7 @@ static void handleSerial() {
         else { prefs.putUInt("khz", static_cast<uint32_t>(fp.khz + 0.5)); rebuild(); Serial.printf("OK frequenza %.3f MHz (salvata): impostala uguale sull'altra scheda\n", fp.khz / 1000.0); }
       } else if (!strncasecmp(line, "LOG", 3)) {                          // registro delle prove: LOG stampa, LOG CLEAR lo svuota
         if (!strncasecmp(line + 3, " CLEAR", 6)) { tlog.clear(); Serial.println("registro svuotato"); }
-        else { static char buf[v3::TestLog::kBytes + 8]; tlog.dump(buf, sizeof(buf)); Serial.print("--- registro delle prove ---\n"); Serial.print(buf); Serial.print("--- fine ---\n"); }
-      } else if (!strncasecmp(line, "WIFI", 4)) {                         // WIFI ON/OFF accende o spegne il Wi-Fi della scheda (per iPhone); WIFI NUOVA cambia la password; WIFI mostra lo stato
-        if (!strncasecmp(line + 4, " NUOVA", 6)) { char b[12]; snprintf(b, sizeof(b), "%08u", static_cast<unsigned>(esp_random() % 100000000u)); prefs.putString("wpass", b); Serial.println("password nuova salvata: riavvio"); Serial.flush(); delay(300); ESP.restart(); }
-        else if (!strncasecmp(line + 4, " ON", 3)) setWifi(true);
-        else if (!strncasecmp(line + 4, " OFF", 4)) setWifi(false);
-        else Serial.printf("Wi-Fi %s: rete \"%s\", password %s, pagina http://192.168.4.1/ (WIFI ON | WIFI OFF | WIFI NUOVA)\n", wifiOn ? "ACCESO" : "spento", wifiSsid, wifiPass);
+        else { char* buf = new char[v3::TestLog::kBytes + 8]; tlog.dump(buf, v3::TestLog::kBytes + 8); Serial.print("--- registro delle prove ---\n"); Serial.print(buf); Serial.print("--- fine ---\n"); delete[] buf; }
       } else if (!strncasecmp(line, "TCXO", 4)) {                         // TCXO ON/OFF (salvato): dichiara che la scheda ha un TCXO, cosi' annuncia anche R12-R14; TCXO mostra lo stato
         const char* a = line + 4;
         while (*a == ' ') a++;
@@ -738,38 +661,6 @@ void setup() {
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
 
-#if !defined(VL3_NO_WIFI)
-  {                                                     // Wi-Fi della scheda: password e pagine pronte, ma la rete resta SPENTA finche' non la accende chi ha l'iPhone
-    String pw = prefs.getString("wpass", "");
-    if (pw.length() != 8) { char b[12]; snprintf(b, sizeof(b), "%08u", static_cast<unsigned>(esp_random() % 100000000u)); pw = b; prefs.putString("wpass", pw); }   // 8 cifre, salvate (come la v2)
-    snprintf(wifiPass, sizeof(wifiPass), "%s", pw.c_str());
-    snprintf(wifiSsid, sizeof(wifiSsid), "%s", wifiName().c_str());
-    WiFi.onEvent([](WiFiEvent_t ev, WiFiEventInfo_t) {
-      if (ev == ARDUINO_EVENT_WIFI_AP_STACONNECTED) { Serial.println("[wifi] un telefono si e' collegato alla rete"); tlog.add(nowSec(), "wifi: telefono collegato alla rete"); }
-      if (ev == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) { Serial.println("[wifi] il telefono si e' scollegato dalla rete"); tlog.add(nowSec(), "wifi: telefono scollegato dalla rete"); }
-    });
-    webServer.on("/", HTTP_GET, [](AsyncWebServerRequest* r) { sendGz(r, "text/html", kPageHtml, kPageHtmlLen); });
-    webServer.on("/telefono.html", HTTP_GET, [](AsyncWebServerRequest* r) { sendGz(r, "text/html", kPageHtml, kPageHtmlLen); });
-    webServer.on("/jpeg_prog.js", HTTP_GET, [](AsyncWebServerRequest* r) { sendGz(r, "text/javascript", kPageJs, kPageJsLen); });
-    webServer.on("/log", HTTP_GET, [](AsyncWebServerRequest* r) {                // il registro delle prove (testlog.h), come file di testo
-      static char buf[v3::TestLog::kBytes + 8];
-      tlog.dump(buf, sizeof(buf));
-      r->send(200, "text/plain; charset=utf-8", buf);
-    });
-    // sonde con cui Android, iOS e Windows controllano se c'e' Internet: si risponde "si", cosi' il telefono non lascia la rete della scheda per quella cellulare
-    webServer.on("/generate_204", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(204); });
-    webServer.on("/gen_204", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(204); });
-    webServer.on("/hotspot-detect.html", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"); });
-    webServer.on("/library/test/success.html", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"); });
-    webServer.on("/connecttest.txt", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(200, "text/plain", "Microsoft Connect Test"); });
-    webServer.on("/ncsi.txt", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(200, "text/plain", "Microsoft NCSI"); });
-    ws.onEvent(onWsEvent);
-    webServer.addHandler(&ws);
-    ws.onEvent(onWsEvent);
-    webServer.addHandler(&ws);
-    Serial.printf("pagina del telefono nel firmware: %u byte compressi; Wi-Fi spento (WIFI ON o tasto BOOT 2 s per l'iPhone)\n", static_cast<unsigned>(kPageHtmlLen + kPageJsLen));
-  }
-#endif
   passkey = 100000 + (esp_random() % 900000);           // codice a 6 cifre per l'accoppiamento (sulla seriale; lo schermo OLED dopo)
   NimBLEDevice::init(bleName().c_str());
   Serial.printf("nome Bluetooth: %s\n", bleName().c_str());
@@ -816,23 +707,25 @@ void setup() {
     Serial.printf("ultimo riavvio: %s\n", why);
     tlog.addf(nowSec(), "ultimo riavvio: %s", why);
   }
-  tlog.addf(nowSec(), "avvio: %s, firmware %s, %s, %.3f MHz, Bluetooth acceso, Wi-Fi spento", VL3_CHIP, LCR_VERSION, call[0] ? call : "(senza nominativo)", radio.frequencyKhz() / 1000.0);
+  tlog.addf(nowSec(), "avvio: %s, firmware %s, %s, %.3f MHz, Bluetooth acceso", VL3_CHIP, LCR_VERSION, call[0] ? call : "(senza nominativo)", radio.frequencyKhz() / 1000.0);
 }
 
 void loop() {
   Frame f;
   while (pop(&f)) {
-    if (f.kind >= 2 && f.kind <= 5) {                    // un telefono si collega o si scollega (2/3 Bluetooth, 4/5 WebSocket)
-      const bool up = (f.kind == 2 || f.kind == 4);
-      if (f.kind <= 3) bleLink = up; else wsLink = up;
-      const bool any = bleLink || wsLink;
+    if (f.kind == 2 || f.kind == 3) {                    // un telefono si collega (2) o si scollega (3) via Bluetooth
+      const bool up = f.kind == 2;
+      bleLink = up;
+      const bool any = bleLink;
       if (any != bleConnected) { bleConnected = any; if (bridge) { if (any) bridge->onConnect(); else bridge->onDisconnect(); } }
-      Serial.printf("[%s] telefono %s\n", f.kind <= 3 ? "Bluetooth" : "Wi-Fi", up ? "collegato" : "scollegato");
-      tlog.addf(nowSec(), "telefono %s (%s)", up ? "collegato" : "scollegato", f.kind <= 3 ? "Bluetooth" : "Wi-Fi");
+      Serial.printf("[Bluetooth] telefono %s\n", up ? "collegato" : "scollegato");
+      tlog.addf(nowSec(), "telefono %s (Bluetooth)", up ? "collegato" : "scollegato");
     }
+    else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_LOG) startLogSend();
     else if (bridge) { if (f.kind == 0) bridge->onCommand(f.d, f.len); else if (f.kind == 1) bridge->onData(f.d, f.len); }
   }
   handleSerial();
+  pumpLogSend(millis());
   checkButtons(millis());
   if (!station) { updateDisplay(nowS()); delay(5); return; }
   const double now = nowS();
@@ -861,9 +754,6 @@ void loop() {
 #endif
   if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
-#if !defined(VL3_NO_WIFI)
-  if (wifiOn) { dns.processNextRequest(); ws.cleanupClients(); }
-#endif
   logChanges(now);
   updateDisplay(now);
   delay(1);

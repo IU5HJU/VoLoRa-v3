@@ -58,6 +58,11 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => (window.__board.sentTexts || []).includes('Arrivo tra 10 minuti')), `[${scheme}] Invia: la scheda manda il testo 2 (C_TEXT_SEND)`);
     await page.evaluate(() => { const t = new TextEncoder(); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono arrivato')), pos = [0, ...Array.from(t.encode('JN53ab'))]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
     check(await wait(() => /Testo da IK5XYZ \(JN53ab\), RSSI -76 dBm, SNR 7 dB: Sono arrivato/.test(document.getElementById('lasttext').textContent)), `[${scheme}] un testo arrivato dalla radio compare con nominativo, posizione, RSSI e SNR`);
+    // registro della scheda via Bluetooth (C_LOG, E_LOG a pezzi): 03/12/2026, al posto della pagina /log del Wi-Fi
+    check(await page.isVisible('#regscheda'), `[${scheme}] collegati: il pulsante del registro della scheda compare`);
+    await page.click('#regbtn');
+    check(await wait(() => document.getElementById('regtxt').textContent.includes('riga uno') && document.getElementById('regtxt').textContent.includes('riga due')), `[${scheme}] il registro arriva a pezzi (E_LOG) e viene ricomposto`);
+    check(await page.evaluate(() => window.__board.logReqs >= 1), `[${scheme}] la pagina ha mandato C_LOG`);
     // stato della radio (E_RADIO, 03/12/2026): voce V2 / dati V3 dai firmware con la voce
     check(await page.isHidden('#radiostato'), `[${scheme}] senza E_RADIO (firmware senza voce) la riga della radio non compare`);
     await page.evaluate(() => window.__board.ev(0x8E, 1, 0, 0));

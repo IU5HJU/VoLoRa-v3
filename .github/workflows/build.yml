@@ -142,15 +142,13 @@ jobs:
       matrix:
         include:
           - env: mobile_t3
-            board: T3 V1.6.1 completa (Bluetooth + Wi-Fi)
+            board: T3 V1.6.1 completa (Bluetooth)
           - env: mobile_tbeam1262
-            board: T-Beam V1.2 SX1262 completa (Bluetooth + Wi-Fi)
+            board: T-Beam V1.2 SX1262 completa (Bluetooth)
           - env: mobile_heltec_v3
-            board: Heltec WiFi LoRa 32 V3 completa (Bluetooth + Wi-Fi)
+            board: Heltec WiFi LoRa 32 V3 completa (Bluetooth)
           - env: mobile_voce_t3
             board: T3 V1.6.1 con VOCE V2 + dati V3
-          - env: mobile_voce_t3_senzawifi
-            board: T3 con VOCE V2 SENZA Wi-Fi (misura RAM)
           - env: mobile_voce_tbeam1262
             board: T-Beam V1.2 SX1262 con VOCE V2 + dati V3
           - env: mobile_voce_tbeam1278
@@ -160,7 +158,7 @@ jobs:
           - env: ble_sim_tbeam1262
             board: T-Beam solo BLE (radio simulata)
           - env: mobile_tbeam1278
-            board: T-Beam V1.2 SX1278 completa (Bluetooth + Wi-Fi)
+            board: T-Beam V1.2 SX1278 completa (Bluetooth)
           - env: bench_tbeam1278
             board: T-Beam SX1278 prova a banco
           - env: bench_t3
@@ -355,7 +353,6 @@ jobs:
           node tests/page/run.js _site
           node tests/page/run_nodo.js _site
           node tests/page/run_telefono.js _site
-          node tests/page/run_telefono_ws.js _site
           node tests/page/run_app_shim.js _site
           node tests/page/run_v3.js _site
       - uses: actions/configure-pages@v5

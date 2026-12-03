@@ -1,4 +1,4 @@
-// La scheda finta dei test delle pagine del telefono (Web Bluetooth simulato e, con installWs(), WebSocket): un modello in JavaScript del ponte (tools/ble_bridge.py).
+// La scheda finta dei test delle pagine del telefono (Web Bluetooth simulato): un modello in JavaScript del ponte (tools/ble_bridge.py).
 module.exports = `
 (() => {
   const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
@@ -45,6 +45,7 @@ module.exports = `
     const b = new Uint8Array(v.buffer || v); board.log.push(b[0]);
     if (b[0] === 0x01) { const call = Array.from(board.call).map(c => c.charCodeAt(0)); evt.notify(w(0x80, 1, 0, be(0xFFF, 2), be(BLOCK, 3), be(65536, 3), board.pos ? 1 : 0, call.length, call)); }
     else if (b[0] === 0x02) { board.pos = true; board.posBytes = Array.from(b.slice(1)); }
+    else if (b[0] === 0x30) { board.logReqs = (board.logReqs || 0) + 1; const t = new TextEncoder().encode(board.logText || 'riga uno\\nriga due\\n'); const half = Math.ceil(t.length / 2); evt.notify(w(0x8F, 0, 0, Array.from(t.slice(0, half)))); evt.notify(w(0x8F, 1, 1, Array.from(t.slice(half)))); }
     else if (b[0] === 0x03) { board.timeCmds = (board.timeCmds || []); board.timeCmds.push(Array.from(b)); evt.notify(w(0x8B, 1, 1, be(100, 2))); }
     else if (b[0] === 0x20) { const slot = b[1], len = b[2]; const t = new TextDecoder().decode(b.slice(3, 3 + len)); const okv = slot >= 1 && slot <= 5 && /^[\x20-\x7E]{1,150}$/.test(t) && !/[{}]/.test(t); if (okv) { board.texts = board.texts || {}; board.texts[slot] = t; } const cur = (board.texts || {})[slot] || ''; const e = Array.from(new TextEncoder().encode(cur)); evt.notify(w(0x8C, slot, okv ? 1 : 0, e.length, e)); }
     else if (b[0] === 0x21) { board.textGets = (board.textGets || 0) + 1; for (const slot of (b[1] ? [b[1]] : [1, 2, 3, 4, 5])) { const cur = (board.texts || {})[slot] || ''; const e = Array.from(new TextEncoder().encode(cur)); evt.notify(w(0x8C, slot, 1, e.length, e)); } }
@@ -104,21 +105,6 @@ module.exports = `
       write: async (id, svc, ch, view) => map[ch].writeValue(bad(view)),
       writeWithoutResponse: async (id, svc, ch, view) => map[ch].writeValueWithoutResponse(bad(view))
     };
-  };
-  // Trasporto WebSocket (pagina servita dalla scheda): stesso ponte finto, con i messaggi prefissati dal canale (0 cmd, 1 data_in, 2 evt, 3 data_out)
-  board.installWs = () => {
-    board.wsOpen = 0;
-    window.WebSocket = class {
-      constructor(url) {
-        this.url = url; this.binaryType = 'arraybuffer'; this.bufferedAmount = 0; board.wsUrl = url; board.ws = this; board.wsOpen++;
-        const fwd = ch => v => { const u = new Uint8Array(v.target.value.buffer, v.target.value.byteOffset, v.target.value.byteLength); const m = new Uint8Array(u.length + 1); m[0] = ch; m.set(u, 1); setTimeout(() => this.onmessage && this.onmessage({ data: m.buffer }), 1); };
-        this._f2 = fwd(2); this._f3 = fwd(3); evt._l.push(this._f2); dataOut._l.push(this._f3);
-        setTimeout(() => { board.connected = true; this.onopen && this.onopen({}); }, 5);
-      }
-      send(d) { const u = new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d); const body = u.slice(1); if (u[0] === 0) return cmd.writeValue(body); return dataIn.writeValueWithoutResponse(body); }
-      close() { board.connected = false; evt._l = evt._l.filter(f => f !== this._f2); dataOut._l = dataOut._l.filter(f => f !== this._f3); setTimeout(() => this.onclose && this.onclose({}), 1); }
-    };
-    board.drop = () => { board.connected = false; if (board.sess) { board.sess.asked.clear(); board.sess.partial.clear(); } if (board.ws) board.ws.close(); };
   };
   window.__telFast = true;
 })();
