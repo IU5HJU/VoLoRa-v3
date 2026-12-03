@@ -169,7 +169,7 @@ static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode dell
 size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
-static uint32_t gapMs = 6;                           // pausa fra i frame di una raffica (PROBE e dati), in ms: il ricevitore vero deve rimettersi in ascolto; GAP <ms> la cambia (04/12/2026)
+static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
 static uint32_t loopMaxUs = 0;                       // durata massima di un giro del ciclo principale dall'ultimo STATO: se e' lunga, la radio non viene servita in tempo
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
@@ -705,7 +705,7 @@ static void handleSerial() {
           Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
                         static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
         }
-      } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 6)
+      } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 0)
         const long v = atol(line + 3);
         if (line[3] && v >= 0 && v <= 50) { gapMs = static_cast<uint32_t>(v); prefs.putUInt("gap", gapMs); if (station) station->setBurstGapS(gapMs / 1000.0); Serial.printf("OK pausa fra i frame di una raffica: %u ms (salvata)\n", static_cast<unsigned>(gapMs)); }
         else Serial.printf("pausa fra i frame di una raffica: %u ms. GAP <0-50> per cambiarla\n", static_cast<unsigned>(gapMs));
@@ -742,7 +742,7 @@ void setup() {
   if (kTcxo) Serial.println("TCXO dichiarato (salvato): annuncio anche R12-R14. TCXO OFF per toglierlo");
   { const String l = prefs.getString("loc", ""); if (l.length() == 6) { memcpy(fixedLoc, l.c_str(), 6); fixedLoc[6] = 0; } }
   beaconOn = prefs.getBool("beacon", false);
-  gapMs = prefs.getUInt("gap", 6);
+  gapMs = prefs.getUInt("gap", 0);
   const String saved = prefs.getString("call", "");
   strncpy(call, saved.c_str(), sizeof(call) - 1);
 #if defined(VL3_VOICE_V2)
