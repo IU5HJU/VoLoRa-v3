@@ -28,7 +28,8 @@ constexpr int kPowerDbm = boost::kNormalDbm;   // +17 dBm: massimo in continuo d
 constexpr uint8_t kSyncWord = 0x5D;      // diverso da quello della v2
 
 static volatile bool vl3Irq = false;
-static void IRAM_ATTR vl3OnIrq() { vl3Irq = true; }
+static volatile uint32_t vl3IrqCount = 0;                 // interrupt della radio dall'avvio: se non cresce mentre l'altra scheda trasmette, il ricevitore e' sordo (STATO)
+static void IRAM_ATTR vl3OnIrq() { vl3Irq = true; vl3IrqCount = vl3IrqCount + 1; }
 
 class BoardRadio : public Radio {
  public:
@@ -125,6 +126,7 @@ class BoardRadio : public Radio {
     else rxErrors_++;
   }
   uint32_t rxErrors() const { return rxErrors_; }
+  uint32_t irqCount() const { return vl3IrqCount; }
 
  private:
   // potenza e limite di corrente (a +20 dBm servono circa 120 mA: il limite di base della radio e' piu' basso)

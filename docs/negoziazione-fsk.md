@@ -47,3 +47,11 @@ Con l'elenco dei passi nell'app e il registro (`invio: ...`) la negoziazione si 
 - **LoRa**: R4 (500 kHz, SF7) 6 e 7 su 8; R5 7 su 8; R6 (250 kHz, SF8) 8 su 8.
 - Quindi **l'FSK viene tentato e funziona** (R1), ma ai gradini più veloci si perde **circa 1 PROBE su 8 anche a segnale fortissimo**, e il mittente scende. La perdita cala quando i simboli e il preambolo sono più lunghi (R6 8 su 8): **ipotesi** (non provata) che i frame di una raffica partano uno dietro l'altro senza pausa e il ricevitore non faccia in tempo a rimettersi in ascolto (a 150 kbit/s il preambolo FSK dura 0,1 ms) oppure che il ciclo principale (display, Bluetooth) ritardi il servizio della radio.
 - **Strumenti per verificarla** (04/12/2026): `GAP <ms>` imposta una pausa fra i frame di una raffica (di base 6 ms, salvata; `GAP 0` per l'attesa nulla di prima); `STATO` mostra la durata massima di un giro del ciclo principale. Si confronta il numero di PROBE ricevute con `GAP 0`, `6`, `15`.
+
+
+## Registro del 04/12/2026 alle 23:23-23:25 (due T3, firmware con le fasi): l'FSK si usa
+
+- IZ5FSN → IU5HJU (9 111 byte): HELLO a R10, livello -38 dBm; **R0 FSK 6 su 8, R1 FSK 6 su 8, R2 FSK 8 su 8: «Invio a R2 FSK»**; consegnato al 100% in 13 s.
+- IU5HJU → IZ5FSN (4 489 byte): livello -48 dBm; **R0 FSK 7 su 8, R1 FSK 8 su 8: «Invio a R1 FSK»**; 100% in 11 s.
+- Il «gradino finale» del riepilogo (R4) è quello a fine invio: dopo aver cominciato su FSK il mittente scende a R4. **Osservazione, non provata:** il **livello letto sui frame FSK** è incoerente (da -45 a -100 dBm per lo stesso collegamento, mentre sui LoRa sta fra -43 e -50): l'RSSI dell'SX1278 in FSK si legge a pacchetto già finito. Se la discesa a R4 dipende da quel livello, si risolve leggendo l'RSSI nel momento giusto.
+- **Il blocco a «HELLO R10» di prima (23:00-23:22) è sparito** spegnendo e riaccendendo **tutte e due** le schede (accensione, `POWERON_RESET`). Non è sparito con il riavvio da programma (`CALL`, `MODO`) né spegnendone una sola (IU5HJU alle 23:04). In quel periodo IZ5FSN → IU5HJU funzionava (testo con RSSI -22 dBm) mentre il verso opposto no. **Causa non nota.** Per la prossima volta `STATO` ora stampa gli interrupt della radio: se non crescono mentre l'altra scheda trasmette, il ricevitore è sordo.

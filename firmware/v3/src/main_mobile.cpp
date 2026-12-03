@@ -715,7 +715,7 @@ static void handleSerial() {
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
-        Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs)); loopMaxUs = 0;
+        Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
 #if defined(VL3_VOICE_V2)
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
