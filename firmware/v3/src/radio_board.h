@@ -115,12 +115,25 @@ class BoardRadio : public Radio {
     uint8_t buf[256];
     if (n == 0 || n > sizeof(buf)) { vl3Radio.startReceive(); return; }
     const int s = vl3Radio.readData(buf, n);
-    const double rssi = vl3Radio.getRSSI();
+    double rssi;
 #if defined(RADIO_SX1262)
-    const double snr = kRungs[rung_].lora ? vl3Radio.getSNR() : rssi - noiseFloorDbm(rung_);
+    rssi = vl3Radio.getRSSI();                                       // SX1262: RSSI del pacchetto dal chip, giusto sia in LoRa sia in FSK
 #else
-    const double snr = kRungs[rung_].lora ? vl3Radio.getSNR() : rssi - noiseFloorDbm(rung_);
+    // SX1278 (04/12/2026). In FSK il chip non ha un RSSI "del pacchetto": c'e' solo quello istantaneo. RadioLib, di base, per leggerlo rimette la radio in ascolto, legge e la
+    // porta in standby: la radio resta sorda per qualche ms (si perde il frame dopo, in una raffica di PROBE a 150 kbit/s dura 3 ms) e il valore e' quello del fondo di rumore, a
+    // pacchetto gia' finito (nei registri si leggevano da -45 a -100 dBm per lo stesso collegamento). Qui: in FSK si legge il registro com'e', senza toccare il modo, e come livello
+    // si usa l'ultimo letto su un frame LoRa (il collegamento e' lo stesso: HELLO e STATUS ai gradini LoRa lo rinnovano); senza un LoRa recente si pone il minimo possibile.
+    if (kRungs[rung_].lora) {
+      rssi = vl3Radio.getRSSI();
+      loraLevel_ = rssi; loraLevelAt_ = now; haveLoraLevel_ = true;
+    } else {
+      rssi = vl3Radio.getRSSI(true, true);
+      const double floorDbm = noiseFloorDbm(rung_) + 12.0;           // un pacchetto con il CRC giusto ha almeno 12 dB di SNR sul fondo (sensibilita' FSK dello studio)
+      if (haveLoraLevel_ && now - loraLevelAt_ < 180.0) rssi = loraLevel_;
+      else if (rssi < floorDbm) rssi = floorDbm;
+    }
 #endif
+    const double snr = kRungs[rung_].lora ? vl3Radio.getSNR() : rssi - noiseFloorDbm(rung_);
     vl3Radio.startReceive();
     if (s == RADIOLIB_ERR_NONE) st.onRx(buf, n, rssi, snr, now);
     else rxErrors_++;
@@ -189,6 +202,7 @@ class BoardRadio : public Radio {
   int rung_ = kRendezvous;
   bool ok_ = false, txBusy_ = false;
   uint32_t rxErrors_ = 0;
+  double loraLevel_ = 0, loraLevelAt_ = 0; bool haveLoraLevel_ = false;     // ultimo livello letto su un frame LoRa (SX1278: serve ai frame FSK)
   boost::State boost_{kBoardSx1262};
 };
 
