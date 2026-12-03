@@ -153,15 +153,19 @@ class Host {
     s.posTx = true;                                  // nominativo, rapporto e posizione sono sempre trasmessi (regole del progetto)
     const lcr::Profile& prof = lcr::profileFor(settings_.profile);
     // Il VoiceNode (50 KB in un blocco solo) si riserva PER PRIMO: dopo Codec2 e audio l'heap e' frammentato e il blocco non si trova piu' (abort misurato sulla T3: 67 KB liberi ma nessun blocco da 50 KB).
+    Serial.printf("[voce] dimensioni: VoiceNode %u, AudioIo %u, Codec2Adapter %u byte\n", static_cast<unsigned>(sizeof(lcr::VoiceNode)), static_cast<unsigned>(sizeof(AudioIo)), static_cast<unsigned>(sizeof(Codec2Adapter)));
     nodeMem_ = malloc(sizeof(lcr::VoiceNode));
-    if (!nodeMem_) { Serial.println("ERRORE memoria per il nodo voce"); failWhy = "memoria insufficiente"; return false; }
+    audioMem_ = malloc(sizeof(AudioIo));                // anche l'oggetto audio e' un blocco unico e grande: riservato subito, finche' c'e' il blocco massimo
+    Serial.printf("[voce] blocchi riservati, heap libero %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    if (!nodeMem_ || !audioMem_) {
+      free(nodeMem_); free(audioMem_); nodeMem_ = audioMem_ = nullptr; Serial.println("ERRORE memoria per il nodo voce o per l'audio"); failWhy = "memoria insufficiente"; return false; }
     codec_ = new Codec2Adapter();
-    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false; }
+    if (!codec_->begin(prof.codecMode)) { Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); free(audioMem_); nodeMem_ = audioMem_ = nullptr; return false; }
     Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
-    audio_ = new AudioIo();
+    audio_ = new (audioMem_) AudioIo();
     if (!audio_->begin()) {                                                  // l'audio non e' partito (nessun task avviato): si libera tutto
-      Serial.printf("ERRORE audio I2S non parte (memoria? microfono e amplificatore collegati?), heap libero %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
-      failWhy = "audio I2S"; delete audio_; audio_ = nullptr; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false;
+      Serial.printf("ERRORE audio I2S non parte (memoria? microfono e amplificatore collegati?), heap libero %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      failWhy = "audio I2S"; audio_->~AudioIo(); audio_ = nullptr; delete codec_; codec_ = nullptr; free(audioMem_); free(nodeMem_); nodeMem_ = audioMem_ = nullptr; return false;
     }
     Serial.printf("[voce] heap libero dopo l'audio: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
     audio_->setVolumeStep(settings_.volume);
@@ -411,6 +415,7 @@ class Host {
   TapRadio* tap_ = nullptr;
   lcr::VoiceNode* node_ = nullptr;
   void* nodeMem_ = nullptr;
+  void* audioMem_ = nullptr;
   RadioArb arb_;
 };
 
