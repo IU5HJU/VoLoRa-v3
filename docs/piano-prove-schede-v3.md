@@ -74,3 +74,8 @@ Scheda, ambiente di compilazione, `FREQ`, `POWER`, attenuazione totale, RSSI e S
 
 ## Dove guardare per le correzioni
 I registri vanno confrontati con i vettori e i test del PC (`make -C firmware/v3 test`): una differenza di comportamento si riproduce prima nel simulatore (Python o C++) con gli stessi parametri e poi si corregge. Cosa è già in C++ e cosa no: [allineamento-mesh.md](allineamento-mesh.md), sezioni 12 e seguenti.
+
+
+## Esiti della prova del 04/12/2026 (T3 con la voce V2, autore)
+
+P19-P30 (voce V2 nel V3): **superati su T3:** avvio della voce, PTT (il nodo V2 sente), ricezione dei beacon, bip, menù, Bluetooth cifrato, cambio Voce/Dati con riavvio, registro con gli eventi della voce. **Da fare:** conversazione in ricezione, ripetitore, Diretta standard, Alte prestazioni, T-Beam, fasi dell'invio (OLED, app, registro) con due schede in modo Dati, FSK nella negoziazione.

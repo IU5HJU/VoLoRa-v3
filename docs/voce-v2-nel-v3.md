@@ -174,3 +174,16 @@ Dopo le correzioni sulla RAM la T3 in modo Voce **avvia la voce V2**: `[voce] V2
 **Terza prova (stack 20 KB), PTT e Bluetooth in modo Voce (04/12/2026).** Con 20 KB di stack e le riduzioni sulla RAM **la voce V2 parte e il PTT funziona** (l'autore: «la voce funziona correttamente»), i bip dei tasti si sentono, la scheda **riceve i beacon del nodo V2**, il telefono si collega e si accoppia in modo Voce. Resta da provare sul campo il resto. **Scoperta:** il comando `LOG` in modo Voce provoca `ALLOCAZIONE FALLITA: 3080 byte` (il buffer temporaneo del registro, `kBytes + 8`): dei circa 20 KB di heap libero, un blocco da circa 17 KB non è utilizzabile dalle allocazioni normali, quindi l'heap utile è di pochi KB. **Correzione:** il registro si legge direttamente dall'anello (`TestLog::size`/`copy`), senza buffer temporaneo, sia per `LOG` sia per `C_LOG`. **Il margine di memoria in modo Voce resta di pochi KB:** ogni nuova allocazione grande può fallire; il Bluetooth più leggero (NimBLE ridotto) è il passo successivo se serve altra RAM.
 
 **NimBLE alleggerito (04/12/2026, richiesta dell'autore).** Nei tre ambienti `mobile_voce_*` si compila NimBLE-Arduino 1.4.2 con `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1` (un solo telefono invece di 3), `CONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=8` (buffer dei pacchetti 8 invece di 12) e senza i ruoli centrale e osservatore (la scheda è solo periferica). Le opzioni sono quelle che `nimconfig.h` della 1.4.2 permette di cambiare da riga di comando; i buffer ACL e HCI e lo stack dell'host (4 KB) sono fissi nella libreria e non si toccano. **Guadagno atteso: pochi KB** (la parte più pesante, circa 20 KB, è il controller Bluetooth precompilato dell'ESP32, che non si configura da qui): si misura dalla riga `[avvio] heap libero dopo il Bluetooth` (190 336 byte prima). **Effetto collaterale:** un solo telefono alla volta. **Non provato su scheda.**
+
+
+### 6g. Cosa è PROVATO su scheda (T3 V1.6.1 SX1278, 04/12/2026, firmware `6d7d115`)
+
+**Provato dall'autore con una T3 e il nodo V2 esistente:**
+- avvio della voce V2 in modo Voce con 24 632 byte di heap residuo (stack del loopTask 20 KB, NimBLE con una connessione, coda del ponte a 12 posti, registro da 3 KB);
+- **trasmissione in voce con il PTT: il nodo V2 ha sentito** (voce V2 Standard immutata, compatibile con l'infrastruttura);
+- PTT con e senza il telefono collegato, nessun panic;
+- ricezione dei beacon del nodo V2, bip dei tasti, menù con VOL e PTT;
+- Bluetooth cifrato in modo Voce; passaggio fra modo Dati e modo Voce con riavvio (`MODO VOCE`);
+- registro della scheda con gli eventi della voce (`voce V2 pronta`, `trasmissione iniziata/finita`, `beacon ricevuto da ...`).
+
+**NON provato su scheda:** ricezione di una conversazione vera, ripetitore, Diretta standard, Alte prestazioni, Alta qualità G.711 (non esiste nel firmware), T-Beam (SX1262/SX1278), cambio di profilo a caldo, immagini in modo Dati con questo firmware, fasi dell'invio su OLED e app, Sysop dall'app. Il margine di memoria in modo Voce resta di pochi KB.
