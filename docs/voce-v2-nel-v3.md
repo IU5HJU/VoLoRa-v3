@@ -161,3 +161,10 @@ Ordine consigliato: P20 → P21 → P23 → P22 → P25. **Nessuna di queste pro
 - Lettura a pagine dei testi lunghi, prova di collegamento e prova di potenza della v2.
 - Voce diretta V3 (modo S, lunga portata, alta qualità G.711): il menu c'è, il codec e i frame no ([voce-diretta-portata.md](voce-diretta-portata.md)).
 - Heltec WiFi LoRa 32 V3 con la voce (la v2 non ha mai avuto quell'audio).
+
+
+### 6f. Prima prova con la voce partita su T3 (04/12/2026)
+
+Dopo le correzioni sulla RAM la T3 in modo Voce **avvia la voce V2**: `[voce] V2 pronta: profilo Standard, 433.475 MHz, SF7 BW250, 17 dBm`, heap libero a voce pronta 22 700 byte (usati 168 228). **I toni dei tasti si ascoltano**: audio I2S e amplificatore funzionano. Cosa è servito: VoiceNode e oggetto audio riservati per primi (blocchi unici da 50 e 44 KB), audio avviato **prima** di Codec2 con un blocco da 36 KB tenuto fermo per Codec2 (dopo Codec2 non restava un blocco da 8 KB per lo stack del task del microfono), slot del ponte ridotti a uno in modo Voce (circa 7 KB). Una parte dell'heap (un blocco da circa 17 KB) risulta libera ma non utilizzabile dalle allocazioni normali: ipotesi, non verificata.
+
+**Primo PTT: panic «Stack canary watchpoint triggered (loopTask)».** Lo stack da 12 KB basta per l'avvio (minimo libero 2,3-2,6 KB) ma non per la trasmissione. **Correzione:** stack del loopTask a **20 KB** nei firmware con voce (l'heap residuo scende di 8 KB). **Non verificato su scheda.** Non provati: trasmissione e ricezione in aria con una scheda V2, Diretta standard, cambio profilo.

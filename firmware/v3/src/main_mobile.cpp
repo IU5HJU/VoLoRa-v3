@@ -161,7 +161,8 @@ static void ppFree() { delete[] ppObj; ppObj = nullptr; ppObjSize = 0; }
 #if defined(VL3_VOICE_V2)
 static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode della v2), radio condivisa con i dati V3
 // Con la voce il setup() usa piu' stack (Codec2, I2S, impostazioni della v2): lo stack del loopTask passa da 8 KB (predefinito) a 12 KB, altrimenti "A stack overflow in task loopTask" e riavvio continuo con il nominativo impostato (04/12/2026)
-size_t getArduinoLoopTaskStackSize(void) { return 12288; }
+// 20 KB dal 04/12/2026: con 12 KB la voce partiva ma il primo PTT (codifica Codec2, FEC, pacchetto) dava "Stack canary watchpoint triggered (loopTask)"
+size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
