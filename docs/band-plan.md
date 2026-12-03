@@ -31,22 +31,22 @@ Nel 2 m (in alto): 145,794-145,806 MHz comunicazioni spaziali (ISS); 145,806-146
 ## 3. Tabella dei canali del profilo 0 (deciso il 26/11/2026)
 > **Valori di partenza, non limiti.** Nel firmware le frequenze di T3 e T-Beam sono liberamente configurabili e quelle del modulo a 2,4 GHz sono configurabili a piacere dentro 2400-2450 MHz ([regole-radioamatoriali.md](regole-radioamatoriali.md)). Il codice in `tools/canali.py` controlla solo il campo del chip e le sovrapposizioni.
 
-Decisioni dell'autore: **canale di incontro 433,700 MHz** (125 kHz) e **canale di servizio del voto a 144,900 MHz in banda 2 m** (corretto il 26/11/2026: prima 433,850 MHz, poi 144,850 MHz che è un canale dei gateway voce digitale; il voto è in [voting-isofrequenza.md](voting-isofrequenza.md)). La tabella è in [`tools/canali.py`](../tools/canali.py), provata in `tests/sim/test_canali.py`. Il `canale` del BAND-SET con profilo 0 è l'indice di questa tabella.
+Decisioni dell'autore: **canale di incontro 433,475 MHz** (125 kHz; cambiato il 03/12/2026, prima 433,700: è anche la frequenza di partenza della voce V2) e **canale di servizio del voto a 144,900 MHz in banda 2 m** (corretto il 26/11/2026: prima 433,850 MHz, poi 144,850 MHz che è un canale dei gateway voce digitale; il voto è in [voting-isofrequenza.md](voting-isofrequenza.md)). La tabella è in [`tools/canali.py`](../tools/canali.py), provata in `tests/sim/test_canali.py`. Il `canale` del BAND-SET con profilo 0 è l'indice di questa tabella.
 
 | Canale | Frequenza (MHz) | Larghezza max | Gradini ammessi | Uso |
 |---|---|---|---|---|
-| 0 | 433,700 | 125 kHz | R2, R8-R14 | incontro: beacon, polling, HELLO e trasferimenti stretti |
+| 0 | 433,475 | 125 kHz | R2, R8-R14 | incontro: beacon, polling, HELLO e trasferimenti stretti |
 | 1 | 433,850 | 125 kHz | R2, R8-R14 | canale di servizio del voto (variante 70 cm) o, se la zona vota a 2 m, trasferimenti stretti con ascolto prima di parlare |
 | 2 | 433,955 | 62,5 kHz | R11-R14 | trasferimenti con i gradini stretti |
 | 3-15 | — | — | — | riservati (deciso il 26/11/2026): per ogni altro canale si usa la frequenza esplicita (BAND-SET-FREQ) |
 
-- **Tutti e tre i canali stanno nel segmento 433,600-434,000 MHz** (tutti i modi, canali digitali 433,625-433,775) e oltre il segmento FM/Digital Voice della v2 (fino a 433,575 MHz). Guardia minima fra i canali: 11,25 kHz.
+- **I canali 1 e 2 stanno nel segmento 433,600-434,000 MHz** (tutti i modi, canali digitali 433,625-433,775); **il canale 0 (incontro) è a 433,475 MHz**, nel segmento della voce V2 (433,000-433,575). Guardia minima fra i canali: 11,25 kHz.
 - **L'incontro (R10) è sul canale 0**, come deciso: HELLO e beacon sempre lì. I trasferimenti negoziano il canale nell'HELLO (BAND-SET con profilo 0).
 - **Cosa entra in 125 kHz:** i gradini con larghezza occupata fino a 125 kHz: FSK R2 (50 kbit/s, 100 kHz di banda occupata, circa 38 kbit/s netti) e LoRa R8-R14. **Il più veloce è R2 in FSK**, poi R8 (circa 1,6 kbit/s netti).
 - **Non entrano i gradini larghi:** R0, R1 (FSK 150k e 100k) e R3-R7 (LoRa 250-500 kHz) non hanno un canale nel segmento. Per i trasferimenti veloci restano il **cambio di banda a 2,4 GHz (profilo 2)** o un accordo temporaneo fra le stazioni per usare tutto il segmento (non nella tabella).
 - **Il canale 1 (433,850 MHz) è il secondo canale di servizio del voto** (variante per i nodi con SX1262 o con due antenne separate); l'altro è a 144,900 MHz (2 m). Quando una zona vota a 2 m, il canale 1 è libero per i trasferimenti stretti da 125 kHz. Confronto in [voting-isofrequenza.md](voting-isofrequenza.md).
 - **Il canale di servizio a 2 m, 144,900 MHz,** sta nel segmento MGM (12 kHz) dei 2 m, fra i canali liberi (punto 3b). La **terza armonica** (434,700 MHz) cade in 70 cm a circa 0,7 MHz dal canale 2: filtro passa-basso sulla radio a 2 m.
-- **A 433,700 MHz il piano indica la frequenza FAX** (attività stretta): ascolto prima di trasmettere.
+- **L'incontro a 433,475 MHz** cade nel segmento 433,000-433,575 della tabella sopra, la stessa frequenza di partenza della voce V2: voce e dati V3 si distinguono per i parametri radio (SF, banda, sincronia), non per la frequenza.
 
 ## 3b. Il 2 m (144-146 MHz) e il canale del voto (schermate del 26/11/2026)
 | MHz | Larghezza | Modo | Note |

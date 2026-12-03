@@ -202,12 +202,12 @@ def genera_frames(out):
     righe = []
     for chip in ("SX1278", "SX1262"):
         for tcxo in (0, 1):
-            for khz in (144900, 150000, 400000, 410000, 430000, 433700, 433850, 433955, 440000, 525000, 868000, 960000):
+            for khz in (144900, 150000, 400000, 410000, 430000, 433475, 433700, 433850, 433955, 440000, 525000, 868000, 960000):
                 righe.append(f"mask {chip} {tcxo} {khz} {lc.rung_mask(chip, bool(tcxo), khz)}")
     for rid in range(len(pi.RUNGS)):
         for chip in ("SX1278", "SX1262"):
             for ppm in (0.5, 2.0, 2.5, 4.4, 4.6, 9.0, 10.0, 17.9, 18.1, 36.0, 49.0, 51.0):
-                righe.append(f"rung {rid} {chip} 433700 {ppm!r} {int(lc.rung_support(rid, chip, 433700, ppm)[0])}")
+                righe.append(f"rung {rid} {chip} 433475 {ppm!r} {int(lc.rung_support(rid, chip, 433475, ppm)[0])}")
     for ca in ("SX1278", "SX1262"):
         for cb in ("SX1278", "SX1262"):
             for ta in (0, 1):

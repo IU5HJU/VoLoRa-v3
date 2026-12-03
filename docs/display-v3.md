@@ -20,14 +20,14 @@ Il display è quello della **v2** ([docs/display.md della v2](../third_party/VoL
 ## Le schermate
 ```
 Avvio (1,8 s)                  A riposo                        Senza telefono
-| IU5HJU                |      | IU5HJU 433.700MHz     |V      | IU5HJU 433.700MHz     |V
+| IU5HJU                |      | IU5HJU 433.475MHz     |V      | IU5HJU 433.475MHz     |V
 | AVVIO       (grande)  |      | ASCOLTO     (grande)  |       | Collega il telefono   |
 | fw v0.1.0-rc.1        |      | Telefono collegato    |       | [917558]   (doppio)   |
                                | Pos JN53ab            |       | VoLoRa-V3 IU5HJU      |
                                | R10 17dBm (Batt=4.12V)|       | R10 17dBm (Batt=4.12V)|
 
 Invio dal telefono             Ricezione dalla radio           Ultimo ricevuto (20 s)
-| IU5HJU 433.700MHz     |V     | IU5HJU 433.700MHz     |V      | IU5HJU 433.700MHz     |V
+| IU5HJU 433.475MHz     |V     | IU5HJU 433.475MHz     |V      | IU5HJU 433.475MHz     |V
 | INVIO       (grande)  |      | RX IZ5FSN   (grande)  |       | ASCOLTO     (grande)  |
 | Invio immagine 40%    |      | Ricevo messaggio 63%  |       | Ultimo IZ5FSN         |
 | [barra ######      ]  |      | RSSI -97  SNR 7.5     |       | 5000 byte CRC ok      |

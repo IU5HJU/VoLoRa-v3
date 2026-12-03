@@ -14,7 +14,7 @@ import protocollo_immagini as pi  # noqa: E402
 from sim_ripetitori import p_ok  # noqa: E402
 
 PT_DBM = 17.0                 # potenza normale della scheda; antenne a 0 dBi
-FREQ_MHZ = 433.7
+FREQ_MHZ = 433.475
 FADE_DB = 1.5                 # affievolimento veloce, per pacchetto
 SHADOW_DB = 6.0               # ombra lenta per collegamento (log-normale)
 HDR = 12                      # intestazione del pacchetto di voce (come la V2)

@@ -46,7 +46,7 @@ def in_tuning(chip, khz):
 
 
 def fsk_br_max_kbps(chip, khz):
-    """Bit rate FSK massimo alla frequenza data. SX1262: scala con la frequenza (nota del datasheet): circa 142 kb/s a 433,7 MHz. SX1278: 300 kb/s."""
+    """Bit rate FSK massimo alla frequenza data. SX1262: scala con la frequenza (nota del datasheet): circa 142 kb/s a 433,5 MHz. SX1278: 300 kb/s."""
     top = FSK[chip]["br_max"]
     return min(top, top * khz / SX1262_BR_SCALING_REF_KHZ) if chip == "SX1262" else top
 
@@ -58,7 +58,7 @@ def ppm_budget(bw_khz, sf, khz):
     return min(ppm, PPM_LIMIT_SF.get(sf, 1e9))
 
 
-def rung_support(rid, chip, khz=433700, xtal_ppm=10.0):
+def rung_support(rid, chip, khz=433475, xtal_ppm=10.0):
     """(ok, note): il gradino rid e' realizzabile dal chip alla frequenza khz con quarzi di xtal_ppm ciascuno? Le note spiegano le condizioni o il motivo."""
     _, kind, (a, b), name = pi.RUNGS[rid]
     notes = []
@@ -109,7 +109,7 @@ def pair_ok(rid, chip_a, chip_b):
 XTAL_PPM, TCXO_PPM = 10.0, 2.0     # quarzo normale / TCXO: errore di frequenza di ogni scheda (valori di lavoro, da misurare: misura M6)
 
 
-def rung_mask(chip, tcxo=False, khz=433700):
+def rung_mask(chip, tcxo=False, khz=433475):
     """Maschera a 16 bit dei gradini che una stazione puo' annunciare nell'HELLO (decisioni del 26/11/2026): quelli realizzabili dal chip alla frequenza data
     (R0 solo SX1278, perche' l'SX1262 non arriva a 150 kb/s a 433 MHz) e R12-R14 solo con un TCXO (senza, il budget di frequenza non basta)."""
     m = 0

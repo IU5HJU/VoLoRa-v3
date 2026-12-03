@@ -57,13 +57,13 @@ L'SX1278 (T3, T-Beam con modulo SX1278) ha un FIFO FSK di 64 byte, e l'SX1262 (T
 ## 3. La portata
 **Quanto lontano arriva un modo** dipende da due cose: la **sensibilità** del ricevitore (il segnale più debole che sa decodificare) e la **potenza** trasmessa. La differenza è il **margine di collegamento**. A +17 dBm (la potenza normale delle schede) il margine va da 133 dB a R3 a 166 dB a R14.
 
-Ogni **6 dB** in più di margine raddoppiano la distanza in spazio libero, ma lo spazio libero esiste solo in teoria. Esempi con +17 dBm e antenne ideali a 0 dBi, a 433,7 MHz:
+Ogni **6 dB** in più di margine raddoppiano la distanza in spazio libero, ma lo spazio libero esiste solo in teoria. Esempi con +17 dBm e antenne ideali a 0 dBi, a 433,5 MHz:
 
 | Gradino | Sensibilità | Margine con +17 dBm | Spazio libero ideale | Con le antenne a 10 m (orizzonte radio 26 km) |
 |---|---|---|---|---|
-| R14 (LoRa 7,8/SF12) | -149,1 dBm | 166,1 dB | 11086 km |
-| R10 (LoRa 125/SF12) | -137,0 dBm | 154,0 dB | 2769 km |
-| R5 (LoRa 250/SF7) | -121,5 dBm | 138,5 dB | 464 km |
+| R14 (LoRa 7,8/SF12) | -149,1 dBm | 166,1 dB | 11091 km |
+| R10 (LoRa 125/SF12) | -137,0 dBm | 154,0 dB | 2771 km |
+| R5 (LoRa 250/SF7) | -121,5 dBm | 138,5 dB | 465 km |
 | R3 (LoRa 500/SF6) | -116,0 dBm | 133,0 dB | 246 km |
 
 - In **spazio libero** le distanze vengono migliaia di chilometri: non sono realistiche, **la Terra è curva**. Due antenne a 10 m si vedono fino a circa 26 km, a 100 m fino a circa 82 km.
@@ -96,7 +96,7 @@ Con il tempo massimo di **10 minuti** per oggetto (budget del protocollo), il gr
 ## 6. Limiti e condizioni
 - **R12, R13, R14** (banda 31,25 kHz o meno) richiedono un **TCXO**: la deriva di un quarzo normale (circa 10 ppm per scheda) può superare la banda. Senza TCXO non sono annunciati e non si usano. Il TCXO oggi non si legge dalla scheda.
 - **R3** (SF6) richiede, sull'SX1278, l'intestazione implicita: il driver non la fa, quindi **R3 non si usa sull'SX1278**. L'SF6 dell'SX1278 e quello dell'SX1262 non sono comunque compatibili fra loro.
-- **R0** (FSK 150 kbit/s) è realizzabile solo sull'SX1278; sull'SX1262 il bit rate massimo scala con la frequenza (circa 142 kbit/s a 433,7 MHz), quindi R0 **non è garantito** sull'SX1262 (la tabella FSK dà la cifra teorica a 150 kbit/s).
+- **R0** (FSK 150 kbit/s) è realizzabile solo sull'SX1278; sull'SX1262 il bit rate massimo scala con la frequenza (circa 142 kbit/s a 433,5 MHz), quindi R0 **non è garantito** sull'SX1262 (la tabella FSK dà la cifra teorica a 150 kbit/s).
 - **Potenza:** normale +17 dBm (il massimo in continuo dell'SX1278); `POWER` la abbassa per le prove con attenuatori; **BOOST** a +20 dBm e **IOF MODE** a +22 dBm (solo SX1262) sono modalità estreme con rischio tecnico (calore, corrente, saturazione dei ricevitori vicini, spurie). Non ci sono limiti di potenza "legali" nel progetto.
 - **Saturazione:** con le schede vicine il ricevitore si satura; per le prove servono attenuatori (60-100 dB in tutto, [prove-laboratorio-v3.md](prove-laboratorio-v3.md)).
 - **Le cifre sono stime:** i tempi veri saranno più alti, perché mancano le commutazioni trasmissione/ricezione di ogni frame, i tempi del FIFO e le pause di ascolto.

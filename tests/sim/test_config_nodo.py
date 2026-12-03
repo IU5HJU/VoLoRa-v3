@@ -27,7 +27,7 @@ d = cn.NodeConfig("IU5HJU", topologia="doppia", freq_voto_khz=144900, reflector_
 check(cn.validate(d)[0] == [], "doppia con voto a 144,900 MHz e SX1278: valida")
 check(cn.validate(cn.NodeConfig("IU5HJU", topologia="doppia", freq_voto_khz=144900, chip_servizio="SX1262"))[0] != [], "voto a 144,900 MHz con SX1262: errore (parte da 150 MHz)")
 check(cn.validate(cn.NodeConfig("IU5HJU", topologia="doppia", freq_voto_khz=433850, chip_servizio="SX1262", reflector_v2="x"))[0] == [], "voto a 433,850 MHz con SX1262: valida")
-check(cn.validate(cn.NodeConfig("IU5HJU", topologia="doppia"))[0] != [] and cn.validate(cn.NodeConfig("IU5HJU", topologia="doppia", freq_voto_khz=433700))[0] != [], "doppia senza voto o con il voto sulla frequenza del nodo: errore")
+check(cn.validate(cn.NodeConfig("IU5HJU", topologia="doppia"))[0] != [] and cn.validate(cn.NodeConfig("IU5HJU", topologia="doppia", freq_voto_khz=433475))[0] != [], "doppia senza voto o con il voto sulla frequenza del nodo: errore")
 t = cn.NodeConfig("IU5HJU", topologia="tripla", freq_voto_khz=144900, freq_veloce_khz=2424000, air_code_veloce=3, reflector_v2="x")
 check(cn.validate(t)[0] == [], "tripla con 2424 MHz a 10k: valida")
 check(cn.validate(cn.NodeConfig("IU5HJU", topologia="tripla", freq_voto_khz=144900, freq_veloce_khz=2450500))[0] != [] and cn.validate(cn.NodeConfig("IU5HJU", topologia="tripla", freq_voto_khz=144900, freq_veloce_khz=2423500))[0] != [], "tripla con 2 4 GHz fuori banda o fuori dalla griglia del modulo: errore")
@@ -48,7 +48,7 @@ cl = cn.NodeConfig("IU5HJU", lock_v2=True, forza_v3_da=3, attesa_fine_qso_min=30
 asc = cn.ascolto(cl)
 check(asc.modo(10.0) == "v2_lock" and asc.forza_v3_da == 3 and asc.attesa_s == 1800.0, "la configurazione del nodo comanda l'ascolto (lock, comando della mobile V3, attesa)")
 check(cn.validate(cn.NodeConfig("IU5HJU", chiave_sysop_hex="zz"))[0] != [] and cn.validate(cn.NodeConfig("IU5HJU", chiave_sysop_hex="00112233445566778899aabbccddeeff"))[0] == [], "chiave SYSOP: 32 cifre esadecimali")
-pagina = ('{"nominativo": "IU5HJU", "v2_ruolo": "gateway", "v3_ruolo": "gateway", "topologia": "tripla", "chip": "SX1278", "freq_nodo_khz": 433700, "profilo_v2": "messaggio",'
+pagina = ('{"nominativo": "IU5HJU", "v2_ruolo": "gateway", "v3_ruolo": "gateway", "topologia": "tripla", "chip": "SX1278", "freq_nodo_khz": 433475, "profilo_v2": "messaggio",'
           ' "chip_servizio": "SX1278", "freq_voto_khz": 144900, "freq_veloce_khz": 2424000, "air_code_veloce": 3, "reflector_v2": "r.example.org", "reflector_v3": "", "attesa_fine_qso_min": 30,'
           ' "lock_v2": true, "forza_v3_da": 3, "slot_v2_s": 2.0, "slot_v3_s": 2.0, "chiave_sysop_hex": "00112233445566778899aabbccddeeff"}')
 cp = cn.from_json(pagina)

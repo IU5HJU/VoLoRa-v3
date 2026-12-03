@@ -21,7 +21,7 @@ BADGES = dict(v2.BADGES)
 BADGES["V"] = ["XX......XX", "XX......XX", "XX......XX", "XXX....XXX", ".XX....XX.", ".XXX..XXX.", "..XX..XX..", "...XXXX...", "....XX...."]
 BADGES["B"] = ["XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."]
 BADGES["I"] = ["XXXXXXXXXX", "XXXXXXXXXX", "....XX....", "....XX....", "....XX....", "....XX....", "....XX....", "XXXXXXXXXX", "XXXXXXXXXX"]
-CALL, FREQ = "IU5HJU", "433.700"
+CALL, FREQ = "IU5HJU", "433.475"
 
 
 def head(o, badge):

@@ -7,12 +7,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import protocollo_immagini as pi  # noqa: E402
 
-SEGMENT_KHZ = (433600, 434000)        # segmento "tutti i modi", 20 kHz, canali digitali 433,625-433,775 (band plan ARI)
+SEGMENT_KHZ = (433600, 434000)        # segmento "tutti i modi", 20 kHz, canali digitali 433,625-433,775 (band plan ARI): vale per i canali 1 e 2; l'incontro (canale 0) e' a 433,475 MHz, come la voce V2
 CH_MEETING, CH_SERVICE, CH_NARROW = 0, 1, 2
 
 # indice -> (frequenza centrale kHz, larghezza massima occupata kHz, uso)
 PROFILE0 = {
-    CH_MEETING: (433700, 125.0, "incontro: beacon, polling, HELLO e trasferimenti stretti"),
+    CH_MEETING: (433475, 125.0, "incontro: beacon, polling, HELLO e trasferimenti stretti (433,475 MHz: la frequenza di partenza anche della voce V2)"),
     CH_SERVICE: (433850, 125.0, "canale di servizio del voto (variante 70 cm) o trasferimenti stretti con ascolto prima di parlare"),
     CH_NARROW: (433955, 62.5, "trasferimenti con i gradini stretti (R11-R14)"),
 }

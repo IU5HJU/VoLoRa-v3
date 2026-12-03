@@ -91,7 +91,7 @@ Lettura:
 | Antenne | **una sola** antenna collineare bibanda + duplexer 2 m / 70 cm | **due antenne separate** (la radio del voto e quella principale sono nella stessa banda) |
 | Banda occupata | 9,6 kHz (FSK stretta, segmento MGM da 12 kHz) | 100-125 kHz (FSK R2 o LoRa 125 kHz) |
 | Distanza utile del voto | affidabile fino a circa 30 km | affidabile oltre 50 km |
-| Disturbo alla radio principale | basso: bande diverse, duplexer | **alto**: 150 kHz di distanza dal canale 0 (433,700 MHz) |
+| Disturbo alla radio principale | basso: bande diverse, duplexer | **alto**: 150 kHz di distanza dal canale 0 (433,475 MHz) |
 | Terza armonica | 434,700 MHz (filtro passa-basso) | — |
 
 **Regola:** due nodi votano **solo sullo stesso canale**. Ogni nodo annuncia il proprio canale e le capacità nel frame **NODO** (`NODE_INFO`, 14 byte, sottotipo 8 del frame 14); la **zona** ha un canale preferito (di partenza il 2 m) e basta che **un solo nodo con SX1262** ci sia perché la zona debba usare i 70 cm. Senza canale in comune i due nodi non votano e valgono le regole della sovrapposizione non ammessa. Funzioni in [`tools/canali.py`](../tools/canali.py): `service_options(chip)`, `common_service(...)`.
@@ -155,7 +155,7 @@ I radioamatori che si affacciano al progetto installeranno probabilmente il firm
 2. **Senza Internet: "pappagallo".** Il nodo **memorizza il messaggio vocale** (RAM o microSD: circa 9 kB al minuto a 1200 bps, 24 kB a 3200) e lo **ripete a fine trasmissione**. Si ferma a 60 s continui di voce, come il ripetitore v2.
 3. **Prima di ripetere in RF** aspetta **300 ms fissi** più un **ritardo per qualità su 400 ms** (il segnale migliore parte per primo) e ascolta: se sente partire un altro nodo (pacchetto `RELAYED` o suo frame), **non ripete**. Fra due nodi a scheda singola il doppio accesso è circa 4-5 % se si sentono ([tabella sopra](#4b-un-nodo-senza-canale-di-voto-scheda-singola): 4,6 % a 20 km con 400 ms).
 4. **Nodo solitario:** se negli ultimi **30 minuti** non ha sentito altri nodi (né il frame NODO né pacchetti `RELAYED`) **non aspetta**. Nella zona con un nodo solo non c'è costo.
-5. **Ogni nodo manda il frame NODO** sul canale di incontro (433,700 MHz), anche i nodi a scheda singola (con `caps = 0`), così i vicini sanno che esiste.
+5. **Ogni nodo manda il frame NODO** sul canale di incontro (433,475 MHz), anche i nodi a scheda singola (con `caps = 0`), così i vicini sanno che esiste.
 6. **Salire di livello:** una seconda scheda con la radio del voto (canale a 2 m con una sola antenna e duplexer, oppure a 70 cm con due antenne) trasforma il nodo in votante: vince nelle sovrapposizioni.
 
 Cosa non fa un nodo a scheda singola: **ripetere la voce dal vivo in RF** (una radio sola non riceve mentre trasmette; il ripetitore v2 usa due schede per questo). Fa tutto il resto: beacon, polling, immagini, testo, messaggi vocali e membro del gruppo di ripetitori.

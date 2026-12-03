@@ -41,7 +41,7 @@ int main() {
   Screen s;
   // a riposo
   build(in, &s); dump("a riposo, telefono collegato", s);
-  CHECK(std::strcmp(s.head, "IU5HJU 433.700MHz") == 0 && s.badge == 'S' && std::strcmp(s.big, "ASCOLTO") == 0 && s.bigFits, "a riposo: intestazione, lettera S della v2 e ASCOLTO");
+  CHECK(std::strcmp(s.head, "IU5HJU 433.475MHz") == 0 && s.badge == 'S' && std::strcmp(s.big, "ASCOLTO") == 0 && s.bigFits, "a riposo: intestazione, lettera S della v2 e ASCOLTO");
   CHECK(std::strcmp(s.l38, "Telefono collegato") == 0 && std::strcmp(s.l47, "R10 17dBm  Pos JN53ab") == 0, "a riposo: telefono, gradino, potenza e posizione");
   CHECK(std::strcmp(s.left, "Vol 7/10") == 0 && std::strcmp(s.batt, "(Batt=4.12V)") == 0 && !s.lowBatt, "ultima riga come la v2: Vol 7/10 e batteria nel formato di Guzman");
   CHECK(std::strcmp(s.l47, "R10 17dBm  Pos JN53ab") == 0 && fits(s), "riga libera a riposo: gradino, potenza e posizione (scelta B)");

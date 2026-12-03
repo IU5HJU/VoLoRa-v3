@@ -10,7 +10,7 @@
 
 ## Preparazione (una volta, su ogni scheda)
 1. `CALL IU5HJU` sulla prima e `CALL IZ5FSN` sulla seconda. La scheda si riavvia.
-2. `FREQ` uguale su tutte e due (di partenza 433,700 MHz) e `POWER 2` con le attenuazioni di [prove-laboratorio-v3.md](prove-laboratorio-v3.md).
+2. `FREQ` uguale su tutte e due (di partenza 433,475 MHz) e `POWER 2` con le attenuazioni di [prove-laboratorio-v3.md](prove-laboratorio-v3.md).
 3. `LOG CLEAR`.
 4. `LOC JN53ml` (il vostro locatore a 6 caratteri): è la posizione dei testi inviati senza telefono né GPS. Risposta attesa: `OK locatore JN53ml (salvato)…`.
 

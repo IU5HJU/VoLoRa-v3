@@ -5,7 +5,7 @@ Fonti: [SX1276/77/78/79 Rev. 4](datasheet/SX1276-77-78-79_datasheet_rev4.pdf) (l
 ## 1. Esito in breve
 | | Esito |
 |---|---|
-| Campo di sintonia | **Corretto:** SX1278 137-175 e **410**-525 MHz (non 395: quello è RadioLib, il datasheet non lo garantisce); SX1262 150-960 MHz. I canali 433,700 / 433,850 / 433,955 e i limiti 430 e 440 MHz sono dentro per entrambi. 144,900 MHz solo SX1278. |
+| Campo di sintonia | **Corretto:** SX1278 137-175 e **410**-525 MHz (non 395: quello è RadioLib, il datasheet non lo garantisce); SX1262 150-960 MHz. I canali 433,475 / 433,850 / 433,955 e i limiti 430 e 440 MHz sono dentro per entrambi. 144,900 MHz solo SX1278. |
 | Sensibilità LoRa della scala | **Confermata** entro 2 dB su 12 dei 13 punti confrontabili; **R3 (500/SF6) è ottimista di 4 dB** (stima -116, datasheet -112 dBm). |
 | R0-R2 FSK | **R0 (150 kb/s) non è garantito sull'SX1262 a 433 MHz** (il bit rate massimo scala con la frequenza: circa 142 kb/s). R1 e R2 vanno su entrambi. |
 | Banda di ricezione FSK | **Correzione:** il filtro dell'SX1278 è a banda laterale singola (250 kHz = 500 kHz di segnale), quello dell'SX1262 a doppia banda (467 kHz). La riga F1 (300 kb/s, deviazione 100 kHz) non andava: **cambiata in deviazione 75 kHz**. |
@@ -14,7 +14,7 @@ Fonti: [SX1276/77/78/79 Rev. 4](datasheet/SX1276-77-78-79_datasheet_rev4.pdf) (l
 | Canali (larghezze) | Compatibili: i gradini ammessi in ogni canale stanno nella larghezza e sono realizzabili. |
 | Canale di servizio 2 m | Compatibile (FSK stretta, solo SX1278); il filtro di ricezione dev'essere da 15,6 kHz, non da 10,4. |
 
-## 2. Gradino per gradino (433,7 MHz, due quarzi da 10 ppm)
+## 2. Gradino per gradino (433,5 MHz, due quarzi da 10 ppm)
 | Gradino | SX1278 | SX1262 | Note dal datasheet |
 |---|---|---|---|
 | R0 FSK 150k/dev 50 | sì | **NO (150 > 142 kb/s)** | SX1262: nota 5 della Table 3-7. SX1278: oltre 64 byte il FIFO va rifornito in volo |

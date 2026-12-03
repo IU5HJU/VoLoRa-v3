@@ -18,16 +18,16 @@ def check(c, m):
         fails += 1
 
 
-F = 433700
+F = 433475
 # campo di sintonia
 check(all(lc.in_tuning("SX1278", f) for f in (433700, 433850, 433955, 144900, 430000, 440000)) and not lc.in_tuning("SX1278", 400000) and not lc.in_tuning("SX1262", 144900) and lc.in_tuning("SX1262", 433700),
       "campo di sintonia dal datasheet: SX1278 137-175 e 410-525 MHz (non 395), SX1262 da 150 MHz; i canali 433,7/433,85/433,955 e i confini 430 e 440 MHz sono dentro, 144,9 solo per l'SX1278")
 check(all(ch.valid_frequency(c, f) == lc.in_tuning(c, f) for c in lc.TUNING_KHZ for f in (144900, 400000, 410000, 433700, 525000, 526000, 868000)), "tools/canali.py e tools/limiti_chip.py concordano sul campo di sintonia")
-# gradini a 433,7 MHz con quarzi da 10 ppm
+# gradini a 433,5 MHz con quarzi da 10 ppm
 ok78 = {r: lc.rung_support(r, "SX1278", F)[0] for r in range(15)}
 ok62 = {r: lc.rung_support(r, "SX1262", F)[0] for r in range(15)}
 check([r for r in range(15) if not ok78[r]] == [12, 13, 14], f"SX1278: R0-R11 realizzabili; R12-R14 (banda 31,25 kHz e meno) NO con due quarzi da 10 ppm (budget {lc.ppm_budget(31.25, 12, F):.0f}, {lc.ppm_budget(15.6, 12, F):.0f}, {lc.ppm_budget(7.8, 12, F):.1f} ppm totali)")
-check([r for r in range(15) if not ok62[r]] == [0, 12, 13, 14], f"SX1262: R0 (FSK 150 kb/s) NO a 433,7 MHz (massimo {lc.fsk_br_max_kbps('SX1262', F):.0f} kb/s: il bit rate massimo scala con la frequenza); R12-R14 come sopra")
+check([r for r in range(15) if not ok62[r]] == [0, 12, 13, 14], f"SX1262: R0 (FSK 150 kb/s) NO a 433,5 MHz (massimo {lc.fsk_br_max_kbps('SX1262', F):.0f} kb/s: il bit rate massimo scala con la frequenza); R12-R14 come sopra")
 check(all(lc.rung_support(r, "SX1278", F, xtal_ppm=2)[0] for r in (12, 13, 14)) and lc.rung_support(14, "SX1278", F, xtal_ppm=2.5)[0] is False, "con un TCXO da 2 ppm per scheda R12-R14 tornano realizzabili; R14 (7,8 kHz) e' al limite: 2,5 ppm per scheda non bastano")
 check(lc.ppm_budget(125, 12, F) == 50 and abs(lc.ppm_budget(62.5, 12, F) - 36.0) < 0.1 and lc.ppm_budget(125, 9, F) > 70, "budget di frequenza: 125 kHz/SF12 limitato dai 50 ppm del datasheet; 62,5 kHz dal 25% della banda (36 ppm); SF9 a 125 kHz oltre 70 ppm")
 # R3 e SF6

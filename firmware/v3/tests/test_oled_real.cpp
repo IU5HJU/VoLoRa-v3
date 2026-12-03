@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     int headRight = 0;                                                              // la scritta della prima riga non tocca la lettera: nessun punto acceso fra x=114 e x=117 nelle righe 0-8
     CHECK(c->litRect(114, 0, 117, 8) == 0);
     (void)headRight;
-    in.call = "IU5HJU"; in.freqMhz = 433.7; in.rung = 10; in.powerDbm = 17; in.power = Power::Normal;
+    in.call = "IU5HJU"; in.freqMhz = 433.475; in.rung = 10; in.powerDbm = 17; in.power = Power::Normal;
     build(in, &s); render(s, (std::snprintf(nm, sizeof(nm), "%s-riposo", ln), nm));
     in.gpsEnabled = true; in.gpsFix = true; in.gpsSats = 12; build(in, &s); render(s, (std::snprintf(nm, sizeof(nm), "%s-gps", ln), nm)); in.gpsEnabled = false;
     // la scritta a sinistra dell'ultima riga e la batteria non si toccano (A e C: 9 + 12 = 21 caratteri, si toccano ma non si sovrappongono)

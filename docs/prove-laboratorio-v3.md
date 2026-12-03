@@ -28,7 +28,7 @@ Il livello che arriva al ricevitore è circa **potenza trasmessa − attenuazion
 
 ## Preparazione (una volta)
 1. Su ogni scheda, sulla seriale: `CALL IU5HJU` (e `CALL IZ5FSN` sull'altra). La scheda si riavvia: il Bluetooth si chiama `VoLoRa-V3 <NOMINATIVO>` e il Wi-Fi (quando lo accendi) `VoLoRa-<NOMINATIVO>`.
-2. `FREQ` su tutte e due: devono dire la stessa frequenza (di partenza 433,700 MHz).
+2. `FREQ` su tutte e due: devono dire la stessa frequenza (di partenza 433,475 MHz).
 3. `WIFI ON` accende il Wi-Fi (spegne il Bluetooth) e mostra rete, **password a 8 cifre** (anche sul display) e indirizzo `http://192.168.4.1`; `WIFI` ne mostra lo stato.
 4. `POWER` mostra la potenza normale (di partenza +17 dBm); `POWER 2` la porta al minimo dell'SX1278 (sul T-Beam `POWER -9`). **Sulla scheda mobile la potenza ridotta si salva** e all'avvio un avviso la ricorda; `POWER 17` torna alla normale. BOOST e IOF MODE restano separati (+20 e +22 dBm).
 5. `LOG CLEAR` per partire da un registro pulito.

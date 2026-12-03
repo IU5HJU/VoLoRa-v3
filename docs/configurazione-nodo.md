@@ -24,7 +24,7 @@ Quattro combinazioni possibili: **gateway v2 e V3**, **gateway solo v2** (V3 pap
 ## 2. La topologia (le radio e le frequenze)
 | Topologia | Radio | Frequenze |
 |---|---|---|
-| **Singola** (isofrequenziale, la situazione di partenza) | una scheda | **una**: la frequenza del nodo (di partenza 433,700 MHz) |
+| **Singola** (isofrequenziale, la situazione di partenza) | una scheda | **una**: la frequenza del nodo (di partenza 433,475 MHz) |
 | **Doppia** | due schede: nodo + radio del **voto** | frequenza del nodo e frequenza del **voto** (144,900 MHz con SX1278 e una sola antenna, oppure 433,850 MHz con qualunque chip) |
 | **Tripla** | tre radio: nodo + voto + **2,4 GHz** per le immagini ad alta velocità | nodo, voto e 2,4 GHz (modulo Ebyte; frequenza sulla griglia del modulo, dentro 2400-2450 MHz) |
 
@@ -47,7 +47,7 @@ La configurazione diventa le **capacità** del frame NODO (un byte, [mesh-v3.md]
   "v3_ruolo": "pappagallo",
   "topologia": "singola",
   "chip": "SX1278",
-  "freq_nodo_khz": 433700,
+  "freq_nodo_khz": 433475,
   "profilo_v2": "messaggio",
   "reflector_v2": "reflector.example.org"
 }

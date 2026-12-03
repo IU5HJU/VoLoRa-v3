@@ -23,7 +23,7 @@ static SX1278 vl3Radio = new Module(pins::kRadioCs, pins::kRadioDio0, pins::kRad
 namespace v3 {
 namespace img {
 
-constexpr float kFreqMhz = 433.700f;     // valore di partenza del canale di incontro (docs/band-plan.md): si cambia con setFrequencyKhz (freq.h), liberamente nel campo del chip
+constexpr float kFreqMhz = 433.475f;     // valore di partenza del canale di incontro (docs/band-plan.md): si cambia con setFrequencyKhz (freq.h), liberamente nel campo del chip
 constexpr int kPowerDbm = boost::kNormalDbm;   // +17 dBm: massimo in continuo dell'SX1278 (docs/confronto-datasheet.md); con BOOST +20 dBm (boost.h)
 constexpr uint8_t kSyncWord = 0x5D;      // diverso da quello della v2
 

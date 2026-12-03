@@ -25,7 +25,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     check(s.err.length === 1 && /nominativo/.test(s.err[0]), `[${scheme}] senza nominativo: un solo errore`);
     await page.fill('#nominativo', 'iu5hju');
     s = await stato();
-    check(s.err.length === 0 && s.config.nominativo === 'IU5HJU' && s.config.topologia === 'singola' && s.config.freq_nodo_khz === 433700, `[${scheme}] nodo di partenza valido (nominativo in maiuscolo, singola, 433,700 MHz)`);
+    check(s.err.length === 0 && s.config.nominativo === 'IU5HJU' && s.config.topologia === 'singola' && s.config.freq_nodo_khz === 433475, `[${scheme}] nodo di partenza valido (nominativo in maiuscolo, singola, 433,700 MHz)`);
     check(s.config.v2_ruolo === 'gateway' && s.config.v3_ruolo === 'gateway' && s.config.attesa_fine_qso_min === 10 && s.config.forza_v3_da === 0, `[${scheme}] valori di partenza: gateway v2 e V3, attesa 10 minuti, nessun comando forzato`);
     await page.selectOption('#topologia', 'doppia');
     check(await page.isVisible('#voto') && await page.isHidden('#veloce'), `[${scheme}] doppia: compare il voto, non il 2,4 GHz`);

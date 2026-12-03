@@ -17,17 +17,16 @@ def check(c, m):
         fails += 1
 
 
-check(ch.frequency_khz(ch.CH_MEETING) == 433700 and ch.frequency_khz(ch.CH_SERVICE) == 433850, "incontro a 433,700 MHz; il canale 1 (433,850 MHz) e' il secondo canale di servizio del voto o, a 2 m, per trasferimenti stretti")
+check(ch.frequency_khz(ch.CH_MEETING) == 433475 and ch.frequency_khz(ch.CH_SERVICE) == 433850, "incontro a 433,475 MHz (come la voce V2); il canale 1 (433,850 MHz) e' il secondo canale di servizio del voto o, a 2 m, per trasferimenti stretti")
 check(ch.SERVICE_2M_KHZ == 144900 and ch.valid_frequency("SX1278", 144900) and not ch.valid_frequency("SX1262", 144900), "il canale di servizio del voto (144,900 MHz) e' nel campo dell'SX1278 (T3, T-Beam SX1278) ma NON in quello dell'SX1262 (da 150 MHz): il T-Beam con SX1262 non puo' fare il voto a 2 m")
 h3 = ch.harmonic_khz(ch.SERVICE_2M_KHZ, 3)
 nearest = min(min(abs(h3 - ch.span_khz(i)[0]), abs(h3 - ch.span_khz(i)[1])) for i in ch.PROFILE0)
 check(h3 == 434700 and all(not (ch.span_khz(i)[0] <= h3 <= ch.span_khz(i)[1]) for i in ch.PROFILE0) and nearest > 500, f"la terza armonica del servizio ({h3 / 1000:.3f} MHz) cade fuori dai canali, a {nearest:.0f} kHz dal piu' vicino: serve un filtro passa-basso sulla radio a 2 m")
 lo, hi = ch.SEGMENT_KHZ
-inside = all(lo <= ch.span_khz(i)[0] and ch.span_khz(i)[1] <= hi for i in ch.PROFILE0)
-check(inside, "tutti i canali stanno dentro il segmento 433,600-434,000 MHz")
+inside = all(lo <= ch.span_khz(i)[0] and ch.span_khz(i)[1] <= hi for i in ch.PROFILE0 if i != ch.CH_MEETING)
+check(inside, "i canali 1 e 2 stanno dentro il segmento 433,600-434,000 MHz (l'incontro e' a 433,475 MHz)")
 check(all(ch.guard_khz(a, b) >= 10 for a in ch.PROFILE0 for b in ch.PROFILE0 if a < b), f"nessuna sovrapposizione, guardia minima {min(ch.guard_khz(a, b) for a in ch.PROFILE0 for b in ch.PROFILE0 if a < b):.2f} kHz")
-check(ch.span_khz(0)[0] >= 433625 - 12.5 and ch.span_khz(0)[1] <= 433775 + 12.5, "il canale di incontro sta (quasi) nei canali digitali 433,625-433,775 MHz")
-check(ch.span_khz(ch.CH_MEETING)[0] > 433575, "il canale di incontro e' oltre il segmento FM/Digital Voice della v2 (fino a 433,575 MHz)")
+check(ch.frequency_khz(ch.CH_MEETING) == 433475 and ch.span_khz(0) == (433475 - 62.5, 433475 + 62.5), "il canale di incontro e' a 433,475 MHz, 125 kHz di larghezza (la frequenza di partenza della voce V2)")
 a0 = ch.allowed_rungs(0)
 check(a0 == [2, 8, 9, 10, 11, 12, 13, 14] and pi.RENDEZVOUS in a0, f"canale 0 (125 kHz): gradini ammessi R{a0}, compreso R10 di incontro")
 check(ch.allowed_rungs(2) == [11, 12, 13, 14], "canale 2 (62,5 kHz): solo R11-R14")

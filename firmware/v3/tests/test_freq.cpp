@@ -15,10 +15,10 @@ int main() {
   // comando
   CHECK(P("CALL IU5HJU", false).cmd == FreqCmd::NotFreq && P("FREQUENZA 1", false).cmd == FreqCmd::NotFreq && P("", false).cmd == FreqCmd::NotFreq, "altre righe non sono FREQ");
   CHECK(P("FREQ", false).cmd == FreqCmd::Show && P("  freq  ", true).cmd == FreqCmd::Show, "FREQ da solo mostra");
-  FreqParse r = P("FREQ 433.700", false);
-  CHECK(r.cmd == FreqCmd::Set && r.khz == 433700.0, "433.700 -> 433700 kHz (%.1f)", r.khz);
-  r = P("freq 433,7", false);
-  CHECK(r.cmd == FreqCmd::Set && r.khz == 433700.0, "virgola decimale");
+  FreqParse r = P("FREQ 433.475", false);
+  CHECK(r.cmd == FreqCmd::Set && r.khz == 433475.0, "433.475 -> 433475 kHz (%.1f)", r.khz);
+  r = P("freq 433,475", false);
+  CHECK(r.cmd == FreqCmd::Set && r.khz == 433475.0, "virgola decimale");
   r = P("FREQ 434", false);
   CHECK(r.cmd == FreqCmd::Set && r.khz == 434000.0, "senza decimali");
   r = P("FREQ 438.12", false);
@@ -51,7 +51,7 @@ int main() {
     CHECK(st.receiver().mask() == want, "maschera a %.0f kHz chip %d tcxo %d: 0x%04X invece di 0x%04X", khz, chip, tcxo, st.receiver().mask(), want);
     if (want != rungMask(chip == 1, tcxo == 1)) diff++;
   }
-  std::printf("maschere diverse da quella a 433,7 MHz in %d combinazioni su %zu frequenze\n", diff, sizeof(fr) / sizeof(fr[0]));
+  std::printf("maschere diverse da quella a 433,5 MHz in %d combinazioni su %zu frequenze\n", diff, sizeof(fr) / sizeof(fr[0]));
   CHECK(diff > 0, "la frequenza cambia davvero la maschera in almeno un caso (altrimenti la prova non dice niente)");
 
   // due stazioni SX1262 a 868 MHz: il trasferimento riesce (la frequenza non cambia il protocollo)

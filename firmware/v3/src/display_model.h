@@ -33,7 +33,7 @@ enum class Voice : uint8_t { None, Calling, Found, Connected, NoReply };
 
 struct Input {
   const char* call = "";
-  double freqMhz = 433.7;
+  double freqMhz = 433.475;
   int rung = 10;
   bool linkLost = false;
   Power power = Power::Normal;

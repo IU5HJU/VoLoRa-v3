@@ -10,14 +10,14 @@ namespace v3 {
 
 constexpr double kXtalPpm = 10.0;       // quarzo normale: errore di frequenza di ogni scheda (valore di lavoro, da misurare)
 constexpr double kTcxoPpm = 2.0;        // con TCXO
-constexpr double kDefaultKhz = 433700.0;
+constexpr double kDefaultKhz = 433475.0;
 
 // campo di sintonia: SX1278 137-175 e 410-525 MHz; SX1262 150-960 MHz
 inline bool inTuning(bool sx1262, double khz) {
   if (sx1262) return khz >= 150000 && khz <= 960000;
   return (khz >= 137000 && khz <= 175000) || (khz >= 410000 && khz <= 525000);
 }
-// bit rate FSK massimo: l'SX1262 lo scala con la frequenza (300 kb/s a 915 MHz): circa 142 kb/s a 433,7 MHz
+// bit rate FSK massimo: l'SX1262 lo scala con la frequenza (300 kb/s a 915 MHz): circa 142 kb/s a 433,5 MHz
 inline double fskBrMaxKbps(bool sx1262, double khz) {
   if (!sx1262) return 300.0;
   const double s = 300.0 * khz / 915000.0;

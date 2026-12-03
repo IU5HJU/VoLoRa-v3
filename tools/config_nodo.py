@@ -23,7 +23,7 @@ class NodeConfig:
     v3_ruolo: str = "gateway"
     topologia: str = "singola"
     chip: str = "SX1278"                     # radio principale (a 433 MHz)
-    freq_nodo_khz: int = 433700              # frequenza di incontro/nodo
+    freq_nodo_khz: int = 433475              # frequenza di incontro/nodo
     profilo_v2: str = "messaggio"            # profilo radio ascoltato dalla scheda principale per la v2
     chip_servizio: str = "SX1278"            # radio del voto (seconda scheda)
     freq_voto_khz: int = 0                   # 0 = nessun voto
