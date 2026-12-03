@@ -127,9 +127,9 @@ class TapRadio : public lcr::IRadio {
 // Il «nodo» della voce con tutto il necessario; nessun oggetto grosso e' statico (la RAM statica del V3 e' al limite): tutto sullo heap.
 class Host {
  public:
-  // La voce chiede circa 100 KB di heap (Codec2 e il suo registro, audio I2S con i buffer DMA, VoiceNode con la casella dei messaggi): stima da verificare con le righe [voce] heap dell'avvio.
+  // La voce chiede circa 167 KB di heap (misurati sulla T3: Codec2 41 KB, audio I2S 75 KB, VoiceNode 50 KB).
   // Se ne manca, la voce NON parte (e non lascia nulla allocato) e la scheda continua con i soli dati V3: prima la memoria finiva e il Bluetooth abortiva in un ciclo di riavvii.
-  static constexpr uint32_t kNeedHeap = 100000;
+  static constexpr uint32_t kNeedHeap = 170000;     // MISURATO sulla T3 (04/12/2026): Codec2 41 KB, audio 75 KB, VoiceNode 50 KB (sizeof, di cui 29 KB di RxStream), radio e notificatore: circa 167 KB
   uint32_t heapAtStart = 0;
   const char* failWhy = "";
   // Da chiamare DOPO il Bluetooth (che vuole blocchi grandi di memoria) e con il nominativo noto.
