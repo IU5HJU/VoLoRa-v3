@@ -708,6 +708,14 @@ static void handleSerial() {
           Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
                         static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
         }
+#if !defined(RADIO_SX1262)
+      } else if (!strncasecmp(line, "FSKAGC", 6)) {                                  // FSKAGC <trigger 0|1|6|7> <afc 0|1>: prove sul banco dell'AGC/AFC in FSK (SX1278); senza argomenti mostra lo stato
+        int tr = radio.fskTrigger(), af = radio.fskAfc() ? 1 : 0;
+        if (sscanf(line + 6, "%d %d", &tr, &af) >= 1) {
+          if (radio.setFskAgc(tr, af != 0)) Serial.printf("OK FSK: trigger AGC/AFC %d, AFC %s (non salvato)\n", tr, af ? "acceso" : "spento");
+          else Serial.println("ERR FSKAGC <0 nessuno | 1 interrupt RSSI | 6 preambolo | 7 entrambi> <AFC 0|1>");
+        } else Serial.printf("FSK: trigger AGC/AFC %d (0 nessuno, 1 interrupt RSSI, 6 preambolo, 7 entrambi), AFC %s. FSKAGC <trigger> <afc 0|1> per cambiare\n", radio.fskTrigger(), radio.fskAfc() ? "acceso" : "spento");
+#endif
       } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 0)
         const long v = atol(line + 3);
         if (line[3] && v >= 0 && v <= 50) { gapMs = static_cast<uint32_t>(v); prefs.putUInt("gap", gapMs); if (station) station->setBurstGapS(gapMs / 1000.0); Serial.printf("OK pausa fra i frame di una raffica: %u ms (salvata)\n", static_cast<unsigned>(gapMs)); }
@@ -723,7 +731,7 @@ static void handleSerial() {
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GAP <ms> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }

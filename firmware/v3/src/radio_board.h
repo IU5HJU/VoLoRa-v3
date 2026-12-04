@@ -143,6 +143,17 @@ class BoardRadio : public Radio {
     else rxErrors_++;
   }
   uint32_t rxErrors() const { return rxErrors_; }
+#if !defined(RADIO_SX1262)
+  // Prove sul banco (04/12/2026): AGC/AFC dell'FSK. trigger: 0 nessuno, 1 interrupt RSSI (come RadioLib), 6 preambolo (di base), 7 tutti e due. Si riapplica il gradino attuale.
+  bool setFskAgc(int trigger, bool afc) {
+    if (trigger != 0 && trigger != 1 && trigger != 6 && trigger != 7) return false;
+    fskTrig_ = static_cast<uint8_t>(trigger); fskAfc_ = afc;
+    ok_ = setRungImpl(rung_);
+    return ok_;
+  }
+  int fskTrigger() const { return fskTrig_; }
+  bool fskAfc() const { return fskAfc_; }
+#endif
   uint32_t irqCount() const { return vl3IrqCount; }
 
  private:
@@ -191,6 +202,10 @@ class BoardRadio : public Radio {
       st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(false, r.a, r.b), boost_.power(), kFskPreambleBits, false);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.variablePacketLengthMode(64);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setCRC(true);
+      // AGC e AFC: RadioLib li fa partire con l'«interrupt RSSI» e la soglia RSSI di base (-127 dBm): scattano sul rumore all'inizio dell'ascolto, il guadagno dell'LNA resta al massimo e un
+      // segnale forte (schede vicine: da -20 a -50 dBm) lo satura. Con il rivelatore di preambolo la misura parte quando il segnale c'e' (impostazione consigliata dal datasheet per il pacchetto FSK).
+      if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setAFCAGCTrigger(fskTrig_);
+      if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setAFC(fskAfc_);
 #endif
     }
     if (st != RADIOLIB_ERR_NONE) { Serial.printf("[radio] configurazione R%d errore %d\n", rung, st); return false; }
@@ -206,6 +221,10 @@ class BoardRadio : public Radio {
   int rung_ = kRendezvous;
   bool ok_ = false, txBusy_ = false;
   uint32_t rxErrors_ = 0;
+#if !defined(RADIO_SX1262)
+  uint8_t fskTrig_ = RADIOLIB_SX127X_RX_TRIGGER_PREAMBLE_DETECT;   // SX1278: evento che fa partire AGC e AFC in FSK (FSKAGC)
+  bool fskAfc_ = true;                                              // SX1278: correzione automatica dell'errore di frequenza in FSK (FSKAGC)
+#endif
   double loraLevel_ = 0, loraLevelAt_ = 0; bool haveLoraLevel_ = false;     // ultimo livello letto su un frame LoRa (SX1278: serve ai frame FSK)
   boost::State boost_{kBoardSx1262};
 };

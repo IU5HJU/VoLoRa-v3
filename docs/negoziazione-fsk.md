@@ -98,3 +98,16 @@ Registro di IZ5FSN e IU5HJU, schede vicine, `GAP 0`, 9 invii da 9 111 byte:
 - **Tempi: 8-9 s** per 9 744 byte su FSK, come sul LoRa R4 (8 s) e meglio solo del LoRa lento (14-22 s a R5-R6). A R2 (50 kbit/s, 38 kbit/s netti) bastano in teoria 2 s: l'FSK non è ancora un vantaggio di velocità.
 - **Finestra più grande (32 o 64 frame invece di 16):** ipotizzata come leva (meno scambi di STATUS), **provata nel simulatore del PC** (due SX1278 a -40/-80/-100/-125 dBm, 9 900 byte): **nessun guadagno, anzi più lento** (10,0 s invece di 8,1 s con le schede vicine; 253 s invece di 223 s a -125 dBm). **Non applicata al firmware.** Il tempo fisso per finestra (pause da 0,15 s) non è l'unico limite: il tempo va ripartito prima di toccare il protocollo.
 - **Da misurare su schede:** una riga per finestra (frame inviati, ricevuti, perdita, durata) per capire dove vanno i 8 s. Finché non c'è, il guadagno di velocità dell'FSK resta un'ipotesi.
+
+
+## Perché R0 non regge, a segnale forte: AGC e AFC dell'SX1278 (04/12/2026)
+
+Domanda dell'autore: con le schede sul banco a 2 dBm (lo scenario «ideale») R0 FSK a 150 kbit/s non regge mai (3-7 PROBE su 8), mentre il LoRa dà 8 su 8. **Un indizio nel codice di RadioLib 7.5.0** (`SX127x::beginFSK`):
+- imposta **`setAFCAGCTrigger(RADIOLIB_SX127X_RX_TRIGGER_RSSI_INTERRUPT)`**: AGC (e AFC) partono quando il RSSI supera la **soglia RSSI**, che di base vale 0xFF = **-127,5 dBm**: cioè **subito, sul rumore**, appena la radio entra in ascolto. L'AGC fissa il guadagno dell'LNA (**al massimo**, perché c'è solo rumore) e non lo rivede quando arriva il segnale;
+- **AFC spento** (`setAFC(false)`).
+
+Con le schede vicine il segnale arriva a -20/-50 dBm: **a guadagno massimo l'LNA va in compressione**. È coerente con i dati: perdite a segnale fortissimo, a tutti i gradini FSK e di più ai più larghi di banda (R0: filtro da 166,7 kHz), mai sul LoRa (l'AGC del LoRa è un altro). Un'ipotesi in più per R0: con la modulazione stretta (150 kbit/s, deviazione 50 kHz, indice 0,67) e senza AFC un errore di frequenza fra i due quarzi (fino a circa 8,7 kHz) pesa di più.
+
+**Correzione:** dopo `beginFSK` (SX1278) si imposta il trigger sul **rivelatore di preambolo** (`RX_TRIGGER_PREAMBLE_DETECT`, la configurazione di riferimento del datasheet per l'FSK in pacchetto) e si **accende l'AFC**. Comando di prova **`FSKAGC <trigger> <afc>`** (trigger 0 nessuno, 1 interrupt RSSI come prima, 6 preambolo, 7 entrambi; afc 0/1; non salvato) per confrontare sul banco senza reinstallare: **`FSKAGC 1 0`** ricrea il comportamento di prima. **Non provato su scheda.**
+
+**Verifica indipendente:** allontanare le schede o mettere 10-20 dB di attenuazione (livello da -50 a -60 dBm): se R0 migliora, è la saturazione.
