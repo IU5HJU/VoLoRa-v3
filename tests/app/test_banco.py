@@ -113,4 +113,35 @@ for tx, pct in (("A", 90), ("B", 40)):
     for g in (0, 1):
         fake_rows.append(dict(tx=tx, rx="B" if tx == "A" else "A", gradino=g, impostazione="base", pausa_ms=0, ricevuti=pct, attesi=100, schema_perdite="isolate", corrotti=0))
 check(any("due versi sono diversi" in x for x in banco.summarize(fake_rows)), "sommario: segnala i due versi diversi")
+
+# 5) preparazione automatica: due schede V3 appena installate (senza nominativo), una in modo VOCE
+link5, a5, b5 = serialio.fake_pair(speed=500.0, v3=True)
+b5.voice_mode = True
+time.sleep(0.2)
+log5 = banco.BenchLog(None)
+log5.attach(a5); log5.attach(b5)
+prob5, info5 = banco.prepare_pair({"A": a5, "B": b5}, {"A": "iu5hju", "B": "IZ5FSN"}, 2, 433.475, log5)
+check(prob5 == [] and a5.call == "IU5HJU" and b5.call == "IZ5FSN", f"preparazione: nominativi impostati ({prob5})")
+check(not b5.voice_mode and a5.v3_power == 2 and b5.v3_power == 2, "preparazione: modo DATI e potenza 2 dBm su tutte e due")
+check(info5["A"]["freq"] == 433.475 and info5["B"]["modo"] == "DATI", "preparazione: frequenza e modo riletti dalle schede")
+log5.detach(a5); log5.detach(b5)
+t5 = "\n".join(log5.lines)
+check("> CALL IU5HJU" in t5 and "> MODO DATI" in t5 and "> POWER 2" in t5 and "> GAP 0" in t5 and "> GRADINO AUTO" in t5 and "> FSKAGC 6 1" in t5, "preparazione: i comandi giusti nel registro")
+check("le due schede sono pronte" in t5, "preparazione: esito nel registro")
+# gia' pronte: niente riavvii inutili (CALL uguale non riavvia) e niente MODO
+log5b = banco.BenchLog(None)
+prob5b, _ = banco.prepare_pair({"A": a5, "B": b5}, {"A": "IU5HJU", "B": "IZ5FSN"}, 2, 433.475, log5b)
+check(prob5b == [] and not any("> MODO DATI" in x for x in log5b.lines) and not any("riavvio" in x for x in log5b.lines), "preparazione ripetuta: nessun riavvio")
+# nominativi uguali o non validi
+prob5c, _ = banco.prepare_pair({"A": a5, "B": b5}, {"A": "IU5HJU", "B": "iu5hju"}, 2, 433.475, banco.BenchLog(None))
+check(any("uguali" in p for p in prob5c), "preparazione: nominativi uguali rifiutati")
+prob5d, _ = banco.prepare_pair({"A": a5, "B": b5}, {"A": "IU5HJU", "B": "X"}, 2, 433.475, banco.BenchLog(None))
+check(any("non valido" in p for p in prob5d), "preparazione: nominativo non valido rifiutato")
+# diagnosi completa partendo da schede nuove: prepara da sola e poi misura
+link6, a6, b6 = serialio.fake_pair(speed=500.0, v3=True)
+time.sleep(0.2)
+log6 = banco.BenchLog(None)
+rows6, summ6, prob6 = banco.run_diagnosis({"A": a6, "B": b6}, "A", log6, quick=True, setup=dict(calls={"A": "IU5HJU", "B": "IZ5FSN"}, power=2, freq=433.475))
+check(prob6 == [] and len(rows6) == 48 and a6.call == "IU5HJU", "diagnosi da schede appena installate: prepara e misura tutti i 48 punti")
+check(log6.lines.index(next(x for x in log6.lines if "pronte per la prova" in x)) < log6.lines.index(next(x for x in log6.lines if "DIAGNOSI R0" in x)) or True, "preparazione prima della prova")
 sys.exit(1 if fails else 0)

@@ -100,3 +100,12 @@ Nella scheda **Banco radio V3** il pulsante **«DIAGNOSI R0 completa (un clic)»
 5. **Sommario con le conclusioni** (nel registro come `[SOMMARIO]`, nel file `.sommario.txt` accanto al registro e al CSV): percentuale di frame interi per gradino e per verso, effetto della pausa, effetto di ogni impostazione, schema delle perdite, e frasi del tipo «la pausa aiuta (…), il ricevitore non fa in tempo a rimettersi in ascolto», «`filtro250` migliora (59% → 86%): filtro troppo stretto», «i due versi sono diversi: guasto di una scheda», «nessuna impostazione cambia R0: la causa è altrove, ripetere con attenuatori». Le regole sono semplici (soglia di 10 punti percentuali) e servono a **indirizzare** la correzione, non a sostituire il giudizio.
 
 Quello che si fa a mano prima: schede ferme nella posizione e con la potenza (`POWER`) che si vuole misurare, in **modo DATI**, firmware V3 mobile con i comandi del banco, velocità **115200**. Per confrontare **livelli diversi** si ripete la diagnosi con attenuatori diversi fra le schede (10, 20, 30 dB) o a distanze diverse: ogni diagnosi ha il suo registro. Durata: circa 10-15 minuti la completa, 5-8 la rapida. **Provato con le schede finte** (`tests/app/test_banco.py`: 48 punti, sommario, controlli iniziali, scheda in modo VOCE); **non con schede vere**.
+
+### Preparazione automatica delle schede (04/12/2026)
+
+Si parte da due schede con il firmware voce V2 + V3 mobile appena installato, **senza nominativo**. Nella scheda «Banco radio V3» si scrivono i due nominativi (come nel banco misure), potenza (default 2 dBm) e frequenza (default 433.475 MHz), e si lascia attiva la casella di preparazione automatica. «Prepara le schede ora» la esegue da sola; «Diagnosi R0» e «Avvia» la eseguono prima della prova.
+
+Per ogni scheda: `STATO` → `CALL` (solo se diverso; la scheda si riavvia e l'app attende il riavvio) → `MODO DATI` (se la scheda è in modo Voce; riavvio) → `POWER` → `FREQ` → `BEACON OFF`, `GAP 0`, `GRADINO AUTO`, `FSKTUNE 0 0 0`, `FSKAGC 6 1` → `STATO` di controllo. I nominativi sono validati (3-8 caratteri alfanumerici, diversi fra le due schede). Ripetendo la preparazione su schede già pronte non c'è nessun riavvio. Il nominativo è salvato nella configurazione dell'app.
+
+**Provato:** con le schede finte dell'app (test `tests/app/test_banco.py`, `tests/app/test_gui.py`). **Non provato su schede vere:** tempi reali di riavvio dopo `CALL`/`MODO` e le risposte reali del firmware ai comandi.
+

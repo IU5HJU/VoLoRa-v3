@@ -154,6 +154,9 @@ class FakeBoard(BoardBase):
         self._rxing = False
         self._rx_pkts = []
         self._bench_pkts = []
+        self.v3 = False                  # True: si comporta come il firmware V3 mobile (nominativo, modo voce/dati, potenza...) invece che come il firmware di misura
+        self.v3_power, self.v3_freq, self.v3_gap, self.v3_gradino, self.v3_beacon = 17, 433.475, 0, None, False
+        self.voice_mode = False
         self.bench_tune = (0.0, 0, 0)
         self.bench_agc = (6, 1)
         self._stop_flag = False
@@ -184,9 +187,84 @@ class FakeBoard(BoardBase):
             except Exception as e:  # noqa
                 self._emit(f"ERR interno {e}")
 
+    def _v3_boot(self, why="riavvio da programma"):
+        time.sleep(0.4 / self.speed)
+        for ln in ("ets Jun  8 2016 00:22:57", "rst:0xc (SW_CPU_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)", "",
+                   "VoLoRa V3 mobile con radio vera (STUDIO) SX1278, 433.475 MHz, 17 dBm", "radio pronta a R10",
+                   f"[avvio] modo {'VOCE (voce V2, niente immagini)' if self.voice_mode else 'DATI (immagini, voce spenta)'}, heap libero 179220 byte",
+                   f"nominativo: {self.call or '(non impostato: scrivi CALL IU5HJU)'}", f"ultimo riavvio: {why}"):
+            self._emit(ln)
+        time.sleep(0.2 / self.speed)
+        self._emit("[gradino] R10 (LoRa)")
+
+    def _handle_v3(self, t):
+        """Comandi del firmware V3 mobile (finto): serve a provare la preparazione automatica delle schede. True se il comando e' gestito."""
+        c = t[0].upper()
+        if c == "STATO":
+            if not self.call:
+                self._emit("nessun nominativo (CALL xxx)")
+            else:
+                self._emit(f"{self.call} BLE scollegato, {self.v3_freq:.3f} MHz, gradino R10 (in ricerca), invio fermo, in RAM 0 byte, richieste 0 (ripetute 0), scartati 0, oggetti ricevuti 0, errori radio 0, coda persa 0")
+                self._emit("gradino: " + ("libero" if self.v3_gradino is None else f"BLOCCATO a R{self.v3_gradino}"))
+                self._emit(f"ciclo massimo 3 ms dall'ultimo STATO, pausa fra i frame di una raffica {self.v3_gap} ms, interrupt della radio 0")
+            return True
+        if c == "CALL" and len(t) >= 2:
+            new = t[1].upper()
+            changed = new != self.call
+            self.call = new
+            self._emit(f"OK nominativo {new}")
+            if changed:
+                self._emit(f'riavvio per annunciare il nome Bluetooth "VoLoRa-V3 {new}"...')
+                self._v3_boot()
+            return True
+        if c == "MODO":
+            if len(t) == 1:
+                self._emit(f"modo {'VOCE' if self.voice_mode else 'DATI'} (MODO VOCE | MODO DATI: cambia e riavvia)")
+            else:
+                self.voice_mode = t[1].upper() == "VOCE"
+                self._emit(f"[modo] passo al modo {'VOCE' if self.voice_mode else 'DATI'}: riavvio")
+                self._v3_boot()
+            return True
+        if c == "POWER":
+            if len(t) > 1:
+                self.v3_power = int(t[1])
+            self._emit(f"potenza normale {self.v3_power} dBm, in uso {self.v3_power} dBm (normale)")
+            return True
+        if c == "FREQ":
+            if len(t) > 1:
+                self.v3_freq = float(t[1].replace(",", "."))
+                self._emit(f"OK frequenza {self.v3_freq:.3f} MHz salvata e applicata")
+            else:
+                self._emit(f"frequenza {self.v3_freq:.3f} MHz (campo del chip 137-175 e 410-525 MHz)")
+            return True
+        if c == "BEACON" and len(t) > 1:
+            self.v3_beacon = t[1].upper() == "ON"
+            self._emit(f"OK BEACON {'acceso' if self.v3_beacon else 'spento'} (uno ogni 30 s, con l'ora se l'orologio e' buono)")
+            return True
+        if c == "GAP":
+            if len(t) > 1:
+                self.v3_gap = int(t[1])
+                self._emit(f"OK pausa fra i frame di una raffica: {self.v3_gap} ms (salvata)")
+            else:
+                self._emit(f"pausa fra i frame di una raffica: {self.v3_gap} ms. GAP <0-50> per cambiarla")
+            return True
+        if c == "GRADINO":
+            if len(t) > 1 and t[1].upper() in ("AUTO", "OFF", "LIBERO"):
+                self.v3_gradino = None
+                self._emit("OK gradino libero: negoziazione normale")
+            elif len(t) > 1:
+                self.v3_gradino = int(t[1].upper().lstrip("R"))
+                self._emit(f"OK gradino BLOCCATO a R{self.v3_gradino} (non salvato)")
+            else:
+                self._emit("gradino: libero (negoziazione normale)." if self.v3_gradino is None else f"gradino: BLOCCATO a R{self.v3_gradino}.")
+            return True
+        return False
+
     def _handle(self, line):
         t = line.split()
         if not t:
+            return
+        if self.v3 and self._handle_v3(t):
             return
         c = t[0].upper()
         if c == "INFO":
@@ -355,8 +433,9 @@ def _code_from_mode(t):
     return None
 
 
-def fake_pair(speed=50.0, chip_a="SX1278", chip_b="SX1278"):
+def fake_pair(speed=50.0, chip_a="SX1278", chip_b="SX1278", v3=False):
     link = FakeLink()
     a, b = FakeBoard("A", link, chip_a, speed), FakeBoard("B", link, chip_b, speed)
+    a.v3 = b.v3 = v3
     link.boards = [a, b]
     return link, a, b

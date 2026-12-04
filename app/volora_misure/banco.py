@@ -231,6 +231,25 @@ def _wait_any(w, prefixes, timeout, drop=True):
             w.board._drop(w.q)
 
 
+def _command_re(board, line, pattern, timeout):
+    """Come _command, ma aspetta una riga che corrisponde a un'espressione regolare (re.search); ERR conta sempre."""
+    rx = re.compile(pattern)
+    w = board.expect("", timeout)
+    board.send(line)
+    end = time.time() + timeout
+    try:
+        while time.time() < end:
+            try:
+                ln = w.q.get(timeout=min(0.2, max(0.01, end - time.time())))
+            except queue.Empty:
+                continue
+            if ln.startswith("ERR") or rx.search(ln):
+                return ln
+        return None
+    finally:
+        board._drop(w.q)
+
+
 def apply_preset(board, preset, log, wait=4.0):
     p = PRESETS[preset]
     ok = True
@@ -453,12 +472,18 @@ def summarize(rows):
     return out
 
 
-def run_diagnosis(by, tx_name, log, stop=None, quick=False, progress=None, on_row=None, summary_path=None):
+def run_diagnosis(by, tx_name, log, stop=None, quick=False, progress=None, on_row=None, summary_path=None, setup=None):
     """Un solo comando: controlli iniziali, tutto il piano della diagnosi nei due versi, STATO finale e sommario con le conclusioni.
     `by` = {'A': scheda, 'B': scheda}. Ritorna (righe, righe del sommario, problemi)."""
     rx_name = "B" if tx_name == "A" else "A"
     steps = build_diagnosis(tx_name, rx_name, quick)
     log.write("BANCO", f"DIAGNOSI R0 {'rapida' if quick else 'completa'}: {len(steps)} punti, circa {int(plan_seconds(steps) / 60)}-{int(plan_seconds(steps) / 60 * 1.5)} minuti")
+    if setup:                                  # preparazione automatica delle schede (nominativi, modo, potenza, frequenza...)
+        problems, _ = prepare_pair(by, setup["calls"], setup["power"], setup["freq"], log)
+        if problems:
+            for p in problems:
+                log.write("BANCO", "PROBLEMA: " + p)
+            return [], [], problems
     problems = preflight(list(by.values()), log)
     for p in problems:
         log.write("BANCO", "PROBLEMA: " + p)
@@ -473,3 +498,121 @@ def run_diagnosis(by, tx_name, log, stop=None, quick=False, progress=None, on_ro
         with open(summary_path, "w", encoding="utf-8") as f:
             f.write("\n".join(summary) + "\n")
     return rows, summary, []
+
+
+# ------------------------------------------------------------------------------------------------------------ preparazione automatica delle schede
+FREQ_RE = re.compile(r"([0-9]+\.[0-9]+) MHz")
+POWER_RE = re.compile(r"potenza normale (-?\d+) dBm")
+GAP_RE = re.compile(r"pausa fra i frame di una raffica (\d+) ms")
+
+
+def valid_call(c):
+    c = c.strip().upper()
+    return 3 <= len(c) <= 8 and c.isalnum()
+
+
+def _wait_boot(board, w, log, timeout=40.0):
+    """Aspetta la fine dell'avvio di una scheda (riga 'ultimo riavvio:', poi 1,5 s perche' parta il ciclo e la radio). `w` e' un expect creato PRIMA del comando."""
+    r = _wait_any(w, ("ultimo riavvio:",), timeout)
+    if r is None:
+        log.write("BANCO", f"{board.name}: l'avvio non e' finito entro {int(timeout)} s")
+        return False
+    time.sleep(1.5)
+    return True
+
+
+def prepare_board(board, call, power, freq, log):
+    """Porta una scheda con il firmware V3 mobile appena installato (senza nominativo) nello stato giusto per il banco: nominativo, modo DATI, potenza, frequenza dati, beacon spento, pausa 0,
+    gradino libero, impostazioni FSK di base. Ritorna (problemi, informazioni)."""
+    problems, info = [], {}
+    n = board.name
+    log.write("BANCO", f"--- preparo la scheda {n}: nominativo {call}, potenza {power} dBm, frequenza {freq:.3f} MHz")
+
+    def stato():
+        for k in range(4):
+            r = _command_re(board, "STATO", r"^(nessun nominativo|\S+ BLE )", 4.0)
+            if r is not None:
+                return r
+            time.sleep(1.5)
+        return None
+
+    r = stato()
+    if r is None:
+        return [f"{n}: nessuna risposta a STATO (porta giusta? firmware V3 mobile? velocita' 115200?)"], info
+    first = r.split()[0] if r and not r.startswith("nessun") else ""
+    if r.startswith("nessun nominativo") or first.upper() != call:
+        w = board.expect("", 60)
+        board.send(f"CALL {call}")
+        if not _wait_boot(board, w, log):
+            return [f"{n}: dopo CALL {call} la scheda non e' ripartita"], info
+        r = stato()
+        if r is None or r.startswith("nessun nominativo"):
+            return [f"{n}: il nominativo non e' stato accettato"], info
+    # modo DATI (solo i firmware con la voce hanno MODO)
+    r = _command(board, "MODO", ("modo ", "ERR", "comandi:"), 4.0, log)
+    if r is not None and r.startswith("modo ") and "VOCE" in r.split("(")[0].upper():
+        w = board.expect("", 60)
+        board.send("MODO DATI")
+        if not _wait_boot(board, w, log):
+            return [f"{n}: dopo MODO DATI la scheda non e' ripartita"], info
+        r = _command(board, "MODO", ("modo ", "ERR", "comandi:"), 4.0, log)
+    info["modo"] = "DATI" if (r is None or r.startswith("comandi:") or "DATI" in r.upper()) else "VOCE"
+    if info["modo"] != "DATI":
+        problems.append(f"{n}: resta in modo VOCE")
+    # potenza
+    r = _command(board, "POWER", ("potenza normale", "ERR"), 4.0, log)
+    m = POWER_RE.search(r or "")
+    if not m or int(m.group(1)) != power:
+        r = _command(board, f"POWER {power}", ("potenza normale", "ERR"), 4.0, log)
+        m = POWER_RE.search(r or "")
+    info["potenza"] = int(m.group(1)) if m else None
+    if info["potenza"] != power:
+        problems.append(f"{n}: potenza {info['potenza']} dBm invece di {power}")
+    # frequenza dati
+    r = _command(board, "FREQ", ("frequenza", "ERR"), 4.0, log)
+    m = FREQ_RE.search(r or "")
+    if not m or abs(float(m.group(1)) - freq) > 0.0005:
+        r = _command(board, f"FREQ {freq:.3f}", ("OK", "ERR", "frequenza"), 6.0, log)
+        r = _command(board, "FREQ", ("frequenza", "ERR"), 4.0, log)
+        m = FREQ_RE.search(r or "")
+    info["freq"] = float(m.group(1)) if m else None
+    if info["freq"] is None or abs(info["freq"] - freq) > 0.0005:
+        problems.append(f"{n}: frequenza {info['freq']} MHz invece di {freq:.3f}")
+    # il resto: valori sicuri
+    for cmd, pref in (("BEACON OFF", ("OK BEACON", "ERR")), ("GAP 0", ("OK pausa", "ERR")), ("GRADINO AUTO", ("OK gradino", "ERR")), ("FSKTUNE 0 0 0", ("OK FSK", "ERR", "comandi:")),
+                      ("FSKAGC 6 1", ("OK FSK", "ERR", "comandi:"))):
+        r = _command(board, cmd, pref, 4.0, log)
+        if r is None or r.startswith("ERR"):
+            problems.append(f"{n}: {cmd}: {r or 'nessuna risposta'}")
+    # controllo finale
+    r = stato()
+    m = GAP_RE.search((r or "") + " ")
+    info["call"] = (r.split()[0].upper() if r and not r.startswith("nessun") else "")
+    if info["call"] != call:
+        problems.append(f"{n}: nominativo {info['call'] or 'assente'} invece di {call}")
+    log.write("BANCO", f"scheda {n}: pronta" if not problems else f"scheda {n}: PROBLEMI: " + "; ".join(problems))
+    return problems, info
+
+
+def prepare_pair(by, calls, power, freq, log):
+    """Prepara le due schede una dopo l'altra e controlla che siano coerenti (nominativi diversi, stessa frequenza e potenza, tutte e due in modo DATI)."""
+    problems = []
+    for name in ("A", "B"):
+        c = calls.get(name, "").strip().upper()
+        if not valid_call(c):
+            problems.append(f"{name}: nominativo non valido ('{c}'): da 3 a 8 lettere o cifre")
+    if calls.get("A", "").strip().upper() == calls.get("B", "").strip().upper() and not problems:
+        problems.append("i due nominativi sono uguali: ogni scheda ne vuole uno suo")
+    if problems:
+        return problems, {}
+    infos = {}
+    for name in ("A", "B"):
+        p, info = prepare_board(by[name], calls[name].strip().upper(), power, freq, log)
+        problems += p
+        infos[name] = info
+    if not problems:
+        a, b = infos["A"], infos["B"]
+        if a.get("freq") != b.get("freq") or a.get("potenza") != b.get("potenza"):
+            problems.append("le due schede non hanno la stessa frequenza o potenza")
+    log.write("BANCO", "le due schede sono pronte per la prova" if not problems else "PREPARAZIONE FALLITA: " + "; ".join(problems))
+    return problems, infos

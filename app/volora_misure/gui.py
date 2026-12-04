@@ -245,6 +245,22 @@ class App:
         ttk.Label(f, text=("Misura quanti frame arrivano interi a ogni gradino (R0-R2 FSK, R3-R14 LoRa), senza il protocollo delle immagini: una scheda ascolta, l'altra manda frame numerati da 32 byte,\n"
                            "e l'esito dice quali si perdono e con che schema. Serve il firmware V3 mobile (comandi FSKRX/FSKTX/FSKTUNE, docs/prove-campo-lora-fsk.md): nella scheda Misure collega le due schede\n"
                            "con la velocita' 115200. Un solo registro con le righe di tutte e due le schede e un CSV dei risultati."), justify="left").pack(anchor="w", padx=8, pady=6)
+        rs = ttk.LabelFrame(f, text="Preparazione automatica delle schede (firmware V3 mobile appena installato, anche senza nominativo)")
+        rs.pack(fill="x", padx=8, pady=3)
+        rs1 = ttk.Frame(rs); rs1.pack(fill="x", padx=4, pady=2)
+        self.banco_call = {"A": tk.StringVar(value=self.cfg.get("banco_call_a", self.cfg.get("call", ""))), "B": tk.StringVar(value=self.cfg.get("banco_call_b", ""))}
+        for nm in ("A", "B"):
+            ttk.Label(rs1, text=f"Nominativo {nm}").pack(side="left")
+            ttk.Entry(rs1, textvariable=self.banco_call[nm], width=10).pack(side="left", padx=(2, 10))
+        self.banco_power = tk.StringVar(value="2")
+        self.banco_freq = tk.StringVar(value="433.475")
+        for label, var, w in (("Potenza dBm", self.banco_power, 4), ("Frequenza dati MHz", self.banco_freq, 9)):
+            ttk.Label(rs1, text=label).pack(side="left")
+            ttk.Entry(rs1, textvariable=var, width=w).pack(side="left", padx=(2, 10))
+        rs2 = ttk.Frame(rs); rs2.pack(fill="x", padx=4, pady=2)
+        self.banco_auto = tk.BooleanVar(value=True)
+        ttk.Checkbutton(rs2, text="Prepara le schede da sola prima di ogni prova (nominativo, modo DATI, potenza, frequenza, beacon spento, pausa 0, impostazioni FSK di base)", variable=self.banco_auto).pack(side="left")
+        ttk.Button(rs2, text="Prepara le schede ora", command=self.banco_prepare).pack(side="left", padx=8)
         r1 = ttk.Frame(f); r1.pack(fill="x", padx=8, pady=2)
         ttk.Label(r1, text="Trasmette").pack(side="left")
         self.banco_tx = tk.StringVar(value="A")
@@ -329,6 +345,11 @@ class App:
         except ValueError as e:
             messagebox.showwarning("Banco radio", str(e))
             return
+        try:
+            setup = self._banco_setup()
+        except ValueError as e:
+            messagebox.showwarning("Preparazione", str(e))
+            return
         est = banco.plan_seconds(steps)
         if est > 900 and not messagebox.askyesno("Banco radio", f"{len(steps)} punti, circa {int(est / 60)} minuti. Avvio?"):
             return
@@ -358,6 +379,11 @@ class App:
 
         def work():
             try:
+                if setup:
+                    problems, _ = banco.prepare_pair(by, setup["calls"], setup["power"], setup["freq"], log)
+                    if problems:
+                        self.post(lambda: messagebox.showwarning("Preparazione", "\n".join(problems)))
+                        return
                 banco.run_plan(a, b, steps, log, stop, progress=progress, on_row=on_row, boards_by_name=by)
                 csvp = path[:-4] + ".csv"
                 banco.save_csv(csvp, self.banco_rows)
@@ -375,6 +401,65 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
 
+
+    def _banco_setup(self):
+        """Parametri della preparazione automatica (nominativi, potenza, frequenza) dalla scheda; ValueError se sbagliati. None se la preparazione e' spenta."""
+        if not self.banco_auto.get():
+            return None
+        calls = {k: v.get().strip().upper() for k, v in self.banco_call.items()}
+        for k, c in calls.items():
+            if not banco.valid_call(c):
+                raise ValueError(f"Il nominativo {k} ('{c}') non e' valido: da 3 a 8 lettere o cifre, senza /.")
+        if calls["A"] == calls["B"]:
+            raise ValueError("I due nominativi sono uguali: ogni scheda ne vuole uno suo.")
+        try:
+            power = int(self.banco_power.get()); freq = float(self.banco_freq.get().replace(",", "."))
+        except ValueError:
+            raise ValueError("Controlla potenza e frequenza.")
+        self.cfg["banco_call_a"], self.cfg["banco_call_b"] = calls["A"], calls["B"]
+        try:
+            core.save_config(self.cfg)
+        except Exception:  # noqa
+            pass
+        return dict(calls=calls, power=power, freq=freq)
+
+    def banco_prepare(self):
+        """Solo la preparazione automatica delle due schede (nominativi, modo DATI, potenza, frequenza...), con il suo registro."""
+        if self.busy.is_set():
+            self.set_status("Una prova e' gia' in corso: Stop per fermarla.")
+            return
+        by = {p.name: p.board for p in (self.pa, self.pb) if p.board is not None}
+        if len(by) < 2:
+            messagebox.showinfo("Schede", "Collega prima le due schede (scheda Misure, velocita' 115200).")
+            return
+        was = self.banco_auto.get()
+        self.banco_auto.set(True)
+        try:
+            setup = self._banco_setup()
+        except ValueError as e:
+            self.banco_auto.set(was)
+            messagebox.showwarning("Preparazione", str(e))
+            return
+        self.banco_auto.set(was)
+        path = banco.default_log_path(self.banco_folder.get().strip() or None)
+        self.banco_file.set(os.path.basename(path))
+        log = banco.BenchLog(path, sink=lambda line: self.post(lambda l=line: self._banco_show(l)))
+        a, b = by["A"], by["B"]
+        log.attach(a); log.attach(b)
+        self.busy.set()
+
+        def work():
+            try:
+                problems, _ = banco.prepare_pair(by, setup["calls"], setup["power"], setup["freq"], log)
+                self.post(lambda: (messagebox.showwarning("Preparazione", "\n".join(problems)) if problems else self.set_status("Le due schede sono pronte per la prova.")))
+            except Exception as e:  # noqa
+                log.write("BANCO", f"errore: {e}")
+            finally:
+                log.detach(a); log.detach(b)
+                log.close()
+                self.busy.clear()
+        threading.Thread(target=work, daemon=True).start()
+
     def banco_diagnosi(self, quick):
         """Un solo clic: controlli iniziali, tutti i confronti nei due versi (gradini, pause, impostazioni radio), registro unico, CSV e sommario con le conclusioni."""
         if self.busy.is_set():
@@ -384,10 +469,15 @@ class App:
         if len(by) < 2:
             messagebox.showinfo("Schede", "Collega prima le due schede (scheda Misure, velocita' 115200 per il firmware V3 mobile).")
             return
+        try:
+            setup = self._banco_setup()
+        except ValueError as e:
+            messagebox.showwarning("Preparazione", str(e))
+            return
         tx_name = self.banco_tx.get()
         steps = banco.build_diagnosis(tx_name, "B" if tx_name == "A" else "A", quick)
         est = banco.plan_seconds(steps)
-        if not messagebox.askyesno("Diagnosi R0", f"{len(steps)} punti nei due versi, circa {int(est / 60)}-{int(est / 40)} minuti.\n\nLe schede devono essere ferme, nella posizione e con la potenza che vuoi misurare (POWER), in modo DATI.\nAvvio?"):
+        if not messagebox.askyesno("Diagnosi R0", f"{len(steps)} punti nei due versi, circa {int(est / 60)}-{int(est / 40)} minuti.\n\n" + ("Le schede si preparano da sole (nominativi, modo DATI, potenza, frequenza).\n" if setup else "Le schede devono gia' essere pronte (nominativo, modo DATI, potenza).\n") + "Tienile ferme, nella posizione che vuoi misurare.\nAvvio?"):
             return
         path = banco.default_log_path(self.banco_folder.get().strip() or None)
         self.banco_file.set(os.path.basename(path))
@@ -414,7 +504,7 @@ class App:
 
         def work():
             try:
-                rows, summary, problems = banco.run_diagnosis(by, tx_name, log, stop, quick, progress, on_row, summary_path=path[:-4] + ".sommario.txt")
+                rows, summary, problems = banco.run_diagnosis(by, tx_name, log, stop, quick, progress, on_row, summary_path=path[:-4] + ".sommario.txt", setup=setup)
                 if problems:
                     self.post(lambda: messagebox.showwarning("Diagnosi R0", "\n".join(problems)))
                 else:

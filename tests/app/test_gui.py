@@ -106,6 +106,7 @@ check(len(app.rows) == 4 and [r["mode"] for r in app.rows[2:]] == ["L4", "L5"], 
 # banco radio V3: due gradini con le schede finte, registro unico e CSV
 import tempfile  # noqa: E402
 bdir = tempfile.mkdtemp()
+app.banco_auto.set(False)
 app.banco_vars["rungs"].set("0,4"); app.banco_vars["count"].set("30"); app.banco_vars["gaps"].set("0"); app.banco_folder.set(bdir)
 app.banco_start()
 for _ in range(200):
@@ -119,6 +120,19 @@ check(len(logs) == 1 and len(csvs) == 1, "banco radio V3: registro unico e CSV s
 btxt = open(os.path.join(bdir, logs[0]), encoding="utf-8").read() if logs else ""
 check("[A] > FSKTX" in btxt and "[B] [banco] R" in btxt and "[BANCO] fine" in btxt, "banco radio V3: il registro ha le righe di tutte e due le schede")
 check("FSKTX" in app.banco_text.get("1.0", "end"), "banco radio V3: il registro compare nella scheda")
+# preparazione automatica delle schede V3 appena installate (nominativi, modo DATI, potenza)
+from volora_misure import serialio as _sio  # noqa: E402
+_l, _a, _b = _sio.fake_pair(speed=500.0, v3=True)
+_b.voice_mode = True
+app.pa.board, app.pb.board = _a, _b
+app.banco_call["A"].set("IU5HJU"); app.banco_call["B"].set("IZ5FSN"); app.banco_power.set("2"); app.banco_auto.set(True)
+app.banco_prepare()
+for _ in range(100):
+    pump(root, 0.2)
+    if not app.busy.is_set():
+        break
+check(_a.call == "IU5HJU" and _b.call == "IZ5FSN" and not _b.voice_mode and "pronte" in app.status.get(), "banco radio V3: preparazione automatica delle due schede dalla scheda")
+check("MODO DATI" in app.banco_text.get("1.0", "end"), "banco radio V3: la preparazione compare nel registro della scheda")
 # riga dei comandi con cronologia
 app.pa.entry.insert(0, "SHOW"); app.pa.send()
 pump(root, 0.3)
