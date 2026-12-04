@@ -545,6 +545,7 @@ static void logChanges(double now) {
     rung = station->link().rung;
     if (station->sending() && station->negPeerKnown()) tlog.addf(now, "gradino R%d (%s), livello stimato %s%.0f dBm", rung, kRungs[rung].lora ? "LoRa" : "FSK", station->negHasLevel() ? "" : "non ancora ", station->negHasLevel() ? station->negLevel() : 0.0);
     else tlog.addf(now, "gradino R%d (%s)", rung, kRungs[rung].lora ? "LoRa" : "FSK");
+    Serial.printf("[gradino] R%d (%s)%s\n", rung, kRungs[rung].lora ? "LoRa" : "FSK", station->sending() ? ", invio in corso" : "");          // anche sulla seriale: si vede quando un invio scende di gradino durante il trasferimento
   }
   { static bool seenNeg = false;                                // all'inizio di ogni invio: i gradini che le due schede hanno in comune e il piu' veloce che il livello permette (docs/negoziazione-fsk.md)
     if (!station->sending()) seenNeg = false;
