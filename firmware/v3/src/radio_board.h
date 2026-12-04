@@ -27,6 +27,10 @@ constexpr float kFreqMhz = 433.475f;     // valore di partenza del canale di inc
 constexpr int kPowerDbm = boost::kNormalDbm;   // +17 dBm: massimo in continuo dell'SX1278 (docs/confronto-datasheet.md); con BOOST +20 dBm (boost.h)
 constexpr uint8_t kSyncWord = 0x5D;      // diverso da quello della v2
 
+// Preambolo FSK in bit (RadioLib lo converte in byte: 16 bit = 2 byte). Con 16 bit il preambolo era lungo esattamente quanto il rivelatore di preambolo dell'SX1278 (2 byte, zero margine) e
+// piu' corto di quanto il datasheet consiglia per l'assestamento di AGC e recupero del clock: a segnale fortissimo si perdevano 1-3 PROBE su 8, di piu' ai gradini piu' veloci (04/12/2026).
+// 48 bit = 6 byte: 4 byte in piu' per frame (circa +0,2 ms a 150 kbit/s).
+constexpr uint16_t kFskPreambleBits = 48;
 static volatile bool vl3Irq = false;
 static volatile uint32_t vl3IrqCount = 0;                 // interrupt della radio dall'avvio: se non cresce mentre l'altra scheda trasmette, il ricevitore e' sordo (STATO)
 static void IRAM_ATTR vl3OnIrq() { vl3Irq = true; vl3IrqCount = vl3IrqCount + 1; }
@@ -177,14 +181,14 @@ class BoardRadio : public Radio {
 #endif
     } else {
 #if defined(RADIO_SX1262)
-      st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(true, r.a, r.b), boost_.power(), 16, MISURA_TCXO_V);
+      st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(true, r.a, r.b), boost_.power(), kFskPreambleBits, MISURA_TCXO_V);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.variablePacketLengthMode(255);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setCRC(2);
 #if defined(VL3_DIO2_RF_SWITCH)
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setDio2AsRfSwitch(true);
 #endif
 #else
-      st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(false, r.a, r.b), boost_.power(), 16, false);
+      st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(false, r.a, r.b), boost_.power(), kFskPreambleBits, false);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.variablePacketLengthMode(64);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setCRC(true);
 #endif
