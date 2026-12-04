@@ -388,10 +388,9 @@ static void updateDisplay(double now) {
   } else {
     build(in, &sc);
   }
-  // Il ridisegno dell'OLED blocca il ciclo principale per circa 25 ms (1 kB sull'I2C a 400 kHz). Con l'FSK i frame di una raffica si susseguono ogni 4-6 ms e la radio ne tiene uno solo nel FIFO:
-  // mentre una scheda li riceve (o ne ha appena ricevuto uno) non si disegna, sennò se ne perdono molti (04/12/2026: i trasferimenti partiti su FSK scendevano a LoRa dopo un secondo).
-  const bool fskBusy = station && !kRungs[station->link().rung].lora && ((in.receiving) || (now - station->lastRxAt() < 0.6 && now > 1.0));
-  if (!fskBusy) oled.show(sc, ms, in.sending || in.receiving);
+  // Il ridisegno dell'OLED bloccava il ciclo principale per circa 25 ms: con l'FSK (frame ogni 4-6 ms, un solo frame nel FIFO dell'SX1278) se ne perdevano molti. In modo Dati il trasferimento I2C
+  // gira ora in un task a parte (display_oled.h, 04/12/2026): qui resta solo il disegno nel buffer (2-3 ms).
+  oled.show(sc, ms, in.sending || in.receiving);       // il disegno (buffer) costa 2-3 ms; i 25 ms di I2C girano nel task dell'OLED (display_oled.h)
 }
 
 
@@ -752,6 +751,7 @@ void setup() {
 #if defined(VL3_VOICE_V2)
   voiceMode = prefs.getBool("vmodo", false);              // modo Voce o Dati (4/12/2026): di base Dati, come il firmware senza voce
 #endif
+  if (!voiceMode) oled.startAsync();                      // modo Dati: il trasferimento dei 1024 byte all'OLED va in un task, il ciclo principale non si ferma 25 ms
   kQueue = voiceMode ? 12 : 24;
   queue = new (std::nothrow) Frame[kQueue];
   if (!queue) Serial.println("ERRORE: memoria insufficiente per la coda del Bluetooth");

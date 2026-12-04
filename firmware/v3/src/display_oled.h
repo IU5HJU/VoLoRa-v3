@@ -34,21 +34,35 @@ class OledDisplay {
     const bool changed = !haveLast_ || !(s == last_);
     if (!changed && !(periodic && nowMs - lastMs_ >= 250)) return;
     if (nowMs - lastMs_ < 100) return;
+    if (busy_) return;                                      // il task sta ancora mandando il disegno di prima: si riprova al giro dopo
     last_ = s; haveLast_ = true; lastMs_ = nowMs;
     draw(s);
   }
   // La schermata di avvio (bloccante come in v2)
-  void showNow(const v3::disp::Screen& s) { if (!ok_ || !enabled_) return; draw(s); }
+  void showNow(const v3::disp::Screen& s) { if (!ok_ || !enabled_) return; for (int i = 0; i < 100 && busy_; i++) delay(1); draw(s); }
+  // Il trasferimento dei 1024 byte all'OLED (circa 25 ms di I2C) puo' girare in un task a parte sul core 0: il ciclo principale non si ferma e la radio e' servita in tempo
+  // (04/12/2026: con l'FSK i frame di una raffica si susseguono ogni 4-6 ms e il FIFO dell'SX1278 ne tiene uno). Si avvia solo in modo Dati: in modo Voce la RAM serve alla voce e la radio FSK non c'e'.
+  void startAsync() {
+    if (!ok_ || task_) return;
+    xTaskCreatePinnedToCore(flushTask, "oled", 3072, this, 1, &task_, 0);
+  }
 
  private:
   void draw(const v3::disp::Screen& s) {
     d_.clearDisplay();
     v3::disp::drawScreen(d_, s);                            // il disegno vero e proprio e' in display_draw.h (provato sul PC con la libreria Adafruit_GFX)
-    d_.display();
+    if (task_) { busy_ = true; xTaskNotifyGive(task_); }    // il trasferimento I2C lo fa il task; il buffer non si tocca finche' busy_ e' vero
+    else d_.display();
+  }
+  static void flushTask(void* arg) {
+    OledDisplay* self = static_cast<OledDisplay*>(arg);
+    for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); self->d_.display(); self->busy_ = false; }
   }
 
   Adafruit_SSD1306 d_{128, 64, &Wire, -1};
   bool ok_ = false, enabled_ = true, haveLast_ = false;
+  volatile bool busy_ = false;
+  TaskHandle_t task_ = nullptr;
   uint32_t lastMs_ = 0;
   v3::disp::Screen last_;
 };

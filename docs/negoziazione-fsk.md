@@ -80,3 +80,13 @@ Con l'elenco dei passi nell'app e il registro (`invio: ...`) la negoziazione si 
 - **Ipotesi (non provata su scheda): il ridisegno dell'OLED.** `OledDisplay::show` manda 1 kB sull'I2C a 400 kHz: circa 25 ms in cui il ciclo principale non serve la radio. Il FIFO dell'SX1278 tiene **un solo** frame; i frame FSK di una raffica si susseguono ogni 4-6 ms. Mentre la scheda che riceve ridisegna (fino a 4 volte al secondo durante la ricezione) perde quelli che arrivano; i LoRa (frame da 100 ms in su) non ne risentono. Coerente con tutto: PROBE e dati persi anche a -20 dBm, classifica per bit rate, preambolo che aiuta ma non basta.
 - **Correzione:** `updateDisplay` **non ridisegna** sui gradini FSK mentre la scheda sta ricevendo o ha ricevuto un frame negli ultimi 0,6 s. L'OLED di chi riceve resta fermo per la durata del trasferimento FSK e si aggiorna subito dopo.
 - **Per misurare:** `STATO` mostra la durata massima di un giro del ciclo principale: se vale 25-40 ms durante un invio, l'ipotesi regge. **Non provato su scheda.**
+
+
+## Prova del 04/12/2026 alle 11:18-11:22 (firmware con il ridisegno dell'OLED sospeso in FSK): i trasferimenti restano su FSK
+
+Registro di IZ5FSN e IU5HJU, schede vicine, `GAP 0`, 9 invii da 9 111 byte:
+- **8 invii su 9 finiscono su FSK** (R1 o R2) in **8-15 s**; uno (HELLO R10, resincronizzazione di 33 s) 61 s; uno è sceso a LoRa (R4/R5, 13 s). Prima di oggi nessun trasferimento restava su FSK oltre 1 secondo.
+- Il trasferimento **oscilla fra R1 e R2** (`[gradino]` R2 → R1 → R2 ogni 2-3 s): prova a salire e ridiscende. R1 non regge ancora in modo stabile (perdita dei frame dati sopra la soglia del 20%).
+- Le PROBE: R1 8 su 8 in 5 casi su 9, R2 8 su 8 in 6 su 9; **R0 4-7 su 8, mai 8**.
+- `STATO`: **ciclo massimo 50 ms** su IZ5FSN e 53 ms su IU5HJU, errori radio 0 e 1. Il ciclo si ferma ancora fino a 50 ms: oltre al ridisegno dell'OLED (che nel firmware provato era sospeso solo sul lato che riceve) ci sono altre soste (OLED del lato che invia, stampe sulla seriale, notifiche Bluetooth).
+- **Passo successivo (stesso giorno):** il trasferimento I2C dell'OLED (circa 25 ms) gira in **un task a parte sul core 0** in modo Dati (`OledDisplay::startAsync`): il ciclo principale non lo aspetta più, su entrambe le schede, senza dover sospendere l'OLED. Non attivo in modo Voce (la RAM serve alla voce e non c'è FSK). **Non provato su scheda.** Sulla T-Beam l'OLED condivide il bus I2C con il PMU: possibile, raro, un valore di batteria sbagliato se i due accessi si incrociano.
