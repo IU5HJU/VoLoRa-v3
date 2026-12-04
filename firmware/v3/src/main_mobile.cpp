@@ -346,6 +346,7 @@ static void updateDisplay(double now) {
       snprintf(lastCall, sizeof(lastCall), "%.12s", reinterpret_cast<const char*>(rx.peerCall()));
       lastBytes = rx.doneBytes(); lastOk = rx.doneOk(); lastAtMs = ms; haveLast = true;
       distanceText(bridge->positionBlock(), bridge->hasPosition(), rx.offerPos(), rx.offerHasPos(), lastDist, sizeof(lastDist));
+      Serial.printf("[ricevuto] da %s, %u byte, %s, distanza %s, RSSI %.0f SNR %.1f\n", lastCall, static_cast<unsigned>(lastBytes), lastOk ? "completo" : "incompleto", lastDist[0] ? lastDist : "non nota", station->lastRssi(), station->lastSnr());
     }
     in.rung = station->link().rung;
     in.linkLost = station->link().lost;

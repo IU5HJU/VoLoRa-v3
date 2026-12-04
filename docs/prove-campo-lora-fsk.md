@@ -30,3 +30,11 @@ Serve a misurare **quanti frame arrivano** a un gradino, indipendentemente dal p
 4. Per cambiare le impostazioni radio al volo sulle due schede: `FSKTUNE <filtro kHz|0> <gaussiano 0|3|5|10> <preambolo bit|0>` (filtro di ricezione 0 = automatico; gaussiano 0 = nessuno; preambolo 0 = di base 48 bit) e `FSKAGC <trigger> <afc>`. `FSKTUNE 0 0 0` ripristina.
 5. Dopo ogni prova la radio torna al gradino della Station. Durante la prova la scheda non fa altro (fino a 120 s per FSKRX).
 Prove consigliate a R0 e R1 (e R4 di confronto): 200 frame con pausa 0, poi 5, poi 20 ms; poi con `FSKTUNE 200 0 0` e `FSKTUNE 250 0 0` (filtro più largo), `FSKTUNE 0 5 0` (gaussiano BT 0,5 su entrambe) e `FSKTUNE 0 0 96` (preambolo da 12 byte).
+
+## Prova reale IU5HJU (SX1278) – IK5PWR (SX1262), 15,1 km (04/12/2026)
+
+- Distanza dall'OLED 15,1 km. Perdita di spazio libero a 433 MHz circa 109 dB; misurata circa 146 dB (livello −129 dBm con 17 dBm, −126 con BOOST +20): circa 37 dB di perdita in più (ostacoli, antenne, diffrazione).
+- Con IU5HJU a 2 dBm (valore salvato) il livello sarebbe circa −144 dBm, sotto la sensibilità di R10: HELLO senza risposta. A 17 dBm il collegamento si apre.
+- **Provato su schede vere:** T-Beam SX1262 avviato e funzionante in modo Dati; invii completi a R9, R10, R11 su LoRa (1730-1943 byte in 125-300 s; 24-49 byte in 42-71 s). **Non provato:** FSK (R0-R2, impossibile a questo livello), voce, G.711.
+- Aperto: a −126 dBm le PROBE danno 1-4/8 a R9/R10 contro un margine atteso di 6-10 dB; la soglia 8/8 fa rimbalzare la negoziazione (un invio da 158 s finito a zero byte). Il firmware di IU5HJU era più vecchio (senza `GRADINO`/`FSKRX`).
+- Il registro ora stampa `[ricevuto] da ..., distanza, RSSI, SNR` a fine ricezione (prima la distanza era solo sull'OLED).
