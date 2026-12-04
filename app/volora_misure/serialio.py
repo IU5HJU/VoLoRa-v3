@@ -15,18 +15,23 @@ class BoardBase:
         self.name = name
         self.inbox = queue.Queue()       # righe da mostrare: (direzione, testo) con direzione 'rx' | 'tx' | 'sys'
         self._watchers = []
+        self.tap = None                  # facoltativa: funzione(direzione, testo) che riceve ogni riga (registro unico del banco di prova)
         self._lock = threading.Lock()
         self.chip = "SX1278"
         self.connected = False
 
     def _deliver(self, line):
         self.inbox.put(("rx", line))
+        if self.tap:
+            self.tap("rx", line)
         with self._lock:
             for w in list(self._watchers):
                 w.put(line)
 
     def send(self, line):
         self.inbox.put(("tx", line))
+        if self.tap:
+            self.tap("tx", line)
         self._write(line)
 
     def expect(self, prefix, timeout):
@@ -122,6 +127,7 @@ class FakeLink:
         self.rng = random.Random(seed)
         self.boards = []
         self.tx_done = False
+        self.bench_done = False
 
     def other(self, board):
         for b in self.boards:
@@ -147,6 +153,9 @@ class FakeBoard(BoardBase):
         self._cmds = queue.Queue()
         self._rxing = False
         self._rx_pkts = []
+        self._bench_pkts = []
+        self.bench_tune = (0.0, 0, 0)
+        self.bench_agc = (6, 1)
         self._stop_flag = False
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -208,8 +217,78 @@ class FakeBoard(BoardBase):
             self._emit(f"CW start {t[1]} s"); time.sleep(0.2 / self.speed); self._emit("CW fine pacchetti=3")
         elif c in ("STOP", "X"):
             pass
+        elif c == "FSKTUNE":                         # firmware V3 mobile: banco di prova della radio (docs/prove-campo-lora-fsk.md)
+            if len(t) >= 4:
+                self.bench_tune = (float(t[1]), int(t[2]), int(t[3]))
+                self._emit("OK FSK: filtro di ricezione %.1f kHz (0 = automatico), gaussiano %d (0 nessuno, 3/5/10 = BT 0,3/0,5/1,0), preambolo %d bit (non salvato)" %
+                           (self.bench_tune[0], self.bench_tune[1], self.bench_tune[2] or 48))
+            else:
+                self._emit("FSK: filtro 0.0 kHz (0 automatico), gaussiano 0, preambolo 48 bit.")
+        elif c == "FSKAGC":
+            if len(t) >= 3:
+                self.bench_agc = (int(t[1]), int(t[2]))
+                self._emit("OK FSK: trigger AGC/AFC %d, AFC %s (non salvato)" % (self.bench_agc[0], "acceso" if self.bench_agc[1] else "spento"))
+            else:
+                self._emit("FSK: trigger AGC/AFC %d (0 nessuno, 1 interrupt RSSI, 6 preambolo, 7 entrambi), AFC acceso." % self.bench_agc[0])
+        elif c == "FSKRX" and len(t) >= 3:
+            self._bench_rx(int(t[1]), int(t[2]))
+        elif c == "FSKTX" and len(t) >= 4:
+            self._bench_tx(int(t[1]), int(t[2]), int(t[3]))
+        elif c == "STATO":
+            self._emit("%s BLE scollegato, 433.475 MHz, gradino R10 (in ricerca), invio fermo, in RAM 0 byte, richieste 0 (ripetute 0), scartati 0, oggetti ricevuti 0, errori radio 0, coda persa 0" % (self.call or "-"))
+            self._emit("gradino: libero")
+            self._emit("ciclo massimo 3 ms dall'ultimo STATO, pausa fra i frame di una raffica 0 ms, interrupt della radio 0")
         else:
             self._emit("ERR comando non riconosciuto (HELP)")
+
+    # ----- banco di prova della radio del firmware V3 (finto): perdita per gradino e per impostazione -----
+    def _bench_loss(self, rung, tx_tune, rx_tune, rx_agc):
+        base = (0.45, 0.20, 0.10)[rung] if rung <= 2 else 0.01
+        if rung == 0:
+            bw = rx_tune[0]
+            base *= 1.0 if not bw else (0.6 if bw <= 200 else 0.4)
+        if tx_tune[1] in (3, 5, 10):
+            base *= 0.7
+        if tx_tune[2] >= 96:
+            base *= 0.8
+        if rx_agc == (1, 0):
+            base = min(0.95, base * 1.1)
+        return base
+
+    def _bench_tx(self, rung, n, gap_ms):
+        other = self.link.other(self)
+        loss = self._bench_loss(rung, self.bench_tune, other.bench_tune if other else self.bench_tune, other.bench_agc if other else self.bench_agc)
+        self._emit(f"[banco] mando {n} frame da 32 byte a R{rung} ({'LoRa' if rung > 2 else 'FSK'}), pausa {gap_ms} ms...")
+        t0 = time.time()
+        for i in range(n):
+            if other is not None and self.link.rng.random() >= loss:
+                other._bench_pkts.append((i, n))
+            time.sleep(max(0.0, (gap_ms / 1000.0 + 0.003) / self.speed))
+        self._emit(f"[banco] inviati {n} frame in {int((time.time() - t0) * 1000)} ms")
+        self.link.bench_done = True
+
+    def _bench_rx(self, rung, seconds):
+        self._bench_pkts = []
+        self.link.bench_done = False
+        self._emit(f"[banco] ascolto a R{rung} ({'LoRa' if rung > 2 else 'FSK'}) per {seconds} s...")
+        end = time.time() + max(2.0, seconds / self.speed)
+        got, tot, first = set(), 0, None
+        t0 = time.time()
+        while time.time() < end:
+            while self._bench_pkts:
+                i, n = self._bench_pkts.pop(0)
+                got.add(i); tot = n
+                if first is None:
+                    first = int((time.time() - t0) * 1000)
+            time.sleep(0.01)
+            if self.link.bench_done and not self._bench_pkts:
+                break
+        pct = int(100 * len(got) / tot) if tot else 0
+        self._emit(f"[banco] R{rung}: ricevuti {len(got)} interi su {tot} attesi ({pct}%), corrotti 0, doppi 0, primo dopo {first or 0} ms")
+        if tot:
+            lost = [i for i in range(tot) if i not in got]
+            self._emit("[banco] persi: " + " ".join(str(x) for x in lost[:60]) + (" ..." if len(lost) > 60 else "") + f" ({len(lost)})")
+        self.link.bench_done = False
 
     def _tx(self, n, interval, start):
         other = self.link.other(self)

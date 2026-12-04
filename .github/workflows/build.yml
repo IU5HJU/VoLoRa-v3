@@ -117,7 +117,9 @@ jobs:
       - name: Prove moduli UART finti
         run: python3 tests/app/test_uartlink.py
       - name: "Applicazione, logica"
-        run: python3 tests/app/test_core.py
+        run: |
+          python3 tests/app/test_core.py
+          python3 tests/app/test_banco.py
       - name: "Applicazione, orologio, GPS e prove sul campo"
         run: |
           python3 tests/app/test_timesync.py

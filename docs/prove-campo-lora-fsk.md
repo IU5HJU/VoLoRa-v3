@@ -21,6 +21,7 @@
 
 
 ## Banco di prova della radio, senza protocollo (FSKRX / FSKTX / FSKTUNE)
+**Dove si trova:** sono **comandi seriali** del firmware V3 mobile (si scrivono nel monitor seriale, come `STATO`) e, **automatizzati, nella scheda «Banco radio V3» dell'applicazione PC** (`python3 app`, vedi [applicazione.md](applicazione.md)): sweep di gradini, pause e impostazioni radio, con un solo registro e un CSV.
 
 Serve a misurare **quanti frame arrivano** a un gradino, indipendentemente dal protocollo delle immagini.
 1. Scheda **ricevente**: `FSKRX <gradino> <secondi>` (per esempio `FSKRX 0 30`). Ascolta per quel tempo.

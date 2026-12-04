@@ -79,3 +79,13 @@ La scheda **Immagini** prepara gli oggetti per le prove del [protocollo immagini
 | `app/volora_misure/field.py` | righe di scambio, unione dei risultati e CSV di rilievo |
 | `app/volora_misure/gui.py` | interfaccia Tkinter |
 | `tests/app/` | prove della logica e dell'interfaccia |
+
+
+## Banco radio V3 (scheda «Banco radio V3», 04/12/2026)
+Automatizza le misure di **perdita frame per gradino** (R0-R2 FSK, R3-R14 LoRa) del [firmware V3 mobile](docs/prove-campo-lora-fsk.md), **senza il protocollo delle immagini**, e raccoglie tutto in **un solo registro**.
+1. Nella scheda **Misure** collega le due schede con la velocità **115200** (accanto alla porta c'è ora una casella con la velocità: 921600 per il firmware di misura, 115200 per il V3 mobile). All'apertura la porta riavvia la scheda; l'app chiede `STATO` invece di `INFO`.
+2. Nella scheda **Banco radio V3** scegli chi trasmette (A o B), i **gradini** (per esempio `0,1,2,4`), i **frame per prova** (di base 200), le **pause** fra i frame in ms (per esempio `0,5,20`) e le **impostazioni radio** da confrontare: `base`, `radiolib` (AGC/AFC come RadioLib), `filtro200`, `filtro250` (filtro di ricezione), `gauss05` (filtro gaussiano in trasmissione), `pre96` (preambolo da 12 byte), `afc0`. Si può chiedere anche il verso opposto e le ripetizioni.
+3. **Avvia il banco.** Per ogni punto l'app: imposta le due schede (`FSKTUNE`, `FSKAGC`), mette la ricevente in ascolto (`FSKRX`), fa partire la trasmittente (`FSKTX`) e legge l'esito. In tabella compaiono ricevuti, percentuale, corrotti, persi e lo **schema delle perdite** (isolate, a blocchi, periodica ogni N, comprese le prime); in fondo la durata stimata. **Stop** ferma al punto successivo.
+4. **Un solo registro** `banco-AAAAMMGG-HHMMSS.log` (nella cartella scelta, di base `banco/` accanto alla configurazione dell'app) con le righe di **tutte e due le schede** e i comandi mandati, ciascuna con l'ora al millisecondo, più gli eventi del banco (`[BANCO]`); un **CSV** con lo stesso nome e una riga per punto (colonne in `banco.py`, separatore `;`). Alla fine del piano l'app chiede `STATO` a entrambe (pausa, gradino, interrupt della radio, ciclo massimo).
+
+**Provato:** logica (`tests/app/test_banco.py`: piano, analisi dello schema delle perdite, esecuzione, CSV, registro, stop) e interfaccia (`tests/app/test_gui.py`) **con schede finte** (perdita per gradino e per impostazione, un modello fittizio). **Non provato:** con le schede vere (porta seriale a 115200, tempi di avvio, comandi `FSKRX`/`FSKTX` del firmware).

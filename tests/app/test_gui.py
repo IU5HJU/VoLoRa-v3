@@ -103,6 +103,22 @@ for _ in range(150):
     if len(app.rows) == 4:
         break
 check(len(app.rows) == 4 and [r["mode"] for r in app.rows[2:]] == ["L4", "L5"], "F10: la serie aggiunge una riga per modo")
+# banco radio V3: due gradini con le schede finte, registro unico e CSV
+import tempfile  # noqa: E402
+bdir = tempfile.mkdtemp()
+app.banco_vars["rungs"].set("0,4"); app.banco_vars["count"].set("30"); app.banco_vars["gaps"].set("0"); app.banco_folder.set(bdir)
+app.banco_start()
+for _ in range(200):
+    pump(root, 0.2)
+    if len(app.banco_rows) == 2 and not app.busy.is_set():
+        break
+check(len(app.banco_rows) == 2 and len(app.banco_tree.get_children()) == 2, "banco radio V3: una riga per punto nella tabella")
+logs = [f for f in os.listdir(bdir) if f.endswith(".log")]
+csvs = [f for f in os.listdir(bdir) if f.endswith(".csv")]
+check(len(logs) == 1 and len(csvs) == 1, "banco radio V3: registro unico e CSV salvati")
+btxt = open(os.path.join(bdir, logs[0]), encoding="utf-8").read() if logs else ""
+check("[A] > FSKTX" in btxt and "[B] [banco] R" in btxt and "[BANCO] fine" in btxt, "banco radio V3: il registro ha le righe di tutte e due le schede")
+check("FSKTX" in app.banco_text.get("1.0", "end"), "banco radio V3: il registro compare nella scheda")
 # riga dei comandi con cronologia
 app.pa.entry.insert(0, "SHOW"); app.pa.send()
 pump(root, 0.3)

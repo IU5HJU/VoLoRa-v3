@@ -7,7 +7,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, bluetooth, core, field, geo, runner, serialio, timesync, uartlink
+from . import __version__, banco, bluetooth, core, field, geo, runner, serialio, timesync, uartlink
 import ebyte_e28 as eb  # noqa: E402  (tools/, nel percorso grazie a core)
 
 SHORTCUTS = [
@@ -38,6 +38,9 @@ class BoardPane(ttk.LabelFrame):
         top.pack(fill="x", padx=4, pady=3)
         self.port = ttk.Combobox(top, width=18, values=serialio_ports())
         self.port.pack(side="left")
+        self.baud = ttk.Combobox(top, width=7, values=["921600", "115200"])          # 921600: firmware di misura; 115200: firmware V3 mobile (banco radio V3)
+        self.baud.set("921600")
+        self.baud.pack(side="left", padx=(2, 0))
         ttk.Button(top, text="Aggiorna", width=8, command=self.refresh).pack(side="left", padx=2)
         self.btn = ttk.Button(top, text="Collega", command=self.toggle)
         self.btn.pack(side="left", padx=2)
@@ -228,10 +231,158 @@ class App:
         ttk.Label(self.root, textvariable=self.status, relief="sunken", anchor="w").pack(fill="x", side="bottom")
 
         self._build_field(nb)
+        self._build_banco(nb)
         self._build_uart(nb)
         self._build_images(nb)
         self._build_github(nb)
         self._build_help(nb)
+
+
+    # ------------------------------------------------------------------------------------------ banco radio V3 (FSK/LoRa senza protocollo)
+    def _build_banco(self, nb):
+        f = ttk.Frame(nb)
+        nb.add(f, text="Banco radio V3")
+        ttk.Label(f, text=("Misura quanti frame arrivano interi a ogni gradino (R0-R2 FSK, R3-R14 LoRa), senza il protocollo delle immagini: una scheda ascolta, l'altra manda frame numerati da 32 byte,\n"
+                           "e l'esito dice quali si perdono e con che schema. Serve il firmware V3 mobile (comandi FSKRX/FSKTX/FSKTUNE, docs/prove-campo-lora-fsk.md): nella scheda Misure collega le due schede\n"
+                           "con la velocita' 115200. Un solo registro con le righe di tutte e due le schede e un CSV dei risultati."), justify="left").pack(anchor="w", padx=8, pady=6)
+        r1 = ttk.Frame(f); r1.pack(fill="x", padx=8, pady=2)
+        ttk.Label(r1, text="Trasmette").pack(side="left")
+        self.banco_tx = tk.StringVar(value="A")
+        ttk.Radiobutton(r1, text="A", variable=self.banco_tx, value="A").pack(side="left")
+        ttk.Radiobutton(r1, text="B", variable=self.banco_tx, value="B").pack(side="left", padx=(0, 8))
+        self.banco_both = tk.BooleanVar(value=False)
+        ttk.Checkbutton(r1, text="poi anche nel verso opposto", variable=self.banco_both).pack(side="left", padx=(0, 12))
+        ttk.Label(r1, text="Ripetizioni").pack(side="left")
+        self.banco_rep = tk.StringVar(value="1")
+        ttk.Entry(r1, textvariable=self.banco_rep, width=3).pack(side="left", padx=(2, 0))
+        r2 = ttk.Frame(f); r2.pack(fill="x", padx=8, pady=2)
+        self.banco_vars = {}
+        for label, key, val, w in (("Gradini", "rungs", "0,1,2,4", 12), ("Frame per prova", "count", "200", 6), ("Pause fra i frame (ms)", "gaps", "0", 10)):
+            ttk.Label(r2, text=label).pack(side="left")
+            v = tk.StringVar(value=val); self.banco_vars[key] = v
+            ttk.Entry(r2, textvariable=v, width=w).pack(side="left", padx=(2, 12))
+        r3 = ttk.LabelFrame(f, text="Impostazioni radio da confrontare (si applicano a entrambe le schede con FSKTUNE e FSKAGC)")
+        r3.pack(fill="x", padx=8, pady=4)
+        self.banco_presets = {}
+        for i, (name, p) in enumerate(banco.PRESETS.items()):
+            v = tk.BooleanVar(value=(name == "base"))
+            self.banco_presets[name] = v
+            ttk.Checkbutton(r3, text=f"{name}: {p['desc']}", variable=v).grid(row=i // 2, column=i % 2, sticky="w", padx=6)
+        r4 = ttk.Frame(f); r4.pack(fill="x", padx=8, pady=2)
+        ttk.Label(r4, text="Cartella del registro").pack(side="left")
+        self.banco_folder = tk.StringVar(value="")
+        ttk.Entry(r4, textvariable=self.banco_folder, width=40).pack(side="left", padx=(2, 4))
+        ttk.Button(r4, text="Scegli…", command=lambda: self.banco_folder.set(filedialog.askdirectory() or self.banco_folder.get())).pack(side="left")
+        self.banco_file = tk.StringVar(value="")
+        ttk.Label(r4, textvariable=self.banco_file).pack(side="left", padx=8)
+        r5 = ttk.Frame(f); r5.pack(fill="x", padx=8, pady=4)
+        self.banco_btn = ttk.Button(r5, text="Avvia il banco", command=self.banco_start)
+        self.banco_btn.pack(side="left")
+        ttk.Button(r5, text="Stop", command=self.banco_stop).pack(side="left", padx=4)
+        ttk.Button(r5, text="Salva CSV…", command=self.banco_save_csv).pack(side="left", padx=4)
+        self.banco_info = tk.StringVar(value="")
+        ttk.Label(r5, textvariable=self.banco_info).pack(side="left", padx=10)
+        cols = ("n", "verso", "gr", "tipo", "frame", "pausa", "imp", "ric", "pct", "corr", "persi", "schema")
+        self.banco_tree = ttk.Treeview(f, columns=cols, show="headings", height=8)
+        for c, t, w in (("n", "#", 36), ("verso", "Verso", 70), ("gr", "Gradino", 62), ("tipo", "Tipo", 50), ("frame", "Frame", 55), ("pausa", "Pausa", 50), ("imp", "Impostazione", 100),
+                        ("ric", "Ricevuti", 70), ("pct", "%", 45), ("corr", "Corrotti", 60), ("persi", "Persi", 50), ("schema", "Schema delle perdite", 220)):
+            self.banco_tree.heading(c, text=t)
+            self.banco_tree.column(c, width=w, anchor="center")
+        self.banco_tree.pack(fill="x", padx=8, pady=3)
+        self.banco_text = tk.Text(f, height=12, wrap="none", state="disabled", font=("TkFixedFont", 9))
+        self.banco_text.pack(fill="both", expand=True, padx=8, pady=(2, 6))
+        self.banco_rows = []
+        self.banco_stop_ev = threading.Event()
+
+    def _banco_show(self, line):
+        t = self.banco_text
+        t.configure(state="normal")
+        t.insert("end", line + "\n")
+        if int(t.index("end-1c").split(".")[0]) > 2500:
+            t.delete("1.0", "400.0")
+        t.see("end")
+        t.configure(state="disabled")
+
+    def banco_start(self):
+        if self.busy.is_set():
+            self.set_status("Una prova e' gia' in corso: Stop per fermarla.")
+            return
+        by = {p.name: p.board for p in (self.pa, self.pb) if p.board is not None}
+        if len(by) < 2:
+            messagebox.showinfo("Schede", "Collega prima le due schede (scheda Misure, velocita' 115200 per il firmware V3 mobile).")
+            return
+        try:
+            rungs = banco.parse_rungs(self.banco_vars["rungs"].get())
+            counts = banco.parse_ints(self.banco_vars["count"].get(), 1, 1000, "frame")
+            gaps = banco.parse_ints(self.banco_vars["gaps"].get(), 0, 1000, "pausa")
+            reps = int(self.banco_rep.get() or 1)
+            presets = [n for n, v in self.banco_presets.items() if v.get()]
+            if not presets:
+                raise ValueError("scegli almeno un'impostazione")
+            tx_name = self.banco_tx.get()
+            rx_name = "B" if tx_name == "A" else "A"
+            steps = banco.build_plan(rungs, counts, gaps, presets, tx_name, rx_name, self.banco_both.get(), reps)
+        except ValueError as e:
+            messagebox.showwarning("Banco radio", str(e))
+            return
+        est = banco.plan_seconds(steps)
+        if est > 900 and not messagebox.askyesno("Banco radio", f"{len(steps)} punti, circa {int(est / 60)} minuti. Avvio?"):
+            return
+        path = banco.default_log_path(self.banco_folder.get().strip() or None)
+        self.banco_file.set(os.path.basename(path))
+        self.banco_rows = []
+        for i in self.banco_tree.get_children():
+            self.banco_tree.delete(i)
+        log = banco.BenchLog(path, sink=lambda line: self.post(lambda l=line: self._banco_show(l)))
+        self.banco_stop_ev = stop = threading.Event()
+        self.busy.set()
+        self.banco_btn.configure(state="disabled")
+        a, b = by["A"], by["B"]
+        log.write("BANCO", f"inizio: {len(steps)} punti, circa {int(est)} s; trasmette {tx_name}; gradini {rungs}, frame {counts}, pause {gaps}, impostazioni {presets}, verso opposto {self.banco_both.get()}")
+        log.attach(a); log.attach(b)
+
+        def on_row(row):
+            self.banco_rows.append(row)
+            n = len(self.banco_rows)
+            vals = (n, f"{row['tx']}->{row['rx']}", f"R{row['gradino']}", row["tipo"], row["frame"], row["pausa_ms"], row["impostazione"], row["ricevuti"], row["ricevuti_pct"],
+                    row["corrotti"], row["persi_n"], row["schema_perdite"])
+            self.post(lambda v=vals: self.banco_tree.insert("", "end", values=v))
+
+        def progress(i, n, s):
+            self.post(lambda: self.banco_info.set(f"punto {i + 1} di {n}: {s.label()}"))
+
+        def work():
+            try:
+                banco.run_plan(a, b, steps, log, stop, progress=progress, on_row=on_row, boards_by_name=by)
+                csvp = path[:-4] + ".csv"
+                banco.save_csv(csvp, self.banco_rows)
+                log.write("BANCO", f"fine: {len(self.banco_rows)} punti; CSV {os.path.basename(csvp)}")
+                self.post(lambda: self.set_status(f"Banco radio finito: {len(self.banco_rows)} punti. Registro e CSV in {os.path.dirname(path)}"))
+            except Exception as e:  # noqa
+                log.write("BANCO", f"errore: {e}")
+                self.post(lambda: self.set_status(f"Banco radio: errore {e}"))
+            finally:
+                log.detach(a); log.detach(b)
+                log.close()
+                self.busy.clear()
+                self.post(lambda: (self.banco_btn.configure(state="normal"), self.banco_info.set("finito")))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def banco_stop(self):
+        self.banco_stop_ev.set()
+        for p in (self.pa, self.pb):
+            if p.board is not None:
+                p.board.send("STOP")           # la scheda di misura lo capisce; il firmware V3 ignora il comando (il punto in corso finisce da solo)
+
+    def banco_save_csv(self):
+        if not self.banco_rows:
+            messagebox.showinfo("Banco radio", "Nessun risultato da salvare.")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV", "*.csv")], initialfile="banco-radio.csv")
+        if path:
+            banco.save_csv(path, self.banco_rows)
+            self.set_status(f"Salvato {path}")
 
     # ------------------------------------------------------------------------------------------ prove sul campo (una scheda)
     def _build_field(self, nb):
@@ -1047,7 +1198,8 @@ class App:
         pane.set_state("… apro la porta", "#b8860b")
         self.root.update_idletasks()
         try:
-            board = serialio.SerialBoard(pane.name, port)
+            baud = int(pane.baud.get() or 921600)
+            board = serialio.SerialBoard(pane.name, port, baud)
         except Exception as e:  # noqa
             pane.set_state("✗ errore", "#c0392b")
             pane.show("err", f"[sistema] non riesco ad aprire {port}: {e}")
@@ -1056,10 +1208,10 @@ class App:
         pane.board = board
         pane.btn.configure(text="Scollega")
         pane.set_state("● collegata", "#1b8a3c")
-        board.inbox.put(("sys", f"[sistema] collegata a {port} a 921600 baud: la scheda si riavvia, attendo l'avvio…"))
+        board.inbox.put(("sys", f"[sistema] collegata a {port} a {baud} baud: la scheda si riavvia, attendo l'avvio…"))
         self.set_status(f"Scheda {pane.name} collegata su {port}. Chiedo INFO tra un attimo.")
         # l'apertura della porta riavvia la scheda: dopo l'avvio si chiede INFO, cosi' compaiono subito il chip e la versione
-        self.root.after(1800, lambda p=pane, b=board: b.send("INFO") if p.board is b and b.connected else None)
+        self.root.after(1800, lambda p=pane, b=board, bd=baud: b.send("INFO" if bd == 921600 else "STATO") if p.board is b and b.connected else None)
 
     def disconnect(self, pane):
         if pane.board:
