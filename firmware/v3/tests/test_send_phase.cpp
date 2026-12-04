@@ -72,5 +72,50 @@ int main() {
     CHECK(sawFskTarget);                  // con due schede a -40 dBm la negoziazione punta a un gradino FSK (R0-R2)
     CHECK(sawProbeResult);                // e il risultato della prova (ricevute su attese) e' leggibile
   }
+  // 3) gradino bloccato (GRADINO): si negozia solo il passaggio a quel gradino, poi non si sale e non si scende
+  for (int forced : {0, 2, 4, 6, 10}) {
+    World w(2, ChannelParams{-40.0, 0.0, 0.0, 0.0, "nessuno"});
+    MemStore sa, sb;
+    const uint8_t ca[] = {'I', 'U', '5', 'H', 'J', 'U'}, cb[] = {'I', 'K', '5', 'X', 'Y', 'Z'};
+    Station a(ca, 6, false, true, &w.radio[0], &sa, kWindowFrames, true, 0), b(cb, 6, false, true, &w.radio[1], &sb, kWindowFrames, true, 0);
+    w.st[0] = &a; w.st[1] = &b;
+    a.setForcedRung(forced);
+    std::vector<uint8_t> obj(forced >= 10 ? 400 : 3000);
+    std::mt19937 rng(9);
+    for (auto& x : obj) x = static_cast<uint8_t>(rng());
+    const int np = static_cast<int>((obj.size() + kPiece - 1) / kPiece);
+    uint16_t ends[1] = {static_cast<uint16_t>(np)};
+    a.startSend(obj.data(), obj.size(), ends, 1, 3000.0, 777);
+    std::vector<PhaseView> evs;
+    bool rungsOk = true; unsigned used = 0;
+    for (int guard = 0; guard < 2000000 && !a.sendFinished(); guard++) {
+      w.run(w.t + 0.02, [](World&) { return false; });
+      PhaseView ev; while (a.popPhaseEvent(&ev)) evs.push_back(ev);
+      if (a.sendPhase() == 5 && a.link().rung != forced) rungsOk = false;       // in trasferimento il gradino e' quello bloccato
+      if (w.t > 7200) break;
+    }
+    used = w.radio[0].used;
+    bool onlyTarget = true;
+    for (const auto& e : evs) if ((e.phase == 3 || e.phase == 4) && e.target != forced && e.target != -1 && e.target != 10) onlyTarget = false;
+    CHECK(a.sendFinished() && a.sendOk());
+    CHECK(rungsOk);
+    CHECK(onlyTarget);                                                     // nessun passaggio a un altro gradino (a parte il gradino di incontro R10 di partenza)
+    CHECK((used & ~((1u << forced) | (1u << 10))) == 0);                   // la radio non ha mai usato altri gradini che R10 e quello bloccato
+    CHECK(!a.forcedMissed());
+  }
+  {   // un gradino che l'SX1278 non ha (R3, SF6) non si ottiene: negoziazione normale e avviso
+    World w(2, ChannelParams{-40.0, 0.0, 0.0, 0.0, "nessuno"});
+    MemStore sa, sb;
+    const uint8_t ca[] = {'I', 'U', '5', 'H', 'J', 'U'}, cb[] = {'I', 'K', '5', 'X', 'Y', 'Z'};
+    Station a(ca, 6, false, true, &w.radio[0], &sa, kWindowFrames, true, 1u << 3, 433475), b(cb, 6, false, true, &w.radio[1], &sb, kWindowFrames, true, 1u << 3, 433475);
+    w.st[0] = &a; w.st[1] = &b;
+    a.setForcedRung(3);
+    std::vector<uint8_t> obj(2000, 7);
+    uint16_t ends[1] = {static_cast<uint16_t>((2000 + 15) / 16)};
+    a.startSend(obj.data(), obj.size(), ends, 1, 3000.0, 778);
+    w.run(3600.0, [](World& ww) { return ww.st[0]->sendFinished(); });
+    CHECK(a.sendOk());
+    CHECK(a.forcedMissed() || a.link().rung != 3);
+  }
   TEST_MAIN_END();
 }

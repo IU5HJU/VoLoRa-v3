@@ -120,6 +120,7 @@ class Station {
     snd_ = new Sender(sess, call_, callLen_, sx1262_, tcxo_, obj, len, layerEnds, nl, budgetS, window_, probesR10, unsupported_, objType, khz_);
     if (pos7) snd_->setPosition(pos7);
     snd_->setDest(dest, destLen);
+    snd_->setForcedRung(forcedRung_);
     ex_ = Exec();
     ex_.st = Exec::Resume;
     ans_ = Answer();
@@ -139,6 +140,11 @@ class Station {
   double negLevel() const { return snd_ ? snd_->levelEstimate() : 0.0; }
   uint16_t negCommonMask() const { return snd_ ? snd_->commonRungMask() : 0; }
   bool negPeerKnown() const { return snd_ && snd_->peerCapsKnown(); }
+  // Blocca il mittente a un gradino (GRADINO <0-14>): -1 = negoziazione normale. Vale per gli invii che partono dopo.
+  void setForcedRung(int r) { forcedRung_ = (r >= 0 && r < kRungCount) ? r : -1; if (snd_ && !snd_->finished()) snd_->setForcedRung(forcedRung_); }
+  int forcedRung() const { return forcedRung_; }
+  bool forcedMissed() const { return snd_ && snd_->forcedMissed(); }
+  void clearForcedMiss() { if (snd_) snd_->clearForcedMiss(); }
   void setBurstGapS(double g) { burstGapS_ = g < 0 ? 0 : g > 0.1 ? 0.1 : g; }
   double burstGapS() const { return burstGapS_; }
   // fase dell'invio (osservazione per l'OLED e l'app): 0 nessuna, 1 HELLO, 2 misura, 3 cambio di gradino, 4 prova, 5 trasferimento, 6 risincronizzazione
@@ -265,6 +271,7 @@ class Station {
   }
 
  private:
+  int forcedRung_ = -1;
   double burstGapS_ = 0.0;
   struct Exec {
     enum St { Idle, Resume, Sending, WaitReply, Timer, GCollect } st = Idle;

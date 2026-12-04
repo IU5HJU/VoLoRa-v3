@@ -169,6 +169,7 @@ static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode dell
 size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
+static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
 static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
 static uint32_t loopMaxUs = 0;                       // durata massima di un giro del ciclo principale dall'ultimo STATO: se e' lunga, la radio non viene servita in tempo
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
@@ -193,6 +194,7 @@ static void rebuild() {
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
   station->setBurstGapS(gapMs / 1000.0);
+  station->setForcedRung(forcedRung);
   if (beaconOn) station->startBeacon(call, 30.0, nowSec());
   if (bleConnected) bridge->onConnect(); else bridge->onDisconnect();
 }
@@ -559,7 +561,8 @@ static void logChanges(double now) {
       tlog.addf(now, "negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: %s", station->negLevel(), b, best >= 0 ? (String("R") + best).c_str() : "nessuno (livello basso)");
     }
   }
-  { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); phaseFlush(now); }          // un passo per riga di registro, per evento all'app e per schermata dell'OLED
+  { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); phaseFlush(now); }
+  if (station->forcedMissed()) { Serial.printf("[invio] gradino bloccato R%d non in comune con l'altra scheda: negoziazione normale\n", forcedRung); tlog.addf(now, "invio: gradino bloccato R%d non in comune: negoziazione normale", forcedRung); station->clearForcedMiss(); }          // un passo per riga di registro, per evento all'app e per schermata dell'OLED
   if (station->setupState() != lastPpState) {               // avvio del gruppo: si vede sul registro e sulla seriale
     lastPpState = station->setupState();
     if (station->setupFailed()) tlog.add(now, "avvio del gruppo FALLITO (nessun ripetitore ha risposto?)");
@@ -716,6 +719,20 @@ static void handleSerial() {
           else Serial.println("ERR FSKAGC <0 nessuno | 1 interrupt RSSI | 6 preambolo | 7 entrambi> <AFC 0|1>");
         } else Serial.printf("FSK: trigger AGC/AFC %d (0 nessuno, 1 interrupt RSSI, 6 preambolo, 7 entrambi), AFC %s. FSKAGC <trigger> <afc 0|1> per cambiare\n", radio.fskTrigger(), radio.fskAfc() ? "acceso" : "spento");
 #endif
+      } else if (!strncasecmp(line, "GRADINO", 7)) {                                // GRADINO <0-14> | GRADINO R4 | GRADINO AUTO: blocca la scheda che INVIA a un solo gradino (prove sul campo)
+        const char* a = line + 7; while (*a == ' ') a++;
+        if (!*a) Serial.printf("gradino: %s. GRADINO <0-14> per bloccarlo (R0-R2 FSK, R3-R14 LoRa), GRADINO AUTO per la negoziazione normale\n", forcedRung < 0 ? "libero (negoziazione normale)" : (String("BLOCCATO a R") + forcedRung).c_str());
+        else if (!strncasecmp(a, "AUTO", 4) || !strncasecmp(a, "LIBERO", 6) || !strncasecmp(a, "OFF", 3)) { forcedRung = -1; if (station) station->setForcedRung(-1); Serial.println("OK gradino libero: negoziazione normale"); }
+        else {
+          if (*a == 'R' || *a == 'r') a++;
+          char* e = nullptr; const long r = strtol(a, &e, 10);
+          if (e == a || r < 0 || r >= kRungCount) Serial.println("ERR GRADINO <0-14> (R0-R2 FSK, R3-R14 LoRa) oppure GRADINO AUTO");
+          else if (!kRungs[r].lora && kBoardSx1262 && r == 0) Serial.println("ERR R0 non esiste sull'SX1262 (150 kbit/s oltre il limite del chip a questa frequenza): scegli R1-R14");
+          else {
+            forcedRung = static_cast<int>(r); if (station) station->setForcedRung(forcedRung);
+            Serial.printf("OK gradino BLOCCATO a R%ld (%s): gli invii di questa scheda vanno a quel gradino, senza salire ne' scendere (non salvato). Servono i due chip con il gradino in comune\n", r, kRungs[r].lora ? "LoRa" : "FSK");
+          }
+        }
       } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 0)
         const long v = atol(line + 3);
         if (line[3] && v >= 0 && v <= 50) { gapMs = static_cast<uint32_t>(v); prefs.putUInt("gap", gapMs); if (station) station->setBurstGapS(gapMs / 1000.0); Serial.printf("OK pausa fra i frame di una raffica: %u ms (salvata)\n", static_cast<unsigned>(gapMs)); }
@@ -726,12 +743,13 @@ static void handleSerial() {
         Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
                       radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
                       static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
+        Serial.printf("gradino: %s\n", forcedRung < 0 ? "libero" : (String("BLOCCATO a R") + forcedRung).c_str());
         Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
 #if defined(VL3_VOICE_V2)
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }

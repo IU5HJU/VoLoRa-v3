@@ -519,10 +519,15 @@ class Sender {
   // Servono perche' una negoziazione che va bene passa da misura, cambio, prova e trasferimento nella stessa chiamata e lo stato istantaneo non farebbe vedere niente.
   bool popPhaseEvent(PhaseView* out) { if (evTail_ == evHead_) return false; *out = ev_[evTail_]; evTail_ = (evTail_ + 1) % kEvQ; return true; }
   void noteProbe(int rung, bool ok, int rec, int exp, double level) { probeShownRung_ = rung; probeRec_ = ok ? rec : 0; probeExp_ = ok ? exp : 0; probeLevel_ = ok ? level : 0; probeFresh_ = true; phaseSeq_++; pushEv(); }
+  // Gradino bloccato (comando seriale GRADINO, 04/12/2026): -1 = negoziazione normale; 0-14 = si negozia solo il passaggio a quel gradino e non si scende ne' si sale. Serve alle prove sul campo.
+  void setForcedRung(int r) { forced_ = (r >= 0 && r < kRungCount) ? r : -1; }
+  int forcedRung() const { return forced_; }
+  bool forcedMissed() const { return forcedMiss_; }
+  void clearForcedMiss() { forcedMiss_ = false; }
   void setPhase(uint8_t p, int target = -1) { if (phase_ != p || phaseTarget_ != target) { phase_ = p; phaseTarget_ = target; probeFresh_ = false; phaseSeq_++; pushEv(); } }
   void pushEv() {
     PhaseView v; v.sending = true; v.phase = phase_; v.cur = rung_; v.target = phaseTarget_; v.probeFresh = probeFresh_; v.probeRung = probeShownRung_; v.probeRec = probeRec_; v.probeExp = probeExp_;
-    v.hasLevel = probeFresh_ ? (probeExp_ > 0) : hasLevel(); v.level = probeFresh_ ? probeLevel_ : levelEstimate();
+    v.hasLevel = probeFresh_ ? (probeExp_ > 0) : hasLevel(); v.level = probeFresh_ ? probeLevel_ : levelEstimate(); v.forced = forced_ >= 0;
     ev_[evHead_] = v; evHead_ = (evHead_ + 1) % kEvQ; if (evHead_ == evTail_) evTail_ = (evTail_ + 1) % kEvQ;      // piena: si perde il piu' vecchio
   }
  private:
@@ -828,7 +833,7 @@ class Sender {
       }
       VL_CO_END;
     } };
-  struct Negotiate { int pc = 0; bool done = false; int al[kRungCount], nAl, fails, attempt, target, slower; bool m_ok; int rec, exp, snr; double rssi; Action tmp;      // rssi = livello stimato (dBm)
+  struct Negotiate { int pc = 0; bool done = false; int al[kRungCount], nAl, fails, attempt, target, slower; bool m_ok, lock; int rec, exp, snr; double rssi; Action tmp;      // rssi = livello stimato (dBm)
     ProbeP probe; SwitchP sw; Resync resync;
     void start() { pc = 0; done = false; }
     Action step(Sender& s) {
@@ -847,8 +852,14 @@ class Sender {
         }
         s.hasRssiEst_ = true; s.rssiEst_ = rssi;
         target = s.predictedBest(rssi, al, nAl, kMarginUpDb);
+        if (s.forced_ >= 0) {                                     // gradino bloccato (comando GRADINO): si va a quello, se i due chip lo hanno in comune; sennò negoziazione normale
+          bool have = false;
+          for (int i = 0; i < nAl; i++) if (al[i] == s.forced_) have = true;
+          if (have) target = s.forced_; else s.forcedMiss_ = true;
+        }
+        lock = s.forced_ >= 0 && target == s.forced_;
         if (target == s.rung_) VL_CO_FINISH;
-        if (target > s.rung_ && rec >= kProbeOk * exp) VL_CO_FINISH;
+        if (!lock && target > s.rung_ && rec >= kProbeOk * exp) VL_CO_FINISH;
         s.setPhase(PH_SWITCH, target);
         VL_CO_AWAIT(sw, target);
         if (!sw.ok) { s.setPhase(PH_RESYNC); VL_CO_AWAIT(resync, ); continue; }
@@ -856,6 +867,7 @@ class Sender {
           s.setPhase(PH_PROBE, s.rung_);
           VL_CO_AWAIT(probe, );
           s.noteProbe(s.rung_, probe.ok, probe.rec, probe.exp, probe.rssi);
+          if (lock) VL_CO_FINISH;                                 // bloccato: si trasferisce a quel gradino anche se la prova e' andata male (il risultato resta nell'elenco dei passi)
           if (probe.ok && probe.rec >= kProbeOk * probe.exp) VL_CO_FINISH;
           slower = -1;
           for (int i = 0; i < nAl; i++) if (al[i] > s.rung_) { slower = al[i]; break; }
@@ -946,7 +958,7 @@ class Sender {
       if (!haveAcc) VL_CO_FAIL(FAIL_OFFER);
       s.tTransfer0_ = s.t_;
       nAl = s.allowed(al);
-      ridBest = s.hasRssiEst_ ? (s.rung_ < s.predictedBest(s.rssiEst_, al, nAl, 3.0) ? s.rung_ : s.predictedBest(s.rssiEst_, al, nAl, 3.0)) : s.rung_;
+      ridBest = s.forced_ >= 0 ? s.rung_ : s.hasRssiEst_ ? (s.rung_ < s.predictedBest(s.rssiEst_, al, nAl, 3.0) ? s.rung_ : s.predictedBest(s.rssiEst_, al, nAl, 3.0)) : s.rung_;
       est0 = estimateSeconds(static_cast<uint32_t>(s.layerEnds_[0]) * kPiece, ridBest, s.sx1262_);
       if (est0 > s.budget_) {
         s.burst_[0] = Sender::BurstItem{true, 0, 0, 0, 0};
@@ -978,6 +990,10 @@ class Sender {
           lastStart = s.burst_[nRuns - 1].start; lastPieces = s.burst_[nRuns - 1].pieces;
           s.burst_[0] = Sender::BurstItem{false, lastStart, lastPieces, static_cast<uint8_t>(F_LAST_WINDOW | F_RETX), static_cast<uint8_t>(nRuns - 1)};
           VL_CO_YIELD(s.mkBurst(1));
+        }
+        if (!stOk && s.forced_ >= 0) {                              // gradino bloccato: non si scende; si riprova finche' non scade il tempo senza progressi
+          if (s.t_ - lastProgress > s.giveUp()) VL_CO_FAIL(FAIL_PROGRESSO);
+          continue;
         }
         if (!stOk) {
           VL_CO_AWAIT(down, );
@@ -1011,7 +1027,8 @@ class Sender {
         }
         loss = st.lossPct / 100.0;
         {
-          if (loss > kLossDown) {
+          if (s.forced_ >= 0) { goodWindows = 0; }                    // gradino bloccato: nessuna salita e nessuna discesa
+          else if (loss > kLossDown) {
             goodWindows = 0;
             VL_CO_AWAIT(down, );
             if (!down.ok) {
@@ -1126,6 +1143,7 @@ class Sender {
   bool peerKnown_ = false, peerSx1262_ = false, hasHelloMetrics_ = false, hasRssiEst_ = false, justReconnected_ = false;
   double helloRssi_ = 0, rssiEst_ = 0;      // livelli stimati (dBm)
   int helloSnr_ = 0, kNow_ = 0, probeRung_ = 0;
+  int forced_ = -1; bool forcedMiss_ = false;
   uint8_t phase_ = 0; int phaseTarget_ = -1; uint32_t phaseSeq_ = 0; int probeShownRung_ = -1, probeRec_ = 0, probeExp_ = 0; double probeLevel_ = 0; bool probeFresh_ = false;
   static constexpr int kEvQ = 12; PhaseView ev_[kEvQ]; int evHead_ = 0, evTail_ = 0;
   double tHello_ = 0, tTransfer0_ = 0;

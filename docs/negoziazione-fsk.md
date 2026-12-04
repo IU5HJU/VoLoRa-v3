@@ -111,3 +111,7 @@ Con le schede vicine il segnale arriva a -20/-50 dBm: **a guadagno massimo l'LNA
 **Correzione:** dopo `beginFSK` (SX1278) si imposta il trigger sul **rivelatore di preambolo** (`RX_TRIGGER_PREAMBLE_DETECT`, la configurazione di riferimento del datasheet per l'FSK in pacchetto) e si **accende l'AFC**. Comando di prova **`FSKAGC <trigger> <afc>`** (trigger 0 nessuno, 1 interrupt RSSI come prima, 6 preambolo, 7 entrambi; afc 0/1; non salvato) per confrontare sul banco senza reinstallare: **`FSKAGC 1 0`** ricrea il comportamento di prima. **Non provato su scheda.**
 
 **Verifica indipendente:** allontanare le schede o mettere 10-20 dB di attenuazione (livello da -50 a -60 dBm): se R0 migliora, è la saturazione.
+
+
+## Comando GRADINO per le prove sul campo (04/12/2026)
+`GRADINO <0-14>` (o `GRADINO R4`, `GRADINO AUTO`) blocca il mittente a un solo gradino, senza salite né discese: vedi `docs/prove-campo-lora-fsk.md`. Provato sul PC; non su schede.

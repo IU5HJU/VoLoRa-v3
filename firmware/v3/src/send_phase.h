@@ -17,6 +17,7 @@ struct PhaseView {
   int probeRung = -1, probeRec = 0, probeExp = 0;
   bool hasLevel = false; double level = 0;
   int pct = 0;                  // avanzamento dell'invio
+  bool forced = false;          // gradino bloccato dal comando GRADINO
 };
 
 inline const char* rungKindName(int r) { return (r >= 0 && r < kRungCount && kRungs[r].lora) ? "LoRa" : "FSK"; }
@@ -34,7 +35,7 @@ inline void phaseTexts(const PhaseView& v, char* l1, size_t n1, char* l2, size_t
   switch (v.phase) {
     case 1: std::snprintf(l1, n1, "Cerco il destinatario"); std::snprintf(l2, n2, "HELLO R%d %s", v.cur, rungKindName(v.cur)); break;
     case 2: std::snprintf(l1, n1, "Misuro il livello"); if (v.hasLevel) std::snprintf(l2, n2, "livello %.0f dBm", v.level); break;
-    case 3: rungDetailText(v.target, d, sizeof(d)); std::snprintf(l1, n1, "Passo a R%d %s", v.target, rungKindName(v.target)); std::snprintf(l2, n2, "%s", d); break;
+    case 3: rungDetailText(v.target, d, sizeof(d)); std::snprintf(l1, n1, "Passo a R%d %s", v.target, rungKindName(v.target)); std::snprintf(l2, n2, "%s", v.forced ? "gradino bloccato" : d); break;
     case 4:
       if (v.probeFresh && v.probeRung == v.target) {
         if (v.probeExp > 0) { std::snprintf(l1, n1, "R%d %s: %d su %d", v.target, rungKindName(v.target), v.probeRec, v.probeExp); std::snprintf(l2, n2, "livello %.0f dBm", v.level); }
