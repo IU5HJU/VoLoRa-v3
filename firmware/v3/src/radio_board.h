@@ -257,8 +257,8 @@ class BoardRadio : public Radio {
 #if !defined(RADIO_SX1262)
   uint8_t fskTrig_ = RADIOLIB_SX127X_RX_TRIGGER_PREAMBLE_DETECT;   // SX1278: evento che fa partire AGC e AFC in FSK (FSKAGC)
   bool fskAfc_ = true;                                              // SX1278: correzione automatica dell'errore di frequenza in FSK (FSKAGC)
-  float fskBwOverride_ = 0; int fskShape_ = 0, fskPreOverride_ = 0;   // prove sul banco (FSKTUNE): filtro di ricezione (0 = automatico), filtro gaussiano (0 nessuno, 3/5/10 = BT 0,3/0,5/1,0), preambolo in bit (0 = di base)
 #endif
+  float fskBwOverride_ = 0; int fskShape_ = 0, fskPreOverride_ = 0;   // prove sul banco (FSKTUNE, solo SX1278; il filtro lo legge fskRxBw() di tutti i chip): filtro di ricezione (0 = automatico), filtro gaussiano, preambolo in bit (0 = di base)
   double loraLevel_ = 0, loraLevelAt_ = 0; bool haveLoraLevel_ = false;     // ultimo livello letto su un frame LoRa (SX1278: serve ai frame FSK)
   boost::State boost_{kBoardSx1262};
 };
