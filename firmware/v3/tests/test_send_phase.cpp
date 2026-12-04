@@ -62,7 +62,7 @@ int main() {
     for (const auto& e : evs) {
       if (e.phase == 4 && e.probeFresh && e.probeExp > 0) sawProbeResult = true;
       if ((e.phase == 3 || e.phase == 4) && e.target >= 0 && e.target <= 2) sawFskTarget = true;
-      if (e.phase == 4 && e.probeFresh && e.probeRung <= 2 && e.probeRec >= 0.9 * e.probeExp && e.probeExp > 0) sawFskProbeOk = true;
+      if (e.phase == 4 && e.probeFresh && e.probeRung <= 2 && e.probeRec >= 0.75 * e.probeExp && e.probeExp > 0) sawFskProbeOk = true;
     }
     std::vector<int> order; for (const auto& e : evs) if (order.empty() || order.back() != e.phase) order.push_back(e.phase);
     CHECK(a.sendFinished() && a.sendOk());

@@ -20,7 +20,7 @@ namespace v3 {
 namespace img {
 
 // ------------------------------------------------------------------------------------------------------------------------------------ costanti
-constexpr double kGuardS = 0.15, kMarginUpDb = 6.0, kLossDown = 0.20, kLossUp = 0.02, kProbeOk = 0.9, kGiveUpS = 900.0;
+constexpr double kGuardS = 0.15, kMarginUpDb = 6.0, kLossDown = 0.25, kLossUp = 0.02, kProbeOk = 0.75, kGiveUpS = 900.0;
 constexpr int kWindowFrames = 16, kUpWindows = 3, kProbeCount = 8, kStatusRetries = 3, kProbeBytes = 32;
 constexpr int kMaxWindow = 64, kMaxPieces = 4096, kMaxCalendar = 8;
 constexpr uint8_t kScanOrder[kMaxCalendar] = {10, 11, 10, 12, 10, 13, 10, 14};

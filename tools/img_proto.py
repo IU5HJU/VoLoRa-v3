@@ -38,11 +38,11 @@ from img_frames import (F_LAST_OBJECT, F_LAST_WINDOW, F_LAYER_END, F_RETX, OBJ_B
 GUARD_S = 0.15            # commutazione trasmissione-ricezione
 WINDOW_FRAMES = 16        # frame per finestra (di base)
 MARGIN_UP_DB = 6.0        # margine richiesto per salire
-LOSS_DOWN = 0.20          # perdita di una finestra che fa scendere
+LOSS_DOWN = 0.25          # perdita di una finestra che fa scendere
 LOSS_UP = 0.02            # perdita sotto la quale si puo' salire
 UP_WINDOWS = 3            # finestre di fila sotto LOSS_UP prima di tentare la salita
 PROBE_COUNT = 8
-PROBE_OK = 0.9
+PROBE_OK = 0.75
 STATUS_RETRIES = 3
 GIVE_UP_S = 900.0         # senza progressi per tanto tempo: si rinuncia
 

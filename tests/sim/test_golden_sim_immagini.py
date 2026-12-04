@@ -1,6 +1,7 @@
 """Il simulatore sopra mittente, ricevitore e collegamento indipendenti (tools/img_proto.py) da' ESATTAMENTE i risultati di riferimento su 134 scenari (tests/sim/golden_sim_immagini.json).
 Il riferimento e' stato catturato prima della separazione (identico) e rigenerato il 26/11/2026 dopo tre correzioni del protocollo (indice di finestra nei frame DATA, k del ricevitore, DONE senza oracolo):
-cambiano 8 scenari di pochi secondi, nessun esito.   python3 -I tests/sim/test_golden_sim_immagini.py"""
+cambiano 8 scenari di pochi secondi, nessun esito.
+Rigenerato il 04/12/2026 dopo la soglia PROBE 6/8 (PROBE_OK 0,75) e LOSS_DOWN 0,25: 15 scenari su 134 cambiano di tempo (12 piu veloci, 3 piu lenti), nessun esito.   python3 -I tests/sim/test_golden_sim_immagini.py"""
 import json
 import os
 import sys

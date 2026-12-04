@@ -38,3 +38,8 @@ Prove consigliate a R0 e R1 (e R4 di confronto): 200 frame con pausa 0, poi 5, p
 - **Provato su schede vere:** T-Beam SX1262 avviato e funzionante in modo Dati; invii completi a R9, R10, R11 su LoRa (1730-1943 byte in 125-300 s; 24-49 byte in 42-71 s). **Non provato:** FSK (R0-R2, impossibile a questo livello), voce, G.711.
 - Aperto: a −126 dBm le PROBE danno 1-4/8 a R9/R10 contro un margine atteso di 6-10 dB; la soglia 8/8 fa rimbalzare la negoziazione (un invio da 158 s finito a zero byte). Il firmware di IU5HJU era più vecchio (senza `GRADINO`/`FSKRX`).
 - Il registro ora stampa `[ricevuto] da ..., distanza, RSSI, SNR` a fine ricezione (prima la distanza era solo sull'OLED).
+
+### Soglia delle PROBE (decisione del 04/12/2026)
+
+Motivo: la sonda chiedeva 8/8 (perdita 0%) mentre il trasferimento tollera una perdita del 20% con ritrasmissione selettiva; con probabilità di ricezione p per frame, 8/8 capita con p^8 (p=0,9 → 43%, p=0,8 → 17%). A 15 km i valori sullo stesso livello (−126 dBm) andavano da 0/8 a 8/8, e ogni gradino scartato costava un MODE_SET sul gradino che perde e, se fallisce, una risincronizzazione da circa 30 s.
+Scelta dell'autore: **6/8 (`kProbeOk` 0,75) e discesa in trasferimento a 25% (`kLossDown` 0,25)**, coerenti fra loro. Nel simulatore (134 scenari) nessun esito cambia, 12 tempi migliorano (a −128 dBm da 553 s a 216 s e da 802 s a 619 s), 3 peggiorano (per esempio −118 dBm «oscilla»: 359 s → 390 s). **Non provato su schede vere**: il simulatore ha canali costanti o a gradino, non l'evanescenza di un percorso reale. Da verificare sul collegamento a 15 km confrontando i tempi con quelli del 04/12 (R10: 125-300 s per 1730-1943 byte).
