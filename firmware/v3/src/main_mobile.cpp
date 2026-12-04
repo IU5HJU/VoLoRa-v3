@@ -388,7 +388,10 @@ static void updateDisplay(double now) {
   } else {
     build(in, &sc);
   }
-  oled.show(sc, ms, in.sending || in.receiving);
+  // Il ridisegno dell'OLED blocca il ciclo principale per circa 25 ms (1 kB sull'I2C a 400 kHz). Con l'FSK i frame di una raffica si susseguono ogni 4-6 ms e la radio ne tiene uno solo nel FIFO:
+  // mentre una scheda li riceve (o ne ha appena ricevuto uno) non si disegna, sennò se ne perdono molti (04/12/2026: i trasferimenti partiti su FSK scendevano a LoRa dopo un secondo).
+  const bool fskBusy = station && !kRungs[station->link().rung].lora && ((in.receiving) || (now - station->lastRxAt() < 0.6 && now > 1.0));
+  if (!fskBusy) oled.show(sc, ms, in.sending || in.receiving);
 }
 
 
