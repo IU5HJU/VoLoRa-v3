@@ -90,3 +90,11 @@ Registro di IZ5FSN e IU5HJU, schede vicine, `GAP 0`, 9 invii da 9 111 byte:
 - Le PROBE: R1 8 su 8 in 5 casi su 9, R2 8 su 8 in 6 su 9; **R0 4-7 su 8, mai 8**.
 - `STATO`: **ciclo massimo 50 ms** su IZ5FSN e 53 ms su IU5HJU, errori radio 0 e 1. Il ciclo si ferma ancora fino a 50 ms: oltre al ridisegno dell'OLED (che nel firmware provato era sospeso solo sul lato che riceve) ci sono altre soste (OLED del lato che invia, stampe sulla seriale, notifiche Bluetooth).
 - **Passo successivo (stesso giorno):** il trasferimento I2C dell'OLED (circa 25 ms) gira in **un task a parte sul core 0** in modo Dati (`OledDisplay::startAsync`): il ciclo principale non lo aspetta più, su entrambe le schede, senza dover sospendere l'OLED. Non attivo in modo Voce (la RAM serve alla voce e non c'è FSK). **Non provato su scheda.** Sulla T-Beam l'OLED condivide il bus I2C con il PMU: possibile, raro, un valore di batteria sbagliato se i due accessi si incrociano.
+
+
+## Prova del 04/12/2026 alle 13:28-13:31 (OLED in un task a parte): 8 invii su 11 su FSK, ma senza vantaggio di velocità
+
+- **8 invii su 11 finiscono su FSK** (R1/R2), 3 scendono a LoRa (R4-R6); prove R1/R2 a 7-8 su 8, **R0 sempre 3-7 su 8**. Il trasferimento oscilla ancora fra R1 e R2.
+- **Tempi: 8-9 s** per 9 744 byte su FSK, come sul LoRa R4 (8 s) e meglio solo del LoRa lento (14-22 s a R5-R6). A R2 (50 kbit/s, 38 kbit/s netti) bastano in teoria 2 s: l'FSK non è ancora un vantaggio di velocità.
+- **Finestra più grande (32 o 64 frame invece di 16):** ipotizzata come leva (meno scambi di STATUS), **provata nel simulatore del PC** (due SX1278 a -40/-80/-100/-125 dBm, 9 900 byte): **nessun guadagno, anzi più lento** (10,0 s invece di 8,1 s con le schede vicine; 253 s invece di 223 s a -125 dBm). **Non applicata al firmware.** Il tempo fisso per finestra (pause da 0,15 s) non è l'unico limite: il tempo va ripartito prima di toccare il protocollo.
+- **Da misurare su schede:** una riga per finestra (frame inviati, ricevuti, perdita, durata) per capire dove vanno i 8 s. Finché non c'è, il guadagno di velocità dell'FSK resta un'ipotesi.
