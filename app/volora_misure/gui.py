@@ -278,6 +278,10 @@ class App:
         r5 = ttk.Frame(f); r5.pack(fill="x", padx=8, pady=4)
         self.banco_btn = ttk.Button(r5, text="Avvia il banco", command=self.banco_start)
         self.banco_btn.pack(side="left")
+        self.banco_diag_btn = ttk.Button(r5, text="DIAGNOSI R0 completa (un clic)", command=lambda: self.banco_diagnosi(False))
+        self.banco_diag_btn.pack(side="left", padx=(12, 2))
+        self.banco_diag_q_btn = ttk.Button(r5, text="Diagnosi rapida", command=lambda: self.banco_diagnosi(True))
+        self.banco_diag_q_btn.pack(side="left", padx=2)
         ttk.Button(r5, text="Stop", command=self.banco_stop).pack(side="left", padx=4)
         ttk.Button(r5, text="Salva CSV…", command=self.banco_save_csv).pack(side="left", padx=4)
         self.banco_info = tk.StringVar(value="")
@@ -336,7 +340,8 @@ class App:
         log = banco.BenchLog(path, sink=lambda line: self.post(lambda l=line: self._banco_show(l)))
         self.banco_stop_ev = stop = threading.Event()
         self.busy.set()
-        self.banco_btn.configure(state="disabled")
+        for b_ in (self.banco_btn, self.banco_diag_btn, self.banco_diag_q_btn):
+            b_.configure(state="disabled")
         a, b = by["A"], by["B"]
         log.write("BANCO", f"inizio: {len(steps)} punti, circa {int(est)} s; trasmette {tx_name}; gradini {rungs}, frame {counts}, pause {gaps}, impostazioni {presets}, verso opposto {self.banco_both.get()}")
         log.attach(a); log.attach(b)
@@ -365,7 +370,64 @@ class App:
                 log.detach(a); log.detach(b)
                 log.close()
                 self.busy.clear()
-                self.post(lambda: (self.banco_btn.configure(state="normal"), self.banco_info.set("finito")))
+                self.post(lambda: (self.banco_btn.configure(state="normal"), self.banco_diag_btn.configure(state="normal"), self.banco_diag_q_btn.configure(state="normal"), self.banco_info.set("finito")))
+
+        threading.Thread(target=work, daemon=True).start()
+
+
+    def banco_diagnosi(self, quick):
+        """Un solo clic: controlli iniziali, tutti i confronti nei due versi (gradini, pause, impostazioni radio), registro unico, CSV e sommario con le conclusioni."""
+        if self.busy.is_set():
+            self.set_status("Una prova e' gia' in corso: Stop per fermarla.")
+            return
+        by = {p.name: p.board for p in (self.pa, self.pb) if p.board is not None}
+        if len(by) < 2:
+            messagebox.showinfo("Schede", "Collega prima le due schede (scheda Misure, velocita' 115200 per il firmware V3 mobile).")
+            return
+        tx_name = self.banco_tx.get()
+        steps = banco.build_diagnosis(tx_name, "B" if tx_name == "A" else "A", quick)
+        est = banco.plan_seconds(steps)
+        if not messagebox.askyesno("Diagnosi R0", f"{len(steps)} punti nei due versi, circa {int(est / 60)}-{int(est / 40)} minuti.\n\nLe schede devono essere ferme, nella posizione e con la potenza che vuoi misurare (POWER), in modo DATI.\nAvvio?"):
+            return
+        path = banco.default_log_path(self.banco_folder.get().strip() or None)
+        self.banco_file.set(os.path.basename(path))
+        self.banco_rows = []
+        for i in self.banco_tree.get_children():
+            self.banco_tree.delete(i)
+        log = banco.BenchLog(path, sink=lambda line: self.post(lambda l=line: self._banco_show(l)))
+        self.banco_stop_ev = stop = threading.Event()
+        self.busy.set()
+        for b_ in (self.banco_btn, self.banco_diag_btn, self.banco_diag_q_btn):
+            b_.configure(state="disabled")
+        a, b = by["A"], by["B"]
+        log.attach(a); log.attach(b)
+
+        def on_row(row):
+            self.banco_rows.append(row)
+            n = len(self.banco_rows)
+            vals = (n, f"{row['tx']}->{row['rx']}", f"R{row['gradino']}", row["tipo"], row["frame"], row["pausa_ms"], row["impostazione"], row["ricevuti"], row["ricevuti_pct"],
+                    row["corrotti"], row["persi_n"], row["schema_perdite"])
+            self.post(lambda v=vals: self.banco_tree.insert("", "end", values=v))
+
+        def progress(i, n, s):
+            self.post(lambda: self.banco_info.set(f"punto {i + 1} di {n}: {s.label()}"))
+
+        def work():
+            try:
+                rows, summary, problems = banco.run_diagnosis(by, tx_name, log, stop, quick, progress, on_row, summary_path=path[:-4] + ".sommario.txt")
+                if problems:
+                    self.post(lambda: messagebox.showwarning("Diagnosi R0", "\n".join(problems)))
+                else:
+                    banco.save_csv(path[:-4] + ".csv", self.banco_rows)
+                    self.post(lambda: self.set_status(f"Diagnosi finita: {len(self.banco_rows)} punti. Registro, CSV e sommario in {os.path.dirname(path)}"))
+            except Exception as e:  # noqa
+                log.write("BANCO", f"errore: {e}")
+                self.post(lambda: self.set_status(f"Diagnosi: errore {e}"))
+            finally:
+                log.detach(a); log.detach(b)
+                log.close()
+                self.busy.clear()
+                self.post(lambda: ([bb.configure(state="normal") for bb in (self.banco_btn, self.banco_diag_btn, self.banco_diag_q_btn)], self.banco_info.set("finito")))
 
         threading.Thread(target=work, daemon=True).start()
 

@@ -82,4 +82,35 @@ stop2 = threading.Event()
 steps2 = banco.build_plan([0, 1, 2], [40], [0], ["base"], "A", "B")
 res2 = banco.run_plan(a2, b2, steps2, log2, stop2, progress=lambda i, n, s: stop2.set() if i == 1 else None)
 check(len(res2) == 1 and any("fermato" in x for x in log2.lines), "stop: si ferma dopo il punto in corso")
+
+# 4) diagnosi in un solo comando (rapida), con controlli iniziali, sommario e conclusioni
+link3, a3, b3 = serialio.fake_pair(speed=500.0)
+time.sleep(0.2)
+logd = os.path.join(tmp, "diag.log")
+log3 = banco.BenchLog(logd)
+log3.attach(a3); log3.attach(b3)
+summ_path = os.path.join(tmp, "diag.sommario.txt")
+rows3, summ3, problems3 = banco.run_diagnosis({"A": a3, "B": b3}, "A", log3, quick=True, summary_path=summ_path)
+log3.close()
+check(problems3 == [] and len(rows3) == len(banco.build_diagnosis("A", "B", True)) == 48, f"diagnosi rapida: tutti i 48 punti ({len(rows3)})")
+txt3 = open(logd, encoding="utf-8").read()
+check("> MODO" in txt3 and "> POWER" in txt3 and "> STATO" in txt3, "diagnosi: controlli iniziali (STATO, MODO, POWER) nel registro")
+check("[SOMMARIO] CONCLUSIONI" in txt3 and "[SOMMARIO] SOMMARIO DELLA DIAGNOSI" in txt3, "diagnosi: sommario nel registro unico")
+sm = open(summ_path, encoding="utf-8").read()
+check("R0 FSK:" in sm and "R4 LoRa:" in sm and "impostazioni radio" in sm and "effetto della pausa" in sm, "sommario: gradini, pause e impostazioni")
+check("'filtro250' migliora" in sm and "'combo' migliora" in sm, "sommario: riconosce le impostazioni che aiutano nel modello finto")
+check("la pausa fra i frame non cambia niente" in sm, "sommario: la pausa non conta nel modello finto")
+# scheda in modo VOCE: la diagnosi non parte
+link4, a4, b4 = serialio.fake_pair(speed=500.0)
+time.sleep(0.2)
+b4.voice_mode = True
+log4 = banco.BenchLog(None)
+rows4, summ4, problems4 = banco.run_diagnosis({"A": a4, "B": b4}, "A", log4, quick=True)
+check(rows4 == [] and any("modo VOCE" in p for p in problems4), "diagnosi: una scheda in modo VOCE blocca la prova e lo dice")
+# sommario con una sola scheda che perde: i due versi diversi
+fake_rows = []
+for tx, pct in (("A", 90), ("B", 40)):
+    for g in (0, 1):
+        fake_rows.append(dict(tx=tx, rx="B" if tx == "A" else "A", gradino=g, impostazione="base", pausa_ms=0, ricevuti=pct, attesi=100, schema_perdite="isolate", corrotti=0))
+check(any("due versi sono diversi" in x for x in banco.summarize(fake_rows)), "sommario: segnala i due versi diversi")
 sys.exit(1 if fails else 0)

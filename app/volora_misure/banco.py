@@ -31,6 +31,7 @@ PRESETS = {
     "gauss05": dict(bw=0, shape=5, pre=0, trig=6, afc=1, desc="filtro gaussiano BT 0,5 in trasmissione"),
     "pre96": dict(bw=0, shape=0, pre=96, trig=6, afc=1, desc="preambolo da 96 bit (12 byte)"),
     "afc0": dict(bw=0, shape=0, pre=0, trig=6, afc=0, desc="AGC dal preambolo, AFC spento"),
+    "combo": dict(bw=250, shape=5, pre=96, trig=6, afc=1, desc="filtro 250 kHz + gaussiano BT 0,5 + preambolo da 96 bit insieme"),
 }
 
 COLUMNS = ["tempo", "tx", "rx", "gradino", "tipo", "frame", "pausa_ms", "impostazione", "inviati", "ricevuti", "attesi", "ricevuti_pct", "corrotti", "doppi",
@@ -338,3 +339,137 @@ def default_log_path(folder=None):
     folder = folder or os.path.join(os.path.dirname(core.config_path()), "banco")
     os.makedirs(folder, exist_ok=True)
     return os.path.join(folder, "banco-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ".log")
+
+
+# ------------------------------------------------------------------------------------------------------------ diagnosi di R0 in un solo comando
+def build_diagnosis(tx_name="A", rx_name="B", quick=False):
+    """Piano completo per capire perche' R0 perde frame: base e ripetizioni, pause fra i frame, ogni impostazione radio, il tutto nei due versi.
+    quick: meta' dei frame, niente ripetizioni (circa 5 minuti invece di 15)."""
+    n = 100 if quick else 200
+    reps = 1 if quick else 2
+    steps = []
+    steps += build_plan([0, 1, 2, 4], [n], [0], ["base"], tx_name, rx_name, True, reps)                                   # A: base, ripetuto, nei due versi
+    steps += build_plan([0, 1], [n], [3, 10, 30], ["base"], tx_name, rx_name, True, 1)                                   # B: la pausa fra i frame
+    steps += build_plan([0, 1], [n], [0], ["radiolib", "afc0", "filtro200", "filtro250", "gauss05", "pre96", "combo"], tx_name, rx_name, True, 1)   # C: le impostazioni radio
+    return steps
+
+
+def preflight(boards, log, wait=4.0):
+    """Prima della prova: chiede alle schede stato, modo e potenza (finiscono nel registro) e controlla che siano in modo Dati. Ritorna l'elenco dei problemi."""
+    problems = []
+    for b in boards:
+        for cmd, pref in (("STATO", ("ciclo massimo", "nessun nominativo", "ERR")), ("MODO", ("modo ", "ERR", "comandi:")), ("POWER", ("potenza", "ERR", "comandi:"))):
+            r = _command(b, cmd, pref, wait, log)
+            if r is None:
+                problems.append(f"{b.name}: nessuna risposta a {cmd} (e' il firmware V3 mobile a 115200 baud?)")
+            elif cmd == "MODO" and "VOCE" in r.upper().split("(")[0]:
+                problems.append(f"{b.name}: e' in modo VOCE: scrivi MODO DATI e aspetta il riavvio")
+            elif r.startswith("comandi:") and cmd != "STATO":
+                problems.append(f"{b.name}: il comando {cmd} non c'e' (firmware vecchio?)")
+    return problems
+
+
+def _mean(xs):
+    xs = list(xs)
+    return sum(xs) / len(xs) if xs else None
+
+
+def _pct(row):
+    return 100.0 * row["ricevuti"] / row["attesi"] if row.get("attesi") else 0.0
+
+
+def summarize(rows):
+    """Sommario leggibile dei risultati, con le conclusioni da trarre per R0 e R1 (regole semplici, soglia di 10 punti percentuali)."""
+    out = []
+    if not rows:
+        return ["Nessun risultato."]
+
+    def sel(**kw):
+        return [r for r in rows if all(r.get(k) == v for k, v in kw.items())]
+
+    def fmt(v):
+        return "n.d." if v is None else f"{v:.0f}%"
+
+    out.append("SOMMARIO DELLA DIAGNOSI (frame interi ricevuti, media dei punti)")
+    out.append("")
+    out.append("Gradini, impostazione base, pausa 0:")
+    for g in sorted({r["gradino"] for r in rows}):
+        base = sel(gradino=g, impostazione="base", pausa_ms=0)
+        ab = [r for r in base if r["tx"] == base[0]["tx"]] if base else []
+        ba = [r for r in base if r["tx"] != base[0]["tx"]] if base else []
+        out.append(f"  R{g} {rung_kind(g)}: {fmt(_mean(_pct(r) for r in base))}  ({len(base)} prove; {base[0]['tx']}->{base[0]['rx']} {fmt(_mean(_pct(r) for r in ab))}"
+                   f"{'; verso opposto ' + fmt(_mean(_pct(r) for r in ba)) if ba else ''})" if base else f"  R{g}: nessuna prova con la base")
+    out.append("")
+    notes = []
+    for g in (0, 1):
+        base0 = _mean(_pct(r) for r in sel(gradino=g, impostazione="base", pausa_ms=0))
+        gaps = sorted({r["pausa_ms"] for r in rows if r["gradino"] == g and r["impostazione"] == "base"})
+        if len(gaps) > 1 and base0 is not None:
+            out.append(f"R{g}, effetto della pausa fra i frame:  " + "  ".join(f"{x} ms {fmt(_mean(_pct(r) for r in sel(gradino=g, impostazione='base', pausa_ms=x)))}" for x in gaps))
+            best = max(((_mean(_pct(r) for r in sel(gradino=g, impostazione='base', pausa_ms=x)) or 0), x) for x in gaps)
+            if best[0] - base0 >= 10:
+                notes.append(f"R{g}: la pausa aiuta ({fmt(base0)} -> {fmt(best[0])} con {best[1]} ms): il ricevitore non fa in tempo a rimettersi in ascolto fra frame vicini. Azione: tenere una pausa fra i frame di una raffica ({best[1]} ms) o velocizzare il servizio della radio in ricezione.")
+            elif base0 - best[0] >= 10:
+                notes.append(f"R{g}: la pausa peggiora ({fmt(base0)} -> {fmt(best[0])}).")
+            else:
+                notes.append(f"R{g}: la pausa fra i frame non cambia niente (esclusa la mancanza di tempo del ricevitore).")
+        out.append(f"R{g}, impostazioni radio (pausa 0):  " + "  ".join(f"{pr} {fmt(_mean(_pct(r) for r in sel(gradino=g, impostazione=pr, pausa_ms=0)))}" for pr in PRESETS if sel(gradino=g, impostazione=pr, pausa_ms=0)))
+        for pr in PRESETS:
+            if pr == "base":
+                continue
+            v = _mean(_pct(r) for r in sel(gradino=g, impostazione=pr, pausa_ms=0))
+            if v is not None and base0 is not None and abs(v - base0) >= 10:
+                notes.append(f"R{g}: '{pr}' {'migliora' if v > base0 else 'peggiora'} ({fmt(base0)} -> {fmt(v)}): {PRESETS[pr]['desc']}.")
+        out.append("")
+    # verso: una scheda che trasmette meglio dell'altra
+    for g in (0, 1):
+        base = sel(gradino=g, impostazione="base", pausa_ms=0)
+        if base:
+            names = sorted({r["tx"] for r in base})
+            if len(names) == 2:
+                m = {n: _mean(_pct(r) for r in base if r["tx"] == n) for n in names}
+                if abs(m[names[0]] - m[names[1]]) >= 15:
+                    notes.append(f"R{g}: i due versi sono diversi ({names[0]} trasmette {fmt(m[names[0]])}, {names[1]} {fmt(m[names[1]])}): guasto o differenza di una scheda (antenna, quarzo, esemplare), non del protocollo.")
+    # schema delle perdite
+    pat = {}
+    for r in sel(gradino=0, impostazione="base", pausa_ms=0):
+        k = r["schema_perdite"].split(" (")[0] or "?"
+        pat[k] = pat.get(k, 0) + 1
+    if pat:
+        out.append("R0, schema delle perdite (base): " + ", ".join(f"{k} x{v}" for k, v in sorted(pat.items(), key=lambda x: -x[1])))
+        out.append("")
+    if any(r["corrotti"] for r in rows):
+        notes.append(f"Frame corrotti ricevuti: {sum(r['corrotti'] for r in rows)} (CRC del frame sbagliato): errori di bit, non solo frame mancanti.")
+    r0 = _mean(_pct(r) for r in sel(gradino=0, impostazione="base", pausa_ms=0))
+    r4 = _mean(_pct(r) for r in sel(gradino=4, impostazione="base", pausa_ms=0))
+    if r0 is not None and r0 >= 95:
+        notes.insert(0, f"R0 regge senza correzioni ({fmt(r0)}).")
+    elif r0 is not None and not any("migliora" in n or "aiuta" in n for n in notes):
+        notes.append("Nessuna impostazione o pausa cambia R0 di 10 punti o piu': la causa e' altrove (sincronizzazione, sensibilita' al segnale forte, schede o antenne). Prossimo passo: ripetere con attenuatori da 10-20 dB fra le schede e confrontare.")
+    if r4 is not None and r4 < 90:
+        notes.append(f"Anche il LoRa R4 perde ({fmt(r4)}): il banco stesso o il collegamento non sono a posto, prima di giudicare R0.")
+    out.append("CONCLUSIONI")
+    out += ["  - " + n for n in notes] or ["  - (nessuna)"]
+    return out
+
+
+def run_diagnosis(by, tx_name, log, stop=None, quick=False, progress=None, on_row=None, summary_path=None):
+    """Un solo comando: controlli iniziali, tutto il piano della diagnosi nei due versi, STATO finale e sommario con le conclusioni.
+    `by` = {'A': scheda, 'B': scheda}. Ritorna (righe, righe del sommario, problemi)."""
+    rx_name = "B" if tx_name == "A" else "A"
+    steps = build_diagnosis(tx_name, rx_name, quick)
+    log.write("BANCO", f"DIAGNOSI R0 {'rapida' if quick else 'completa'}: {len(steps)} punti, circa {int(plan_seconds(steps) / 60)}-{int(plan_seconds(steps) / 60 * 1.5)} minuti")
+    problems = preflight(list(by.values()), log)
+    for p in problems:
+        log.write("BANCO", "PROBLEMA: " + p)
+    if problems:
+        log.write("BANCO", "la diagnosi non parte: sistema i problemi sopra")
+        return [], [], problems
+    rows = run_plan(by[tx_name], by[rx_name], steps, log, stop, progress=progress, on_row=on_row, boards_by_name=by)
+    summary = summarize(rows)
+    for line in summary:
+        log.write("SOMMARIO", line)
+    if summary_path:
+        with open(summary_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(summary) + "\n")
+    return rows, summary, []

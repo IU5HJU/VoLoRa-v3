@@ -89,3 +89,14 @@ Automatizza le misure di **perdita frame per gradino** (R0-R2 FSK, R3-R14 LoRa) 
 4. **Un solo registro** `banco-AAAAMMGG-HHMMSS.log` (nella cartella scelta, di base `banco/` accanto alla configurazione dell'app) con le righe di **tutte e due le schede** e i comandi mandati, ciascuna con l'ora al millisecondo, più gli eventi del banco (`[BANCO]`); un **CSV** con lo stesso nome e una riga per punto (colonne in `banco.py`, separatore `;`). Alla fine del piano l'app chiede `STATO` a entrambe (pausa, gradino, interrupt della radio, ciclo massimo).
 
 **Provato:** logica (`tests/app/test_banco.py`: piano, analisi dello schema delle perdite, esecuzione, CSV, registro, stop) e interfaccia (`tests/app/test_gui.py`) **con schede finte** (perdita per gradino e per impostazione, un modello fittizio). **Non provato:** con le schede vere (porta seriale a 115200, tempi di avvio, comandi `FSKRX`/`FSKTX` del firmware).
+
+
+### Diagnosi R0 in un solo clic (04/12/2026)
+Nella scheda **Banco radio V3** il pulsante **«DIAGNOSI R0 completa (un clic)»** (e **«Diagnosi rapida»**, circa metà tempo) lancia da solo **tutto il piano**, senza impostare niente a mano, **in tutti e due i versi** (A→B e B→A):
+1. **Controlli iniziali** (finiscono nel registro): `STATO`, `MODO` e `POWER` di tutte e due le schede; se una è in **modo VOCE** o non risponde, la prova non parte e lo dice.
+2. **Base, ripetuta:** R0, R1, R2 e R4 (LoRa, di confronto), 200 frame (100 nella rapida), pausa 0.
+3. **Pausa fra i frame:** R0 e R1 con 3, 10 e 30 ms.
+4. **Impostazioni radio:** R0 e R1 con `radiolib` (AGC/AFC come prima), `afc0`, `filtro200`, `filtro250`, `gauss05`, `pre96` e `combo` (filtro 250 + gaussiano + preambolo da 96 bit).
+5. **Sommario con le conclusioni** (nel registro come `[SOMMARIO]`, nel file `.sommario.txt` accanto al registro e al CSV): percentuale di frame interi per gradino e per verso, effetto della pausa, effetto di ogni impostazione, schema delle perdite, e frasi del tipo «la pausa aiuta (…), il ricevitore non fa in tempo a rimettersi in ascolto», «`filtro250` migliora (59% → 86%): filtro troppo stretto», «i due versi sono diversi: guasto di una scheda», «nessuna impostazione cambia R0: la causa è altrove, ripetere con attenuatori». Le regole sono semplici (soglia di 10 punti percentuali) e servono a **indirizzare** la correzione, non a sostituire il giudizio.
+
+Quello che si fa a mano prima: schede ferme nella posizione e con la potenza (`POWER`) che si vuole misurare, in **modo DATI**, firmware V3 mobile con i comandi del banco, velocità **115200**. Per confrontare **livelli diversi** si ripete la diagnosi con attenuatori diversi fra le schede (10, 20, 30 dB) o a distanze diverse: ogni diagnosi ha il suo registro. Durata: circa 10-15 minuti la completa, 5-8 la rapida. **Provato con le schede finte** (`tests/app/test_banco.py`: 48 punti, sommario, controlli iniziali, scheda in modo VOCE); **non con schede vere**.

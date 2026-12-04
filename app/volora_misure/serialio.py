@@ -205,7 +205,7 @@ class FakeBoard(BoardBase):
                 self._emit(f"MODE {' '.join(t[1:])} | ready 1")
         elif c == "FREQ":
             self.freq = float(t[1]); self._emit(f"MODE freq {self.freq}")
-        elif c == "POWER":
+        elif c == "POWER" and len(t) > 1:
             self.power = int(t[1]); self._emit(f"MODE power {self.power}")
         elif c == "PAYLOAD":
             self.payload = int(t[1]); self._emit(f"MODE payload {self.payload}")
@@ -217,6 +217,10 @@ class FakeBoard(BoardBase):
             self._emit(f"CW start {t[1]} s"); time.sleep(0.2 / self.speed); self._emit("CW fine pacchetti=3")
         elif c in ("STOP", "X"):
             pass
+        elif c == "MODO" and len(t) == 1:
+            self._emit("modo VOCE (MODO VOCE | MODO DATI: cambia e riavvia)" if getattr(self, "voice_mode", False) else "modo DATI (MODO VOCE | MODO DATI: cambia e riavvia)")
+        elif c == "POWER" and len(t) == 1:
+            self._emit(f"potenza normale {self.power} dBm, in uso {self.power} dBm (normale)")
         elif c == "FSKTUNE":                         # firmware V3 mobile: banco di prova della radio (docs/prove-campo-lora-fsk.md)
             if len(t) >= 4:
                 self.bench_tune = (float(t[1]), int(t[2]), int(t[3]))
