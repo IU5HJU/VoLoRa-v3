@@ -18,3 +18,14 @@
 ## Avvertenze
 - Con il gradino bloccato un invio può **non finire mai** (FSK fuori portata): la scheda smette dopo il tempo senza progressi (`giveUp`, almeno 900 s) o quando si preme **Annulla** sul telefono. Per prove corte, usare file piccoli.
 - R0 oggi (04/12/2026) non regge ai livelli forti (4-7 PROBE su 8): si veda `docs/negoziazione-fsk.md` per i rimedi provati (preambolo, AGC/AFC, OLED) e quelli in corso.
+
+
+## Banco di prova della radio, senza protocollo (FSKRX / FSKTX / FSKTUNE)
+
+Serve a misurare **quanti frame arrivano** a un gradino, indipendentemente dal protocollo delle immagini.
+1. Scheda **ricevente**: `FSKRX <gradino> <secondi>` (per esempio `FSKRX 0 30`). Ascolta per quel tempo.
+2. Scheda **trasmittente**, subito dopo: `FSKTX <gradino> <quanti> <pausa ms>` (per esempio `FSKTX 0 200 0`). Manda `quanti` frame numerati da 32 byte (con CRC16 e byte pseudocasuali).
+3. La ricevente stampa `[banco] R0: ricevuti N interi su 200 attesi (x%), corrotti C, doppi D` e l'elenco dei numeri persi: si vede **se si perdono a gruppi, il primo, uno ogni N**.
+4. Per cambiare le impostazioni radio al volo sulle due schede: `FSKTUNE <filtro kHz|0> <gaussiano 0|3|5|10> <preambolo bit|0>` (filtro di ricezione 0 = automatico; gaussiano 0 = nessuno; preambolo 0 = di base 48 bit) e `FSKAGC <trigger> <afc>`. `FSKTUNE 0 0 0` ripristina.
+5. Dopo ogni prova la radio torna al gradino della Station. Durante la prova la scheda non fa altro (fino a 120 s per FSKRX).
+Prove consigliate a R0 e R1 (e R4 di confronto): 200 frame con pausa 0, poi 5, poi 20 ms; poi con `FSKTUNE 200 0 0` e `FSKTUNE 250 0 0` (filtro più largo), `FSKTUNE 0 5 0` (gaussiano BT 0,5 su entrambe) e `FSKTUNE 0 0 96` (preambolo da 12 byte).

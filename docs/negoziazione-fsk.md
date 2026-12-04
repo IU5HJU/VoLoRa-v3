@@ -115,3 +115,14 @@ Con le schede vicine il segnale arriva a -20/-50 dBm: **a guadagno massimo l'LNA
 
 ## Comando GRADINO per le prove sul campo (04/12/2026)
 `GRADINO <0-14>` (o `GRADINO R4`, `GRADINO AUTO`) blocca il mittente a un solo gradino, senza salite né discese: vedi `docs/prove-campo-lora-fsk.md`. Provato sul PC; non su schede.
+
+
+## Prova A/B del 04/12/2026 alle 14:15-14:21: AGC/AFC non è la causa di R0
+
+Firmware `ed8bc11` (trigger AGC/AFC dal preambolo, AFC acceso), schede sul banco, `POWER 2`, `GAP 0`, 9 111-9 413 byte:
+- **A (nuovo, di base):** R0 3, 4, 3, 6, 5, 3, 5, 3, 5 su 8 (media 4,1); R1 7, 7, 8, 8, 6, 8, 6, 8; R2 7, 8, 7; LoRa R4 8 su 8. Trasferimenti: partiti su R1/R2 FSK e finiti su LoRa (R4) in 5 casi su 9, su FSK in 4.
+- **B (`FSKAGC 1 0`, come RadioLib):** R0 2, 5, 5 su 8; R1 7, 8, 6; R2 8, 7.
+- **Nessuna differenza apprezzabile.** L'ipotesi «AGC fissato sul rumore → LNA saturo» **non è confermata**; AGC e AFC restano come impostazione corretta del datasheet, ma **R0 non dipende da lì**. Livelli letti sui frame FSK ora coerenti (-31/-35 dBm, come la misura iniziale).
+- Resta anche un `Risincronizzo` di 30 s (14:17:15, passo a R1 senza conferma) che ha portato un invio a 62 s.
+
+**Strumenti nuovi per scoprire la causa (banco, senza protocollo):** `FSKRX <gradino> <secondi>` (una scheda ascolta e conta) e `FSKTX <gradino> <quanti> <pausa ms>` (l'altra manda frame numerati da 32 byte con CRC16): dicono **quanti frame su 100-200 arrivano interi e quali** si perdono (a gruppi? sempre il primo? uno ogni N?), molto meglio di 8 PROBE. `FSKTUNE <filtro kHz|0> <gaussiano 0|3|5|10> <preambolo bit|0>` cambia al volo il filtro di ricezione (di base automatico: 166,7 kHz a R0), il filtro gaussiano del trasmettitore (di base nessuno) e il preambolo (di base 48 bit), per confrontare. Vedi `docs/prove-campo-lora-fsk.md`. **Non provati su scheda.**

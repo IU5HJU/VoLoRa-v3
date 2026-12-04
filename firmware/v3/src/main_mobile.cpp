@@ -593,6 +593,64 @@ static bool sendTextNow(const char* t, size_t tl) {
   return false;
 }
 
+// ---------------------------------------------------------------- banco di prova della radio (FSKRX / FSKTX), senza protocollo
+// Frame di prova da 32 byte: [0] 0xB7, [1-2] numero, [3-4] totale, [5-29] byte pseudocasuali del numero, [30-31] CRC16. Chi riceve conta quali numeri arrivano interi.
+static uint16_t benchCrc(const uint8_t* d, size_t n) { uint16_t c = 0xFFFF; for (size_t i = 0; i < n; i++) { c ^= static_cast<uint16_t>(d[i]) << 8; for (int b = 0; b < 8; b++) c = (c & 0x8000) ? static_cast<uint16_t>((c << 1) ^ 0x1021) : static_cast<uint16_t>(c << 1); } return c; }
+static void benchFill(uint8_t* f, uint16_t seq, uint16_t tot) {
+  f[0] = 0xB7; f[1] = seq >> 8; f[2] = seq & 255; f[3] = tot >> 8; f[4] = tot & 255;
+  uint32_t x = 0x9E3779B1u * (seq + 1u);
+  for (int i = 5; i < 30; i++) { x = x * 1664525u + 1013904223u; f[i] = static_cast<uint8_t>(x >> 24); }
+  const uint16_t c = benchCrc(f, 30); f[30] = c >> 8; f[31] = c & 255;
+}
+static void benchBack() { radio.benchSetRung(station ? station->link().rung : kRendezvous); }
+static void benchRx(const char* args) {
+  int r = -1, sec = 20; sscanf(args, "%d %d", &r, &sec);
+  if (r < 0 || r >= kRungCount) { Serial.println("ERR FSKRX <gradino 0-14> <secondi 1-120>"); return; }
+  if (sec < 1) sec = 1; if (sec > 120) sec = 120;
+  if (!radio.benchSetRung(r)) { Serial.printf("ERR gradino R%d non disponibile su questo chip\n", r); benchBack(); return; }
+  static uint8_t got[1024 / 8]; memset(got, 0, sizeof(got));
+  uint32_t ok = 0, bad = 0, dup = 0, tot = 0, maxSeq = 0, first = 0; bool any = false;
+  Serial.printf("[banco] ascolto a R%d (%s) per %d s...\n", r, kRungs[r].lora ? "LoRa" : "FSK", sec);
+  const uint32_t t0 = millis();
+  while (millis() - t0 < static_cast<uint32_t>(sec) * 1000u) {
+    uint8_t b[64]; const size_t n = radio.benchPoll(b, sizeof(b));
+    if (n) {
+      if (n != 32 || b[0] != 0xB7 || benchCrc(b, 30) != static_cast<uint16_t>((b[30] << 8) | b[31])) { bad++; continue; }
+      const uint32_t seq = (b[1] << 8) | b[2]; tot = (b[3] << 8) | b[4];
+      if (seq >= 1024) { bad++; continue; }
+      if (!any) { any = true; first = millis() - t0; }
+      if (got[seq >> 3] >> (seq & 7) & 1) dup++; else { got[seq >> 3] |= static_cast<uint8_t>(1u << (seq & 7)); ok++; }
+      if (seq > maxSeq) maxSeq = seq;
+    }
+    delay(0);
+  }
+  Serial.printf("[banco] R%d: ricevuti %u interi su %u attesi (%.0f%%), corrotti %u, doppi %u, primo dopo %u ms\n", r, static_cast<unsigned>(ok), static_cast<unsigned>(tot ? tot : maxSeq + 1), tot ? 100.0 * ok / tot : 0.0, static_cast<unsigned>(bad), static_cast<unsigned>(dup), static_cast<unsigned>(first));
+  if (tot) {
+    Serial.print("[banco] persi:");
+    int shown = 0;
+    for (uint32_t i = 0; i < tot && i < 1024; i++) if (!(got[i >> 3] >> (i & 7) & 1)) { if (shown < 60) Serial.printf(" %u", static_cast<unsigned>(i)); shown++; }
+    Serial.printf("%s (%d)\n", shown > 60 ? " ..." : "", shown);
+  }
+  benchBack();
+}
+static void benchTx(const char* args) {
+  int r = -1, n = 100, gap = 0; sscanf(args, "%d %d %d", &r, &n, &gap);
+  if (r < 0 || r >= kRungCount || n < 1 || n > 1000 || gap < 0 || gap > 1000) { Serial.println("ERR FSKTX <gradino 0-14> <quanti 1-1000> <pausa ms 0-1000>"); return; }
+  if (!radio.benchSetRung(r)) { Serial.printf("ERR gradino R%d non disponibile su questo chip\n", r); benchBack(); return; }
+  delay(300);                                                                  // l'altra scheda deve avere finito di configurarsi
+  Serial.printf("[banco] mando %d frame da 32 byte a R%d (%s), pausa %d ms...\n", n, r, kRungs[r].lora ? "LoRa" : "FSK", gap);
+  const uint32_t t0 = millis();
+  int sent = 0;
+  for (int i = 0; i < n; i++) {
+    uint8_t f[32]; benchFill(f, static_cast<uint16_t>(i), static_cast<uint16_t>(n));
+    if (!radio.benchSend(f, sizeof(f))) break;
+    sent++;
+    if (gap) delay(gap);
+  }
+  Serial.printf("[banco] inviati %d frame in %u ms\n", sent, static_cast<unsigned>(millis() - t0));
+  benchBack();
+}
+
 static void handleSerial() {
   static char line[200];
   static int n = 0;
@@ -711,6 +769,20 @@ static void handleSerial() {
           Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
                         static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
         }
+      } else if (!strncasecmp(line, "FSKRX", 5)) {                                    // FSKRX <gradino> <secondi>: conta i frame di prova mandati da FSKTX sull'altra scheda (banco, senza protocollo)
+        benchRx(line + 5);
+      } else if (!strncasecmp(line, "FSKTX", 5)) {                                    // FSKTX <gradino> <quanti> <pausa ms>: manda frame di prova numerati
+        benchTx(line + 5);
+#if !defined(RADIO_SX1262)
+      } else if (!strncasecmp(line, "FSKTUNE", 7)) {                                  // FSKTUNE <filtro kHz|0> <gaussiano 0|3|5|10> <preambolo bit|0>: prove sul banco (SX1278); non salvato
+        float bw = radio.fskBwNow(); int sh = radio.fskShapeNow(), pre = 0; 
+        const int got = sscanf(line + 7, "%f %d %d", &bw, &sh, &pre);
+        if (got >= 1) {
+          if (got < 3) pre = radio.fskPreNow() == kFskPreambleBits ? 0 : radio.fskPreNow();
+          if (radio.setFskTune(bw, sh, pre)) Serial.printf("OK FSK: filtro di ricezione %.1f kHz (0 = automatico), gaussiano %d (0 nessuno, 3/5/10 = BT 0,3/0,5/1,0), preambolo %d bit (non salvato)\n", static_cast<double>(bw), sh, radio.fskPreNow());
+          else Serial.println("ERR FSKTUNE <filtro 0-250 kHz> <gaussiano 0|3|5|10> <preambolo 0-512 bit>");
+        } else Serial.printf("FSK: filtro %.1f kHz (0 automatico), gaussiano %d, preambolo %d bit. FSKTUNE <filtro> <gaussiano> <preambolo> per cambiare; FSKTUNE 0 0 0 ripristina\n", static_cast<double>(radio.fskBwNow()), radio.fskShapeNow(), radio.fskPreNow());
+#endif
 #if !defined(RADIO_SX1262)
       } else if (!strncasecmp(line, "FSKAGC", 6)) {                                  // FSKAGC <trigger 0|1|6|7> <afc 0|1>: prove sul banco dell'AGC/AFC in FSK (SX1278); senza argomenti mostra lo stato
         int tr = radio.fskTrigger(), af = radio.fskAfc() ? 1 : 0;
@@ -749,7 +821,7 @@ static void handleSerial() {
       } else if (voice && voice->command(line)) {
         // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI] | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
 }

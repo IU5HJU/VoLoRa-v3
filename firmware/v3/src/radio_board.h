@@ -142,6 +142,26 @@ class BoardRadio : public Radio {
     if (s == RADIOLIB_ERR_NONE) st.onRx(buf, n, rssi, snr, now);
     else rxErrors_++;
   }
+  // ----- Banco di prova della radio, senza protocollo (FSKRX / FSKTX, 04/12/2026) -----
+  bool benchSetRung(int r) { rung_ = r; ok_ = setRungImpl(r); return ok_; }
+  // un frame ricevuto, se c'e' (a polling); ritorna i byte, 0 se niente
+  size_t benchPoll(uint8_t* buf, size_t cap) {
+    if (!vl3Irq) return 0;
+    vl3Irq = false;
+    const size_t n = vl3Radio.getPacketLength();
+    if (n == 0 || n > cap) { vl3Radio.startReceive(); return 0; }
+    const int s = vl3Radio.readData(buf, n);
+    vl3Radio.startReceive();
+    return s == RADIOLIB_ERR_NONE ? n : 0;
+  }
+  bool benchSend(const uint8_t* f, size_t n) {
+    if (!transmit(f, n)) return false;
+    const uint32_t t0 = millis();
+    while (!vl3Irq && millis() - t0 < 3000) delay(0);
+    vl3Irq = false; txBusy_ = false;
+    vl3Radio.finishTransmit(); vl3Radio.startReceive();
+    return true;
+  }
   uint32_t rxErrors() const { return rxErrors_; }
 #if !defined(RADIO_SX1262)
   // Prove sul banco (04/12/2026): AGC/AFC dell'FSK. trigger: 0 nessuno, 1 interrupt RSSI (come RadioLib), 6 preambolo (di base), 7 tutti e due. Si riapplica il gradino attuale.
@@ -151,6 +171,15 @@ class BoardRadio : public Radio {
     ok_ = setRungImpl(rung_);
     return ok_;
   }
+  bool setFskTune(float bwKhz, int shape, int preBits) {
+    if (bwKhz < 0 || bwKhz > 250 || (shape != 0 && shape != 3 && shape != 5 && shape != 10) || preBits < 0 || preBits > 512) return false;
+    fskBwOverride_ = bwKhz; fskShape_ = shape; fskPreOverride_ = preBits;
+    ok_ = setRungImpl(rung_);
+    return ok_;
+  }
+  float fskBwNow() const { return fskBwOverride_; }
+  int fskShapeNow() const { return fskShape_; }
+  int fskPreNow() const { return fskPreOverride_ > 0 ? fskPreOverride_ : kFskPreambleBits; }
   int fskTrigger() const { return fskTrig_; }
   bool fskAfc() const { return fskAfc_; }
 #endif
@@ -167,6 +196,9 @@ class BoardRadio : public Radio {
   }
   // il filtro di ricezione FSK: il primo valore permesso dal chip che contiene la banda del segnale piu' l'errore di due quarzi da 10 ppm
   float fskRxBw(bool sx1262, double br, double dev) const {
+    if (fskBwOverride_ > 0) { static const float tb[] = {2.6f, 3.1f, 3.9f, 5.2f, 6.3f, 7.8f, 10.4f, 12.5f, 15.6f, 20.8f, 25.0f, 31.3f, 41.7f, 50.0f, 62.5f, 83.3f, 100.0f, 125.0f, 166.7f, 200.0f, 250.0f};
+      for (int i = 0; i < 21; i++) if (tb[i] >= fskBwOverride_ - 0.01f) return tb[i];
+      return 250.0f; }                                              // prova sul banco: filtro scelto a mano (FSKTUNE)
     static const float ssb[] = {2.6f, 3.1f, 3.9f, 5.2f, 6.3f, 7.8f, 10.4f, 12.5f, 15.6f, 20.8f, 25.0f, 31.3f, 41.7f, 50.0f, 62.5f, 83.3f, 100.0f, 125.0f, 166.7f, 200.0f, 250.0f};      // SX1278: banda laterale singola
     static const float dsb[] = {4.8f, 5.8f, 7.3f, 9.7f, 11.7f, 14.6f, 19.5f, 23.4f, 29.3f, 39.0f, 46.9f, 58.6f, 78.2f, 93.8f, 117.3f, 156.2f, 187.2f, 234.3f, 312.0f, 373.6f, 467.0f};    // SX1262: doppia banda
     const double need = br + 2 * dev + 2 * (2 * 10e-6 * freqKhz_);
@@ -199,13 +231,14 @@ class BoardRadio : public Radio {
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setDio2AsRfSwitch(true);
 #endif
 #else
-      st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(false, r.a, r.b), boost_.power(), kFskPreambleBits, false);
+      st = vl3Radio.beginFSK(freqMhz(), static_cast<float>(r.a), static_cast<float>(r.b), fskRxBw(false, r.a, r.b), boost_.power(), fskPreOverride_ > 0 ? static_cast<uint16_t>(fskPreOverride_) : kFskPreambleBits, false);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.variablePacketLengthMode(64);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setCRC(true);
       // AGC e AFC: RadioLib li fa partire con l'«interrupt RSSI» e la soglia RSSI di base (-127 dBm): scattano sul rumore all'inizio dell'ascolto, il guadagno dell'LNA resta al massimo e un
       // segnale forte (schede vicine: da -20 a -50 dBm) lo satura. Con il rivelatore di preambolo la misura parte quando il segnale c'e' (impostazione consigliata dal datasheet per il pacchetto FSK).
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setAFCAGCTrigger(fskTrig_);
       if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setAFC(fskAfc_);
+      if (st == RADIOLIB_ERR_NONE && fskShape_ > 0) st = vl3Radio.setDataShaping(fskShape_ == 3 ? RADIOLIB_SHAPING_0_3 : fskShape_ == 5 ? RADIOLIB_SHAPING_0_5 : RADIOLIB_SHAPING_1_0);   // prova sul banco (FSKTUNE)
 #endif
     }
     if (st != RADIOLIB_ERR_NONE) { Serial.printf("[radio] configurazione R%d errore %d\n", rung, st); return false; }
@@ -224,6 +257,7 @@ class BoardRadio : public Radio {
 #if !defined(RADIO_SX1262)
   uint8_t fskTrig_ = RADIOLIB_SX127X_RX_TRIGGER_PREAMBLE_DETECT;   // SX1278: evento che fa partire AGC e AFC in FSK (FSKAGC)
   bool fskAfc_ = true;                                              // SX1278: correzione automatica dell'errore di frequenza in FSK (FSKAGC)
+  float fskBwOverride_ = 0; int fskShape_ = 0, fskPreOverride_ = 0;   // prove sul banco (FSKTUNE): filtro di ricezione (0 = automatico), filtro gaussiano (0 nessuno, 3/5/10 = BT 0,3/0,5/1,0), preambolo in bit (0 = di base)
 #endif
   double loraLevel_ = 0, loraLevelAt_ = 0; bool haveLoraLevel_ = false;     // ultimo livello letto su un frame LoRa (SX1278: serve ai frame FSK)
   boost::State boost_{kBoardSx1262};
