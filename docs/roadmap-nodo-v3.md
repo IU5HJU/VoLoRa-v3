@@ -1,35 +1,40 @@
 # Roadmap del firmware per il nodo V3
 
-**Scopo:** raccogliere le caratteristiche volute dall'autore (IU5HJU) per il **firmware del nodo V3**, da rileggere a ogni sessione sul nodo. **Stato (05/12/2026): elenco delle richieste e primo inquadramento; nessun codice del nodo V3 esiste.** Il nodo deve restare **compatibile con la v2** (l'infrastruttura v2 non si modifica: [compatibilita-v2.md](compatibilita-v2.md)) e fare quello che chiede il V3. Ruoli, gateway e pappagallo: [configurazione-nodo.md](configurazione-nodo.md); logica mesh e registro delle decisioni: [mesh-v3.md](mesh-v3.md) (sezione 10); reflector: [reflector-v3.md](reflector-v3.md); tre modi della mobile: [voce-v2-nel-v3.md](voce-v2-nel-v3.md). Regole ferme del progetto: nominativo, rapporto e posizione sempre trasmessi; potenza e frequenze secondo [regole-radioamatoriali.md](regole-radioamatoriali.md) (restano solo i limiti tecnici).
+**Scopo:** raccogliere le caratteristiche volute dall'autore (IU5HJU) per il **firmware del nodo V3**, da rileggere a ogni sessione sul nodo. **Stato (05/12/2026): elenco delle richieste e primo inquadramento; nessun codice del nodo V3 esiste.** Due elenchi dell'autore nello stesso giorno: il **secondo** (in fondo a R1-R4 e R8-R9) **precisa** SD, OTA, APRS, pappagallo e Sysop; **R5 (2,4 GHz) e R6 (hardware aggiuntivo) vengono dal primo elenco e non sono ritirate**. Il nodo deve restare **compatibile con la v2** (l'infrastruttura v2 non si modifica: [compatibilita-v2.md](compatibilita-v2.md)) e fare quello che chiede il V3. Ruoli, gateway e pappagallo: [configurazione-nodo.md](configurazione-nodo.md); logica mesh e registro delle decisioni: [mesh-v3.md](mesh-v3.md) (sezione 10); reflector: [reflector-v3.md](reflector-v3.md); tre modi della mobile: [voce-v2-nel-v3.md](voce-v2-nel-v3.md). Regole ferme del progetto: nominativo, rapporto e posizione sempre trasmessi; potenza e frequenze secondo [regole-radioamatoriali.md](regole-radioamatoriali.md) (restano solo i limiti tecnici).
 
 Come si legge: **R1-R7** sono le richieste dell'autore (05/12/2026); sotto ognuna le domande aperte e una proposta di prima misura. Non c'è ancora nessuna decisione presa oltre alle richieste stesse: le scelte si fanno con domande a scelta multipla.
 
 ## Richieste
 
-### R1. Scheda T3 con scheda SD per immagini, testi e dati da ritrasmettere
-- **Richiesta:** il nodo usa la **LILYGO T3** e la sua **microSD** per **memorizzare immagini, testi e dati** che deve ritrasmettere (store-and-forward).
-- **Perché serve:** la mobile non ha memoria (il buffer è il telefono); il nodo deve tenere gli oggetti finché il destinatario o la rete non sono raggiungibili, e per il **pappagallo** (R3) e per il ripetitore a gruppo ([mesh-v3.md](mesh-v3.md)).
-- **Da sapere:** lo slot microSD della T3 usa **GPIO13/14/15/2** (SPI), che nella mobile sono **I2S della voce e volume**: il nodo non ha la voce V2 della mobile (la voce passa dalla rete e dal reflector) ma il **ripetitore a due schede** della v2 usa GPIO2/36 per il collegamento ([ripetitore della v2](../third_party/VoLoRa-v2/docs/studio-ripetitore.md)): il conflitto va verificato. Nel firmware di misura della v2 e nella mobile la SD non è usata.
-- **Da decidere:** formato (file per oggetto con indice, o piccolo database), quota e politica di cancellazione (più vecchio, già consegnato), cosa si conserva (oggetto intero o solo i livelli già ricevuti), robustezza allo spegnimento (scrittura atomica), durata della SD (usura).
-- **Prima misura:** letture e scritture di prova sulla T3 reale (velocità, consumo, pin liberi), con la radio in funzione.
+### R1. SD per immagini, testi e dati
+- **Richiesta (precisata):** la **microSD** conserva **immagini, testi e dati** (store-and-forward). Scheda **T3**.
+- **Perché serve:** la mobile non ha memoria (il buffer è il telefono); il nodo deve tenere gli oggetti finché il destinatario o la rete non sono raggiungibili, per il **pappagallo** (R4) e per il ripetitore a gruppo ([mesh-v3.md](mesh-v3.md)).
+- **Da sapere:** lo slot microSD della T3 usa **GPIO13/14/15/2** (SPI), che nella mobile sono **I2S della voce e volume**; il nodo non ha la voce V2 della mobile (la voce passa da rete e reflector), ma il **ripetitore a due schede** della v2 usa GPIO2/36 per il collegamento: il conflitto va verificato. Nella v2 e nella mobile la SD non è usata.
+- **Da decidere:** formato (file per oggetto con indice, o piccolo database), quota e politica di cancellazione (più vecchio, già consegnato), oggetto intero o solo i livelli già ricevuti, robustezza allo spegnimento (scrittura atomica), usura.
+- **Prima misura:** scritture e letture di prova sulla T3 reale (velocità, consumo, pin liberi) con la radio in funzione.
 
-### R2. Aggiornamento OTA via Wi-Fi, Bluetooth, LoRa o FSK
-- **Richiesta:** aggiornare il firmware **a distanza** con quattro canali: **Wi-Fi**, **Bluetooth**, **radio LoRa** e **radio FSK**.
-- **Da sapere:** il Wi-Fi e il Bluetooth sono i canali normali dell'ESP32 (OTA di Arduino/ESP-IDF, partizioni `ota_0`/`ota_1`: la tabella `huge_app.csv` usata oggi **non ha due partizioni OTA**, serve una tabella diversa e quindi meno flash per il programma). **Via radio** è una funzione nuova: il firmware arriva a pezzi come un oggetto V3 (il protocollo immagini ha già CRC, ripresa e conferma per pezzo), si scrive in una partizione di appoggio e **si verifica prima di attivarlo**. A 150 kbit/s (FSK) un firmware da circa 1,2 MB richiede **circa 20 minuti** teorici; in LoRa ai gradini veloci circa un'ora e mezza, ai lenti giorni.
-- **Da decidere (sicurezza, essenziale):** **firma del firmware** (chiave del sysop; un nodo non deve accettare codice di chiunque, soprattutto via radio), **ritorno alla versione precedente** se il nuovo non parte (rollback), chi può comandare l'aggiornamento (come il Sysop della v2: comando firmato e contatore), aggiornamento a **gruppi** (un nodo per volta, per non lasciare la rete senza ripetitori), compatibilità fra versioni dello stesso protocollo.
-- **Prima misura:** OTA Wi-Fi con partizioni doppie e rollback su una T3; poi l'invio di un file grande via radio con la ripresa già esistente.
+### R2. Aggiornamento OTA via radio, Bluetooth o Wi-Fi
+- **Richiesta (precisata):** aggiornare il firmware **via radio**, **via Bluetooth** o **via Wi-Fi**.
+- **Da sapere:** Wi-Fi e Bluetooth sono i canali normali dell'ESP32 (partizioni `ota_0`/`ota_1`: la tabella `huge_app.csv` usata oggi **non ha due partizioni OTA**, serve una tabella diversa e quindi meno flash per il programma). **Via radio** è una funzione nuova: il firmware arriva a pezzi come un oggetto V3 (il protocollo immagini ha già CRC, ripresa e conferma per pezzo), si scrive in una partizione di appoggio e si verifica prima di attivarlo; la SD (R1) può fare da appoggio. Tempi teorici per circa 1,2 MB: FSK a 150 kbit/s circa 20 minuti, LoRa ai gradini veloci circa un'ora e mezza, ai lenti giorni.
+- **Da decidere (sicurezza, essenziale):** **firma del firmware** (chiave del sysop: un nodo non deve accettare codice di chiunque, soprattutto via radio), **ritorno alla versione precedente** se il nuovo non parte, chi può comandare l'aggiornamento (come il Sysop, R8: comando firmato e contatore), aggiornamento a **gruppi** (un nodo per volta, per non lasciare la rete senza ripetitori), compatibilità fra versioni.
+- **Prima misura:** OTA Wi-Fi con partizioni doppie e ritorno indietro su una T3; poi un file grande via radio con la ripresa già esistente.
 
-### R3. Pappagallo se non c'è Internet o il reflector non risponde
-- **Richiesta:** il nodo lavora come **pappagallo** quando **non è connesso a Internet** o **manca il collegamento con il reflector**; torna **gateway** quando il collegamento c'è.
-- **Stato:** il ruolo e lo schema sono già scritti ([configurazione-nodo.md](configurazione-nodo.md): gateway e pappagallo; rete mesh come ripiego se il reflector non c'è, [reflector-v3.md](reflector-v3.md) punto 5); regola del progetto: **Internet non è affidabile**, annunci e voti vanno via radio ([voting-isofrequenza.md](voting-isofrequenza.md)).
-- **Da decidere:** come si rileva la perdita (keepalive del reflector, timeout, isteresi per non oscillare), cosa succede ai messaggi **in coda** al passaggio (con la SD di R1 si conservano), come due nodi vicini si accordano su chi fa il pappagallo (elezione via radio), come si segnala sullo schermo e ai vicini.
+### R3. Posizione del nodo su APRS.fi in autonomia, con ritorno in ascolto su VoLoRa
+- **Richiesta (precisata):** il nodo **invia da solo la propria posizione su APRS.fi**:
+  1. **via Wi-Fi** al server **APRS-IS** quando c'è Internet;
+  2. **se non è connesso**, **via APRS su LoRa** oppure **via MeshCom**;
+  3. con **cadenza impostabile**;
+  4. **poi torna in ascolto su VoLoRa** (la radio ha una sola frequenza alla volta).
+- **Stato di partenza:** la v2 ha già provato in aria (11/11/2026) il **cambio dei parametri radio a caldo** (frequenza, SF, banda, CR, sync word, preambolo) per mandare un testo a una rete **MeshCom a 433,175 MHz** e tornare al profilo di prima (`setMeshcom` / `setParams`, [meshcom-testo.md della v2](../third_party/VoLoRa-v2/docs/meshcom-testo.md)). APRS su LoRa si fa allo stesso modo con i **suoi parametri** (in Europa LoRa APRS usa una frequenza e parametri propri, da configurare: sono valori di partenza, non fissi).
+- **Dati essenziali, sempre trasmessi:** nominativo del nodo, posizione (locatore o GPS) e un commento breve; nessuna opzione per nasconderli. Il **passcode** di APRS-IS non va nel repository: sta nelle impostazioni del nodo.
+- **Da decidere:** simbolo e commento («VoLoRa V3 nodo»), cadenza minima e massima, **scelta del canale** (prima Wi-Fi, poi LoRa APRS, poi MeshCom: ordine e prove di raggiungibilità), **come non perdere voce e dati mentre la radio è fuori frequenza** (finestra breve a cadenza lunga, solo quando il canale VoLoRa è libero, mai durante una trasmissione o una ricezione: i vicini V3 vanno avvisati con un beacon o sanno l'orario), se il nodo **ritrasmette su APRS anche le mobili** che sente, cosa fa **senza nessuna rete** (niente, e ripropone l'ultima posizione).
+- **Prima misura:** un pacchetto di posizione da un computer con il nominativo del sysop (APRS-IS), poi una prova in aria su LoRa APRS con il cambio dei parametri e il ritorno.
+
+### R4. Funzionamento come pappagallo se disconnesso dalla rete
+- **Richiesta (precisata):** il nodo lavora come **pappagallo** quando è **disconnesso dalla rete** (Internet assente o reflector non raggiungibile); torna **gateway** quando il collegamento c'è.
+- **Stato:** il ruolo e lo schema sono già scritti ([configurazione-nodo.md](configurazione-nodo.md): gateway e pappagallo; ripiego sulla rete mesh se il reflector non c'è, [reflector-v3.md](reflector-v3.md) punto 5); regola del progetto: **Internet non è affidabile**, annunci e voti vanno via radio ([voting-isofrequenza.md](voting-isofrequenza.md)).
+- **Da decidere:** come si rileva la perdita (keepalive del reflector, timeout, isteresi per non oscillare), cosa succede ai messaggi **in coda** al passaggio (con la SD di R1 si conservano), come due nodi vicini si accordano su chi fa il pappagallo, come si segnala sullo schermo e ai vicini.
 - **Prima misura:** simulatore della perdita e del ritorno della rete (esiste il simulatore mesh e l'elezione fra due nodi).
-
-### R4. Posizione automatica su APRS.fi con Internet
-- **Richiesta:** gestione **autonoma del posizionamento su APRS.fi** quando il nodo è **connesso a Internet**.
-- **Da sapere:** APRS-IS accetta pacchetti di posizione da un nominativo con **passcode**; il nominativo del nodo, la posizione (locatore o GPS) e un commento sono dati essenziali e fissi del progetto (**sempre trasmessi**, nessuna opzione per nasconderli). Serve la stringa di posizione APRS (latitudine e longitudine in formato APRS, simbolo e commento), l'invio a un server APRS-IS (porta 14580, accesso con nominativo e passcode) e una cadenza sensata (ogni 10-30 minuti, più rado se non si muove; una piccola quantità di pacchetti per nodo).
-- **Da decidere:** simbolo e commento (per esempio «VoLoRa V3 nodo»), cadenza, se il nodo **ritrasmette su APRS anche le mobili** che sente (e come: con nominativo e posizione già nei frame V3), dove si tiene il passcode (non nel repository: nelle impostazioni del nodo), e cosa fa **senza Internet** (niente, e al ritorno ripropone l'ultima posizione).
-- **Prima misura:** un pacchetto di posizione di prova da un computer con il nominativo del sysop.
 
 ### R5. Gestione della scheda a 2,4 GHz su linea seriale
 - **Richiesta:** il nodo gestisce la **scheda a 2,4 GHz** (modulo **Ebyte E28**) su **linea seriale**.
@@ -56,16 +61,23 @@ Come si legge: **R1-R7** sono le richieste dell'autore (05/12/2026); sotto ognun
 ### R7. Documentazione e prove
 - Ogni funzione si prova **prima sul PC** (simulatori e vettori), poi su schede; il progetto dichiara sempre **cosa è provato su schede vere e cosa no**. Il firmware del nodo non parte da zero: riusa il nucleo del V3 (`firmware/v3/src`), il pappagallo e il gateway della v2 per la compatibilità, e la scala dei modi.
 
+### R8. Comandi SYSOP via radio, via rete o via Bluetooth con l'app APK
+- **Richiesta:** il nodo **accetta i comandi del Sysop** da **tre strade**: **via radio** (come la v2: pacchetto del modo 5), **via rete** (Internet/reflector) e **via Bluetooth** dall'**app Android (APK)**.
+- **Stato:** la v2 ha il Sysop via radio con comando **firmato** (HMAC-SHA256 con la chiave del nodo, contatore anti-ripetizione, codici 1-7: stato, spegni, spegni a tempo, riaccendi, riavvia, identifica, potenza). Nella mobile V3 **l'app APK genera e firma il comando e la scheda lo trasmette tale e quale** (`C_SYSOP_TX`, `E_SYSOP_RX`, [ble-telefono.md](ble-telefono.md), `site/sysop.js` provato contro il codice della v2). Per un **nodo** manca il lato ricevente V3 sul Bluetooth (il telefono comanda **il nodo a cui è collegato**, non un altro nodo in aria) e la strada **di rete**.
+- **Da decidere:** **un solo formato firmato** per le tre strade (lo stesso della v2, così un nodo v2 non vede differenze); chiave e contatore per ogni strada; **comandi nuovi** del V3 (OTA R2, ruolo gateway/pappagallo R4, cadenza APRS R3, SD R1: svuota/stato); chi è autorizzato (più sysop con chiavi diverse?); risposta del nodo (stato) per radio, rete e Bluetooth.
+- **Prima misura:** comando firmato dal telefono a un nodo T3 via Bluetooth (stesso codice della v2 nel nodo), poi per radio fra due schede.
+
 ## Ordine proposto (da confermare)
 1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz) e **scelta T3 oppure hardware aggiuntivo** (R6): decide tutto il resto.
-2. **Nucleo del nodo e pappagallo con la SD** (R1 + R3): store-and-forward con oggetti V3, provato sul PC e poi su due schede.
-3. **OTA via Wi-Fi e Bluetooth con firma e rollback** (R2): la parte sicura prima; l'**OTA via radio** dopo, con il protocollo degli oggetti.
-4. **APRS-IS** (R4): piccolo, indipendente, con Internet.
+2. **Nucleo del nodo, SD e pappagallo** (R1 + R4): store-and-forward con oggetti V3, provato sul PC e poi su due schede.
+3. **Sysop via Bluetooth e via radio** (R8) e **OTA via Wi-Fi e Bluetooth con firma e ritorno indietro** (R2): la parte sicura prima, con la stessa firma; l'**OTA via radio** dopo, con il protocollo degli oggetti.
+4. **Posizione su APRS** (R3): prima APRS-IS via Wi-Fi (piccolo, indipendente), poi LoRa APRS e MeshCom con il cambio di parametri e il ritorno su VoLoRa.
 5. **2,4 GHz su seriale** (R5): dopo le misure del modulo.
 
 ## Punti aperti da chiedere all'autore
 1. T3 sola oppure già da subito hardware più capace (S3, Raspberry)? Un nodo = un apparato o due schede?
 2. La SD conserva **oggetti interi** o anche i livelli parziali? Quanta memoria e per quanto tempo?
-3. OTA via radio: chi firma e con quale chiave; accettare il rischio di un aggiornamento a metà (con rollback) su un nodo in montagna?
-4. APRS: simbolo, commento, cadenza; ritrasmissione anche delle mobili?
-5. 2,4 GHz: dorsale fra nodi, accesso per le mobili, o tutti e due?
+3. OTA via radio: chi firma e con quale chiave; accettare l'aggiornamento a metà (con ritorno indietro) su un nodo difficile da raggiungere?
+4. APRS: simbolo, commento, cadenza, ordine dei canali (Wi-Fi, LoRa APRS, MeshCom); quando può uscire dalla frequenza VoLoRa; ritrasmissione anche delle mobili?
+5. Sysop: un solo formato firmato per radio, rete e Bluetooth? Più sysop con più chiavi? Comandi nuovi?
+6. 2,4 GHz: dorsale fra nodi, accesso per le mobili, o tutti e due?
