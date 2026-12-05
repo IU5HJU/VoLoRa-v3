@@ -4,6 +4,17 @@
 
 Come si legge: **R1-R7** sono le richieste dell'autore (05/12/2026); sotto ognuna le domande aperte e una proposta di prima misura. Non c'è ancora nessuna decisione presa oltre alle richieste stesse: le scelte si fanno con domande a scelta multipla.
 
+## Decisione di impianto (05/12/2026): un firmware a parte
+**Il firmware del nodo sarà un firmware separato e specifico per quel compito**, non un quarto modo del firmware della mobile. La mobile ha tre modi con riavvio (Dati, Voce V2, Voce V3: [voce-v2-nel-v3.md](voce-v2-nel-v3.md)); il nodo ha un **proprio progetto** (ambienti PlatformIO e `main` propri, per esempio `firmware/nodo/`), con il proprio menu, le proprie impostazioni, la propria pagina/app di configurazione e le proprie prove.
+
+Conseguenze da tenere presenti:
+- **Si condivide il nucleo, non il guscio.** Il nucleo C++ del V3 (`firmware/v3/src`: frame, protocollo immagini, mesh, sessione, scala dei modi, estimate) è header-only e senza Arduino: lo usano la mobile e il nodo; i gusci (`main_mobile.cpp`, `main_nodo.cpp`) sono separati. Quello che serve a tutti e due va nel nucleo, non nel guscio della mobile.
+- **Niente voce locale, niente display di default.** Il nodo non ha PTT, microfono, Codec2 né i tre modi: la RAM della mobile, spesa per la voce V2 e le immagini, qui va a **SD, rete, OTA e archivio** (R1-R3). La voce V2 passa da radio e reflector come nel nodo v2.
+- **Un solo ruolo per volta, ma più funzioni insieme:** gateway o pappagallo (R4) cambiano da soli secondo la rete; SD, OTA, APRS e Sysop (R1, R2, R3, R8) sono sempre presenti. Si evita il riavvio fra modi della mobile.
+- **Prove e CI proprie:** ambienti `nodo_*` nella CI accanto a quelli `mobile_voce_*`; prove sul PC con i simulatori esistenti (mesh, ripetitori, pappagallo, elezione).
+- **Compatibilità v2 invariata:** il nodo resta un sostituto compatibile del nodo v2 ([compatibilita-v2.md](compatibilita-v2.md)); l'infrastruttura v2 non si modifica.
+- **Hardware (R6):** poiché il firmware è a parte, la scelta fra T3 e hardware più capace (ESP32-S3 con PSRAM, Raspberry) non tocca la mobile: il nucleo si può compilare per più bersagli.
+
 ## Richieste
 
 ### R1. SD per immagini, testi e dati
@@ -68,6 +79,7 @@ Come si legge: **R1-R7** sono le richieste dell'autore (05/12/2026); sotto ognun
 - **Prima misura:** comando firmato dal telefono a un nodo T3 via Bluetooth (stesso codice della v2 nel nodo), poi per radio fra due schede.
 
 ## Ordine proposto (da confermare)
+0. **Creare lo scheletro del firmware del nodo** (`firmware/nodo/`, ambiente e guscio minimi che compilano in CI e usano il nucleo del V3), prima delle funzioni.
 1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz) e **scelta T3 oppure hardware aggiuntivo** (R6): decide tutto il resto.
 2. **Nucleo del nodo, SD e pappagallo** (R1 + R4): store-and-forward con oggetti V3, provato sul PC e poi su due schede.
 3. **Sysop via Bluetooth e via radio** (R8) e **OTA via Wi-Fi e Bluetooth con firma e ritorno indietro** (R2): la parte sicura prima, con la stessa firma; l'**OTA via radio** dopo, con il protocollo degli oggetti.
