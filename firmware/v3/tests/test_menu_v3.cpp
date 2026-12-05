@@ -41,7 +41,10 @@ static void testVoceMode() {
   // Informazioni
   CHECK(p.go("Informazioni")); e = p.ok(); CHECK(e.act == Act::ShowInfo && !p.m.anyOpen());
   // Potenza
-  p.open(); CHECK(p.go("Potenza 17 dBm")); e = p.ok(); CHECK(e.act == Act::CyclePower && !p.m.anyOpen());
+  p.open(); CHECK(p.go("Potenza 17 dBm")); e = p.ok(); CHECK(e.act == Act::None && p.m.anyOpen());              // apre il sottomenu delle scelte
+  CHECK(p.sel() == "17 dBm (massima)" && p.m.starId() == kPowerBaseId);                                 // parte dalla potenza in uso, col segno *
+  p.next(); CHECK(p.sel() == "14 dBm"); p.next(); CHECK(p.sel() == "10 dBm");
+  e = p.ok(); CHECK(e.act == Act::SetPower && e.power == 10 && !p.m.anyOpen());
   // GPS
   p.open(); CHECK(p.go("GPS spento")); e = p.ok(); CHECK(e.act == Act::ToggleGps);
   MenuCaps c = caps(true, kModeVoice, true, true); c.gpsOn = true; c.powerDbm = 10; p.m.refresh(c);
@@ -76,7 +79,7 @@ static void testDatiMode() {
   Pad p; p.m.configure(caps(true, kModeData, false, true));
   CHECK(labels(p.m) == "Passa alla VOCE|Passa a VOCE V3|Potenza 17 dBm|GPS spento|Informazioni");   // niente voci della voce V2 in modo Dati
   p.open(); CHECK(p.sel() == "Passa alla VOCE"); CHECK(p.m.starId() == 255);
-  CHECK(p.go("Potenza 17 dBm")); CHECK(p.ok().act == Act::CyclePower);
+  CHECK(p.go("Potenza 17 dBm")); CHECK(p.ok().act == Act::None && p.m.anyOpen()); p.esc(); CHECK(!p.m.anyOpen());
   p.open(); CHECK(p.go("GPS spento")); CHECK(p.ok().act == Act::ToggleGps);
   p.open(); CHECK(p.go("Informazioni")); CHECK(p.ok().act == Act::ShowInfo);
 }
@@ -99,6 +102,27 @@ static void testVoice3Mode() {
   CHECK(labels(s.m).rfind("Chiama IZ5FSN|", 0) == 0); s.open(); CHECK(s.sel() == "Chiama IZ5FSN");
   // nessuna voce della voce V2 e nessun sottomenu Voce diretta
   CHECK(labels(p.m).find("Voce diretta") == std::string::npos && labels(p.m).find("Modo Standard") == std::string::npos);
+}
+
+static void testPower() {
+  // SX1278 (minimo 2 dBm): sei scelte e Indietro; SX1262 (minimo -9 dBm): dieci
+  { Pad p; MenuCaps c = caps(true, kModeVoice, true, false); c.minPowerDbm = 2; p.m.configure(c);
+    CHECK(p.m.powerCount() == 7 && std::string(p.m.powerItem(0).label) == "17 dBm (massima)" && std::string(p.m.powerItem(5).label) == "2 dBm (minima)" && std::string(p.m.powerItem(6).label) == "Indietro"); }
+  { Pad p; MenuCaps c = caps(true, kModeData, false, false); c.minPowerDbm = -9; p.m.configure(c);
+    CHECK(p.m.powerCount() == 11 && std::string(p.m.powerItem(9).label) == "-9 dBm (minima)"); }
+  // la potenza in uso e' quella col segno e da cui si parte; Indietro torna al menu; 10 s fermi escono
+  { Pad p; MenuCaps c = caps(true, kModeVoice, true, false); c.powerDbm = 5; p.m.configure(c);
+    p.open(); CHECK(p.go("Potenza 5 dBm")); p.ok(); CHECK(p.sel() == "5 dBm" && p.m.starId() == kPowerBaseId + 4);
+    Effect e = p.ok(); CHECK(e.act == Act::None && !p.m.anyOpen());
+    p.open(); p.go("Potenza 5 dBm"); p.ok(); CHECK(p.go("Indietro")); e = p.ok(); CHECK(e.act == Act::None && p.m.anyOpen() && p.sel().rfind("Potenza", 0) == 0);
+    p.esc(); CHECK(!p.m.anyOpen());
+    p.open(); p.go("Potenza 5 dBm"); p.ok(); e = p.m.update(P::None, G::None, true, p.t + kMenuTimeoutMs + 100); CHECK(e.act == Act::None && !p.m.anyOpen());
+    p.t += 20000; p.open(); p.go("Potenza 5 dBm"); p.ok(); p.idle = false; e = p.next(); CHECK(!p.m.anyOpen() && e.act == Act::None); }
+  // le potenze si scelgono tutte
+  { Pad p; MenuCaps c = caps(true, kModeVoice, true, false); c.minPowerDbm = 2; p.m.configure(c);
+    const int expect[6] = {17, 14, 10, 7, 5, 2};
+    for (int i = 0; i < 6; i++) { p.t += 20000; p.open(); p.go("Potenza 17 dBm"); p.ok(); for (int k = 0; k < i; k++) p.next(); Effect e = p.ok();
+      CHECK(i == 0 ? (e.act == Act::None) : (e.act == Act::SetPower && e.power == expect[i])); } }
 }
 
 static void testSwitch() {
@@ -175,6 +199,7 @@ int main() {
   testVoceMode();
   testDatiMode();
   testVoice3Mode();
+  testPower();
   testSwitch();
   testBusyAndEdges();
   testLabelsFit();

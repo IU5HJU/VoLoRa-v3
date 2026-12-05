@@ -26,6 +26,8 @@ const MOCK = require('./mock_board.js');
     page.on('pageerror', e => errors.push(String(e)));
     await page.addInitScript(MOCK);
     await page.goto(`http://127.0.0.1:${port}/telefono.html`);
+    check(!(await page.evaluate(() => document.body.classList.contains('expert'))) && await page.isHidden('#sysopsec'), `[${scheme}] di base l'app e' in modo base (il Sysop non si vede)`);
+    await page.click('#m_exp');                                       // le prove che seguono usano anche il Sysop e il registro: modo esperto (il modo base si prova piu' sotto)
     const B = () => page.evaluate(() => { const b = window.__board; return { pos: b.pos, done: b.done.map(d => ({ ...d, data: Array.from(d.data) })), writes: b.writes, maxWrite: b.maxWrite, resumed: b.resumed, log: b.log, requestCount: b.requestCount, filters: b.filters, rxAck: b.rxAck }; });
     const wait = (cond, ms = 6000) => page.waitForFunction(cond, null, { timeout: ms }).then(() => true, () => false);
     check(await page.isHidden('#nobt') && await page.isDisabled('#invia'), `[${scheme}] con il Bluetooth disponibile: nessun avviso, Invia spento`);
@@ -115,6 +117,49 @@ const MOCK = require('./mock_board.js');
     await page.click('#regbtn');
     check(await wait(() => document.getElementById('regtxt').textContent.includes('riga uno') && document.getElementById('regtxt').textContent.includes('riga due')), `[${scheme}] il registro arriva a pezzi (E_LOG) e viene ricomposto`);
     check(await page.evaluate(() => window.__board.logReqs >= 1), `[${scheme}] la pagina ha mandato C_LOG`);
+    // impostazioni dall'app (C_CMD / E_CMD, 05/12/2026): nominativo, modo, potenza, frequenza; modo base e modo esperto
+    check(await wait(() => !document.getElementById('impost').hidden && window.__board.cmds && window.__board.cmds.includes('CFG')), `[${scheme}] al collegamento la pagina chiede le impostazioni (CFG) e mostra il riquadro`);
+    check(await page.isHidden('#callwarn'), `[${scheme}] con il nominativo gia' impostato niente avviso`);
+    await page.evaluate(() => { window.__board.cfg.call = '-'; return window.loadCfg(); });          // scheda appena installata: senza nominativo
+    check(await page.isVisible('#callwarn') && (await page.inputValue('#s_call')) === '', `[${scheme}] scheda appena installata, senza nominativo: avviso e campo vuoto`);
+    await page.click('#m_base');
+    check(await page.isHidden('#s_exp') && await page.isHidden('#sysopsec'), `[${scheme}] modo base: niente impostazioni da esperto ne' Sysop`);
+    check(await page.evaluate(() => [...document.querySelectorAll('.hint:not(.st)')].every(e => getComputedStyle(e).display === 'none')), `[${scheme}] modo base: le descrizioni lunghe non si vedono`);
+    await page.fill('#s_call', 'iu5hju');
+    await page.click('#s_callb');
+    check(await wait(() => window.__board.cmds.includes('CALL IU5HJU')), `[${scheme}] «Imposta» manda CALL IU5HJU (maiuscolo)`);
+    check(await wait(() => document.getElementById('callwarn').hidden && /IU5HJU/.test(document.getElementById('info').textContent)), `[${scheme}] dopo l'impostazione l'avviso sparisce e le impostazioni si rileggono`);
+    check(await page.isVisible('#s_msg') && /IU5HJU/.test(await page.textContent('#s_msg')), `[${scheme}] la risposta della scheda si vede`);
+    await page.fill('#s_call', 'XX');
+    await page.click('#s_callb');
+    check(/da 3 a 8/.test(await page.textContent('#s_msg')), `[${scheme}] nominativo troppo corto: rifiutato dalla pagina`);
+    check(await page.evaluate(() => [...document.querySelectorAll('#s_pow option')].map(o => o.value).join()) === '17,14,10,7,5,2', `[${scheme}] potenza: le scelte della radio (17, 14, 10, 7, 5, 2 dBm)`);
+    await page.selectOption('#s_pow', '5'); await page.click('#s_powb');
+    check(await wait(() => window.__board.cmds.includes('POWER 5')), `[${scheme}] la potenza scelta va alla scheda`);
+    await page.fill('#s_freq', '433,600'); await page.click('#s_freqb');
+    check(await wait(() => window.__board.cmds.includes('FREQ 433.600')), `[${scheme}] frequenza (la virgola diventa punto)`);
+    page.once('dialog', d => d.accept());
+    await page.click('#s_m1');
+    check(await wait(() => window.__board.cmds.includes('MODO VOCE')), `[${scheme}] cambio di modo: chiede conferma e manda MODO VOCE`);
+    await page.evaluate(() => window.loadCfg());                       // la scheda si riavvia: al ricollegamento la pagina rilegge le impostazioni
+    check(await wait(() => document.getElementById('s_m1').classList.contains('on')), `[${scheme}] il modo in uso e' evidenziato`);
+    page.once('dialog', d => d.dismiss());
+    await page.click('#s_m0');
+    await page.waitForTimeout(150);
+    check(!(await page.evaluate(() => window.__board.cmds)).includes('MODO DATI'), `[${scheme}] conferma rifiutata: nessun cambio di modo`);
+    // modo esperto
+    await page.click('#m_exp');
+    check(await page.isVisible('#s_exp') && await page.isVisible('#sysopsec') && await page.evaluate(() => document.body.classList.contains('expert')), `[${scheme}] modo esperto: impostazioni da esperto e Sysop visibili`);
+    check(await page.evaluate(() => localStorage.getItem('vl3.expert')) === '1', `[${scheme}] il modo dell'app si ricorda`);
+    await page.fill('#x_VFREQD', '433.600'); await page.click('button[data-x="VFREQD"]');
+    check(await wait(() => window.__board.cmds.includes('VFREQD 433.600')), `[${scheme}] esperto: VFREQD dal campo`);
+    await page.click('#s_beacon');
+    check(await wait(() => window.__board.cmds.includes('BEACON ON')), `[${scheme}] esperto: BEACON ON`);
+    await page.fill('#s_line', 'STATO'); await page.click('#s_send');
+    check(await wait(() => window.__board.cmds.includes('STATO') && /OK STATO/.test(document.getElementById('s_out').textContent)), `[${scheme}] comando libero: STATO e la risposta nel riquadro`);
+    await page.click('button[data-c="?"]');
+    check(await wait(() => /comandi:/.test(document.getElementById('s_out').textContent)), `[${scheme}] «Elenco dei comandi»`);
+
     // stato della radio (E_RADIO, 03/12/2026): voce V2 / dati V3 dai firmware con la voce
     check(await page.isHidden('#radiostato'), `[${scheme}] senza E_RADIO (firmware senza voce) la riga della radio non compare`);
     await page.evaluate(() => window.__board.ev(0x8E, 1, 0, 0));

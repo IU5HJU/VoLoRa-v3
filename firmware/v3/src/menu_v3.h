@@ -3,6 +3,7 @@
 //   Modo Voce V2:  Modo Standard, Passa ai DATI, Passa a VOCE V3, Voce diretta, Potenza, GPS (se c'e'), Informazioni
 //   Modo Dati:     Passa alla VOCE, Passa a VOCE V3, Potenza, GPS (se c'e'), Informazioni   (le voci della voce V2 non ci sono: la voce e' spenta)
 //   Modo Voce V3:  Chiama <ultimo>, Passa alla VOCE, Passa ai DATI, Potenza, GPS (se c'e'), Informazioni
+//   «Potenza» apre un sottomenu con le scelte possibili (17 dBm, 14, 10, 7, 5, 2 e, sull'SX1262, fino a -9): quella in uso ha il segno *.
 //   Il cambio di modo riavvia la scheda e interrompe la conversazione: prima chiede conferma ("No, resto in ..." e' la voce di partenza).
 // Le righe del menu hanno 21 caratteri e i primi due sono "* " o due spazi: le etichette stanno in 19. STUDIO: la logica e' provata sul PC; sulle schede vere no.
 #pragma once
@@ -22,6 +23,10 @@ constexpr uint8_t kMenuToVoiceId = 106;   // «Passa alla VOCE» (voce V2)
 constexpr uint8_t kMenuToVoice3Id = 107;  // «Passa a VOCE V3»
 constexpr uint8_t kMenuCallId = 108;      // «Chiama <ultimo>» (solo modo Voce V3)
 constexpr uint8_t kVoiceAskV3Id = kVoiceModeLongId;   // «Alte prestazioni» = chiedere in voce la voce diretta V3 all'ultima stazione ascoltata
+constexpr uint8_t kPowerBaseId = 150;     // «Potenza»: le scelte del sottomenu hanno id 150 + indice nella tabella kPowerSteps
+constexpr uint8_t kPowerBackId = 149;     // «Indietro» del sottomenu Potenza
+constexpr int kPowerSteps[] = {17, 14, 10, 7, 5, 2, 0, -3, -6, -9};   // dBm, dalla massima: quelle sotto il minimo della radio non si mostrano (SX1278: 2; SX1262: -9)
+constexpr size_t kPowerStepCount = sizeof(kPowerSteps) / sizeof(kPowerSteps[0]);
 constexpr size_t kMaxLabel = 19;       // caratteri utili di una riga del menu
 
 enum Mode : int { kModeData = 0, kModeVoice = 1, kModeVoice3 = 2 };
@@ -35,14 +40,16 @@ struct MenuCaps {
   bool gpsPresent = false;
   bool gpsOn = false;
   int powerDbm = 17;
+  int minPowerDbm = 2;         // la potenza minima della radio (SX1278 2 dBm, SX1262 -9 dBm)
   char lastPeer[10] = "";      // ultima stazione con cui si e' fatta la voce diretta V3 (per «Chiama»)
 };
 
-enum class Act { None, SetStandard, SetDirectStandard, AskDirect, AskDirectAll, AskVoiceV3, CallLast, SwitchMode, CyclePower, ToggleGps, ShowInfo };
+enum class Act { None, SetStandard, SetDirectStandard, AskDirect, AskDirectAll, AskVoiceV3, CallLast, SwitchMode, SetPower, ToggleGps, ShowInfo };
 
 struct Effect {
   Act act = Act::None;
   int toMode = kModeData;      // con SwitchMode: il modo di arrivo
+  int power = 17;              // con SetPower: la potenza scelta (dBm)
   bool pttToNode = false;      // menu chiuso: il PTT va alla voce
   bool volumeUp = false;       // menu chiuso: volume breve
   bool redraw = false;
@@ -53,7 +60,7 @@ class MenuSystem {
  public:
   MenuSystem(const MenuSystem&) = delete;
   MenuSystem& operator=(const MenuSystem&) = delete;
-  MenuSystem() : main_(items_, 0), voice_(nullptr, 0), mode_(modeItems_, 2), mainFlow_(main_), voiceFlow_(voice_), modeFlow_(mode_) {}
+  MenuSystem() : main_(items_, 0), voice_(nullptr, 0), mode_(modeItems_, 2), power_(powerItems_, 0), mainFlow_(main_), voiceFlow_(voice_), modeFlow_(mode_), powerFlow_(power_) {}
 
   // Costruisce le voci: si chiama una volta all'avvio (il modo e la voce non cambiano finche' non si riavvia).
   void configure(const MenuCaps& c) {
@@ -80,6 +87,7 @@ class MenuSystem {
     voice_ = Menu(voiceItems_, 6);
     refreshModeItems();
     mode_ = Menu(modeItems_, 2);
+    buildPower(c);
     refresh(c);
   }
   // Ogni giro: le voci con un valore dicono lo stato attuale.
@@ -92,11 +100,12 @@ class MenuSystem {
     for (size_t i = 0; i < n_; i++) if (items_[i].id == kMenuCallId) items_[i].enabled = c.voiceOk && c.lastPeer[0];
   }
 
-  bool anyOpen() const { return main_.isOpen() || voice_.isOpen() || mode_.isOpen(); }
-  const Menu* openMenu() const { return mode_.isOpen() ? &mode_ : voice_.isOpen() ? &voice_ : main_.isOpen() ? &main_ : nullptr; }
+  bool anyOpen() const { return main_.isOpen() || voice_.isOpen() || mode_.isOpen() || power_.isOpen(); }
+  const Menu* openMenu() const { return power_.isOpen() ? &power_ : mode_.isOpen() ? &mode_ : voice_.isOpen() ? &voice_ : main_.isOpen() ? &main_ : nullptr; }
   // il segno * della voce in uso nel menu aperto
   uint8_t starId() const {
     if (mode_.isOpen()) return kModeStayId;
+    if (power_.isOpen()) return powerId(caps_.powerDbm);
     const bool v = caps_.voiceBuild && caps_.mode == kModeVoice && caps_.voiceOk;
     if (voice_.isOpen()) return v && caps_.directStandard ? kVoiceModeSId : 255;
     return v ? (caps_.directStandard ? kMenuVoiceId : 2) : 255;
@@ -105,12 +114,23 @@ class MenuSystem {
   const MenuItem& item(size_t i) const { return items_[i]; }
   const MenuItem& voiceItem(size_t i) const { return voiceItems_[i]; }
   const MenuItem& modeItem(size_t i) const { return modeItems_[i]; }
+  size_t powerCount() const { return nPower_; }
+  const MenuItem& powerItem(size_t i) const { return powerItems_[i]; }
 
   Effect update(PttButton::Event ptt, ButtonGesture::Event vol, bool nodeIdle, uint32_t nowMs) {
     Effect e;
     const bool v = caps_.voiceBuild && caps_.mode == kModeVoice && caps_.voiceOk;
     const uint8_t curMain = v ? (caps_.directStandard ? kMenuVoiceId : 2) : 255;
     const uint8_t curSub = v && caps_.directStandard ? kVoiceModeSId : 255;
+    if (power_.isOpen()) {                                              // sottomenu Potenza: le scelte possibili, quella in uso col segno *
+      const auto a = powerFlow_.update(ptt, vol, nodeIdle, powerId(caps_.powerDbm), nowMs);
+      copy(e, a);
+      if (a.outcome.kind == Menu::Outcome::Kind::Selected) {
+        if (a.outcome.id == kPowerBackId) { main_.open(kMenuPowerId, nowMs); e.redraw = true; }         // si torna sulla voce «Potenza»
+        else if (a.outcome.id >= kPowerBaseId && a.outcome.id < kPowerBaseId + kPowerStepCount) { e.act = Act::SetPower; e.power = kPowerSteps[a.outcome.id - kPowerBaseId]; }
+      }
+      return e;
+    }
     if (mode_.isOpen()) {                                               // conferma del cambio di modo
       const auto a = modeFlow_.update(ptt, vol, nodeIdle, kModeStayId, nowMs);
       copy(e, a);
@@ -135,6 +155,7 @@ class MenuSystem {
     if (a.outcome.kind == Menu::Outcome::Kind::Closed && a.outcome.id == kMenuVoiceId) {     // Voce diretta e' la voce in uso (diretta standard attiva): si apre lo stesso il sottomenu
       voice_.open(curSub, nowMs); e.redraw = true;
     }
+    if (a.outcome.kind == Menu::Outcome::Kind::Closed && a.outcome.id == kMenuPowerId) { power_.open(powerId(caps_.powerDbm), nowMs); e.redraw = true; }     // tornati con Indietro sulla voce Potenza: si riapre
     if (a.outcome.kind == Menu::Outcome::Kind::Selected) {
       switch (a.outcome.id) {
         case 2: e.act = Act::SetStandard; break;
@@ -143,7 +164,7 @@ class MenuSystem {
         case kMenuToVoice3Id: askMode(kModeVoice3, nowMs); e.redraw = true; break;
         case kMenuCallId: e.act = Act::CallLast; break;
         case kMenuVoiceId: voice_.open(curSub, nowMs); e.redraw = true; break;
-        case kMenuPowerId: e.act = Act::CyclePower; break;
+        case kMenuPowerId: power_.open(powerId(caps_.powerDbm), nowMs); e.redraw = true; break;
         case kMenuGpsId: e.act = Act::ToggleGps; break;
         case kMenuInfoId: e.act = Act::ShowInfo; break;
         default: break;
@@ -165,16 +186,32 @@ class MenuSystem {
     modeItems_[0] = {stayLabel_, kModeStayId, true};
     modeItems_[1] = {goLabel_, kModeGoId, true};
   }
+  static uint8_t powerId(int dbm) { for (size_t i = 0; i < kPowerStepCount; i++) if (kPowerSteps[i] == dbm) return static_cast<uint8_t>(kPowerBaseId + i); return 255; }
+  void buildPower(const MenuCaps& c) {
+    nPower_ = 0;
+    for (size_t i = 0; i < kPowerStepCount; i++) {
+      if (kPowerSteps[i] < c.minPowerDbm) continue;
+      std::snprintf(powerLabels_[nPower_], sizeof(powerLabels_[0]), "%d dBm%s", kPowerSteps[i], kPowerSteps[i] == 17 ? " (massima)" : kPowerSteps[i] == c.minPowerDbm ? " (minima)" : "");
+      powerItems_[nPower_] = {powerLabels_[nPower_], static_cast<uint8_t>(kPowerBaseId + i), true};
+      nPower_++;
+    }
+    powerItems_[nPower_] = {"Indietro", kPowerBackId, true};
+    nPower_++;
+    power_ = Menu(powerItems_, nPower_);
+  }
   void askMode(int target, uint32_t nowMs) { target_ = target; refreshModeItems(); mode_.open(kModeStayId, nowMs); }
   MenuCaps caps_;
   MenuItem items_[10];
   MenuItem modeItems_[2];
   MenuItem voiceItems_[6];
+  MenuItem powerItems_[kPowerStepCount + 1];
+  char powerLabels_[kPowerStepCount + 1][24] = {};
+  size_t nPower_ = 0;
   size_t n_ = 0;
   int target_ = kModeData;
   char labelPower_[24] = "Potenza", labelGps_[24] = "GPS", labelCall_[24] = "Chiama", stayLabel_[24] = "", goLabel_[24] = "";
-  Menu main_, voice_, mode_;
-  MenuFlow mainFlow_, voiceFlow_, modeFlow_;
+  Menu main_, voice_, mode_, power_;
+  MenuFlow mainFlow_, voiceFlow_, modeFlow_, powerFlow_;
 };
 
 }  // namespace menu

@@ -11,6 +11,9 @@
 #include <esp_system.h>
 #include <esp_timer.h>
 
+#include "cmd_out.h"
+#define Serial vl3Out                              // da qui in poi tutto quello che il progetto scrive passa da CmdOut: seriale e, per i comandi dal Bluetooth (C_CMD), anche il buffer che va all'app
+
 #include "battery_board.h"
 #include "clock.h"
 #include "display_oled.h"
@@ -28,6 +31,7 @@
 #include "voice_direct_board.h"                   // voce diretta V3: terzo modo (solo con -DVL3_VOICE_V2)
 #include "testlog.h"
 #include "voice_v2.h"                             // voce V2 (solo con -DVL3_VOICE_V2, ambienti mobile_voce_*)
+#include "key_beep.h"                              // suono dei tasti nel modo Dati
 
 using namespace v3;
 using namespace v3::img;
@@ -177,6 +181,7 @@ static bool voiceV3Mode = false;                      // curMode == 2: voce dire
 static char lastPeer[10] = "";                        // l'ultima stazione con cui si e' fatta la voce diretta V3 (salvata: "vlast"), per «Chiama»
 #if defined(VL3_VOICE_V2)
 static v3::vdb::Board* vboard = nullptr;
+static v3::KeyBeeper keyBeeper;                       // suono dei tasti nel modo Dati (key_beep.h)
 #endif
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
@@ -462,7 +467,7 @@ static v3::menu::MenuCaps menuCaps() {
   c.directStandard = !voiceV3Mode && c.voiceOk && voice->directStandard();
   snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", lastPeer);
 #endif
-  c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm();
+  c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm(); c.minPowerDbm = radio.boostState().minDbm();
   return c;
 }
 static void menuSetup() { menuSys.configure(menuCaps()); }
@@ -502,7 +507,7 @@ static void goVoice(uint8_t kind, bool caller) {
   }
 }
 #endif
-static void menuAct(v3::menu::Act act, int toMode) {
+static void menuAct(v3::menu::Act act, int toMode, int power) {
   using v3::menu::Act;
   switch (act) {
 #if defined(VL3_VOICE_V2)
@@ -535,9 +540,9 @@ static void menuAct(v3::menu::Act act, int toMode) {
       break;
     }
 #endif
-    case Act::CyclePower: {
-      const int next = boost::nextBasePower(radio.basePowerDbm(), radio.boostState().minDbm());
-      if (radio.setBasePowerDbm(next)) { prefs.putInt("pwr", next); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", next); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", next); }
+    case Act::SetPower: {
+      if (radio.setBasePowerDbm(power)) { prefs.putInt("pwr", power); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", power); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", power); }
+      else setNotice("POTENZA NON VALIDA");
       break;
     }
     case Act::ToggleGps: {
@@ -578,17 +583,27 @@ static void checkButtons(uint32_t ms) {
     else if (act.pttToNode && pttEvent != v3::menu::PttButton::Event::None) { bool sw = false; voice->ptt(pttEvent == v3::menu::PttButton::Event::Pressed, ms, nw, wants, dbusy, &sw); }
     if (act.volumeUp && !dlg) voice->volumeUp();
   }
-  if (voiceOn) {                                                                    // i segnali acustici del menu (anche nei sottomenu)
+  {                                                                                 // i segnali acustici del menu (anche nei sottomenu) e, nel modo Dati, un tic a ogni pressione
+    float hz = 0; uint32_t dur = 0;
     switch (act.beep) {
-      case v3::menu::MenuBeep::Open: voice->beep(800, 60); break;
-      case v3::menu::MenuBeep::Next: voice->beep(600, 30); break;
-      case v3::menu::MenuBeep::Confirm: voice->beep(1000, 60); break;
-      case v3::menu::MenuBeep::Cancel: voice->beep(400, 100); break;
+      case v3::menu::MenuBeep::Open: hz = 800; dur = 60; break;
+      case v3::menu::MenuBeep::Next: hz = 600; dur = 30; break;
+      case v3::menu::MenuBeep::Confirm: hz = 1000; dur = 60; break;
+      case v3::menu::MenuBeep::Cancel: hz = 400; dur = 100; break;
       default: break;
+    }
+    if (dur == 0 && curMode == 0) {                                                 // nel modo Dati nessun'altra voce risponde ai tasti: un tic breve a ogni pressione fuori dal menu
+      if (pttEvent == v3::menu::PttButton::Event::Pressed) { hz = 700; dur = 25; }
+      else if (volEvent == v3::menu::ButtonGesture::Event::Short) { hz = 900; dur = 25; }
+    }
+    if (dur) {
+      if (voiceOn) voice->beep(hz, dur);
+      else if (voiceV3Mode && vboard && vboard->audio()) vboard->audio()->beep(hz, dur);
+      else if (curMode == 0) keyBeeper.beep(hz, dur);
     }
   }
 #endif
-  if (act.act != v3::menu::Act::None) menuAct(act.act, act.toMode);
+  if (act.act != v3::menu::Act::None) menuAct(act.act, act.toMode, act.power);
 }
 
 // registro delle prove: cambi di gradino, ricerca del collegamento, oggetti ricevuti
@@ -723,6 +738,195 @@ static void benchTx(const char* args) {
   benchBack();
 }
 
+// ---- comandi: una riga di testo, dalla seriale o dal Bluetooth (C_CMD, 05/12/2026: l'app imposta e legge tutto quello che prima si faceva solo da seriale, con le stesse risposte) ----
+static void handleLine(char* line) {
+  if (!strcasecmp(line, "CFG")) {                              // una riga leggibile da una macchina: tutte le impostazioni (l'app la chiede al collegamento e dopo ogni comando)
+    char vf[64] = "";
+#if defined(VL3_VOICE_V2)
+    const uint32_t vfreq = prefs.getUInt("vfreq", 433475);
+    snprintf(vf, sizeof(vf), "vfreq=%.3f vfreqd=%.3f vshift=%d vvol=%d vmic=%d ", vfreq / 1000.0, prefs.getUInt("vfreqd", vfreq) / 1000.0, static_cast<int>(prefs.getInt("vshift", 0)), static_cast<int>(prefs.getInt("vvol", lcr::kDefaultVolume)), static_cast<int>(prefs.getInt("vmic", lcr::kDefaultMicFloorDb)));
+#endif
+    Serial.printf("CFG call=%s freq=%.3f power=%d pmin=%d pmax=%d mode=%d gps=%d gpsok=%d loc=%s beacon=%d tcxo=%d gap=%u %schip=%s fw=%s\n", call[0] ? call : "-", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), boost::kNormalDbm,
+                  curMode, gps.active() ? 1 : 0, gps.present() ? 1 : 0, fixedLoc[0] ? fixedLoc : "-", beaconOn ? 1 : 0, kTcxo ? 1 : 0, static_cast<unsigned>(gapMs), vf, VL3_CHIP, LCR_VERSION);
+  } else if (!strncasecmp(line, "SENDTEXT ", 9)) {                    // prova dalla seriale: manda un testo libero (i testi predeterminati stanno nell'app)
+    const char* t = line + 9;
+    if (!v3::mesh::isValidText(t, strlen(t))) Serial.println("ERR testo non valido (1-150 caratteri ASCII stampabili, senza { e })");
+    else if (sendTextNow(t, strlen(t))) Serial.println("OK invio del testo");
+#if defined(VL3_VOICE_V2)
+  } else if (!strncasecmp(line, "MODO", 4)) {                   // MODO VOCE | MODO DATI: cambia il modo e riavvia; MODO mostra quello in uso
+    if (!strncasecmp(line + 4, " VOCE3", 6) || !strncasecmp(line + 4, " V3", 3)) switchMode(2);
+    else if (!strncasecmp(line + 4, " VOCE", 5)) switchMode(1);
+    else if (!strncasecmp(line + 4, " DATI", 5)) switchMode(0);
+    else Serial.printf("modo %s (MODO VOCE | MODO DATI | MODO VOCE3: cambia e riavvia)\n", voiceV3Mode ? "VOCE V3" : voiceMode ? "VOCE" : "DATI");
+  } else if (!strncasecmp(line, "VCALL", 5)) {                     // VCALL <nominativo>: chiama (modo Voce V3)
+    if (!voiceV3Mode || !vboard || !vboard->ok()) Serial.println("ERR VCALL: serve il modo Voce V3 (MODO VOCE3) con l'audio partito");
+    else {
+      const char* a = line + 5; while (*a == ' ') a++;
+      char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : lastPeer);
+      for (char* q = who; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
+      if (!who[0]) Serial.println("ERR VCALL <nominativo>");
+      else if (vboard->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
+      else Serial.println("ERR VCALL: nominativo non valido o chiamata gia' in corso");
+    }
+  } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce (MODO VOCE per tornare alla voce V2)
+    if (voiceV3Mode && vboard && vboard->ok()) { vboard->session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte; poi MODO VOCE per tornare alla voce V2"); }
+    else Serial.println("ERR VEXIT: serve il modo Voce V3");
+#endif
+  } else if (!strncasecmp(line, "LOC ", 4)) {
+    v3::Position lp;
+    char lc[7] = {0};
+    for (int k = 0; k < 6 && line[4 + k]; k++) lc[k] = static_cast<char>(k < 2 || k > 3 ? (k < 2 ? toupper(line[4 + k]) : tolower(line[4 + k])) : line[4 + k]);
+    if (strlen(lc) == 6 && v3::locatorToPosition(lc, lp)) { memcpy(fixedLoc, lc, 7); prefs.putString("loc", lc); Serial.printf("OK locatore %s (salvato): e' la posizione dei testi senza telefono ne' GPS\n", lc); }
+    else Serial.println("ERR LOC: servono 6 caratteri, per esempio JN53ml");
+  } else if (!strncasecmp(line, "PPGROUP ", 8) || !strncasecmp(line, "PPRELAY", 7) || !strncasecmp(line, "PPD", 3) || !strncasecmp(line, "PPSTOP", 6) || !strncasecmp(line, "PPSTATO", 7)) {
+    if (!station) { Serial.println("ERR scheda non pronta"); return; }
+    if (!strncasecmp(line, "PPSTATO", 7)) {
+      Serial.printf("PP: attivo %s, avvio %d (fermo/ripetitore armato/D armato/...), ora UTC %s, membri %d, avvio fallito %s\n", station->pingPongActive() ? "si" : "no", station->setupState(), utcClock.valid() ? "valida" : "NON valida", station->setupMembers(), station->setupFailed() ? "si" : "no");
+    } else if (!strncasecmp(line, "PPSTOP", 6)) {
+      station->stopPingPong(); ppFree(); Serial.println("OK ping-pong fermato");
+    } else if (station->sending() || station->pingPongActive()) {
+      Serial.println("ERR invio o ping-pong in corso (PPSTOP per fermare)");
+    } else if (!strncasecmp(line, "PPRELAY", 7)) {
+      station->armRelay(); Serial.println("OK ripetitore armato: aspetto l'OFFER di S (il mio nominativo deve stare nell'elenco)");
+    } else if (!strncasecmp(line, "PPD", 3)) {
+      station->armD(); Serial.println("OK destinatario D armato: imparo ripetitori e parametri dall'OFFER dei ripetitori");
+    } else {
+      // PPGROUP <destinatario> <rip1,rip2,...> <byte> [gradino] [guardia_ms]
+      char* sp = nullptr;
+      char tmp[160]; strncpy(tmp, line + 8, sizeof(tmp) - 1); tmp[sizeof(tmp) - 1] = 0;
+      const char* dest = strtok_r(tmp, " ", &sp); const char* rl = strtok_r(nullptr, " ", &sp); const char* sz = strtok_r(nullptr, " ", &sp);
+      const char* rg = strtok_r(nullptr, " ", &sp); const char* gd = strtok_r(nullptr, " ", &sp);
+      const long size = sz ? atol(sz) : 0;
+      int nr = 0;
+      if (rl) { char rb[100]; strncpy(rb, rl, sizeof(rb) - 1); rb[sizeof(rb) - 1] = 0; char* sp2 = nullptr; for (char* t = strtok_r(rb, ",", &sp2); t && nr < 8; t = strtok_r(nullptr, ",", &sp2)) { strncpy(ppCalls[nr], t, 8); ppCalls[nr][8] = 0; for (char* c = ppCalls[nr]; *c; c++) *c = static_cast<char>(toupper(*c)); nr++; } }
+      if (!dest || nr < 1 || size < 16 || size > 24000) { Serial.println("ERR uso: PPGROUP <destinatario> <rip1,rip2,...> <byte 16-24000> [gradino 3-12] [guardia ms]"); return; }
+      if (!utcClock.valid()) { Serial.println("ERR serve un'ora UTC valida (GPS, telefono o beacon): vedi ORA"); return; }
+      ppFree(); ppObjSize = static_cast<size_t>(size); ppObj = new (std::nothrow) uint8_t[ppObjSize];
+      if (!ppObj) { Serial.println("ERR memoria insufficiente"); return; }
+      for (size_t i = 0; i < ppObjSize; i++) ppObj[i] = static_cast<uint8_t>((i * 7 + 3) & 255);
+      ppLayer = static_cast<uint16_t>((ppObjSize + kPiece - 1) / kPiece);
+      Station::PpGroupParams gp;
+      gp.dest = dest; gp.nRelays = nr; for (int i = 0; i < nr; i++) gp.relays[i] = ppCalls[i];
+      gp.rung = rg ? atoi(rg) : 9; gp.guardS = gd ? atoi(gd) / 1000.0 : 0.15;
+      gp.obj = ppObj; gp.size = ppObjSize; gp.layerEnds = &ppLayer; gp.nl = 1; gp.crc = v3::mesh::crc32(ppObj, ppObjSize);
+      if (station->startPingPongGroup(gp, nowSec())) Serial.printf("OK avvio del gruppo: %d ripetitori, %u byte, R%d, guardia %.0f ms (circa 10 s per ripetitore prima dei dati)\n", nr, static_cast<unsigned>(ppObjSize), gp.rung, gp.guardS * 1000);
+      else { ppFree(); Serial.println("ERR avvio rifiutato (ora non valida o parametri)"); }
+    }
+  } else if (!strncasecmp(line, "BEACON ", 7)) {
+    beaconOn = !strncasecmp(line + 7, "ON", 2);
+    prefs.putBool("beacon", beaconOn);
+    if (station) { if (beaconOn) station->startBeacon(call, 30.0, nowSec()); else station->stopBeacon(); }
+    Serial.printf("OK BEACON %s (uno ogni 30 s, con l'ora se l'orologio e' buono)\n", beaconOn ? "acceso" : "spento");
+  } else if (!strncasecmp(line, "CALL ", 5)) {
+    char c2[13];
+    int k = 0;
+    for (const char* p = line + 5; *p && k < 8; p++) if (*p != ' ') c2[k++] = static_cast<char>(toupper(*p));
+    c2[k] = 0;
+    if (station && station->sending()) { Serial.println("ERR invio in corso"); return; }
+    const bool changed = strcmp(call, c2) != 0;
+    prefs.putString("call", c2);
+    strncpy(call, c2, sizeof(call) - 1);
+    rebuild();
+    Serial.printf("OK nominativo %s\n", call);
+    if (changed) { Serial.printf("riavvio per annunciare il nome Bluetooth \"%s\"...\n", bleName().c_str()); Serial.flush(); delay(300); ESP.restart(); }
+  } else if (const FreqParse fp = parseFreq(line, kBoardSx1262); fp.cmd != FreqCmd::NotFreq) {
+    if (fp.cmd == FreqCmd::Show) Serial.printf("frequenza %.3f MHz (campo del chip %s)\n", radio.frequencyKhz() / 1000.0, kBoardSx1262 ? "150-960 MHz" : "137-175 e 410-525 MHz");
+    else if (fp.cmd == FreqCmd::Invalid) Serial.printf("ERR FREQ %s\n", fp.why);
+    else if (station && station->sending()) Serial.println("ERR invio in corso");
+    else if (!radio.setFrequencyKhz(fp.khz)) Serial.println("ERR la radio non accetta questa frequenza");
+    else { prefs.putUInt("khz", static_cast<uint32_t>(fp.khz + 0.5)); rebuild(); Serial.printf("OK frequenza %.3f MHz (salvata): impostala uguale sull'altra scheda\n", fp.khz / 1000.0); }
+  } else if (!strncasecmp(line, "LOG", 3)) {                          // registro delle prove: LOG stampa, LOG CLEAR lo svuota
+    if (!strncasecmp(line + 3, " CLEAR", 6)) { tlog.clear(); Serial.println("registro svuotato"); }
+    else { Serial.print("--- registro delle prove ---\n"); char b[65]; const size_t tot = tlog.size(); for (size_t off = 0; off < tot;) { const size_t n = tlog.copy(off, b, 64); if (!n) break; b[n] = 0; Serial.print(b); off += n; } Serial.print("--- fine ---\n"); }
+  } else if (!strncasecmp(line, "TCXO", 4)) {                         // TCXO ON/OFF (salvato): dichiara che la scheda ha un TCXO, cosi' annuncia anche R12-R14; TCXO mostra lo stato
+    const char* a = line + 4;
+    while (*a == ' ') a++;
+    if (!strncasecmp(a, "ON", 2) || !strncasecmp(a, "OFF", 3)) {
+      kTcxo = !strncasecmp(a, "ON", 2);
+      prefs.putBool("tcxo", kTcxo);
+      rebuild();
+      Serial.printf("TCXO %s (salvato): %s\n", kTcxo ? "ON" : "OFF", kTcxo ? "annuncio anche R12-R14 (31,25 / 15,6 / 7,8 kHz): dichiaralo solo se la scheda ha davvero un TCXO, e l'altra stazione deve averlo per usarli" : "R12-R14 non si annunciano");
+    } else Serial.printf("TCXO %s (TCXO ON | TCXO OFF); gradini annunciati: maschera 0x%04X\n", kTcxo ? "ON" : "OFF", static_cast<unsigned>(rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz())));
+  } else if (!strncasecmp(line, "GPS", 3)) {
+    if (!gps.present()) Serial.println("questa scheda non ha il GPS (solo il T-Beam)");
+    else if (line[4] == 'O' || line[4] == 'o') {                       // GPS ON / GPS OFF (salvato; spento di base come la v2)
+      const bool on = (line[5] == 'N' || line[5] == 'n');
+      prefs.putBool("gps", on);
+      gps.begin(on);
+      if (!on && bridge) bridge->setGps(nullptr);
+      Serial.printf("GPS %s\n", on ? "acceso: serve il cielo aperto, il primo fix puo' richiedere alcuni minuti" : "spento");
+    } else Serial.printf("GPS %s, %s, %u satelliti (GPS ON | GPS OFF)\n", gps.active() ? "acceso" : "spento", gps.hasFix(millis()) ? "fix" : "nessun fix", static_cast<unsigned>(gps.satellites()));
+  } else if (!strncasecmp(line, "DISPLAY", 7)) {
+    if (!oled.present()) Serial.println("display OLED non trovato");
+    else { oled.enable(line[8] != '0'); Serial.printf("display %s\n", oled.enabled() ? "acceso" : "spento"); }
+  } else if (radio.powerCommand(line) || radio.boostCommand(line)) {
+    // gestito dal driver radio (BOOST ON RISCHIO | OFF | STATUS)
+  } else if (!strncasecmp(line, "ORA", 3)) {                             // ORA mostra la sorgente dell'ora UTC (per i turni), l'incertezza e la guardia dei turni
+    const uint32_t nowMs = millis();
+    if (!utcClock.valid()) Serial.println("ora UTC: nessuna (serve il GPS di bordo o il cellulare collegato)");
+    else {
+      const uint64_t u = utcClock.utcMs(nowMs);
+      char srcBeacon[48];
+      snprintf(srcBeacon, sizeof(srcBeacon), "BEACON di un'altra stazione (%u salti)", static_cast<unsigned>(utcClock.hops()));
+      const char* src = utcClock.source() == v3::ClockSource::Beacon ? srcBeacon : utcClock.source() == v3::ClockSource::BoardGps ? (gps.ppsRegular() ? "GPS di bordo con PPS" : "GPS di bordo") : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
+      Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
+                    static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
+    }
+  } else if (!strncasecmp(line, "FSKRX", 5)) {                                    // FSKRX <gradino> <secondi>: conta i frame di prova mandati da FSKTX sull'altra scheda (banco, senza protocollo)
+    benchRx(line + 5);
+  } else if (!strncasecmp(line, "FSKTX", 5)) {                                    // FSKTX <gradino> <quanti> <pausa ms>: manda frame di prova numerati
+    benchTx(line + 5);
+#if !defined(RADIO_SX1262)
+  } else if (!strncasecmp(line, "FSKTUNE", 7)) {                                  // FSKTUNE <filtro kHz|0> <gaussiano 0|3|5|10> <preambolo bit|0>: prove sul banco (SX1278); non salvato
+    float bw = radio.fskBwNow(); int sh = radio.fskShapeNow(), pre = 0; 
+    const int got = sscanf(line + 7, "%f %d %d", &bw, &sh, &pre);
+    if (got >= 1) {
+      if (got < 3) pre = radio.fskPreNow() == kFskPreambleBits ? 0 : radio.fskPreNow();
+      if (radio.setFskTune(bw, sh, pre)) Serial.printf("OK FSK: filtro di ricezione %.1f kHz (0 = automatico), gaussiano %d (0 nessuno, 3/5/10 = BT 0,3/0,5/1,0), preambolo %d bit (non salvato)\n", static_cast<double>(bw), sh, radio.fskPreNow());
+      else Serial.println("ERR FSKTUNE <filtro 0-250 kHz> <gaussiano 0|3|5|10> <preambolo 0-512 bit>");
+    } else Serial.printf("FSK: filtro %.1f kHz (0 automatico), gaussiano %d, preambolo %d bit. FSKTUNE <filtro> <gaussiano> <preambolo> per cambiare; FSKTUNE 0 0 0 ripristina\n", static_cast<double>(radio.fskBwNow()), radio.fskShapeNow(), radio.fskPreNow());
+#endif
+#if !defined(RADIO_SX1262)
+  } else if (!strncasecmp(line, "FSKAGC", 6)) {                                  // FSKAGC <trigger 0|1|6|7> <afc 0|1>: prove sul banco dell'AGC/AFC in FSK (SX1278); senza argomenti mostra lo stato
+    int tr = radio.fskTrigger(), af = radio.fskAfc() ? 1 : 0;
+    if (sscanf(line + 6, "%d %d", &tr, &af) >= 1) {
+      if (radio.setFskAgc(tr, af != 0)) Serial.printf("OK FSK: trigger AGC/AFC %d, AFC %s (non salvato)\n", tr, af ? "acceso" : "spento");
+      else Serial.println("ERR FSKAGC <0 nessuno | 1 interrupt RSSI | 6 preambolo | 7 entrambi> <AFC 0|1>");
+    } else Serial.printf("FSK: trigger AGC/AFC %d (0 nessuno, 1 interrupt RSSI, 6 preambolo, 7 entrambi), AFC %s. FSKAGC <trigger> <afc 0|1> per cambiare\n", radio.fskTrigger(), radio.fskAfc() ? "acceso" : "spento");
+#endif
+  } else if (!strncasecmp(line, "GRADINO", 7)) {                                // GRADINO <0-14> | GRADINO R4 | GRADINO AUTO: blocca la scheda che INVIA a un solo gradino (prove sul campo)
+    const char* a = line + 7; while (*a == ' ') a++;
+    if (!*a) Serial.printf("gradino: %s. GRADINO <0-14> per bloccarlo (R0-R2 FSK, R3-R14 LoRa), GRADINO AUTO per la negoziazione normale\n", forcedRung < 0 ? "libero (negoziazione normale)" : (String("BLOCCATO a R") + forcedRung).c_str());
+    else if (!strncasecmp(a, "AUTO", 4) || !strncasecmp(a, "LIBERO", 6) || !strncasecmp(a, "OFF", 3)) { forcedRung = -1; if (station) station->setForcedRung(-1); Serial.println("OK gradino libero: negoziazione normale"); }
+    else {
+      if (*a == 'R' || *a == 'r') a++;
+      char* e = nullptr; const long r = strtol(a, &e, 10);
+      if (e == a || r < 0 || r >= kRungCount) Serial.println("ERR GRADINO <0-14> (R0-R2 FSK, R3-R14 LoRa) oppure GRADINO AUTO");
+      else if (!kRungs[r].lora && kBoardSx1262 && r == 0) Serial.println("ERR R0 non esiste sull'SX1262 (150 kbit/s oltre il limite del chip a questa frequenza): scegli R1-R14");
+      else {
+        forcedRung = static_cast<int>(r); if (station) station->setForcedRung(forcedRung);
+        Serial.printf("OK gradino BLOCCATO a R%ld (%s): gli invii di questa scheda vanno a quel gradino, senza salire ne' scendere (non salvato). Servono i due chip con il gradino in comune\n", r, kRungs[r].lora ? "LoRa" : "FSK");
+      }
+    }
+  } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 0)
+    const long v = atol(line + 3);
+    if (line[3] && v >= 0 && v <= 50) { gapMs = static_cast<uint32_t>(v); prefs.putUInt("gap", gapMs); if (station) station->setBurstGapS(gapMs / 1000.0); Serial.printf("OK pausa fra i frame di una raffica: %u ms (salvata)\n", static_cast<unsigned>(gapMs)); }
+    else Serial.printf("pausa fra i frame di una raffica: %u ms. GAP <0-50> per cambiarla\n", static_cast<unsigned>(gapMs));
+  } else if (!strncasecmp(line, "STATO", 5)) {
+    if (!station) { Serial.println("nessun nominativo (CALL xxx)"); return; }
+    const ble::LiveBridge::Stats& s = bridge->stats();
+    Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
+                  radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
+                  static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
+    Serial.printf("gradino: %s\n", forcedRung < 0 ? "libero" : (String("BLOCCATO a R") + forcedRung).c_str());
+    Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
+#if defined(VL3_VOICE_V2)
+  } else if (voice && voice->command(line)) {
+    // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
+#endif
+  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI|VOCE3] | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+}
+
 static void handleSerial() {
   static char line[200];
   static int n = 0;
@@ -731,185 +935,43 @@ static void handleSerial() {
     if (c == '\r' || c == '\n') {
       line[n] = 0;
       n = 0;
-      if (!strncasecmp(line, "SENDTEXT ", 9)) {                    // prova dalla seriale: manda un testo libero (i testi predeterminati stanno nell'app)
-        const char* t = line + 9;
-        if (!v3::mesh::isValidText(t, strlen(t))) Serial.println("ERR testo non valido (1-150 caratteri ASCII stampabili, senza { e })");
-        else if (sendTextNow(t, strlen(t))) Serial.println("OK invio del testo");
-#if defined(VL3_VOICE_V2)
-      } else if (!strncasecmp(line, "MODO", 4)) {                   // MODO VOCE | MODO DATI: cambia il modo e riavvia; MODO mostra quello in uso
-        if (!strncasecmp(line + 4, " VOCE3", 6) || !strncasecmp(line + 4, " V3", 3)) switchMode(2);
-        else if (!strncasecmp(line + 4, " VOCE", 5)) switchMode(1);
-        else if (!strncasecmp(line + 4, " DATI", 5)) switchMode(0);
-        else Serial.printf("modo %s (MODO VOCE | MODO DATI | MODO VOCE3: cambia e riavvia)\n", voiceV3Mode ? "VOCE V3" : voiceMode ? "VOCE" : "DATI");
-      } else if (!strncasecmp(line, "VCALL", 5)) {                     // VCALL <nominativo>: chiama (modo Voce V3)
-        if (!voiceV3Mode || !vboard || !vboard->ok()) Serial.println("ERR VCALL: serve il modo Voce V3 (MODO VOCE3) con l'audio partito");
-        else {
-          const char* a = line + 5; while (*a == ' ') a++;
-          char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : lastPeer);
-          for (char* q = who; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
-          if (!who[0]) Serial.println("ERR VCALL <nominativo>");
-          else if (vboard->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
-          else Serial.println("ERR VCALL: nominativo non valido o chiamata gia' in corso");
-        }
-      } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce (MODO VOCE per tornare alla voce V2)
-        if (voiceV3Mode && vboard && vboard->ok()) { vboard->session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte; poi MODO VOCE per tornare alla voce V2"); }
-        else Serial.println("ERR VEXIT: serve il modo Voce V3");
-#endif
-      } else if (!strncasecmp(line, "LOC ", 4)) {
-        v3::Position lp;
-        char lc[7] = {0};
-        for (int k = 0; k < 6 && line[4 + k]; k++) lc[k] = static_cast<char>(k < 2 || k > 3 ? (k < 2 ? toupper(line[4 + k]) : tolower(line[4 + k])) : line[4 + k]);
-        if (strlen(lc) == 6 && v3::locatorToPosition(lc, lp)) { memcpy(fixedLoc, lc, 7); prefs.putString("loc", lc); Serial.printf("OK locatore %s (salvato): e' la posizione dei testi senza telefono ne' GPS\n", lc); }
-        else Serial.println("ERR LOC: servono 6 caratteri, per esempio JN53ml");
-      } else if (!strncasecmp(line, "PPGROUP ", 8) || !strncasecmp(line, "PPRELAY", 7) || !strncasecmp(line, "PPD", 3) || !strncasecmp(line, "PPSTOP", 6) || !strncasecmp(line, "PPSTATO", 7)) {
-        if (!station) { Serial.println("ERR scheda non pronta"); continue; }
-        if (!strncasecmp(line, "PPSTATO", 7)) {
-          Serial.printf("PP: attivo %s, avvio %d (fermo/ripetitore armato/D armato/...), ora UTC %s, membri %d, avvio fallito %s\n", station->pingPongActive() ? "si" : "no", station->setupState(), utcClock.valid() ? "valida" : "NON valida", station->setupMembers(), station->setupFailed() ? "si" : "no");
-        } else if (!strncasecmp(line, "PPSTOP", 6)) {
-          station->stopPingPong(); ppFree(); Serial.println("OK ping-pong fermato");
-        } else if (station->sending() || station->pingPongActive()) {
-          Serial.println("ERR invio o ping-pong in corso (PPSTOP per fermare)");
-        } else if (!strncasecmp(line, "PPRELAY", 7)) {
-          station->armRelay(); Serial.println("OK ripetitore armato: aspetto l'OFFER di S (il mio nominativo deve stare nell'elenco)");
-        } else if (!strncasecmp(line, "PPD", 3)) {
-          station->armD(); Serial.println("OK destinatario D armato: imparo ripetitori e parametri dall'OFFER dei ripetitori");
-        } else {
-          // PPGROUP <destinatario> <rip1,rip2,...> <byte> [gradino] [guardia_ms]
-          char* sp = nullptr;
-          char tmp[160]; strncpy(tmp, line + 8, sizeof(tmp) - 1); tmp[sizeof(tmp) - 1] = 0;
-          const char* dest = strtok_r(tmp, " ", &sp); const char* rl = strtok_r(nullptr, " ", &sp); const char* sz = strtok_r(nullptr, " ", &sp);
-          const char* rg = strtok_r(nullptr, " ", &sp); const char* gd = strtok_r(nullptr, " ", &sp);
-          const long size = sz ? atol(sz) : 0;
-          int nr = 0;
-          if (rl) { char rb[100]; strncpy(rb, rl, sizeof(rb) - 1); rb[sizeof(rb) - 1] = 0; char* sp2 = nullptr; for (char* t = strtok_r(rb, ",", &sp2); t && nr < 8; t = strtok_r(nullptr, ",", &sp2)) { strncpy(ppCalls[nr], t, 8); ppCalls[nr][8] = 0; for (char* c = ppCalls[nr]; *c; c++) *c = static_cast<char>(toupper(*c)); nr++; } }
-          if (!dest || nr < 1 || size < 16 || size > 24000) { Serial.println("ERR uso: PPGROUP <destinatario> <rip1,rip2,...> <byte 16-24000> [gradino 3-12] [guardia ms]"); continue; }
-          if (!utcClock.valid()) { Serial.println("ERR serve un'ora UTC valida (GPS, telefono o beacon): vedi ORA"); continue; }
-          ppFree(); ppObjSize = static_cast<size_t>(size); ppObj = new (std::nothrow) uint8_t[ppObjSize];
-          if (!ppObj) { Serial.println("ERR memoria insufficiente"); continue; }
-          for (size_t i = 0; i < ppObjSize; i++) ppObj[i] = static_cast<uint8_t>((i * 7 + 3) & 255);
-          ppLayer = static_cast<uint16_t>((ppObjSize + kPiece - 1) / kPiece);
-          Station::PpGroupParams gp;
-          gp.dest = dest; gp.nRelays = nr; for (int i = 0; i < nr; i++) gp.relays[i] = ppCalls[i];
-          gp.rung = rg ? atoi(rg) : 9; gp.guardS = gd ? atoi(gd) / 1000.0 : 0.15;
-          gp.obj = ppObj; gp.size = ppObjSize; gp.layerEnds = &ppLayer; gp.nl = 1; gp.crc = v3::mesh::crc32(ppObj, ppObjSize);
-          if (station->startPingPongGroup(gp, nowSec())) Serial.printf("OK avvio del gruppo: %d ripetitori, %u byte, R%d, guardia %.0f ms (circa 10 s per ripetitore prima dei dati)\n", nr, static_cast<unsigned>(ppObjSize), gp.rung, gp.guardS * 1000);
-          else { ppFree(); Serial.println("ERR avvio rifiutato (ora non valida o parametri)"); }
-        }
-      } else if (!strncasecmp(line, "BEACON ", 7)) {
-        beaconOn = !strncasecmp(line + 7, "ON", 2);
-        prefs.putBool("beacon", beaconOn);
-        if (station) { if (beaconOn) station->startBeacon(call, 30.0, nowSec()); else station->stopBeacon(); }
-        Serial.printf("OK BEACON %s (uno ogni 30 s, con l'ora se l'orologio e' buono)\n", beaconOn ? "acceso" : "spento");
-      } else if (!strncasecmp(line, "CALL ", 5)) {
-        char c2[13];
-        int k = 0;
-        for (const char* p = line + 5; *p && k < 8; p++) if (*p != ' ') c2[k++] = static_cast<char>(toupper(*p));
-        c2[k] = 0;
-        if (station && station->sending()) { Serial.println("ERR invio in corso"); continue; }
-        const bool changed = strcmp(call, c2) != 0;
-        prefs.putString("call", c2);
-        strncpy(call, c2, sizeof(call) - 1);
-        rebuild();
-        Serial.printf("OK nominativo %s\n", call);
-        if (changed) { Serial.printf("riavvio per annunciare il nome Bluetooth \"%s\"...\n", bleName().c_str()); Serial.flush(); delay(300); ESP.restart(); }
-      } else if (const FreqParse fp = parseFreq(line, kBoardSx1262); fp.cmd != FreqCmd::NotFreq) {
-        if (fp.cmd == FreqCmd::Show) Serial.printf("frequenza %.3f MHz (campo del chip %s)\n", radio.frequencyKhz() / 1000.0, kBoardSx1262 ? "150-960 MHz" : "137-175 e 410-525 MHz");
-        else if (fp.cmd == FreqCmd::Invalid) Serial.printf("ERR FREQ %s\n", fp.why);
-        else if (station && station->sending()) Serial.println("ERR invio in corso");
-        else if (!radio.setFrequencyKhz(fp.khz)) Serial.println("ERR la radio non accetta questa frequenza");
-        else { prefs.putUInt("khz", static_cast<uint32_t>(fp.khz + 0.5)); rebuild(); Serial.printf("OK frequenza %.3f MHz (salvata): impostala uguale sull'altra scheda\n", fp.khz / 1000.0); }
-      } else if (!strncasecmp(line, "LOG", 3)) {                          // registro delle prove: LOG stampa, LOG CLEAR lo svuota
-        if (!strncasecmp(line + 3, " CLEAR", 6)) { tlog.clear(); Serial.println("registro svuotato"); }
-        else { Serial.print("--- registro delle prove ---\n"); char b[65]; const size_t tot = tlog.size(); for (size_t off = 0; off < tot;) { const size_t n = tlog.copy(off, b, 64); if (!n) break; b[n] = 0; Serial.print(b); off += n; } Serial.print("--- fine ---\n"); }
-      } else if (!strncasecmp(line, "TCXO", 4)) {                         // TCXO ON/OFF (salvato): dichiara che la scheda ha un TCXO, cosi' annuncia anche R12-R14; TCXO mostra lo stato
-        const char* a = line + 4;
-        while (*a == ' ') a++;
-        if (!strncasecmp(a, "ON", 2) || !strncasecmp(a, "OFF", 3)) {
-          kTcxo = !strncasecmp(a, "ON", 2);
-          prefs.putBool("tcxo", kTcxo);
-          rebuild();
-          Serial.printf("TCXO %s (salvato): %s\n", kTcxo ? "ON" : "OFF", kTcxo ? "annuncio anche R12-R14 (31,25 / 15,6 / 7,8 kHz): dichiaralo solo se la scheda ha davvero un TCXO, e l'altra stazione deve averlo per usarli" : "R12-R14 non si annunciano");
-        } else Serial.printf("TCXO %s (TCXO ON | TCXO OFF); gradini annunciati: maschera 0x%04X\n", kTcxo ? "ON" : "OFF", static_cast<unsigned>(rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz())));
-      } else if (!strncasecmp(line, "GPS", 3)) {
-        if (!gps.present()) Serial.println("questa scheda non ha il GPS (solo il T-Beam)");
-        else if (line[4] == 'O' || line[4] == 'o') {                       // GPS ON / GPS OFF (salvato; spento di base come la v2)
-          const bool on = (line[5] == 'N' || line[5] == 'n');
-          prefs.putBool("gps", on);
-          gps.begin(on);
-          if (!on && bridge) bridge->setGps(nullptr);
-          Serial.printf("GPS %s\n", on ? "acceso: serve il cielo aperto, il primo fix puo' richiedere alcuni minuti" : "spento");
-        } else Serial.printf("GPS %s, %s, %u satelliti (GPS ON | GPS OFF)\n", gps.active() ? "acceso" : "spento", gps.hasFix(millis()) ? "fix" : "nessun fix", static_cast<unsigned>(gps.satellites()));
-      } else if (!strncasecmp(line, "DISPLAY", 7)) {
-        if (!oled.present()) Serial.println("display OLED non trovato");
-        else { oled.enable(line[8] != '0'); Serial.printf("display %s\n", oled.enabled() ? "acceso" : "spento"); }
-      } else if (radio.powerCommand(line) || radio.boostCommand(line)) {
-        // gestito dal driver radio (BOOST ON RISCHIO | OFF | STATUS)
-      } else if (!strncasecmp(line, "ORA", 3)) {                             // ORA mostra la sorgente dell'ora UTC (per i turni), l'incertezza e la guardia dei turni
-        const uint32_t nowMs = millis();
-        if (!utcClock.valid()) Serial.println("ora UTC: nessuna (serve il GPS di bordo o il cellulare collegato)");
-        else {
-          const uint64_t u = utcClock.utcMs(nowMs);
-          char srcBeacon[48];
-          snprintf(srcBeacon, sizeof(srcBeacon), "BEACON di un'altra stazione (%u salti)", static_cast<unsigned>(utcClock.hops()));
-          const char* src = utcClock.source() == v3::ClockSource::Beacon ? srcBeacon : utcClock.source() == v3::ClockSource::BoardGps ? (gps.ppsRegular() ? "GPS di bordo con PPS" : "GPS di bordo") : utcClock.source() == v3::ClockSource::PhoneGps ? "GPS del cellulare" : "ora di sistema del cellulare (NTP o GPS)";
-          Serial.printf("ora UTC %llu ms Unix (secondo %llu), sorgente %s, incertezza %u ms, guardia dei turni %u ms, aggiornata %u s fa\n", static_cast<unsigned long long>(u), static_cast<unsigned long long>(u / 1000), src,
-                        static_cast<unsigned>(utcClock.sigmaMs(nowMs)), static_cast<unsigned>(utcClock.guardMs(nowMs)), static_cast<unsigned>(utcClock.ageMs(nowMs) / 1000));
-        }
-      } else if (!strncasecmp(line, "FSKRX", 5)) {                                    // FSKRX <gradino> <secondi>: conta i frame di prova mandati da FSKTX sull'altra scheda (banco, senza protocollo)
-        benchRx(line + 5);
-      } else if (!strncasecmp(line, "FSKTX", 5)) {                                    // FSKTX <gradino> <quanti> <pausa ms>: manda frame di prova numerati
-        benchTx(line + 5);
-#if !defined(RADIO_SX1262)
-      } else if (!strncasecmp(line, "FSKTUNE", 7)) {                                  // FSKTUNE <filtro kHz|0> <gaussiano 0|3|5|10> <preambolo bit|0>: prove sul banco (SX1278); non salvato
-        float bw = radio.fskBwNow(); int sh = radio.fskShapeNow(), pre = 0; 
-        const int got = sscanf(line + 7, "%f %d %d", &bw, &sh, &pre);
-        if (got >= 1) {
-          if (got < 3) pre = radio.fskPreNow() == kFskPreambleBits ? 0 : radio.fskPreNow();
-          if (radio.setFskTune(bw, sh, pre)) Serial.printf("OK FSK: filtro di ricezione %.1f kHz (0 = automatico), gaussiano %d (0 nessuno, 3/5/10 = BT 0,3/0,5/1,0), preambolo %d bit (non salvato)\n", static_cast<double>(bw), sh, radio.fskPreNow());
-          else Serial.println("ERR FSKTUNE <filtro 0-250 kHz> <gaussiano 0|3|5|10> <preambolo 0-512 bit>");
-        } else Serial.printf("FSK: filtro %.1f kHz (0 automatico), gaussiano %d, preambolo %d bit. FSKTUNE <filtro> <gaussiano> <preambolo> per cambiare; FSKTUNE 0 0 0 ripristina\n", static_cast<double>(radio.fskBwNow()), radio.fskShapeNow(), radio.fskPreNow());
-#endif
-#if !defined(RADIO_SX1262)
-      } else if (!strncasecmp(line, "FSKAGC", 6)) {                                  // FSKAGC <trigger 0|1|6|7> <afc 0|1>: prove sul banco dell'AGC/AFC in FSK (SX1278); senza argomenti mostra lo stato
-        int tr = radio.fskTrigger(), af = radio.fskAfc() ? 1 : 0;
-        if (sscanf(line + 6, "%d %d", &tr, &af) >= 1) {
-          if (radio.setFskAgc(tr, af != 0)) Serial.printf("OK FSK: trigger AGC/AFC %d, AFC %s (non salvato)\n", tr, af ? "acceso" : "spento");
-          else Serial.println("ERR FSKAGC <0 nessuno | 1 interrupt RSSI | 6 preambolo | 7 entrambi> <AFC 0|1>");
-        } else Serial.printf("FSK: trigger AGC/AFC %d (0 nessuno, 1 interrupt RSSI, 6 preambolo, 7 entrambi), AFC %s. FSKAGC <trigger> <afc 0|1> per cambiare\n", radio.fskTrigger(), radio.fskAfc() ? "acceso" : "spento");
-#endif
-      } else if (!strncasecmp(line, "GRADINO", 7)) {                                // GRADINO <0-14> | GRADINO R4 | GRADINO AUTO: blocca la scheda che INVIA a un solo gradino (prove sul campo)
-        const char* a = line + 7; while (*a == ' ') a++;
-        if (!*a) Serial.printf("gradino: %s. GRADINO <0-14> per bloccarlo (R0-R2 FSK, R3-R14 LoRa), GRADINO AUTO per la negoziazione normale\n", forcedRung < 0 ? "libero (negoziazione normale)" : (String("BLOCCATO a R") + forcedRung).c_str());
-        else if (!strncasecmp(a, "AUTO", 4) || !strncasecmp(a, "LIBERO", 6) || !strncasecmp(a, "OFF", 3)) { forcedRung = -1; if (station) station->setForcedRung(-1); Serial.println("OK gradino libero: negoziazione normale"); }
-        else {
-          if (*a == 'R' || *a == 'r') a++;
-          char* e = nullptr; const long r = strtol(a, &e, 10);
-          if (e == a || r < 0 || r >= kRungCount) Serial.println("ERR GRADINO <0-14> (R0-R2 FSK, R3-R14 LoRa) oppure GRADINO AUTO");
-          else if (!kRungs[r].lora && kBoardSx1262 && r == 0) Serial.println("ERR R0 non esiste sull'SX1262 (150 kbit/s oltre il limite del chip a questa frequenza): scegli R1-R14");
-          else {
-            forcedRung = static_cast<int>(r); if (station) station->setForcedRung(forcedRung);
-            Serial.printf("OK gradino BLOCCATO a R%ld (%s): gli invii di questa scheda vanno a quel gradino, senza salire ne' scendere (non salvato). Servono i due chip con il gradino in comune\n", r, kRungs[r].lora ? "LoRa" : "FSK");
-          }
-        }
-      } else if (!strncasecmp(line, "GAP", 3)) {                                   // GAP <ms>: pausa fra i frame di una raffica (di base 0)
-        const long v = atol(line + 3);
-        if (line[3] && v >= 0 && v <= 50) { gapMs = static_cast<uint32_t>(v); prefs.putUInt("gap", gapMs); if (station) station->setBurstGapS(gapMs / 1000.0); Serial.printf("OK pausa fra i frame di una raffica: %u ms (salvata)\n", static_cast<unsigned>(gapMs)); }
-        else Serial.printf("pausa fra i frame di una raffica: %u ms. GAP <0-50> per cambiarla\n", static_cast<unsigned>(gapMs));
-      } else if (!strncasecmp(line, "STATO", 5)) {
-        if (!station) { Serial.println("nessun nominativo (CALL xxx)"); continue; }
-        const ble::LiveBridge::Stats& s = bridge->stats();
-        Serial.printf("%s BLE %s, %.3f MHz, gradino R%d%s, invio %s, in RAM %u byte, richieste %u (ripetute %u), scartati %u, oggetti ricevuti %u, errori radio %u, coda persa %u\n", call, bleConnected ? "collegato" : "scollegato",
-                      radio.frequencyKhz() / 1000.0, station->link().rung, station->link().lost ? " (in ricerca)" : "", station->sending() ? "in corso" : "fermo", static_cast<unsigned>(bridge->held()), s.pulls, s.repulls, s.dropped, s.rxObjects,
-                      static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(qDropped));
-        Serial.printf("gradino: %s\n", forcedRung < 0 ? "libero" : (String("BLOCCATO a R") + forcedRung).c_str());
-        Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
-#if defined(VL3_VOICE_V2)
-      } else if (voice && voice->command(line)) {
-        // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
-#endif
-      } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI|VOCE3] | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+      handleLine(line);
     } else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
+}
+
+// La risposta di un comando dal Bluetooth: E_CMD [seq, flag (bit 0 = ultimo pezzo), byte], pezzi da 100 byte ogni 40 ms (come il registro)
+static char cmdReply[CmdOut::kCap + 1];
+static size_t cmdLen = 0, cmdPos = 0;
+static uint8_t cmdSeq = 0;
+static uint32_t cmdLastMs = 0;
+static bool cmdActive = false;
+static void runBleCommand(const uint8_t* d, size_t n) {
+  char l[200];
+  size_t k = n >= 2 ? d[1] : 0;
+  if (k > n - 2) k = n >= 2 ? n - 2 : 0;
+  if (k > sizeof(l) - 1) k = sizeof(l) - 1;
+  memcpy(l, d + 2, k); l[k] = 0;
+  while (k && (l[k - 1] == '\r' || l[k - 1] == '\n')) l[--k] = 0;
+  Serial.printf("[app] comando: %s\n", l);
+  Serial.capture(true);
+  handleLine(l);
+  Serial.capture(false);
+  cmdLen = Serial.capturedLen(); memcpy(cmdReply, Serial.captured(), cmdLen);
+  if (Serial.truncated() && cmdLen > 3) { cmdReply[cmdLen - 3] = '.'; cmdReply[cmdLen - 2] = '.'; cmdReply[cmdLen - 1] = '.'; }
+  if (cmdLen == 0) { memcpy(cmdReply, "OK\n", 3); cmdLen = 3; }
+  cmdPos = 0; cmdSeq = 0; cmdLastMs = 0; cmdActive = true;
+}
+static void pumpCmdSend(uint32_t ms) {
+  if (!cmdActive || ms - cmdLastMs < 40) return;
+  cmdLastMs = ms;
+  uint8_t o[3 + 100];
+  const size_t want = cmdLen - cmdPos < 100 ? cmdLen - cmdPos : 100;
+  o[0] = ble::E_CMD; o[1] = cmdSeq++; o[2] = cmdPos + want >= cmdLen ? 1 : 0;
+  memcpy(o + 3, cmdReply + cmdPos, want);
+  cmdPos += want;
+  linkEvt(o, 3 + want);
+  if (o[2] & 1) cmdActive = false;
 }
 
 void setup() {
@@ -1015,6 +1077,13 @@ void setup() {
   }
 #endif
   menuSetup();
+#if defined(VL3_VOICE_V2)
+  if (curMode == 0) {                                      // modo Dati: il suono dei tasti (un'uscita audio piccola, solo trasmissione); se non parte si va avanti senza
+    const uint32_t h0 = ESP.getFreeHeap();
+    const bool kb = keyBeeper.begin(prefs.getInt("vvol", lcr::kDefaultVolume));
+    Serial.printf("[avvio] suono dei tasti %s (heap usato %u byte, libero %u)\n", kb ? "pronto" : "NON disponibile", static_cast<unsigned>(h0 - ESP.getFreeHeap()), static_cast<unsigned>(ESP.getFreeHeap()));
+  }
+#endif
   {                                                      // perche' la scheda si e' riavviata: un blocco o un calo di tensione in trasmissione fa cadere il Bluetooth e sembra "telefono sparito"
     const esp_reset_reason_t rr = esp_reset_reason();
     const char* why = rr == ESP_RST_POWERON ? "accensione" : rr == ESP_RST_SW ? "riavvio da programma" : rr == ESP_RST_PANIC ? "ERRORE DEL PROGRAMMA (panic)" : rr == ESP_RST_INT_WDT ? "BLOCCO (watchdog di interrupt)" :
@@ -1038,6 +1107,7 @@ void loop() {
       tlog.addf(nowSec(), "telefono %s (Bluetooth)", up ? "collegato" : "scollegato");
     }
     else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_LOG) startLogSend();
+    else if (f.kind == 0 && f.len >= 2 && f.d[0] == ble::C_CMD) runBleCommand(f.d, f.len);
     else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_SYSOP_TX) {                   // comando del Sysop gia' firmato dall'app (V2, modo 5): la scheda lo trasmette tale e quale in voce V2
       uint8_t esito = 0xFE;                                                              // 0xFE = questo firmware non ha la voce V2
 #if defined(VL3_VOICE_V2)
@@ -1058,6 +1128,7 @@ void loop() {
   }
 #endif
   pumpLogSend(millis());
+  pumpCmdSend(millis());
   checkButtons(millis());
 #if defined(VL3_VOICE_V2)
   if (voiceV3Mode) {                                          // voce diretta V3: la sessione e l'audio; niente Station ne' voce V2

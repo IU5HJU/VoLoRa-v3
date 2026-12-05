@@ -28,13 +28,23 @@
   pre, code { background:var(--code-bg); border-radius:4px; font-size:.9em; } code { padding:1px 5px; } pre { padding:10px 12px; overflow:auto; max-height:14rem; white-space:pre-wrap; word-break:break-word; }
   img.prev { max-width:100%; height:auto; border:1px solid var(--line); border-radius:6px; image-rendering:auto; }
   .tabs button { margin-right:.3em; } .tabs button.on { background:var(--accent); color:#fff; } .tabs button:not(.on) { background:transparent; color:var(--accent); }
+  .modebar { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; margin:.2rem 0 .6rem; font-size:.92rem; color:var(--muted); }
+  .modebar button { margin:0; padding:5px 12px; }
+  .modebar button.on, .seg button.on { background:var(--accent); color:#fff; } .modebar button:not(.on), .seg button:not(.on) { background:transparent; color:var(--accent); }
+  .seg { display:flex; gap:.3rem; flex-wrap:wrap; } .seg button { margin:0; }
+  .row2 { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; } .row2 input { flex:1 1 9rem; max-width:14rem; } .row2 button { margin:0; }
+  .xp { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr)); gap:.2rem .9rem; }
+  body:not(.expert) .exp { display:none !important; }
+  body:not(.expert) .hint:not(.st) { display:none; }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <main>
   <h1>VoLoRa V3: telefono</h1>
-  <p class="muted">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il Bluetooth LE (app Android o Chrome). <strong>Studio: il firmware della scheda con il servizio BLE c'è (<a href="firmware-v3.html">si installa da qui</a>) ma non è mai stato eseguito su una scheda</strong>; questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a> ed è provata solo con una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
+  <div class="modebar" role="group" aria-label="Modo dell'app">Modo dell'app: <button type="button" id="m_base" class="on">Base</button><button type="button" id="m_exp">Esperto</button></div>
+  <p class="muted">Collega la scheda, scrivi il nominativo e manda testi, file e immagini.</p>
+  <p class="muted exp">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il Bluetooth LE (app Android o Chrome). <strong>Studio: il firmware della scheda con il servizio BLE c'è (<a href="firmware-v3.html">si installa da qui</a>) ma non è mai stato eseguito su una scheda</strong>; questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a> ed è provata solo con una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
 
   <p class="hint"><strong>Firmware sperimentali con la voce V2</strong> (<code>mobile_voce_*</code>): la scheda ascolta e parla in voce e usa la radio per i dati solo a comando. <strong>Un invio a un nominativo comincia con una richiesta in voce</strong> (un testo V2: «V3 IU5HJU&gt;IK5XYZ IMG 38KB»): il destinatario risponde con i tasti, <strong>PTT = SI, volume = NO</strong>, e solo con il SI si passa ai dati; con il NO o senza risposta in 20 s l&rsquo;invio non parte. Un invio a tutti (CQ) manda un avviso e passa ai dati dopo 20 s. Con la radio già sui dati non c&rsquo;è dialogo. In alternativa si sceglie <strong>&laquo;Dati V3 (ascolto)&raquo;</strong> dal menu della scheda (due minuti). Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
@@ -46,13 +56,40 @@
     <p id="modo" class="hint"></p>
     <p id="stato" class="muted" role="status">Non collegato.</p>
     <p id="info" class="muted" hidden></p>
-    <p id="radiostato" class="muted" hidden role="status"></p>
+    <p id="radiostato" class="muted exp" hidden role="status"></p>
+    <p id="radiobase" class="muted" hidden role="status"></p>
     <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso); se il GPS non c'è, scrivi il locatore qui sotto.</p>
     <p id="pos" class="muted">Posizione: al collegamento la chiedo al GPS del telefono.</p>
     <button type="button" class="sec" id="gps">Riprova col GPS del telefono</button>
     <label for="loc">oppure locatore (6 caratteri, per esempio JN53ab)</label>
     <input id="loc" type="text" maxlength="6" placeholder="JN53ab" autocomplete="off" spellcheck="false">
     <button type="button" class="sec" id="usaloc">Usa il locatore</button>
+  </section>
+
+  <section id="impost" hidden>
+    <h2>Impostazioni della scheda</h2>
+    <p id="callwarn" class="warn" hidden><strong>La scheda non ha ancora il nominativo.</strong> Scrivilo qui sotto e premi Imposta: senza nominativo la scheda non trasmette.</p>
+    <label for="s_call">Nominativo</label>
+    <div class="row2"><input id="s_call" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="IU5HJU"><button type="button" id="s_callb">Imposta</button></div>
+    <label>Modo della scheda</label>
+    <div class="seg" id="s_modi"><button type="button" id="s_m0" data-m="DATI">Dati</button><button type="button" id="s_m1" data-m="VOCE">Voce</button><button type="button" id="s_m2" data-m="VOCE3">Voce V3</button></div>
+    <p class="hint">Dati: immagini e testi. Voce: la voce V2 di sempre. Voce V3: voce diretta fra due mobili a lunga portata. Il cambio di modo riavvia la scheda e il collegamento si rifà da solo.</p>
+    <label for="s_pow">Potenza</label>
+    <div class="row2"><select id="s_pow"></select><button type="button" id="s_powb">Imposta</button></div>
+    <label for="s_freq">Frequenza dei dati (MHz)</label>
+    <div class="row2"><input id="s_freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="s_freqb">Imposta</button></div>
+    <div id="s_gpsrow" hidden><label>GPS della scheda</label><div class="seg"><button type="button" id="s_gps">GPS</button></div></div>
+    <p id="s_msg" class="muted st" role="status"></p>
+    <div class="exp" id="s_exp">
+      <h2 style="margin-top:1em">Impostazioni da esperto</h2>
+      <p class="hint">Tutto quello che si impostava dalla seriale. Ogni campo manda il comando alla scheda e rilegge le impostazioni.</p>
+      <div class="xp" id="s_xp"></div>
+      <div class="seg" style="margin-top:.8em"><button type="button" id="s_beacon">BEACON</button><button type="button" id="s_tcxo">TCXO</button></div>
+      <label for="s_line">Comando libero (come sulla seriale)</label>
+      <div class="row2"><input id="s_line" type="text" maxlength="180" autocomplete="off" spellcheck="false" placeholder="STATO"><button type="button" id="s_send">Invia</button></div>
+      <div class="seg" style="margin-top:.4rem"><button type="button" class="sec" data-c="STATO">STATO</button><button type="button" class="sec" data-c="CFG">CFG</button><button type="button" class="sec" data-c="ORA">ORA</button><button type="button" class="sec" data-c="BOOST STATUS">BOOST STATUS</button><button type="button" class="sec" data-c="?">Elenco dei comandi</button></div>
+      <pre id="s_out" hidden></pre>
+    </div>
   </section>
 
 
@@ -76,12 +113,12 @@
     <div id="p_testo">
       <label for="testo">Messaggio</label>
       <textarea id="testo" maxlength="1024" placeholder="Scrivi il messaggio"></textarea>
-      <p class="hint"><span id="testo_n">0</span> / 1024 byte</p>
+      <p class="hint st"><span id="testo_n">0</span> / 1024 byte</p>
     </div>
     <div id="p_file" hidden>
       <label for="file">File (fino a 64 kB)</label>
       <input id="file" type="file">
-      <p id="file_n" class="hint"></p>
+      <p id="file_n" class="hint st"></p>
     </div>
     <div id="p_img" hidden>
       <label for="img">Immagine</label>
@@ -90,7 +127,7 @@
       <select id="target"><option value="2000">2 kB (miniatura)</option><option value="5000">5 kB</option><option value="10000" selected>10 kB</option><option value="20000">20 kB</option><option value="40000">40 kB</option><option value="64000">64 kB (il massimo)</option></select>
       <p class="hint">L'immagine è ridimensionata e compressa nel telefono. Più è piccola, meno dura in radio: a R5 circa 1 s ogni kB, ai gradini lenti molto di più. È un <strong>JPEG progressivo a tre livelli</strong>: il primo livello (circa un terzo dei byte) è già un'immagine intera ma sfocata; se il tempo non basta, arriva solo quello.</p>
       <img id="prev" class="prev" alt="" hidden>
-      <p id="img_n" class="hint"></p>
+      <p id="img_n" class="hint st"></p>
     </div>
     <button type="button" id="invia" disabled>Invia</button>
     <button type="button" class="sec" id="annulla" disabled>Annulla</button>
@@ -105,7 +142,7 @@
     <div id="ricevuti"><p class="muted">Niente per ora.</p></div>
   </section>
 
-  <section id="sysopsec">
+  <section id="sysopsec" class="exp">
     <h2>Sysop</h2>
     <p class="hint">Comanda un ripetitore o un nodo V2 (modo 5, codici 1-7). <strong>Il telefono genera e firma il comando</strong> (HMAC-SHA256 con la chiave a 32 caratteri esadecimali) e la scheda lo trasmette tale e quale in voce V2: serve un firmware con la voce. La chiave sta solo nel telefono; metti la stessa sul ripetitore (<code>CFG SET SYSOPKEY</code> della v2).</p>
     <div class="row"><label for="syskey">Chiave</label><input id="syskey" type="password" maxlength="32" autocomplete="off" spellcheck="false" placeholder="32 caratteri esadecimali"><button type="button" class="sec" id="syskeynew">Nuova</button><button type="button" class="sec" id="syskeyshow">Mostra</button><button type="button" class="sec" id="syskeysave">Salva</button></div>
@@ -121,7 +158,7 @@
     <p id="sysreply" class="muted"></p>
   </section>
 
-  <section>
+  <section class="exp">
     <h2>Registro</h2>
     <pre id="log"></pre>
     <div id="regscheda" hidden>
@@ -138,8 +175,8 @@
 // Servizio BLE della specifica docs/ble-telefono.md (UUID scelti a caso il 26/11/2026)
 const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
 const CHARS = { cmd: 'c49a1434-9f1b-4af8-9826-951953e47edb', data_in: 'c49a1435-9f1b-4af8-9826-951953e47edb', evt: 'c49a1436-9f1b-4af8-9826-951953e47edb', data_out: 'c49a1437-9f1b-4af8-9826-951953e47edb' };
-const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14, LOG: 0x30, SYSOP_TX: 0x31 };
-const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91, PHASE: 0x92 };
+const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14, LOG: 0x30, SYSOP_TX: 0x31, CMD: 0x32 };
+const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91, PHASE: 0x92, CMD: 0x93 };
 // La pagina parla con la scheda solo via Bluetooth LE (Web Bluetooth, nell'app Android o in Chrome). Il Wi-Fi della scheda e la pagina per iPhone sono stati tolti dal firmware (03/12/2026).
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
@@ -184,6 +221,7 @@ function decEvent(b) {
   if (c === E.SYSOP) { if (b.length !== 2) return null; return { c, esito: b[1] }; }
   if (c === E.SYSOP_RX) { if (b.length < 3 + 24) return null; return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, wire: b.slice(3) }; }
   if (c === E.LOG) { if (b.length < 3) return null; return { c, seq: b[1], last: !!(b[2] & 1), data: b.slice(3) }; }
+  if (c === E.CMD) { if (b.length < 3) return null; return { c, seq: b[1], last: !!(b[2] & 1), data: b.slice(3) }; }
   if (c === E.RADIO) { if (b.length !== 4) return null; return { c, mode: b[1], sub: b[2], busy: b[3] }; }
   if (c === E.PHASE) { if (b.length !== 8) return null; return { c, phase: b[1], cur: b[2], target: b[3] === 255 ? -1 : b[3], rec: b[4], exp: b[5], level: (b[6] << 24) >> 24, fresh: !!b[7] }; }
   if (c === E.CLOCK) { if (b.length !== 5) return null; return { c, adopted: b[1], src: b[2], sigma: rd(b, 3, 2) }; }
@@ -202,6 +240,106 @@ const S = { dev: null, ch: {}, connected: false, info: null, pos: null, tx: null
 window.__tel = S;
 function log(m) { const l = $('log'); l.textContent = (new Date().toLocaleTimeString() + ' ' + m + '\n' + l.textContent).slice(0, 6000); }
 function setStato(t, cls) { const e = $('stato'); e.textContent = t; e.className = cls || 'muted'; }
+// ---------------------------------------------------------------- impostazioni della scheda (C_CMD / E_CMD, 05/12/2026): gli stessi comandi della seriale, con le stesse risposte
+const EXPERT = [
+  { cmd: 'VFREQ', cfg: 'vfreq', label: 'Frequenza voce V2 (MHz)' }, { cmd: 'VFREQD', cfg: 'vfreqd', label: 'Frequenza diretta standard (MHz)' },
+  { cmd: 'VSHIFT', cfg: 'vshift', label: 'Shift voce (kHz, 0 = simplex)' }, { cmd: 'VOL', cfg: 'vvol', label: 'Volume (0-10)' },
+  { cmd: 'VMIC', cfg: 'vmic', label: 'Soglia microfono (dB)' }, { cmd: 'LOC', cfg: 'loc', label: 'Locatore fisso della scheda' },
+  { cmd: 'GAP', cfg: 'gap', label: 'Pausa fra i frame (ms)' }, { cmd: 'GRADINO', cfg: null, label: 'Gradino bloccato (0-14 o AUTO)' },
+  { cmd: 'FSKTUNE', cfg: null, label: 'FSKTUNE filtro gauss preambolo' }, { cmd: 'FSKAGC', cfg: null, label: 'FSKAGC trigger afc' },
+];
+const POWER_STEPS = [17, 14, 10, 7, 5, 2, 0, -3, -6, -9];
+function isExpert() { return document.body.classList.contains('expert'); }
+function setExpert(on) { document.body.classList.toggle('expert', on); $('m_exp').classList.toggle('on', on); $('m_base').classList.toggle('on', !on); try { localStorage.setItem('vl3.expert', on ? '1' : '0'); } catch (e) { /* senza memoria locale resta il modo base */ } }
+function cmdChunk(ev) {
+  if (ev.seq === 0) S.cmdParts = [];
+  S.cmdParts = S.cmdParts || []; S.cmdParts.push(ev.data);
+  if (!ev.last || !S.cmdWait) return;
+  const n = S.cmdParts.reduce((a, d) => a + d.length, 0), all = new Uint8Array(n); let o = 0;
+  for (const d of S.cmdParts) { all.set(d, o); o += d.length; }
+  S.cmdParts = [];
+  const w = S.cmdWait; S.cmdWait = null; clearTimeout(w.timer); w.res(dec.decode(all));
+}
+function doCmd(text, timeout) {
+  return new Promise((res, rej) => {
+    if (!S.connected) { rej(new Error('scheda non collegata')); return; }
+    const t = enc.encode(text.slice(0, 180));
+    S.cmdParts = [];
+    S.cmdWait = { res, timer: setTimeout(() => { S.cmdWait = null; rej(new Error('nessuna risposta dalla scheda (firmware senza le impostazioni dall\'app?)')); }, timeout) };
+    writeCmd(new Uint8Array([C.CMD, t.length, ...t])).catch(e => { if (S.cmdWait) { clearTimeout(S.cmdWait.timer); S.cmdWait = null; } rej(e); });
+  });
+}
+// un comando alla volta: la risposta non porta un numero d'ordine
+function boardCmd(text, timeout) { const q = (S.cmdQ || Promise.resolve()).catch(() => {}).then(() => doCmd(text, timeout || 5000)); S.cmdQ = q; return q; }
+function parseCfg(t) {
+  const line = String(t).split('\n').find(l => l.startsWith('CFG ')); if (!line) return null;
+  const o = {}; for (const kv of line.slice(4).trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
+  return o;
+}
+async function loadCfg() {
+  const r = await boardCmd('CFG');
+  const c = parseCfg(r); if (!c) throw new Error('impostazioni non lette');
+  S.cfg = c; fillSettings(); return c;
+}
+function setMsg(t, cls) { const e = $('s_msg'); e.textContent = t; e.className = (cls || 'muted') + ' st'; }
+function setIfIdle(id, v) { const e = $(id); if (e && document.activeElement !== e) e.value = v; }
+function fillSettings() {
+  const c = S.cfg; if (!c) return;
+  $('impost').hidden = false;
+  const noCall = c.call === '-';
+  $('callwarn').hidden = !noCall;
+  setIfIdle('s_call', noCall ? '' : c.call);
+  const m = +c.mode;
+  for (let i = 0; i < 3; i++) $('s_m' + i).classList.toggle('on', i === m);
+  const sel = $('s_pow'), pmin = +c.pmin, pmax = +c.pmax;
+  const want = POWER_STEPS.filter(v => v >= pmin && v <= pmax);
+  if (sel.options.length !== want.length || want.some((v, i) => +sel.options[i].value !== v)) { sel.innerHTML = ''; for (const v of want) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm' + (v === pmax ? ' (massima)' : v === pmin ? ' (minima)' : ''); sel.appendChild(o); } }
+  if (document.activeElement !== sel) sel.value = String(+c.power);
+  setIfIdle('s_freq', c.freq);
+  $('s_gpsrow').hidden = c.gpsok !== '1';
+  $('s_gps').textContent = c.gps === '1' ? 'GPS acceso (tocca per spegnere)' : 'GPS spento (tocca per accendere)';
+  for (const f of EXPERT) { if (f.cfg) setIfIdle('x_' + f.cmd, c[f.cfg] === undefined || c[f.cfg] === '-' ? '' : c[f.cfg]); }
+  $('s_beacon').textContent = 'BEACON ' + (c.beacon === '1' ? 'acceso' : 'spento'); $('s_tcxo').textContent = 'TCXO ' + (c.tcxo === '1' ? 'dichiarato' : 'no');
+  $('info').textContent = `Scheda ${c.chip}, nominativo ${noCall ? '(non impostato)' : c.call}, ${c.freq} MHz, ${c.power} dBm.`; $('info').hidden = false;
+}
+async function setCmd(text, ask) {
+  if (ask && !confirm(ask)) return;
+  try {
+    setMsg('Invio: ' + text + '…');
+    const r = await boardCmd(text);
+    const t = r.trim();
+    const bad = /^ERR/m.test(t);
+    setMsg(t.split('\n').slice(0, 3).join(' · ') || 'Fatto.', bad ? 'err' : 'ok');
+    const out = $('s_out'); out.hidden = false; out.textContent = '> ' + text + '\n' + t + '\n' + out.textContent.slice(0, 3000);
+    log('comando ' + text + ': ' + t.split('\n')[0]);
+    if (!/^(CFG|MODO)/i.test(text)) await loadCfg().catch(() => {});
+    else if (/^CFG/i.test(text)) { const c = parseCfg(t); if (c) { S.cfg = c; fillSettings(); } }
+  } catch (e) { setMsg('Non riuscito: ' + (e && e.message || e), 'err'); }
+}
+function buildExpert() {
+  const g = $('s_xp');
+  for (const f of EXPERT) {
+    const d = document.createElement('div');
+    d.innerHTML = `<label for="x_${f.cmd}">${f.label}</label><div class="row2"><input id="x_${f.cmd}" type="text" autocomplete="off" spellcheck="false"><button type="button" data-x="${f.cmd}">Imposta</button></div>`;
+    g.appendChild(d);
+  }
+  g.addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (!b) return; const v = $('x_' + b.dataset.x).value.trim(); if (v) setCmd(b.dataset.x + ' ' + v); });
+}
+function initSettings() {
+  buildExpert();
+  $('m_base').addEventListener('click', () => setExpert(false)); $('m_exp').addEventListener('click', () => setExpert(true));
+  try { setExpert(localStorage.getItem('vl3.expert') === '1'); } catch (e) { setExpert(false); }
+  $('s_callb').addEventListener('click', () => { const v = $('s_call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); if (v.length < 3) { setMsg('Il nominativo ha da 3 a 8 caratteri.', 'err'); return; } setCmd('CALL ' + v); });
+  $('s_modi').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (!b || b.classList.contains('on')) return; setCmd('MODO ' + b.dataset.m, 'La scheda si riavvia in modo ' + b.textContent + ' e il collegamento si rifà da solo. Continuare?'); });
+  $('s_powb').addEventListener('click', () => setCmd('POWER ' + $('s_pow').value));
+  $('s_freqb').addEventListener('click', () => { const v = $('s_freq').value.trim().replace(',', '.'); if (v) setCmd('FREQ ' + v); });
+  $('s_gps').addEventListener('click', () => setCmd('GPS ' + (S.cfg && S.cfg.gps === '1' ? 'OFF' : 'ON')));
+  $('s_beacon').addEventListener('click', () => setCmd('BEACON ' + (S.cfg && S.cfg.beacon === '1' ? 'OFF' : 'ON')));
+  $('s_tcxo').addEventListener('click', () => setCmd('TCXO ' + (S.cfg && S.cfg.tcxo === '1' ? 'OFF' : 'ON')));
+  $('s_send').addEventListener('click', () => { const v = $('s_line').value.trim(); if (v) setCmd(v); });
+  $('s_line').addEventListener('keydown', e => { if (e.key === 'Enter') { const v = $('s_line').value.trim(); if (v) setCmd(v); } });
+  $('s_exp').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) setCmd(b.dataset.c); });
+}
 function refreshButtons() {
   const busy = S.tx && !['done', 'error'].includes(S.tx.state);
   $('invia').disabled = !(S.connected && S.payload && !busy);
@@ -209,6 +347,7 @@ function refreshButtons() {
   $('scollega').disabled = !S.connected;
   $('connetti').disabled = S.connected || !navigator.bluetooth;
   $('regscheda').hidden = !S.connected;
+  if (!S.connected) $('impost').hidden = true;
 }
 
 // ---------------------------------------------------------------- trasporto: Bluetooth LE
@@ -251,6 +390,7 @@ async function connetti() {
     }
     await writeCmd(new Uint8Array([C.HELLO, 1]));
     if (S.pos) await sendPos(); else chiediGps();      // la posizione si prende dal GPS del telefono appena la scheda e' collegata (il permesso si chiede in quel momento)
+    loadCfg().catch(() => {});                         // le impostazioni della scheda (nominativo, modo, potenza...): senza aspettare
     await sendTime();                                  // l'ora del telefono (NTP o GPS del sistema) alla scheda, per i turni dall'orologio: subito e ogni 5 minuti
     if (!S.timeTimer) S.timeTimer = setInterval(() => { if (S.connected) sendTime(); }, 300000);
     if (S.tx && ['begin', 'sending'].includes(S.tx.state)) await writeCmd(cmdObj(C.RESUME, S.tx.obj));   // dopo un'interruzione la scheda richiede i blocchi che le servono
@@ -296,6 +436,7 @@ function onEvt(b) {
     return;
   }
   if (ev.c === E.SYSOP || ev.c === E.SYSOP_RX) { sysopEvent(ev); return; }
+  if (ev.c === E.CMD) { cmdChunk(ev); return; }
   if (ev.c === E.LOG) {                                              // registro della scheda a pezzi (C_LOG): seq da 0, l'ultimo pezzo ha il bit 0 dei flag
     if (ev.seq === 0) S.logParts = [];
     S.logParts = S.logParts || [];
@@ -323,6 +464,7 @@ function onEvt(b) {
     if (ev.mode === 3) { el.textContent = 'Scheda in modo DATI: la voce V2 è spenta (la RAM serve alle immagini). Per parlare in voce passa al modo Voce dal menu della scheda (riavvio).'; el.className = 'ok'; }
     else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili qui, testi e Sysop sì. Se premi Invia con un'immagine la scheda lo chiede al destinatario in voce e, se accetta, passa ai Dati (riavvio) e l'invio parte da solo.`; el.className = 'muted'; }
     else { el.textContent = 'Scheda in modo VOCE: la radio è sul canale dati per un testo; torna da sola alla voce 20 s dopo.'; el.className = 'ok'; }
+    { const rb = $('radiobase'); rb.hidden = false; rb.textContent = ev.mode === 3 ? 'Scheda in modo Dati.' : ev.mode === 1 ? (ev.busy ? 'Scheda in modo Voce: voce in uso.' : 'Scheda in modo Voce.') : 'Scheda in modo Voce (radio sui dati).'; }
     log(`radio: ${ev.mode === 3 ? 'modo Dati (voce spenta)' : ev.mode === 1 ? 'modo Voce (' + voce + ')' : 'modo Voce, radio sui dati'}${ev.busy ? ', voce in uso' : ''}`);
     return;
   }
@@ -640,6 +782,7 @@ if (!navigator.bluetooth) { $('nobt').hidden = false; $('connetti').disabled = t
 $('modo').textContent = 'Collegamento: Bluetooth LE (Web Bluetooth).';
 $('regbtn').addEventListener('click', async () => { try { S.logParts = []; await writeCmd(new Uint8Array([C.LOG])); } catch (e) { log('registro della scheda non richiesto: ' + e); } });
 setTab('testo');
+initSettings();
 refreshButtons();
 </script>
 </body>

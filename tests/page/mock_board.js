@@ -46,6 +46,31 @@ module.exports = `
     if (b[0] === 0x01) { const call = Array.from(board.call).map(c => c.charCodeAt(0)); evt.notify(w(0x80, 1, 0, be(0xFFF, 2), be(BLOCK, 3), be(65536, 3), board.pos ? 1 : 0, call.length, call)); }
     else if (b[0] === 0x02) { board.pos = true; board.posBytes = Array.from(b.slice(1)); }
     else if (b[0] === 0x30) { board.logReqs = (board.logReqs || 0) + 1; const t = new TextEncoder().encode(board.logText || 'riga uno\\nriga due\\n'); const half = Math.ceil(t.length / 2); evt.notify(w(0x8F, 0, 0, Array.from(t.slice(0, half)))); evt.notify(w(0x8F, 1, 1, Array.from(t.slice(half)))); }
+    else if (b[0] === 0x32) {                           // C_CMD: un comando come sulla seriale; risposta E_CMD a pezzi da 100 byte
+      const text = new TextDecoder().decode(b.slice(2, 2 + b[1]));
+      board.cmds = (board.cmds || []); board.cmds.push(text);
+      const cf = board.cfg = board.cfg || { call: Array.from(board.call || []).join('') || '-', freq: '433.475', power: 17, pmin: 2, pmax: 17, mode: 0, gps: 0, gpsok: 1, loc: '-', beacon: 0, tcxo: 0, gap: 0, vfreq: '433.475', vfreqd: '433.475', vshift: 0, vvol: 7, vmic: -50 };
+      let out = '';
+      const m = /^(\\S+)\\s*(.*)$/.exec(text.trim()) || [];
+      const cmd = (m[1] || '').toUpperCase(), arg = m[2] || '';
+      if (board.noCmd) return;                          // firmware senza le impostazioni dall'app: nessuna risposta
+      if (cmd === 'CFG') out = 'CFG call=' + cf.call + ' freq=' + cf.freq + ' power=' + cf.power + ' pmin=' + cf.pmin + ' pmax=' + cf.pmax + ' mode=' + cf.mode + ' gps=' + cf.gps + ' gpsok=' + cf.gpsok + ' loc=' + cf.loc + ' beacon=' + cf.beacon + ' tcxo=' + cf.tcxo + ' gap=' + cf.gap + ' vfreq=' + cf.vfreq + ' vfreqd=' + cf.vfreqd + ' vshift=' + cf.vshift + ' vvol=' + cf.vvol + ' vmic=' + cf.vmic + ' chip=SX1278 fw=prova\\n';
+      else if (cmd === 'CALL') { cf.call = arg.toUpperCase(); out = 'OK nominativo ' + cf.call + '\\n'; }
+      else if (cmd === 'POWER') { const v = parseInt(arg, 10); if (v >= cf.pmin && v <= cf.pmax) { cf.power = v; out = 'potenza normale ' + v + ' dBm\\n'; } else out = 'ERR POWER da ' + cf.pmin + ' a ' + cf.pmax + ' dBm\\n'; }
+      else if (cmd === 'FREQ') { cf.freq = arg; out = 'OK frequenza ' + arg + ' MHz\\n'; }
+      else if (cmd === 'MODO') { cf.mode = { DATI: 0, VOCE: 1, VOCE3: 2 }[arg.toUpperCase()]; out = '[modo] riavvio\\n'; }
+      else if (cmd === 'GPS') { cf.gps = /ON/i.test(arg) ? 1 : 0; out = 'OK GPS\\n'; }
+      else if (cmd === 'BEACON') { cf.beacon = /ON/i.test(arg) ? 1 : 0; out = 'OK beacon\\n'; }
+      else if (cmd === 'TCXO') { cf.tcxo = /ON/i.test(arg) ? 1 : 0; out = 'OK tcxo\\n'; }
+      else if (['VFREQ', 'VFREQD', 'VSHIFT', 'LOC', 'GAP'].includes(cmd)) { cf[cmd.toLowerCase()] = arg; out = 'OK ' + cmd + ' ' + arg + '\\n'; }
+      else if (cmd === 'VOL') { cf.vvol = arg; out = 'OK volume\\n'; }
+      else if (cmd === 'VMIC') { cf.vmic = arg; out = 'OK microfono\\n'; }
+      else if (cmd === '?') out = 'comandi: CALL <nominativo> | POWER <dBm> | ...\\n';
+      else out = 'OK ' + text + '\\n';
+      const bytes = Array.from(new TextEncoder().encode(out));
+      const parts = []; for (let i = 0; i < bytes.length || i === 0; i += 100) parts.push(bytes.slice(i, i + 100));
+      parts.forEach((pt, k) => setTimeout(() => evt.notify(w(0x93, k, k === parts.length - 1 ? 1 : 0, pt)), 5 + 5 * k));
+    }
     else if (b[0] === 0x31) { board.sysopTx = Array.from(b.slice(1)); board.sysopTxCount = (board.sysopTxCount || 0) + 1; evt.notify(w(0x90, board.sysopEsito === undefined ? 1 : board.sysopEsito)); }
     else if (b[0] === 0x03) { board.timeCmds = (board.timeCmds || []); board.timeCmds.push(Array.from(b)); evt.notify(w(0x8B, 1, 1, be(100, 2))); }
     else if (b[0] === 0x22) { const len = b[1]; const t = new TextDecoder().decode(b.slice(2, 2 + len)); const okv = len >= 1 && b.length === 2 + len && /^[\\x20-\\x7E]{1,150}$/.test(t) && !/[{}]/.test(t); board.sentTexts = board.sentTexts || []; if (okv) board.sentTexts.push(t); evt.notify(w(0x8C, okv ? 1 : 0)); }
