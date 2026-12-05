@@ -97,6 +97,10 @@ Conseguenze da tenere presenti:
 | **APRS delle mobili (R3)** | **sì, il nodo ritrasmette su APRS le mobili che sente**, con nominativo e posizione (già nei frame V3): il nodo fa da iGate |
 | **Messaggi in coda al pappagallo (R4)** | **si conservano sulla SD e si ritrasmettono** finché non sono consegnati o scaduti; al ritorno della rete il nodo, tornato gateway, li inoltra |
 | **2,4 GHz (R5)** | **dorsale fra nodi e accesso per le mobili a cortissima distanza**: il nodo ascolta anche le mobili con il modulo a 2,4 GHz (richiede il modulo sulle mobili); frequenze nella banda dei radioamatori, 2400-2450 MHz |
+| **Cadenza dell'iGate (R3)** | **a ogni over se la mobile è in movimento, ogni 10 minuti se è ferma** (da definire: «in movimento» = posizione cambiata di più di una soglia, di partenza 50 m, fra due over; tetto complessivo per nodo da fissare) |
+| **SD piena (R1)** | **si cancella il più vecchio già consegnato, poi il più vecchio**, scrivendolo nel registro |
+| **Sysop (R8)** | **una chiave per nodo; i sette comandi della v2 più quelli del nodo** (aggiornamento OTA, ruolo gateway/pappagallo, cadenza APRS, stato della SD) |
+| **Prossimo passo** | **scheletro del firmware del nodo e misure della T3**: fatto il 05/12/2026 come `nodo_t3` (`firmware/v3/src/main_nodo.cpp`, stessa cartella del progetto PlatformIO ma ambiente e guscio propri; compila in CI, installabile dalla pagina del firmware; mai eseguito su una scheda) |
 
 **Conseguenze da trattare (aperte):**
 - **iGate delle mobili (R3):** il nodo manda su APRS-IS posizione e nominativo di ogni mobile sentita: servono una cadenza per mobile (non più di un pacchetto ogni alcuni minuti per nominativo), un limite complessivo e la regola per i nominativi con suffisso; è la scelta dell'autore e va resa impostabile (acceso/spento per nodo). Senza Internet, lo stesso invio su LoRa APRS esce dal canale VoLoRa e va bilanciato con la finestra fuori frequenza.
@@ -104,8 +108,8 @@ Conseguenze da tenere presenti:
 - **SD e OTA (R1, R2):** la SD serve anche da appoggio per il firmware ricevuto via radio prima della verifica della firma.
 
 ## Punti ancora aperti
-1. Cadenza e limiti dell'iGate delle mobili; simbolo e commento APRS del nodo; cadenza di partenza della posizione del nodo.
-2. Scadenza degli oggetti sulla SD (7 giorni di partenza) e quota massima; cosa fare a SD piena.
-3. Più sysop con più chiavi? Comandi nuovi del nodo (OTA, ruolo, APRS, SD) oltre ai sette della v2.
+1. Soglia di «in movimento» e tetto complessivo dell'iGate; simbolo e commento APRS del nodo; cadenza della posizione del nodo.
+2. Scadenza degli oggetti sulla SD (7 giorni di partenza) e quota massima.
+3. Formato e codici dei comandi nuovi del Sysop del nodo.
 4. Come si accorda il 2,4 GHz delle mobili con la dorsale (canale, turni) e quando si farà il modulo sulla mobile.
-5. Tempi: da dove si comincia (proposta: scheletro del firmware del nodo, poi SD e pappagallo, poi Sysop e OTA, poi APRS, poi 2,4 GHz).
+5. Dopo le misure della T3: scelta della tabella delle partizioni (OTA) e ordine dei passi successivi (SD e pappagallo, Sysop e OTA, APRS, 2,4 GHz).

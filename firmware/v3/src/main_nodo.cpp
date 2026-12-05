@@ -1,0 +1,127 @@
+// Firmware del NODO V3 (05/12/2026): scheletro e misure della T3. Firmware a PARTE rispetto alla mobile (docs/roadmap-nodo-v3.md): stesso nucleo C++ (radio_board.h, medium.h, ...), guscio proprio.
+// Questo e' il passo zero della roadmap: compila in CI e MISURA se la T3 basta (memoria libera con radio, SD, Wi-Fi e Bluetooth; spazio per un secondo programma, cioe' per l'OTA; velocita' della SD).
+// Non fa ancora il nodo (niente pappagallo, SD di archivio, OTA, APRS, Sysop): solo l'avvio e i comandi di misura. STUDIO: compilato dalla CI, MAI eseguito su una scheda.
+//   MISURA  tutte le tappe di memoria      SDTEST  scrive e rilegge 64 kB sulla SD      WIFI <ssid> <password>  si collega e misura      CALL <nominativo>      STATO      ?
+#include <Arduino.h>
+#include <NimBLEDevice.h>
+#include <Preferences.h>
+#include <SD.h>
+#include <SPI.h>
+#include <WiFi.h>
+#include <esp_system.h>
+
+#include "radio_board.h"
+
+#ifndef LCR_VERSION
+#define LCR_VERSION "dev"
+#endif
+
+// microSD della T3 V1.6.1 (SPI propria, separata dalla radio): pin della scheda, gli stessi che la v2 elenca come «slot microSD»
+constexpr int kSdCs = 13, kSdMosi = 15, kSdMiso = 2, kSdSclk = 14;
+
+static v3::img::BoardRadio radio;
+static Preferences prefs;
+static SPIClass sdSpi(HSPI);
+static char call[13] = "";
+static bool radioOk = false, sdOk = false, bleOn = false, wifiOn = false;
+
+static void stage(const char* name) {
+  Serial.printf("[misura] %-32s heap libero %7u  minimo %7u  blocco massimo %7u\n", name, static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+}
+
+static bool startSd() {
+  if (sdOk) return true;
+  sdSpi.begin(kSdSclk, kSdMiso, kSdMosi, kSdCs);
+  sdOk = SD.begin(kSdCs, sdSpi, 4000000);
+  if (!sdOk) { Serial.println("[sd] NESSUNA scheda (o non risponde: inserita? FAT32?)"); return false; }
+  const uint8_t t = SD.cardType();
+  Serial.printf("[sd] scheda %s, %llu MB, usati %llu MB\n", t == CARD_MMC ? "MMC" : t == CARD_SD ? "SD" : t == CARD_SDHC ? "SDHC" : "?", SD.cardSize() / (1024ULL * 1024ULL), SD.usedBytes() / (1024ULL * 1024ULL));
+  return true;
+}
+static void startBle() {
+  if (bleOn) return;
+  NimBLEDevice::init(call[0] ? (String("VoLoRa-nodo ") + call).c_str() : "VoLoRa-nodo");
+  bleOn = true;
+}
+
+static void sdTest() {
+  if (!startSd()) return;
+  static uint8_t buf[1024];
+  for (size_t i = 0; i < sizeof(buf); i++) buf[i] = static_cast<uint8_t>(i * 31 + 7);
+  const char* path = "/prova-nodo.bin";
+  uint32_t t0 = millis();
+  File f = SD.open(path, FILE_WRITE);
+  if (!f) { Serial.println("[sd] ERRORE: non riesco a creare il file"); return; }
+  for (int i = 0; i < 64; i++) f.write(buf, sizeof(buf));
+  f.close();
+  const uint32_t tw = millis() - t0;
+  t0 = millis();
+  f = SD.open(path, FILE_READ);
+  size_t n = 0; bool same = true;
+  uint8_t rb[1024];
+  while (f && f.available()) { const size_t k = f.read(rb, sizeof(rb)); if (k != sizeof(rb) || memcmp(rb, buf, k) != 0) same = false; n += k; }
+  if (f) f.close();
+  const uint32_t tr = millis() - t0;
+  SD.remove(path);
+  Serial.printf("[sd] scritti 64 kB in %u ms (%.0f kB/s), riletti %u byte in %u ms (%.0f kB/s), contenuto %s\n", static_cast<unsigned>(tw), tw ? 64000.0 / tw : 0.0, static_cast<unsigned>(n), static_cast<unsigned>(tr), tr ? n / 1000.0 / (tr / 1000.0) : 0.0, same && n == 65536 ? "identico" : "DIVERSO");
+}
+
+static void measureAll() {
+  stage("adesso");
+  Serial.printf("[misura] programma %u byte, spazio per un secondo programma (OTA) %u byte: %s\n", static_cast<unsigned>(ESP.getSketchSize()), static_cast<unsigned>(ESP.getFreeSketchSpace()),
+                ESP.getFreeSketchSpace() >= ESP.getSketchSize() ? "BASTA per l'OTA a doppia partizione" : "NON basta: con questa tabella delle partizioni l'OTA non e' possibile (serve una tabella con ota_0 e ota_1)");
+  if (!sdOk) { startSd(); stage("dopo la microSD"); }
+  if (!bleOn) { startBle(); stage("dopo il Bluetooth"); }
+  if (!wifiOn) { WiFi.mode(WIFI_STA); wifiOn = true; stage("dopo l'avvio del Wi-Fi (STA)"); }
+}
+
+static void handleLine(char* line) {
+  if (!strcasecmp(line, "MISURA")) measureAll();
+  else if (!strcasecmp(line, "SDTEST")) { sdTest(); stage("dopo la prova della microSD"); }
+  else if (!strncasecmp(line, "WIFI ", 5)) {
+    char ssid[40] = "", pass[70] = "";
+    if (sscanf(line + 5, "%39s %69s", ssid, pass) < 1) { Serial.println("ERR WIFI <ssid> <password>"); return; }
+    WiFi.mode(WIFI_STA); wifiOn = true;
+    WiFi.begin(ssid, pass);
+    const uint32_t t0 = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) delay(200);
+    if (WiFi.status() == WL_CONNECTED) Serial.printf("[wifi] collegato a %s, IP %s, RSSI %d dBm\n", ssid, WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI()));
+    else Serial.println("[wifi] NON collegato in 15 s");
+    stage("dopo il collegamento Wi-Fi");
+  } else if (!strncasecmp(line, "CALL ", 5)) {
+    snprintf(call, sizeof(call), "%.8s", line + 5);
+    for (char* p = call; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
+    prefs.putString("call", call);
+    Serial.printf("OK nominativo %s (salvato)\n", call);
+  } else if (!strcasecmp(line, "STATO")) {
+    Serial.printf("nodo V3 (scheletro) %s, firmware %s, nominativo %s, radio %s, SD %s, %.3f MHz\n", VL3_CHIP, LCR_VERSION, call[0] ? call : "(non impostato)", radioOk ? "ok" : "ERRORE", sdOk ? "ok" : "no", radio.frequencyKhz() / 1000.0);
+    stage("adesso");
+  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | WIFI <ssid> <password> | CALL <nominativo> | STATO");
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  Serial.printf("\nVoLoRa V3 NODO (scheletro e misure, STUDIO) %s, firmware %s\n", VL3_CHIP, LCR_VERSION);
+  stage("avvio");
+  prefs.begin("vl3nodo", false);
+  { const String c = prefs.getString("call", ""); snprintf(call, sizeof(call), "%.8s", c.c_str()); }
+  SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
+  radioOk = radio.begin();
+  Serial.println(radioOk ? "radio pronta a R10" : "ERRORE: la radio non parte");
+  stage("dopo la radio");
+  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU)");
+  measureAll();
+  Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO");
+}
+
+void loop() {
+  static char line[120];
+  static int n = 0;
+  while (Serial.available()) {
+    const char c = static_cast<char>(Serial.read());
+    if (c == '\r' || c == '\n') { line[n] = 0; n = 0; handleLine(line); }
+    else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
+  }
+  delay(2);
+}

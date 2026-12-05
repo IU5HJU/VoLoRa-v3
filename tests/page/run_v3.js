@@ -8,7 +8,7 @@ const path = require('path');
 const site = path.resolve(process.argv[2] || '_site');
 const shots = process.argv[3] ? path.resolve(process.argv[3]) : null;
 const types = { '.html': 'text/html', '.json': 'application/json', '.bin': 'application/octet-stream' };
-const ENVS = ['mobile_voce_t3', 'mobile_voce_tbeam1262', 'mobile_voce_tbeam1278', 'mobile_voce_heltec_v3'];
+const ENVS = ['mobile_voce_t3', 'mobile_voce_tbeam1262', 'mobile_voce_tbeam1278', 'mobile_voce_heltec_v3', 'nodo_t3'];
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
 
@@ -46,7 +46,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
       check(await page.getAttribute('#installer', 'manifest') === `firmware-v3/${e}/manifest.json` && (await page.textContent('#desc')).length > 20, `[${scheme}] ${e}: manifest e descrizione`);
     }
     await page.selectOption('#board', 'mobile_voce_t3');
-    check(!/mobile_t3|bench_|ble_sim/.test(await page.textContent('#board')) && (await page.$$('#board option')).length === 4, `[${scheme}] la scelta ha solo i quattro firmware voce V2 + dati V3`);
+    check(!/mobile_t3|bench_|ble_sim/.test(await page.textContent('#board')) && (await page.$$('#board option')).length === 5, `[${scheme}] la scelta ha i quattro firmware mobile voce V2 + dati V3 e il nodo`);
     check(await page.isHidden('#missing'), `[${scheme}] con il firmware pubblicato l'avviso di mancanza non compare`);
     const text = await page.textContent('body');
     check(/È uno studio/.test(text) && /115200/.test(text) && /BOOST ON RISCHIO/.test(text) && /IOF ON RISCHIO/.test(text) && /IZ5IOF/.test(text), `[${scheme}] la pagina dice che e' uno studio, la seriale e i due livelli di potenza`);

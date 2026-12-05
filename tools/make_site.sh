@@ -37,7 +37,7 @@ JSON
 done
 
 # firmware V3: quattro parti agli indirizzi di sempre (bootloader 0x1000, partizioni 0x8000, boot_app0 0xe000, programma 0x10000), cosi' le impostazioni in NVS (nominativo, accoppiamento) restano
-for env in mobile_voce_t3 mobile_voce_tbeam1262 mobile_voce_tbeam1278 mobile_voce_heltec_v3; do
+for env in mobile_voce_t3 mobile_voce_tbeam1262 mobile_voce_tbeam1278 mobile_voce_heltec_v3 nodo_t3; do
   art="firmware-v3-$env"
   family=ESP32; boot=4096; [ "$env" = mobile_voce_heltec_v3 ] && { family=ESP32-S3; boot=0; }   # l'ESP32-S3 vuole il bootloader a 0x0
   for f in bootloader.bin partitions.bin boot_app0.bin firmware.bin; do
