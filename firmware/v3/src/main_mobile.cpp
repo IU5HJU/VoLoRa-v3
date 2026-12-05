@@ -170,6 +170,8 @@ static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode dell
 // Con 20 KB e la coda a 12 posti / registro da 3 KB Codec2 parte (soglia misurata: con 57,6 KB liberi dopo il rilascio del blocco per Codec2 non parte, con 65,8 e 67,8 si')
 size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
+static bool askFromPhone = false;                  // la richiesta in voce e' partita da un invio del telefono (altrimenti dal menu): serve per dire al telefono come e' finita
+static v3::handoff::AutoReturn dirBack;            // diretta standard aperta da una richiesta in voce: torna a Standard dopo 5 minuti senza voce (mode_handoff.h)
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
 static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
@@ -205,8 +207,6 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
-static bool askFromPhone = false;                  // la richiesta in voce e' partita da un invio del telefono (altrimenti dal menu): serve per dire al telefono come e' finita
-static v3::handoff::AutoReturn dirBack;            // diretta standard aperta da una richiesta in voce: torna a Standard dopo 5 minuti senza voce (mode_handoff.h)
 static v3::handoff::AutoReturn autoBack;          // modo Dati aperto da una richiesta in voce: torna alla voce dopo 5 minuti fermi (mode_handoff.h)
 static v3::menu::MenuSystem menuSys;               // voci, sottomenu Voce diretta e conferma del cambio di modo (menu_v3.h, provato sul PC)
 static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non c'e' ancora la voce), lunga (2 s) = menu
