@@ -22,6 +22,7 @@
 #include "live_bridge.h"
 #include "menu.h"
 #include "menu_v3.h"
+#include "mode_handoff.h"
 #include "pmu.h"
 #include "radio_board.h"
 #include "testlog.h"
@@ -114,7 +115,7 @@ static void setNotice(const char* t) { snprintf(noticeText, sizeof(noticeText), 
 struct PhoneSink : ble::LiveSink {
   void evt(const uint8_t* d, size_t n) override {
     if (n >= 4 && d[0] == ble::E_DONE) setNotice(d[3] == ble::DONE_DELIVERED ? "CONSEGNATO" : d[3] == ble::DONE_CANCELLED ? "ANNULLATO" : "INVIO FALLITO");
-    else if (n >= 4 && d[0] == ble::E_ERR) setNotice(d[3] == ble::ERR_NO_POSITION ? "MANCA LA POSIZIONE" : d[3] == ble::ERR_NO_CALL ? "IMPOSTA NOMINATIVO" : d[3] == ble::ERR_BUSY ? "OCCUPATO" : "ERRORE DEL TELEFONO");
+    else if (n >= 4 && d[0] == ble::E_ERR) setNotice(d[3] == ble::ERR_NO_POSITION ? "MANCA LA POSIZIONE" : d[3] == ble::ERR_NO_CALL ? "IMPOSTA NOMINATIVO" : d[3] == ble::ERR_BUSY ? "OCCUPATO" : d[3] == ble::ERR_ASKING ? "CHIEDO IN VOCE..." : d[3] == ble::ERR_ASK_NO ? "RIFIUTATO" : d[3] == ble::ERR_ASK_TIMEOUT ? "NESSUNA RISPOSTA" : "ERRORE DEL TELEFONO");
     if (!bleConnected) return;
     linkEvt(d, n);
   }
@@ -191,6 +192,9 @@ static void rebuild() {
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
+#if defined(VL3_VOICE_V2)
+  bridge->setAskHook(+[](const char* dest, uint8_t kind, uint32_t size, void*) -> bool { return voice && voice->ok() && voice->askForData(dest, kind, size, nowS()); }, nullptr);   // in modo Voce l'invio dal telefono diventa una richiesta in voce al destinatario
+#endif
   bridge->setClock(&utcClock);
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
@@ -201,6 +205,7 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
+static v3::handoff::AutoReturn autoBack;          // modo Dati aperto da una richiesta in voce: torna alla voce dopo 5 minuti fermi (mode_handoff.h)
 static v3::menu::MenuSystem menuSys;               // voci, sottomenu Voce diretta e conferma del cambio di modo (menu_v3.h, provato sul PC)
 static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non c'e' ancora la voce), lunga (2 s) = menu
 static v3::menu::PttButton pttButton(30);
@@ -413,9 +418,10 @@ static void menuSetup() { menuSys.configure(menuCaps()); }
 
 #if defined(VL3_VOICE_V2)
 // Modo Voce <-> Dati (04/12/2026): la RAM del T3 non basta per la voce V2 e per le immagini insieme; si salva il modo e si riavvia (la v2 faceva lo stesso per la pagina di configurazione)
-static void switchMode(bool toVoice) {
+static void switchMode(bool toVoice, bool viaRequest = false) {
   prefs.putBool("vmodo", toVoice);
-  Serial.printf("[modo] passo al modo %s: riavvio\n", toVoice ? "VOCE" : "DATI");
+  prefs.putBool("vauto", !toVoice && viaRequest);          // modo Dati aperto da una richiesta in voce: dopo 5 minuti fermi si torna alla voce; scelto a mano resta finche' non lo si cambia
+  Serial.printf("[modo] passo al modo %s: riavvio%s\n", toVoice ? "VOCE" : "DATI", viaRequest ? " (richiesta di dati in voce)" : "");
   tlog.addf(nowSec(), "passo al modo %s", toVoice ? "VOCE" : "DATI");
   setNotice(toVoice ? "RIAVVIO IN VOCE..." : "RIAVVIO IN DATI...");
   updateDisplay(nowS());                                  // l'avviso va sul display prima del riavvio (prima il riavvio lo precedeva e non si vedeva)
@@ -831,6 +837,8 @@ void setup() {
     rxCap = rxBuf && rxLen ? kRxMax : 0;
     if (!rxCap) Serial.println("ERRORE: memoria insufficiente per il buffer di ricezione delle immagini");
   }
+  autoBack.arm(!voiceMode && prefs.getBool("vauto", false), millis());
+  if (autoBack.armed()) Serial.println("[avvio] modo Dati aperto da una richiesta in voce: torno alla voce dopo 5 minuti senza dati (menu: Passa alla VOCE per tornare subito)");
   Serial.printf("[avvio] modo %s, buffer di ricezione %u byte, heap libero %u byte\n", voiceMode ? "VOCE (voce V2, niente immagini)" : "DATI (immagini, voce spenta)", static_cast<unsigned>(rxCap), static_cast<unsigned>(ESP.getFreeHeap()));
   rebuild();
   gps.begin(prefs.getBool("gps", false));
@@ -924,6 +932,23 @@ void loop() {
 #endif
   pumpLogSend(millis());
   checkButtons(millis());
+#if defined(VL3_VOICE_V2)
+  if (voiceMode && voice && voice->ok()) {                    // richiesta di dati in voce (05/12/2026): come e' finita decide il riavvio in modo Dati
+    if (voice->askOpen()) {
+      switch (voice->askPoll(nowS())) {
+        case v3::vv2::Host::AskEnd::Go: Serial.println("[dati] il destinatario ha accettato: passo ai dati"); tlog.addf(nowSec(), "richiesta accettata: passo ai dati"); switchMode(false, true); break;
+        case v3::vv2::Host::AskEnd::Denied: Serial.println("[dati] il destinatario ha rifiutato"); if (bridge) bridge->askResult(ble::ERR_ASK_NO); break;
+        case v3::vv2::Host::AskEnd::NoAnswer: Serial.println("[dati] nessuna risposta alla richiesta"); if (bridge) bridge->askResult(ble::ERR_ASK_TIMEOUT); break;
+        default: break;
+      }
+    }
+    if (voice->takeGoData()) { Serial.println("[dati] ho accettato: passo ai dati"); tlog.addf(nowSec(), "ho accettato: passo ai dati"); setNotice("RIAVVIO IN DATI..."); switchMode(false, true); }
+  }
+  if (!voiceMode && autoBack.armed()) {                       // modo Dati aperto da una richiesta: torna alla voce dopo 5 minuti senza trasmettere ne' ricevere
+    const bool busy = station && (station->sending() || station->receiver().receiving());
+    if (autoBack.due(millis(), busy)) { Serial.println("[modo] 5 minuti senza dati: torno alla voce"); tlog.addf(nowSec(), "torno alla voce (5 minuti senza dati)"); setNotice("TORNO ALLA VOCE..."); switchMode(true); }
+  }
+#endif
   if (!station) { updateDisplay(nowS()); delay(5); return; }
   const double now = nowS();
   bool dataMode = true;

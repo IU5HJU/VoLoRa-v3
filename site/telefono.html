@@ -144,7 +144,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve alla voce V2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve alla voce V2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato (ha premuto NO)', 13: 'il destinatario non ha risposto in tempo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -313,10 +313,15 @@ function onEvt(b) {
   }
   if (ev.c === E.RADIO) {
     const el = $('radiostato');
+    if (ev.mode === 3 && S.tx && S.tx.state === 'asking') {     // il destinatario ha accettato e la scheda e' ripartita in modo Dati: l'oggetto parte da qui
+      const t0 = S.tx; t0.state = 'begin'; clearTimeout(t0.askTimer);
+      msg('Il destinatario ha accettato: la scheda e\' in modo Dati, invio…');
+      setTimeout(async () => { try { if (S.pos) await sendPos(); await writeCmd(t0.beginCmd); log('BEGIN ' + t0.obj + ' (dopo la richiesta in voce)'); } catch (e) { t0.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } }, window.__telFast ? 10 : 1500);
+    }
     const voce = ev.sub ? 'diretta standard' : 'Modo Standard';
     el.hidden = false;
     if (ev.mode === 3) { el.textContent = 'Scheda in modo DATI: la voce V2 è spenta (la RAM serve alle immagini). Per parlare in voce passa al modo Voce dal menu della scheda (riavvio).'; el.className = 'ok'; }
-    else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili, testi e Sysop sì. Per le immagini passa ai Dati dal menu della scheda (riavvio).`; el.className = 'muted'; }
+    else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili qui, testi e Sysop sì. Se premi Invia con un'immagine la scheda lo chiede al destinatario in voce e, se accetta, passa ai Dati (riavvio) e l'invio parte da solo.`; el.className = 'muted'; }
     else { el.textContent = 'Scheda in modo VOCE: la radio è sul canale dati per un testo; torna da sola alla voce 20 s dopo.'; el.className = 'ok'; }
     log(`radio: ${ev.mode === 3 ? 'modo Dati (voce spenta)' : ev.mode === 1 ? 'modo Voce (' + voce + ')' : 'modo Voce, radio sui dati'}${ev.busy ? ', voce in uso' : ''}`);
     return;
@@ -336,7 +341,12 @@ function onEvt(b) {
   else if (ev.c === E.PULL) { if (ev.off + ev.len > t.data.length || ev.len === 0) { log('richiesta fuori dall\'oggetto scartata'); return; } S.pulls.push([ev.off, ev.len]); servi(); }
   else if (ev.c === E.PROGRESS) { $('barra').hidden = false; $('barra').value = ev.pct; msg(`In radio: ${ev.pct}%, mancano circa ${fmtS(ev.eta)} (R${ev.rung} ${rungKind(ev.rung)}).`); }
   else if (ev.c === E.DIAG) { t.diag = ev; log(`riepilogo: ${DIAG_MOTIVI[ev.why] || 'motivo ' + ev.why}; livelli ${ev.layers}, ${ev.bytes} byte, R${ev.rung}, ${ev.pct}% confermato, ${ev.secs} s`); }
-  else if (ev.c === E.ERR) { t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
+  else if (ev.c === E.ERR && ev.code === 11) {              // non e' un errore: la scheda e' in modo Voce e ha chiesto al destinatario di accettare (messaggio in voce)
+    t.state = 'asking'; wakeLock(true);
+    msg(`Ho chiesto a ${t.dest || 'il destinatario'} di accettare (messaggio in voce). Se risponde SI la scheda passa al modo Dati e l'invio parte da solo.`);
+    clearTimeout(t.askTimer); t.askTimer = setTimeout(() => { if (S.tx === t && t.state === 'asking') { t.state = 'error'; msg('Nessuna risposta dalla scheda alla richiesta: riprova.', 'err'); refreshButtons(); } }, 120000);
+  }
+  else if (ev.c === E.ERR) { clearTimeout(t.askTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
   else if (ev.c === E.DONE) {
     t.state = 'done'; $('barra').hidden = false; $('barra').value = ev.status === 0 ? 100 : $('barra').value;
     const why = t.diag && t.diag.why ? ' Motivo: ' + (DIAG_MOTIVI[t.diag.why] || t.diag.why) + (t.diag.layers ? ` (consegnati ${t.diag.layers} livelli, ${t.diag.bytes} byte)` : '') + '.' : '';
@@ -616,10 +626,11 @@ $('invia').addEventListener('click', async () => {
   if (!dest) { msg('Scrivi il destinatario (o CQ).', 'err'); return; }
   if (!S.pos && !(S.info && S.info.posKnown)) { msg('Imposta prima la posizione (GPS o locatore): ogni collegamento la porta.', 'err'); return; }
   const obj = 1 + Math.floor(Math.random() * 65534);
-  S.tx = { obj, data: p.data, state: 'begin', kind: p.kind };
+  const beginCmd = encBegin(obj, p.kind, p.data, dest, p.name, p.w, p.h, p.ends);
+  S.tx = { obj, data: p.data, state: 'begin', kind: p.kind, dest, beginCmd };
   S.pulls.length = 0; $('barra').hidden = true; $('barra').value = 0;
   msg('Chiedo alla scheda…'); refreshButtons();
-  try { await writeCmd(encBegin(obj, p.kind, p.data, dest, p.name, p.w, p.h, p.ends)); log('BEGIN ' + obj + ' ' + p.data.length + ' byte' + (p.ends && p.ends.length > 1 ? ', ' + p.ends.length + ' livelli' : '')); }
+  try { await writeCmd(beginCmd); log('BEGIN ' + obj + ' ' + p.data.length + ' byte' + (p.ends && p.ends.length > 1 ? ', ' + p.ends.length + ' livelli' : '')); }
   catch (e) { S.tx.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); }
 });
 $('annulla').addEventListener('click', async () => { if (S.tx) { try { await writeCmd(cmdObj(C.CANCEL, S.tx.obj)); } catch (e) { log(String(e)); } S.pulls.length = 0; } });

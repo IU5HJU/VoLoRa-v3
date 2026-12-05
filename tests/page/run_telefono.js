@@ -209,6 +209,27 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('posizione'), `[${scheme}] errore NO_POSITION dalla scheda: messaggio comprensibile`);
     await page.evaluate(() => { window.__board.noPosition = false; });
 
+    // richiesta in voce prima dei dati (05/12/2026): la scheda in modo Voce risponde ERR_ASKING; il destinatario rifiuta, oppure accetta e la scheda riparte in modo Dati
+    await page.evaluate(() => { window.__board.askMode = true; });
+    await page.click('#t_testo'); await page.fill('#testo', 'ciao'); await page.fill('#dest', 'ik5pwr');
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'asking') && (await page.textContent('#inviomsg')).includes('Ho chiesto a IK5PWR'), `[${scheme}] ERR_ASKING: la pagina dice che ha chiesto al destinatario e aspetta (non e' un errore)`);
+    check(await page.evaluate(() => window.__board.askReq.dest === 'IK5PWR' && window.__board.askCount === 1), `[${scheme}] il C_BEGIN con destinatario e tipo arriva alla scheda`);
+    await page.evaluate(() => { const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 12); });
+    check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('ha rifiutato'), `[${scheme}] il destinatario rifiuta (ERR_ASK_NO): messaggio comprensibile`);
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 2), `[${scheme}] seconda richiesta`);
+    await page.evaluate(() => { const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 13); });
+    check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('non ha risposto'), `[${scheme}] nessuna risposta (ERR_ASK_TIMEOUT): messaggio comprensibile`);
+    await page.evaluate(() => { window.__doneBefore = window.__board.done.length; });
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 3), `[${scheme}] terza richiesta`);
+    await page.evaluate(() => { window.__board.askMode = false; window.__board.drop(); });                 // il destinatario accetta: la scheda si riavvia in modo Dati (il Bluetooth cade) e si ricollega
+    check(await wait(() => window.__tel.connected === true && window.__tel.tx.state === 'asking', 15000), `[${scheme}] il Bluetooth cade per il riavvio della scheda, la pagina si ricollega e resta in attesa della richiesta`);
+    await page.evaluate(() => { window.__board.ev(0x8E, 3, 0, 0); });                                        // E_RADIO modo Dati dopo la riconnessione
+    check(await wait(() => window.__board.done.length === window.__doneBefore + 1, 15000), `[${scheme}] dopo l'accettazione e il modo Dati la pagina rimanda l'oggetto e viene consegnato`);
+    await page.evaluate(() => { window.__board.askMode = false; window.__board.done.pop(); });    // l'oggetto della prova non conta per le prove che seguono
+
     // ricezione dalla radio
     await page.evaluate(() => window.__board.radioReceive(0x0ABC, 0, new TextEncoder().encode('Risposta da IK5XYZ via radio'), 'IK5XYZ'));
     check(await wait(() => document.getElementById('ricevuti').textContent.includes('Risposta da IK5XYZ via radio')), `[${scheme}] testo ricevuto dalla radio: mostrato con il CRC giusto`);

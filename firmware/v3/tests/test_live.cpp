@@ -386,6 +386,36 @@ int main() {
     r.brA.onCommand(bg.data(), bg.size());
     CHECK(r.pA.errs.size() == 2 && r.pA.errs[1] != ERR_MODE, "modo Dati: lo stesso comando non da' ERR_MODE (qui manca la posizione: %d)", r.pA.errs.back());
   }
+  // 10a-bis. richiesta in voce prima dei dati (05/12/2026): in modo Voce, con il gancio della richiesta, C_BEGIN non da' ERR_MODE ma ERR_ASKING; l'esito arriva dopo con askResult
+  {
+    struct Ask { static bool hook(const char* d, uint8_t k, uint32_t sz, void* c) { auto* a = static_cast<Ask*>(c); a->n++; a->dest = d; a->kind = k; a->size = sz; return a->accept; } int n = 0; std::string dest; uint8_t kind = 0; uint32_t size = 0; bool accept = true; };
+    Rig r(18, -100.0);
+    Ask ask;
+    std::vector<uint8_t> data(2000, 7);
+    r.brA.setObjectsEnabled(false);
+    r.brA.setAskHook(&Ask::hook, &ask);
+    r.pA.errs.clear();
+    auto bg = encBegin(5, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR");
+    r.brA.onCommand(bg.data(), bg.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_ASKING && !r.brA.busy(), "modo Voce con richiesta: ERR_ASKING, nessun invio");
+    CHECK(ask.n == 1 && ask.dest == "IK5PWR" && ask.kind == kKindImage && ask.size == 2000, "la richiesta porta destinatario, tipo e dimensione");
+    r.brA.askResult(ERR_ASK_NO);
+    CHECK(r.pA.errs.size() == 2 && r.pA.errs[1] == ERR_ASK_NO, "rifiuto del destinatario: ERR_ASK_NO");
+    r.brA.askResult(ERR_ASK_TIMEOUT);
+    CHECK(r.pA.errs.size() == 3 && r.pA.errs[2] == ERR_ASK_TIMEOUT, "nessuna risposta: ERR_ASK_TIMEOUT");
+    ask.accept = false;                                                      // una richiesta e' gia' aperta
+    bg = encBegin(6, kKindImage, data, {static_cast<uint32_t>(data.size())}, "CQ");
+    r.brA.onCommand(bg.data(), bg.size());
+    CHECK(ask.n == 2 && ask.dest == "CQ" && r.pA.errs.back() == ERR_BUSY, "richiesta gia' aperta: ERR_BUSY (e il CQ passa dalla richiesta)");
+    auto big = std::vector<uint8_t>(70000, 1);
+    bg = encBegin(7, kKindImage, big, {static_cast<uint32_t>(big.size())}, "IK5PWR");
+    r.brA.onCommand(bg.data(), bg.size());
+    CHECK(ask.n == 2 && r.pA.errs.back() == ERR_TOO_BIG, "oggetto troppo grande: rifiutato senza chiedere");
+    r.brA.setObjectsEnabled(true);                                           // modo Dati: nessuna richiesta
+    bg = encBegin(8, kKindFile, data, {static_cast<uint32_t>(data.size())});
+    r.brA.onCommand(bg.data(), bg.size());
+    CHECK(ask.n == 2, "modo Dati: il gancio della richiesta non si usa");
+  }
   // 10b. stato della radio voce/dati (03/12/2026): E_RADIO solo se la scheda ha la voce (setRadio), alla connessione e a ogni cambiamento
   {
     Rig r(15, -100.0);

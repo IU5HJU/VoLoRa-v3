@@ -286,8 +286,27 @@ class Host {
   // PTT (SI) o volume (NO) alla richiesta ricevuta
   void answerKey(bool yes, double now) {
     if (!resp_.answer(yes, now)) return;
-    if (yes) { arb_.holdData(now); }                                  // dopo il SI la radio va sui dati ad aspettare (due minuti), anche se per il CQ non c'e' risposta in aria
+    if (yes && resp_.wasCq()) goData_ = true;                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
     notifier_->setWarn(yes ? "OK: PASSO AI DATI" : "RIFIUTATO", 2500);
+  }
+  // Passaggio ai dati con riavvio (05/12/2026, due modi Voce/Dati): dopo il SI, mandato in aria o per il CQ, la scheda deve riavviarsi in modo Dati: main_mobile.cpp lo chiede qui, una volta sola.
+  bool takeGoData() { const bool g = goData_; goData_ = false; return g; }
+  // Il mittente, in modo Voce: chiede al destinatario con un testo V2 (dest "CQ" = avviso a tutti). Falso se la voce non c'e' o una richiesta e' gia' aperta.
+  bool askForData(const char* dest, uint8_t kind, uint32_t size, double now) {
+    if (!ok_ || asker_.state() != dr::Asker::St::Idle) return false;
+    asker_.begin(call_, std::strcmp(dest, "CQ") == 0 ? "" : dest, kind, size, now);
+    return true;
+  }
+  enum class AskEnd : uint8_t { None, Go, Denied, NoAnswer };
+  bool askOpen() const { return asker_.state() != dr::Asker::St::Idle; }
+  // Da chiamare a ogni giro mentre una richiesta e' aperta: dice come e' finita (una volta sola).
+  AskEnd askPoll(double now) {
+    if (!ok_ || asker_.state() == dr::Asker::St::Idle) return AskEnd::None;
+    const dr::Asker::St s = asker_.poll(now);
+    if (s == dr::Asker::St::Go) { asker_.reset(); return AskEnd::Go; }
+    if (s == dr::Asker::St::Denied) { asker_.reset(); notifier_->setWarn("RICHIESTA: NO", 3000); return AskEnd::Denied; }
+    if (s == dr::Asker::St::NoAnswer) { asker_.reset(); notifier_->setWarn("NESSUNA RISPOSTA", 3000); return AskEnd::NoAnswer; }
+    return AskEnd::None;
   }
   // Il mittente: l'invio dal telefono parte solo dopo il dialogo. Ritorna true se i dati possono partire; *abortWhy != 0: rinuncia (NO o nessuna risposta).
   // Con la radio gia' sui dati (invio precedente, o «Dati V3») non c'e' dialogo.
@@ -422,7 +441,7 @@ class Host {
     resp_.poll(now);
     if (arb_.mode() != RadioArb::Mode::Voice || voiceBusy()) return;
     if (const char* t = resp_.textToSend()) {
-      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
+      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) goData_ = true; Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
     } else if (const char* q = asker_.textToSend()) {
       if (node_->sendText(q, ms)) { asker_.textSent(now); Serial.printf("[dati] richiesta mandata: %s\n", q); }
     }
@@ -437,7 +456,7 @@ class Host {
   void toData() { if (toDataHook) toDataHook(); }
   void toVoice() { if (vradio_) vradio_->fskEnd(); }       // fskEnd() della v2 rifa' l'inizializzazione LoRa della voce (reset del chip, parametri del profilo, ascolto)
 
-  bool ok_ = false, direct_ = false, pttConsumed_ = false;
+  bool ok_ = false, direct_ = false, pttConsumed_ = false, goData_ = false;
   char call_[13] = "";
   double lastNow_ = 0;
   dr::Asker asker_;

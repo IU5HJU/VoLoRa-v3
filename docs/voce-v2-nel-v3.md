@@ -141,7 +141,7 @@ Con le misure del §6d la voce V2 (167 KB) e le immagini (buffer di ricezione da
 - **Cambio:** voce di menu **«Passa alla VOCE (riavvio)» / «Passa ai DATI (riavvio)»** o comando seriale `MODO VOCE` / `MODO DATI`; il modo si salva (`vmodo`) e vale dopo il riavvio. **Di base si parte in modo Dati** (come il firmware senza voce).
 - **Telefono:** `E_RADIO` ha il modo **3 = modo Dati (voce spenta)**; la pagina lo dice e spiega come passare alla voce; in modo Voce dice che le immagini non ci sono.
 - **Memoria in modo Voce:** libera circa 183 KB all'ingresso della voce (143 KB di prima + 34 KB di buffer + 6 KB della coda del Bluetooth): la soglia di 170 KB passa. **Non provato su scheda:** resta da verificare quanta memoria resta dopo la voce (la riga `[voce] heap libero a voce pronta`).
-- La **richiesta in voce prima dei dati** (§3c) **non si usa** finché il passaggio fra i modi richiede un riavvio: resta nel codice.
+- La **richiesta in voce prima dei dati** (§3c) è collegata al riavvio dal 05/12/2026: vedi §6i.
 
 ## 7. Piano di prova su schede (nuove prove P20-P25, [piano-prove-schede-v3.md](piano-prove-schede-v3.md))
 | # | Prova | Schede | Criterio |
@@ -207,3 +207,18 @@ Cambiamenti:
 - I segnali acustici valgono anche nei sottomenu.
 
 **Provato sul PC:** tutte le voci in modo Voce e Dati, sottomenu, conferma, annullamenti, scheda occupata, etichette nei 19 caratteri, disegno dell'OLED. **Non provato su schede vere:** i tasti reali, i bip, l'effetto di ogni voce sulla radio e sulla voce V2 (potenza, GPS, diretta standard, riavvio).
+
+## 6i. Richiesta di dati in voce con riavvio in modo Dati (05/12/2026)
+
+Dall'app, in modo Voce, **«Invia»** con un'immagine, un file o un testo lungo non dà più errore: la scheda chiede al destinatario con un testo V2 (`V3 IU5HJU>IK5PWR IMG 38KB`, [data_request.h](../firmware/v3/src/data_request.h)) e l'invio parte solo se il destinatario accetta.
+
+Sequenza (decisioni dell'autore del 05/12/2026):
+1. **Mittente, in voce:** C_BEGIN dal telefono → la scheda risponde `ERR_ASKING` (11: non è un errore, il telefono aspetta) e manda la richiesta in voce.
+2. **Destinatario, in voce:** sul display «DATI V3?» con nominativo e tipo; **PTT = SÌ, volume = NO**, 20 s. Con **SÌ la risposta (`SI`) va in aria e subito dopo la scheda si riavvia in modo Dati** («RIAVVIO IN DATI...» sul display). Con NO resta in voce.
+3. **Mittente:** risposta SÌ → si riavvia in modo Dati; NO → `ERR_ASK_NO` (12) al telefono; nessuna risposta in 20 s (o canale occupato per 10 s) → `ERR_ASK_TIMEOUT` (13).
+4. **Telefono:** il Bluetooth cade per il riavvio, l'app si ricollega da sola; quando arriva `E_RADIO` modo Dati (3) rimanda il C_BEGIN con lo stesso oggetto (dopo la posizione) e l'invio parte. Se per 2 minuti non succede niente, la pagina lo dice.
+5. **Ritorno alla voce:** il modo Dati aperto da una richiesta si chiude da solo dopo **5 minuti senza trasmettere né ricevere** ([mode_handoff.h](../firmware/v3/src/mode_handoff.h)); **a comando** si torna subito con «Passa alla VOCE» dal menu o `MODO VOCE`. Un modo Dati scelto a mano non torna da solo.
+- **CQ** (destinatario «CQ»): la richiesta è un avviso a tutti; chi lo riceve risponde SÌ o NO con i tasti (nessuna risposta in aria) e con SÌ passa ai Dati; il mittente passa ai Dati dopo i 20 s dell'avviso.
+- Errori nuovi del ponte Bluetooth: `ERR_ASKING` 11, `ERR_ASK_NO` 12, `ERR_ASK_TIMEOUT` 13 (`ble_bridge.h`).
+
+**Provato sul PC:** il ponte (gancio della richiesta, esiti, rifiuti per oggetti non validi: `tests/test_live.cpp`), il ritorno dopo 5 minuti (`tests/test_handoff.cpp`), la logica della richiesta e della risposta (`tests/test_data_request.cpp`, già c'era), la pagina del telefono con il Bluetooth che cade e riparte (`tests/page/run_telefono.js`, anche nell'app). **Non provato su schede vere:** il testo V2 in aria, i tasti PTT/volume al «DATI V3?», i due riavvii e il tempo che servono (il destinatario deve essere in modo Dati prima che il mittente finisca la ricerca), la riconnessione del telefono. Il destinatario che ha risposto SÌ ma non ha il modo Dati pronto in tempo: il mittente cerca con HELLO per il tempo di ricerca normale (docs/negoziazione-fsk.md).

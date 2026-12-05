@@ -61,6 +61,11 @@ class LiveBridge : public img::ObjectSource {
   void setClock(UtcClock* c) { clock_ = c; }
   // Modo Voce (firmware con voce, 04/12/2026): niente invio e niente ricezione di oggetti (la RAM e' della voce); il testo e il Sysop restano. L'invio risponde ERR_MODE.
   void setObjectsEnabled(bool on) { objectsOn_ = on; }
+  // Richiesta in voce prima dei dati (05/12/2026): in modo Voce l'invio dal telefono non parte, ma la scheda chiede al destinatario con un testo V2 (data_request.h). Se la richiesta parte risponde ERR_ASKING
+  // (il telefono aspetta); poi askResult() manda ERR_ASK_NO o ERR_ASK_TIMEOUT, oppure la scheda si riavvia in modo Dati (se il destinatario ha detto SI) e il telefono rimanda l'oggetto da li'.
+  typedef bool (*AskFn)(const char* dest, uint8_t kind, uint32_t size, void* ctx);
+  void setAskHook(AskFn fn, void* ctx) { askFn_ = fn; askCtx_ = ctx; }
+  void askResult(uint8_t code) { err(askObj_, code); }
   // Testi (03/12/2026): i testi predeterminati stanno nell'app; la scheda riceve C_TEXT_SEND [lunghezza, testo] e li manda come frame TESTO (la scheda costruisce il frame con la sua posizione, due copie).
   // Risposta E_TEXT [esito (1 = invio partito)]. I testi ricevuti dalla radio arrivano come E_TEXT_RX.
   typedef bool (*TextSendFn)(const char* text, size_t len, void* ctx);
@@ -333,7 +338,15 @@ class LiveBridge : public img::ObjectSource {
     const size_t nm = b[p];
     if (n != p + 1 + nm) return false;
     if (!detail::utf8Valid(b + p + 1, nm)) return false;
-    if (!objectsOn_) { err(obj, ERR_MODE); return true; }
+    if (!objectsOn_) {
+      if (!askFn_ || call_[0] == 0) { err(obj, call_[0] == 0 ? ERR_NO_CALL : ERR_MODE); return true; }
+      if (kind != kKindText && kind != kKindFile && kind != kKindImage) { err(obj, ERR_BAD_KIND); return true; }
+      if (size == 0 || size > kMaxObject || (kind == kKindText && size > kMaxText)) { err(obj, ERR_TOO_BIG); return true; }
+      char d[13]; const size_t cl = dl < sizeof(d) - 1 ? dl : sizeof(d) - 1; memcpy(d, destPtr, cl); d[cl] = 0;
+      askObj_ = obj;
+      err(obj, askFn_(d, kind, size, askCtx_) ? ERR_ASKING : ERR_BUSY);
+      return true;
+    }
     if (call_[0] == 0) { err(obj, ERR_NO_CALL); return true; }
     if (kind != kKindText && kind != kKindFile && kind != kKindImage) { err(obj, ERR_BAD_KIND); return true; }
     if (!havePos_) { err(obj, ERR_NO_POSITION); return true; }
@@ -461,6 +474,9 @@ class LiveBridge : public img::ObjectSource {
   char call_[13] = {0};
   uint8_t pos_[7] = {0};
   UtcClock* clock_ = nullptr;
+  AskFn askFn_ = nullptr;
+  void* askCtx_ = nullptr;
+  uint16_t askObj_ = 0;
   TextSendFn textSend_ = nullptr;
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
