@@ -21,6 +21,7 @@
 #include "send_phase.h"
 #include "live_bridge.h"
 #include "menu.h"
+#include "menu_v3.h"
 #include "pmu.h"
 #include "radio_board.h"
 #include "testlog.h"
@@ -200,12 +201,7 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
-static v3::menu::MenuItem menuItems[16];
-static size_t menuCount = 0;
-static v3::menu::Menu* menuM = nullptr;
-static v3::menu::MenuFlow* menuFlow = nullptr;
-static v3::menu::Menu* voiceM = nullptr;          // sottomenu "Voce diretta"
-static v3::menu::MenuFlow* voiceFlow = nullptr;
+static v3::menu::MenuSystem menuSys;               // voci, sottomenu Voce diretta e conferma del cambio di modo (menu_v3.h, provato sul PC)
 static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non c'e' ancora la voce), lunga (2 s) = menu
 static v3::menu::PttButton pttButton(30);
 static uint32_t infoUntilMs = 0;                          // voce "Informazioni": fino a quando mostrarla
@@ -325,6 +321,9 @@ static void updateDisplay(double now) {
   in.powerDbm = radio.boostState().power();
   in.power = radio.boostState().iofOn() ? Power::Iof : radio.boostState().boostOn() ? Power::Boost : Power::Normal;
   in.notice = (noticeText[0] && ms < noticeUntilMs) ? noticeText : "";
+#if defined(VL3_VOICE_V2)
+  in.modeDati = !voiceMode;                                // firmware con la voce V2 in modo Dati: lo schermo lo dice
+#endif
   if (station && bridge) {
     Receiver& rx = station->receiver();
     {                                                              // testo breve arrivato dalla radio (frame TESTO): anche senza telefono si legge sulla seriale, nel registro e sul display
@@ -372,20 +371,20 @@ static void updateDisplay(double now) {
   }
 #endif
   Screen sc;
-  v3::menu::Menu* openM = voiceM && voiceM->isOpen() ? voiceM : (menuM && menuM->isOpen() ? menuM : nullptr);
+  const v3::menu::Menu* openM = menuSys.openMenu();
   if (openM) {
     for (size_t i = 0; i < openM->count(); i++) { menuLabels[i] = openM->item(i).label; menuEnabled[i] = openM->item(i).enabled; menuIds[i] = openM->item(i).id; }
-    #if defined(VL3_VOICE_V2)
-    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), voice && voice->ok() ? (openM == menuM ? (voice->directStandard() ? v3::menu::kMenuVoiceId : 2) : (voice->directStandard() ? v3::menu::kVoiceModeSId : 255)) : 255, &sc);
-#else
-    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), 255, &sc);
-#endif
+    v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), menuSys.starId(), &sc);
   } else if (ms < infoUntilMs) {                           // voce "Informazioni"
     char l1[24], l2[24], l3[24], l4[24];
     const char* v = LCR_VERSION; const size_t vl = strlen(v);
     snprintf(l1, sizeof(l1), "fw %s", vl > 18 ? v + (vl - 18) : v);
     snprintf(l2, sizeof(l2), "BT %s", bleName().c_str());
+    #if defined(VL3_VOICE_V2)
+    snprintf(l3, sizeof(l3), "%s", voiceMode ? "Modo VOCE (voce V2)" : "Modo DATI (immagini)");        // il modo in uso (la frequenza e' gia' nell'intestazione)
+#else
     snprintf(l3, sizeof(l3), "Dati %.3f MHz", radio.frequencyKhz() / 1000.0);
+#endif
     snprintf(l4, sizeof(l4), "Codice BT %06u", static_cast<unsigned>(passkey % 1000000u));
     v3::disp::buildInfo(in, l1, l2, l3, l4, "App VoLoRa-V3 (Android)", &sc);
   } else {
@@ -401,34 +400,16 @@ static void updateDisplay(double now) {
 //   volume lungo (2 s) a scheda ferma = apre il menu; nel menu: PTT breve = voce successiva, volume breve = conferma, volume lungo = esce, 10 s senza tasti = esce.
 // Nel V3 non c'e' il PTT: fuori dal menu i tasti non fanno altro. Le voci della v2 che nel V3 non esistono ancora non si mostrano (restano nel codice: MenuItem::enabled).
 // Voci V3 decise con l'autore (27/11/2026): Potenza, Informazioni, GPS (solo T-Beam); il Wi-Fi e' stato tolto (03/12/2026).
-static char labelPower[24] = "Potenza", labelGps[24] = "GPS";
-static void menuLabels_update() {
-  snprintf(labelPower, sizeof(labelPower), "Potenza %d dBm", radio.basePowerDbm());
-  snprintf(labelGps, sizeof(labelGps), "GPS %s", gps.active() ? "acceso" : "spento");
-}
-static void menuSetup() {
-  using namespace v3::menu;
-  size_t n = 0;
-  const MenuItem* all = defaultMenuItems(n);
+static v3::menu::MenuCaps menuCaps() {
+  v3::menu::MenuCaps c;
 #if defined(VL3_VOICE_V2)
-  for (size_t i = 0; i < n; i++) if (all[i].id == 2) menuItems[menuCount++] = all[i];          // "Modo Standard": la voce V2, unica modalita' della v2 (Range, Messaggio e Diretta della v2 non ci sono piu')
-  menuItems[menuCount++] = {voiceMode ? "Passa ai DATI (riavvio)" : "Passa alla VOCE (riavvio)", kMenuDataId, true};
+  c.voiceBuild = true; c.voiceMode = voiceMode; c.voiceOk = voice && voice->ok();
+  c.directStandard = c.voiceOk && voice->directStandard();
 #endif
-  menuItems[menuCount++] = {"Voce diretta", kMenuVoiceId, true};
-  menuItems[menuCount++] = {labelPower, kMenuPowerId, true};
-  if (gps.present()) menuItems[menuCount++] = {labelGps, kMenuGpsId, true};
-  menuItems[menuCount++] = {"Informazioni", kMenuInfoId, true};
-  menuM = new Menu(menuItems, menuCount);
-  menuFlow = new MenuFlow(*menuM);
-  size_t vn = 0;
-#if defined(VL3_VOICE_V2)
-  const MenuItem* vi = voiceMenuItems(vn, voice && voice->ok());     // la diretta standard c'e' solo con la voce V2
-#else
-  const MenuItem* vi = voiceMenuItems(vn);
-#endif
-  voiceM = new Menu(vi, vn);
-  voiceFlow = new MenuFlow(*voiceM);
+  c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm();
+  return c;
 }
+static void menuSetup() { menuSys.configure(menuCaps()); }
 
 #if defined(VL3_VOICE_V2)
 // Modo Voce <-> Dati (04/12/2026): la RAM del T3 non basta per la voce V2 e per le immagini insieme; si salva il modo e si riavvia (la v2 faceva lo stesso per la pagina di configurazione)
@@ -436,33 +417,40 @@ static void switchMode(bool toVoice) {
   prefs.putBool("vmodo", toVoice);
   Serial.printf("[modo] passo al modo %s: riavvio\n", toVoice ? "VOCE" : "DATI");
   tlog.addf(nowSec(), "passo al modo %s", toVoice ? "VOCE" : "DATI");
+  setNotice(toVoice ? "RIAVVIO IN VOCE..." : "RIAVVIO IN DATI...");
+  updateDisplay(nowS());                                  // l'avviso va sul display prima del riavvio (prima il riavvio lo precedeva e non si vedeva)
   Serial.flush();
-  delay(400);
+  delay(900);
   ESP.restart();
 }
 #endif
-static void menuAction(uint8_t id) {
-  using namespace v3::menu;
+static void menuAct(v3::menu::Act act, bool toVoice) {
+  using v3::menu::Act;
+  switch (act) {
 #if defined(VL3_VOICE_V2)
-  if (id == kMenuDataId) { setNotice(voiceMode ? "RIAVVIO: DATI" : "RIAVVIO: VOCE"); switchMode(!voiceMode); return; }
+    case Act::SwitchMode: switchMode(toVoice); break;
+    case Act::SetStandard:                                                 // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
+      if (voice && voice->ok() && voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
+      break;
+    case Act::SetDirectStandard:
+      if (voice && voice->ok()) { voice->setDirectStandard(true); setNotice("DIRETTA STANDARD"); }
+      break;
 #endif
-#if defined(VL3_VOICE_V2)
-  if (voice && voice->ok()) {
-    if (id == 2) {                                                          // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
-      if (voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
-      return;
+    case Act::CyclePower: {
+      const int next = boost::nextBasePower(radio.basePowerDbm(), radio.boostState().minDbm());
+      if (radio.setBasePowerDbm(next)) { prefs.putInt("pwr", next); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", next); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", next); }
+      break;
     }
+    case Act::ToggleGps: {
+      const bool on = !gps.active();
+      prefs.putBool("gps", on); gps.begin(on);
+      if (!on && bridge) bridge->setGps(nullptr);
+      setNotice(on ? "GPS ACCESO" : "GPS SPENTO");
+      break;
+    }
+    case Act::ShowInfo: infoUntilMs = millis() + 8000; break;
+    default: break;
   }
-#endif
-  if (id == kMenuPowerId) {
-    const int next = boost::nextBasePower(radio.basePowerDbm(), radio.boostState().minDbm());
-    if (radio.setBasePowerDbm(next)) { prefs.putInt("pwr", next); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", next); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", next); }
-  } else if (id == kMenuGpsId) {
-    const bool on = !gps.active();
-    prefs.putBool("gps", on); gps.begin(on);
-    if (!on && bridge) bridge->setGps(nullptr);
-    setNotice(on ? "GPS ACCESO" : "GPS SPENTO");
-  } else if (id == kMenuInfoId) infoUntilMs = millis() + 8000;
 }
 
 static void checkButtons(uint32_t ms) {
@@ -477,26 +465,11 @@ static void checkButtons(uint32_t ms) {
 #if defined(VL3_VOICE_V2)
   const bool voiceOn = voice && voice->ok();
   if (voiceOn) idle = idle && voice->nodeIdle();
-  const uint8_t curId = voiceOn ? (voice->directStandard() ? v3::menu::kMenuVoiceId : 2) : 255;      // il segno * del menu principale: Modo Standard o Voce diretta
-  const uint8_t subCur = voiceOn && voice->directStandard() ? v3::menu::kVoiceModeSId : 255;           // il segno * del sottomenu Voce diretta
-#else
-  const uint8_t curId = 255;
-  const uint8_t subCur = 255;
 #endif
-  menuLabels_update();                                    // le voci con un valore dicono lo stato attuale
-  if (voiceM->isOpen()) {                                  // sottomenu "Voce diretta": per ora si puo' solo tornare indietro
-    const auto vact = voiceFlow->update(pttEvent, volEvent, idle, subCur, ms);
-    if (vact.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) {
-      if (vact.outcome.id == v3::menu::kVoiceBackId) menuM->open(curId, ms);
+  menuSys.refresh(menuCaps());                            // le voci con un valore dicono lo stato attuale
+  const v3::menu::Effect act = menuSys.update(pttEvent, volEvent, idle, ms);
 #if defined(VL3_VOICE_V2)
-      else if (vact.outcome.id == v3::menu::kVoiceModeSId && voiceOn) { voice->setDirectStandard(true); setNotice("DIRETTA STANDARD"); }
-#endif
-    }
-    return;
-  }
-  const auto act = menuFlow->update(pttEvent, volEvent, idle, curId, ms);
-#if defined(VL3_VOICE_V2)
-  if (voiceOn) {                                                                    // PTT e volume vanno alla voce V2 (con il menu chiuso)
+  if (voiceOn) {                                                        // PTT e volume vanno alla voce V2 (con il menu chiuso)
     const double nw = nowS();
     const bool wants = station && station->wantsRadio(nw);
     const bool dbusy = station && (station->sending() || (station->receiver().receiving() && nw - station->lastRxAt() < 30.0));
@@ -504,6 +477,8 @@ static void checkButtons(uint32_t ms) {
     if (act.volumeUp && dlg) { voice->answerKey(false, nw); }                        // volume = NO alla richiesta di dati V3
     else if (act.pttToNode && pttEvent != v3::menu::PttButton::Event::None) { bool sw = false; voice->ptt(pttEvent == v3::menu::PttButton::Event::Pressed, ms, nw, wants, dbusy, &sw); }
     if (act.volumeUp && !dlg) voice->volumeUp();
+  }
+  if (voiceOn) {                                                                    // i segnali acustici del menu (anche nei sottomenu)
     switch (act.beep) {
       case v3::menu::MenuBeep::Open: voice->beep(800, 60); break;
       case v3::menu::MenuBeep::Next: voice->beep(600, 30); break;
@@ -513,11 +488,7 @@ static void checkButtons(uint32_t ms) {
     }
   }
 #endif
-  if (act.outcome.kind == v3::menu::Menu::Outcome::Kind::Selected) {
-    if (act.outcome.id == v3::menu::kMenuVoiceId) {
-      voiceM->open(subCur, ms);
-    } else menuAction(act.outcome.id);
-  }
+  if (act.act != v3::menu::Act::None) menuAct(act.act, act.toVoice);
 }
 
 // registro delle prove: cambi di gradino, ricerca del collegamento, oggetti ricevuti

@@ -187,3 +187,23 @@ Dopo le correzioni sulla RAM la T3 in modo Voce **avvia la voce V2**: `[voce] V2
 - registro della scheda con gli eventi della voce (`voce V2 pronta`, `trasmissione iniziata/finita`, `beacon ricevuto da ...`).
 
 **NON provato su scheda:** ricezione di una conversazione vera, ripetitore, Diretta standard, Alte prestazioni, Alta qualità G.711 (non esiste nel firmware), T-Beam (SX1262/SX1278), cambio di profilo a caldo, immagini in modo Dati con questo firmware, fasi dell'invio su OLED e app, Sysop dall'app. Il margine di memoria in modo Voce resta di pochi KB.
+
+## 6h. Menu a bordo: modo Voce e modo Dati (05/12/2026)
+
+La logica del menu sta in `firmware/v3/src/menu_v3.h` (provata sul PC da `tests/test_menu_v3.cpp`, 543 controlli); `main_mobile.cpp` esegue solo l'esito. Tasti come nella v2: volume lungo (2 s) a scheda ferma apre il menu, PTT breve = voce successiva, volume breve = conferma, volume lungo o 10 s fermi = esce. Il menu non si apre (e si chiude) se la scheda sta trasmettendo o ricevendo.
+
+| Modo | Voci |
+|---|---|
+| Voce | Modo Standard, Passa ai DATI, Voce diretta (sottomenu: Diretta standard, Indietro), Potenza, GPS (T-Beam), Informazioni |
+| Dati | Passa alla VOCE, Potenza, GPS (T-Beam), Informazioni |
+| Voce, ma la voce V2 non è partita (senza nominativo) | Passa ai DATI, Potenza, GPS, Informazioni |
+
+Cambiamenti:
+- **Conferma del cambio di modo.** «Passa ai DATI/alla VOCE» apre «No, resto in …» (voce di partenza) e «Si, riavvia: …»: un tocco sbagliato non interrompe più la conversazione con un riavvio. Volume lungo o 10 s fermi annullano.
+- **Avviso prima del riavvio.** «RIAVVIO IN DATI…/VOCE…» si disegna davvero sul display prima del riavvio (prima l'avviso veniva impostato ma il riavvio arrivava prima del ridisegno).
+- **Etichette.** «Passa alla VOCE (riavvio)» (25 caratteri) e «Passa ai DATI (riavvio)» erano tagliate dalle 21 colonne del display (con «* »: 19 utili); ora tutte le etichette stanno in 19 caratteri (controllato per ogni combinazione).
+- **Modo Dati.** Le voci della voce V2 («Modo Standard», «Voce diretta») non compaiono più (non facevano nulla); lo schermo a riposo scrive «DATI - telefono ok» e «Informazioni» riporta «Modo VOCE (voce V2)» o «Modo DATI (immagini)».
+- **Errore trovato dalle prove.** Con la diretta standard attiva «Voce diretta» è la voce in uso e la conferma la chiudeva senza aprire il sottomenu, quindi non si poteva più tornare a «Modo Standard» da lì; ora il sottomenu si apre.
+- I segnali acustici valgono anche nei sottomenu.
+
+**Provato sul PC:** tutte le voci in modo Voce e Dati, sottomenu, conferma, annullamenti, scheda occupata, etichette nei 19 caratteri, disegno dell'OLED. **Non provato su schede vere:** i tasti reali, i bip, l'effetto di ogni voce sulla radio e sulla voce V2 (potenza, GPS, diretta standard, riavvio).

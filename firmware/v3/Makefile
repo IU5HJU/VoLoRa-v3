@@ -1,6 +1,6 @@
 # Prove del nucleo del firmware V3 sul PC (serve solo g++ con C++17). I vettori vengono dal riferimento Python (tools/gen_vettori_firmware.py).
 CXX ?= g++
-test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_pingpong_setup build/test_voice_msg build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_send_phase build/test_menu build/test_radio_arb build/test_data_request build/test_radio_arb
+test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_pingpong_setup build/test_voice_msg build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_send_phase build/test_menu build/test_menu_v3 build/test_radio_arb build/test_data_request build/test_radio_arb
 	./build/test_conformance tests/vettori
 	./build/test_frames tests/vettori
 	./build/test_limits tests/vettori
@@ -34,6 +34,7 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_testlog
 	./build/test_send_phase
 	./build/test_menu
+	./build/test_menu_v3
 	./build/test_radio_arb
 	./build/test_data_request
 	$(MAKE) -s oled-real
@@ -126,6 +127,9 @@ build/test_radio_arb: tests/test_radio_arb.cpp src/radio_arb.h tests/testing.h
 build/test_menu: tests/test_menu.cpp src/menu.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_menu.cpp
+build/test_menu_v3: tests/test_menu_v3.cpp src/menu_v3.h src/menu.h tests/testing.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_menu_v3.cpp
 build/test_protocol: tests/test_protocol.cpp src/img_proto.h src/frames.h src/limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_protocol.cpp

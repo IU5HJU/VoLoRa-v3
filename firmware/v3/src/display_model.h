@@ -106,6 +106,7 @@ struct Input {
   const char* voxText = "";               // testo del messaggio (profilo Messaggio, 2 righe da 21 caratteri)
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
   const char* notice = "";
+  bool modeDati = false;                  // firmware con la voce V2 in modo Dati (voce spenta): la schermata a riposo lo dice
   float batteryV = -1.0f;
 };
 
@@ -309,7 +310,7 @@ inline void build(const Input& in, Screen* s) {
       std::snprintf(b, sizeof(b), "%lu byte CRC %s", static_cast<unsigned long>(in.lastBytes), in.lastOk ? "ok" : "NO");
       put(s->l47, sizeof(s->l47), b);
     } else {
-      put(s->l38, sizeof(s->l38), "Telefono collegato");
+      put(s->l38, sizeof(s->l38), in.modeDati ? "DATI - telefono ok" : "Telefono collegato");
       if (in.layout == Layout::B) {
         // riga libera a riposo (scelta B): gradino e potenza del V3, poi la posizione o lo stato del GPS (la v2 mostrava lo stato del GPS)
         char pos[16];
