@@ -35,7 +35,7 @@
 <main>
   <p class="eyebrow">IU5HJU</p>
   <h1>VoLoRa V3: firmware V3 (studio)</h1>
-  <p class="muted">Pagina di installazione del <strong>firmware V3</strong>: scheda mobile con il ponte Bluetooth collegato alla radio, prova a banco fra due schede e ponte con radio simulata. <strong>È uno studio: provato solo sul PC e compilato dalla CI, mai eseguito su una scheda.</strong> Può non partire o avere errori. Il firmware di misura è <a href="index.html">qui</a>.</p>
+  <p class="muted">Pagina di installazione dell'<strong>unico firmware V3 in sviluppo</strong>: scheda mobile con la <strong>voce V2</strong> (la stessa della v2, 3200) e i <strong>dati V3</strong> (immagini e testi dal telefono) via Bluetooth. Due modi, Voce e Dati, con riavvio per passare dall'uno all'altro (dal menu della scheda o quando un destinatario accetta una richiesta di dati in voce). <strong>È uno studio</strong>: la voce V2 e il LoRa fino a R9-R11 sono stati provati dall'autore su schede vere, il resto (FSK, G.711, richiesta di dati in voce con riavvio) solo sul PC. Può avere errori. Il firmware di misura è <a href="index.html">qui</a>.</p>
 
   <div class="warn" id="warn">
     <strong>Prima di cominciare</strong>
@@ -51,36 +51,21 @@
     <h2>1. Scegli e installa</h2>
     <label for="board">Firmware</label>
     <select id="board">
-      <optgroup label="Scheda mobile completa (Android con l'app VoLoRa-V3, Bluetooth)">
-        <option value="mobile_t3">T3 V1.6.1 (SX1278): mobile</option>
-        <option value="mobile_tbeam1262">T-Beam V1.2 (SX1262): mobile</option>
-        <option value="mobile_tbeam1278">T-Beam V1.2 (SX1278): mobile</option>
-        <option value="mobile_heltec_v3">Heltec WiFi LoRa 32 V3 (SX1262, 433 MHz): mobile</option>
-      </optgroup>
-      <optgroup label="SPERIMENTALI: voce V2 + dati V3 (mai provati su schede)">
-        <option value="mobile_voce_t3">T3 V1.6.1 (SX1278): voce V2 + dati V3 (sperimentale)</option>
-        <option value="mobile_voce_tbeam1262">T-Beam V1.2 (SX1262): voce V2 + dati V3 (sperimentale)</option>
-        <option value="mobile_voce_tbeam1278">T-Beam V1.2 (SX1278): voce V2 + dati V3 (sperimentale)</option>
-      </optgroup>
-      <optgroup label="Prova a banco fra due schede (senza Bluetooth)">
-        <option value="bench_t3">T3 V1.6.1 (SX1278): prova a banco</option>
-        <option value="bench_tbeam1262">T-Beam V1.2 (SX1262): prova a banco</option>
-        <option value="bench_tbeam1278">T-Beam V1.2 (SX1278): prova a banco</option>
-      </optgroup>
-      <optgroup label="Solo ponte Bluetooth, radio simulata (nessuna trasmissione)">
-        <option value="ble_sim_t3">T3 V1.6.1 (SX1278): ponte BLE simulato</option>
-        <option value="ble_sim_tbeam1262">T-Beam V1.2 (SX1262): ponte BLE simulato</option>
+      <optgroup label="Scheda mobile: voce V2 + dati V3 (Android con l'app VoLoRa-V3, Bluetooth)">
+        <option value="mobile_voce_t3">T3 V1.6.1 (SX1278): voce V2 + dati V3</option>
+        <option value="mobile_voce_tbeam1262">T-Beam V1.2 (SX1262): voce V2 + dati V3</option>
+        <option value="mobile_voce_tbeam1278">T-Beam V1.2 (SX1278): voce V2 + dati V3</option>
       </optgroup>
     </select>
     <p class="hint" id="desc"></p>
     <p class="muted" id="ver">Versione: &hellip;</p>
-    <esp-web-install-button id="installer" manifest="firmware-v3/mobile_t3/manifest.json">
+    <esp-web-install-button id="installer" manifest="firmware-v3/mobile_voce_t3/manifest.json">
       <button slot="activate" type="button">Installa il firmware</button>
       <span slot="unsupported">Browser non supportato: usa Chrome, Edge od Opera su un computer.</span>
       <span slot="not-allowed">Serve una pagina https.</span>
     </esp-web-install-button>
     <p class="hint">Si scrivono solo le quattro parti del firmware (bootloader, tabella delle partizioni, avvio, programma): <strong>le impostazioni salvate nella scheda restano</strong> (nominativo e accoppiamento Bluetooth). Collega la scheda con un cavo USB <strong>che porta anche i dati</strong>, premi il pulsante, scegli la porta. Se non compare nessuna porta: driver CH343/CH34x di WCH.</p>
-    <p class="err" id="missing" hidden>Il firmware di questa scheda non &egrave; ancora pubblicato su questa pagina. Compilalo con PlatformIO: <code>cd firmware/v3 &amp;&amp; pio run -e <span id="envname">mobile_t3</span> -t upload</code>.</p>
+    <p class="err" id="missing" hidden>Il firmware di questa scheda non &egrave; ancora pubblicato su questa pagina. Compilalo con PlatformIO: <code>cd firmware/v3 &amp;&amp; pio run -e <span id="envname">mobile_voce_t3</span> -t upload</code>.</p>
   </section>
 
   <section id="dopo">
@@ -98,14 +83,14 @@ STATO</pre>
 
   <section id="app">
     <h2>App Android (Bluetooth)</h2>
-    <p>Un&rsquo;app che racchiude la pagina del telefono e parla con la scheda via <strong>Bluetooth LE</strong>: si installa una volta e poi <strong>funziona senza Internet</strong>, senza lasciare la rete mobile. Va con i firmware &ldquo;mobile&rdquo; (il Bluetooth &egrave; sempre acceso). <strong>L&rsquo;iPhone non &egrave; supportato</strong>: il Wi-Fi della scheda e la pagina per iPhone sono stati tolti (03/12/2026) per fare posto alla voce.</p>
+    <p>Un&rsquo;app che racchiude la pagina del telefono e parla con la scheda via <strong>Bluetooth LE</strong>: si installa una volta e poi <strong>funziona senza Internet</strong>, senza lasciare la rete mobile. Va con i firmware di questa pagina (il Bluetooth &egrave; sempre acceso). <strong>L&rsquo;iPhone non &egrave; supportato</strong>: il Wi-Fi della scheda e la pagina per iPhone sono stati tolti (03/12/2026) per fare posto alla voce.</p>
     <p><a href="app/VoLoRa-V3.apk"><strong>Scarica VoLoRa-V3.apk</strong></a> <span class="muted">(Android 7 o pi&ugrave;)</span></p>
     <p class="hint"><strong>Studio, mai provata su un telefono.</strong> L&rsquo;APK &egrave; firmato con la chiave di prova di Android (non &egrave; sul Play Store): dopo averlo scaricato, apri il file e consenti l&rsquo;installazione da questa fonte; Play Protect pu&ograve; avvisare. Al primo avvio consenti il Bluetooth e la posizione (serve per il GPS del telefono). Accoppia con il codice a 6 cifre che esce sulla seriale e sul display della scheda.</p>
   </section>
 
   <section id="potenza">
     <h2>3. Potenza estrema (rischio tecnico)</h2>
-    <p>Di base si trasmette a <strong>+17 dBm</strong>. Sulla seriale (mobile e banco) esistono due livelli estremi, sempre spenti all&rsquo;avvio e mai salvati: <code>BOOST ON RISCHIO</code> (+20 dBm, ogni scheda) e, solo sul T-Beam con SX1262, <code>IOF ON RISCHIO</code> (+22 dBm, il massimo del chip, dedicato a IZ5IOF Andrea). <code>BOOST OFF</code> / <code>IOF OFF</code> tornano a +17 dBm, <code>BOOST STATUS</code> / <code>IOF STATUS</code> mostrano potenza e ciclo di lavoro. Il firmware non li spegne da solo: restano i limiti tecnici (calore, corrente, antenna adattata, ricevitori vicini saturati). Dettagli: <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/boost.md">boost.md</a>.</p>
+    <p>Di base si trasmette a <strong>+17 dBm</strong>. Sulla seriale esistono due livelli estremi, sempre spenti all&rsquo;avvio e mai salvati: <code>BOOST ON RISCHIO</code> (+20 dBm, ogni scheda) e, solo sul T-Beam con SX1262, <code>IOF ON RISCHIO</code> (+22 dBm, il massimo del chip, dedicato a IZ5IOF Andrea). <code>BOOST OFF</code> / <code>IOF OFF</code> tornano a +17 dBm, <code>BOOST STATUS</code> / <code>IOF STATUS</code> mostrano potenza e ciclo di lavoro. Il firmware non li spegne da solo: restano i limiti tecnici (calore, corrente, antenna adattata, ricevitori vicini saturati). Dettagli: <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/boost.md">boost.md</a>.</p>
   </section>
 
   <p class="muted">Progetto software libero (GPL-3): <a href="https://github.com/IU5HJU/VoLoRa-v3">repository</a> &middot; <a href="index.html">firmware di misura</a> &middot; <a href="telefono.html">pagina del telefono</a> &middot; <a href="modi.html">i modi radio</a>.</p>
@@ -116,18 +101,9 @@ STATO</pre>
   (function () {
     var $ = function (id) { return document.getElementById(id); };
     var DESC = {
-      mobile_t3: 'Telefono \u2192 scheda \u2192 radio vera SX1278 a 433,475 MHz, e radio \u2192 telefono. Android: app VoLoRa-V3.apk via Bluetooth LE (sempre acceso). Nessuna microSD: il buffer \u00e8 il telefono.',
-      mobile_tbeam1262: 'Come la T3, con la radio SX1262, il GPS (GPS ON) e il livello IOF MODE.',
-      mobile_tbeam1278: 'Come la T3 (radio SX1278), sulla T-Beam: con il GPS (GPS ON). Guarda la sigla sul modulo radio: SX1278 (questo) o SX1262 (quello sopra). Senza IOF MODE (solo SX1262).',
-      mobile_heltec_v3: 'Come la T3 con la radio SX1262, sulla Heltec WiFi LoRa 32 V3 (ESP32-S3, OLED 128x64 a bordo). Tasto PRG = PTT/avanti, come il BOOT della T3. PORTA NUOVA, mai provata su una scheda: batteria, TCXO e interruttore d\u2019antenna sono valori da confermare. Senza GPS.',
-      mobile_voce_t3: 'SPERIMENTALE, MAI PROVATO SU UNA SCHEDA. Come il mobile T3 (immagini e testi dal telefono) e in pi\u00f9 la VOCE V2: PTT, Codec2 3200, ascolto e trasmissione come una scheda v2 (Modo Standard) e Voce diretta \u2192 Diretta standard (la stessa voce V2 su frequenza comune). I dati V3 prendono la radio a comando e la restituiscono alla voce dopo 20 s. Servono i moduli audio della v2 (microfono INMP441, amplificatore MAX98357A) e il PTT esterno su GPIO0. Alte prestazioni e Alta qualit\u00e0 (G.711) sono nel menu come \u201cpresto\u201d. Per provare l\u2019invio delle immagini usa il mobile T3 qui sopra, che resta il riferimento.',
-      mobile_voce_tbeam1262: 'SPERIMENTALE, MAI PROVATO. Come il T3 con la voce V2, sulla T-Beam con la radio SX1262 e il GPS.',
-      mobile_voce_tbeam1278: 'SPERIMENTALE, MAI PROVATO. Come il T3 con la voce V2, sulla T-Beam con la radio SX1278 e il GPS.',
-      bench_t3: 'Una scheda manda un oggetto di prova (SEND), l\u2019altra lo riceve. Serve per misurare tempi e gradini con le radio vere. Servono due schede uguali.',
-      bench_tbeam1262: 'Come la T3, con la radio SX1262 (e IOF MODE).',
-      bench_tbeam1278: 'Come la T3, sulla T-Beam con la radio SX1278.',
-      ble_sim_t3: 'Solo il ponte Bluetooth: i blocchi \u201cpartono\u201d secondo il modello a tempo, senza radio. Per provare la pagina del telefono da sola.',
-      ble_sim_tbeam1262: 'Come la T3, sulla T-Beam.'
+      mobile_voce_t3: 'Voce V2 (PTT, Codec2 3200, Modo Standard e Diretta standard) e dati V3 con Bluetooth LE e radio SX1278 a 433,475 MHz. Servono i moduli audio della v2 (microfono INMP441, amplificatore MAX98357A) e il PTT su GPIO0. Si parte in modo Dati; per la voce: menu della scheda \u2192 Passa alla VOCE (riavvio) o comando MODO VOCE. Alte prestazioni e Alta qualit\u00e0 (G.711) sono nel menu come \u201cpresto\u201d.',
+      mobile_voce_tbeam1262: 'Come la T3, sulla T-Beam con la radio SX1262, il GPS (GPS ON) e il livello IOF MODE.',
+      mobile_voce_tbeam1278: 'Come la T3, sulla T-Beam con la radio SX1278 e il GPS (GPS ON). Guarda la sigla sul modulo radio: SX1278 (questo) o SX1262 (quello sopra). Senza IOF MODE (solo SX1262).'
     };
     function env() { return $('board').value; }
     function manifestPath() { return 'firmware-v3/' + env() + '/manifest.json'; }

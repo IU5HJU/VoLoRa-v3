@@ -136,37 +136,19 @@ jobs:
           python3 tools/misura.py analizza "$RUNNER_TEMP/sim.csv"
 
   firmware-v3:
-    name: Firmware V3 mobile ${{ matrix.board }} (compila)
+    name: Firmware V3 ${{ matrix.board }} (compila)
     runs-on: ubuntu-latest
     needs: test
     strategy:
       fail-fast: false
       matrix:
         include:
-          - env: mobile_t3
-            board: T3 V1.6.1 completa (Bluetooth)
-          - env: mobile_tbeam1262
-            board: T-Beam V1.2 SX1262 completa (Bluetooth)
-          - env: mobile_heltec_v3
-            board: Heltec WiFi LoRa 32 V3 completa (Bluetooth)
           - env: mobile_voce_t3
-            board: T3 V1.6.1 con VOCE V2 + dati V3
+            board: T3 V1.6.1 (SX1278) voce V2 + dati V3
           - env: mobile_voce_tbeam1262
-            board: T-Beam V1.2 SX1262 con VOCE V2 + dati V3
+            board: T-Beam V1.2 SX1262 voce V2 + dati V3
           - env: mobile_voce_tbeam1278
-            board: T-Beam V1.2 SX1278 con VOCE V2 + dati V3
-          - env: ble_sim_t3
-            board: T3 solo BLE (radio simulata)
-          - env: ble_sim_tbeam1262
-            board: T-Beam solo BLE (radio simulata)
-          - env: mobile_tbeam1278
-            board: T-Beam V1.2 SX1278 completa (Bluetooth)
-          - env: bench_tbeam1278
-            board: T-Beam SX1278 prova a banco
-          - env: bench_t3
-            board: T3 prova a banco
-          - env: bench_tbeam1262
-            board: T-Beam prova a banco
+            board: T-Beam V1.2 SX1278 voce V2 + dati V3
     steps:
       - uses: actions/checkout@v4
         with:
