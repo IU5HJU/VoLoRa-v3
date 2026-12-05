@@ -28,7 +28,7 @@ struct MenuCaps {
   int powerDbm = 17;
 };
 
-enum class Act { None, SetStandard, SetDirectStandard, SwitchMode, CyclePower, ToggleGps, ShowInfo };
+enum class Act { None, SetStandard, SetDirectStandard, AskDirect, AskDirectAll, SwitchMode, CyclePower, ToggleGps, ShowInfo };
 
 struct Effect {
   Act act = Act::None;
@@ -56,8 +56,14 @@ class MenuSystem {
     if (c.gpsPresent) items_[n_++] = {labelGps_, kMenuGpsId, true};
     items_[n_++] = {"Informazioni", kMenuInfoId, true};
     main_ = Menu(items_, n_);
-    size_t vn = 0;
-    voice_ = Menu(voiceMenuItems(vn, c.voiceBuild && c.voiceMode && c.voiceOk), 4);
+    const bool vok = c.voiceBuild && c.voiceMode && c.voiceOk;
+    voiceItems_[0] = {"Diretta standard", kVoiceModeSId, vok};           // subito, senza chiedere (ci si e' gia' accordati a voce)
+    voiceItems_[1] = {"Chiedi diretta", kVoiceAskId, vok};               // chiede all'ultima stazione ascoltata e passa insieme, solo se accetta
+    voiceItems_[2] = {"Diretta a tutti", kVoiceAskAllId, vok};           // la stessa richiesta a tutti (CQ)
+    voiceItems_[3] = {"Alte prestazioni", kVoiceModeLongId, false};      // voce diretta V3 a scalini: non ancora nel firmware
+    voiceItems_[4] = {"Alta qualita'", kVoiceModeHighId, false};         // G.711 in FSK: non ancora nel firmware
+    voiceItems_[5] = {"Indietro", kVoiceBackId, true};
+    voice_ = Menu(voiceItems_, 6);
     modeItems_[0] = {c.voiceMode ? "No, resto in VOCE" : "No, resto in DATI", kModeStayId, true};
     modeItems_[1] = {c.voiceMode ? "Si, riavvia: DATI" : "Si, riavvia: VOCE", kModeGoId, true};
     mode_ = Menu(modeItems_, 2);
@@ -80,6 +86,7 @@ class MenuSystem {
     return v ? (caps_.directStandard ? kMenuVoiceId : 2) : 255;
   }
   size_t itemCount() const { return n_; }
+  const MenuItem& voiceItem(size_t i) const { return voiceItems_[i]; }
   const MenuItem& item(size_t i) const { return items_[i]; }
 
   Effect update(PttButton::Event ptt, ButtonGesture::Event vol, bool nodeIdle, uint32_t nowMs) {
@@ -99,6 +106,8 @@ class MenuSystem {
       if (a.outcome.kind == Menu::Outcome::Kind::Selected) {
         if (a.outcome.id == kVoiceBackId) { main_.open(curMain, nowMs); e.redraw = true; }
         else if (a.outcome.id == kVoiceModeSId) e.act = Act::SetDirectStandard;
+        else if (a.outcome.id == kVoiceAskId) e.act = Act::AskDirect;
+        else if (a.outcome.id == kVoiceAskAllId) e.act = Act::AskDirectAll;
       }
       return e;
     }
@@ -127,6 +136,7 @@ class MenuSystem {
   MenuCaps caps_;
   MenuItem items_[8];
   MenuItem modeItems_[2];
+  MenuItem voiceItems_[6];
   size_t n_ = 0;
   char labelPower_[24] = "Potenza", labelGps_[24] = "GPS";
   Menu main_, voice_, mode_;

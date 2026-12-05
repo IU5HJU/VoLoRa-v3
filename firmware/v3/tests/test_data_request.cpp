@@ -22,6 +22,27 @@ int main() {
   CHK(parse(t, &m) && m.type == Type::Reply && !m.yes, "risposta NO");
   encodeCq(t, sizeof(t), "IU5HJU", 2, 38000, 20);
   CHK(std::string(t) == "V3 IU5HJU>CQ IMG 38KB 20S" && parse(t, &m) && m.type == Type::Cq && m.secs == 20 && m.size == 38000, "CQ");
+  // voce diretta (05/12/2026): richiesta e CQ senza dimensione
+  encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", kKindDirect, 0);
+  CHK(std::string(t) == "V3 IU5HJU>IK5XYZ DIR" && parse(t, &m) && m.type == Type::Request && m.kind == kKindDirect && !std::strcmp(m.to, "IK5XYZ"), "richiesta di diretta standard");
+  encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", kKindVoiceV3, 0);
+  CHK(std::string(t) == "V3 IU5HJU>IK5XYZ VOX" && parse(t, &m) && m.type == Type::Request && m.kind == kKindVoiceV3, "richiesta di voce diretta V3");
+  encodeCq(t, sizeof(t), "IU5HJU", kKindDirect, 0, 20);
+  CHK(std::string(t) == "V3 IU5HJU>CQ DIR 20S" && parse(t, &m) && m.type == Type::Cq && m.kind == kKindDirect && m.secs == 20, "diretta standard a tutti (CQ)");
+  CHK(!parse("V3 IU5HJU>CQ DIR", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 20S", &m) && !parse("V3 IU5HJU>CQ DIR 999S", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 38KB", &m), "voce diretta malformata");
+  CHK(std::string(Responder().what()) == "" , "responder vuoto");
+  { Responder r; Msg q; parse("V3 IK5ABC>IU5HJU DIR", &q); CHK(r.onMsg(q, "IU5HJU", 10.0) && r.kind() == kKindDirect && std::string(r.what()) == "DIRETTA STD" && r.dialog(), "il destinatario vede DIRETTA STD");
+    CHK(r.answer(true, 12.0) && r.answeredYes() && std::string(r.textToSend()) == "V3 IU5HJU>IK5ABC SI", "SI alla diretta"); }
+  { Asker k; k.begin("IU5HJU", "IK5XYZ", kKindDirect, 0, 100.0); CHK(std::string(k.textToSend()) == "V3 IU5HJU>IK5XYZ DIR" && std::string(k.what()) == "DIRETTA STD" && k.kind() == kKindDirect, "il mittente della diretta");
+    k.begin("IU5HJU", "", kKindVoiceV3, 0, 100.0); CHK(std::string(k.textToSend()) == "V3 IU5HJU>CQ VOX 20S" && k.cq() && std::string(k.what()) == "VOCE V3", "CQ di voce diretta V3"); }
+  // tutti i testi sono messaggi V2 validi: ASCII stampabile senza graffe, al massimo 150 caratteri (isValidText della v2), anche con nominativi lunghi
+  { const char* longCall = "IU5HJU/QRP/9"; char u[160];
+    for (uint8_t k = 0; k <= kKindVoiceV3; k++) {
+      encodeRequest(u, sizeof(u), longCall, longCall, k, 65536); CHK(std::strlen(u) <= 150 && std::strlen(u) <= kMaxText, "richiesta entro 64 caratteri");
+      encodeCq(u, sizeof(u), longCall, k, 65536, 120); CHK(std::strlen(u) <= kMaxText, "CQ entro 64 caratteri");
+      for (const char* c = u; *c; c++) CHK(*c >= 0x20 && *c <= 0x7E && *c != '{' && *c != '}', "carattere ammesso nei testi v2");
+    }
+    encodeReply(u, sizeof(u), longCall, longCall, true); CHK(std::strlen(u) <= kMaxText, "risposta entro 64 caratteri"); }
   // testi che NON sono nostri o malformati: restano messaggi V2 normali
   CHK(!parse("Ciao a tutti", &m) && m.type == Type::None, "testo normale");
   CHK(!parse("V3", &m) && !parse("V3 ", &m) && !parse("V3 IU5HJU", &m), "troncati");

@@ -193,7 +193,7 @@ static void rebuild() {
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
 #if defined(VL3_VOICE_V2)
-  bridge->setAskHook(+[](const char* dest, uint8_t kind, uint32_t size, void*) -> bool { return voice && voice->ok() && voice->askForData(dest, kind, size, nowS()); }, nullptr);   // in modo Voce l'invio dal telefono diventa una richiesta in voce al destinatario
+  bridge->setAskHook(+[](const char* dest, uint8_t kind, uint32_t size, void*) -> bool { if (!(voice && voice->ok() && voice->askForData(dest, kind, size, nowS()))) return false; askFromPhone = true; return true; }, nullptr);   // in modo Voce l'invio dal telefono diventa una richiesta in voce al destinatario
 #endif
   bridge->setClock(&utcClock);
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
@@ -205,6 +205,8 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
+static bool askFromPhone = false;                  // la richiesta in voce e' partita da un invio del telefono (altrimenti dal menu): serve per dire al telefono come e' finita
+static v3::handoff::AutoReturn dirBack;            // diretta standard aperta da una richiesta in voce: torna a Standard dopo 5 minuti senza voce (mode_handoff.h)
 static v3::handoff::AutoReturn autoBack;          // modo Dati aperto da una richiesta in voce: torna alla voce dopo 5 minuti fermi (mode_handoff.h)
 static v3::menu::MenuSystem menuSys;               // voci, sottomenu Voce diretta e conferma del cambio di modo (menu_v3.h, provato sul PC)
 static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non c'e' ancora la voce), lunga (2 s) = menu
@@ -430,17 +432,36 @@ static void switchMode(bool toVoice, bool viaRequest = false) {
   ESP.restart();
 }
 #endif
+#if defined(VL3_VOICE_V2)
+// Si passa alla voce diretta dopo un accordo in voce (decisioni del 05/12/2026): la diretta standard e' a caldo (stessa voce V2 su FREQDIR, nessun riavvio); la voce diretta V3 avra' un suo modo con riavvio.
+static void goVoice(uint8_t kind) {
+  if (kind == v3::dr::kKindDirect && voice && voice->ok()) {
+    voice->setDirectStandard(true); dirBack.arm(true, millis());
+    setNotice("DIRETTA STANDARD"); Serial.println("[voce] accordo in voce: passo alla diretta standard"); tlog.addf(nowSec(), "passo alla diretta standard (accordo in voce)");
+  } else { setNotice("VOCE V3: PRESTO"); Serial.println("[voce] la voce diretta V3 non e' ancora nel firmware"); }
+}
+#endif
 static void menuAct(v3::menu::Act act, bool toVoice) {
   using v3::menu::Act;
   switch (act) {
 #if defined(VL3_VOICE_V2)
     case Act::SwitchMode: switchMode(toVoice); break;
     case Act::SetStandard:                                                 // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
-      if (voice && voice->ok() && voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
+      if (voice && voice->ok() && voice->directStandard()) { voice->setDirectStandard(false); dirBack.arm(false, 0); setNotice("STANDARD"); }
       break;
     case Act::SetDirectStandard:
-      if (voice && voice->ok()) { voice->setDirectStandard(true); setNotice("DIRETTA STANDARD"); }
+      if (voice && voice->ok()) { voice->setDirectStandard(true); dirBack.arm(false, 0); setNotice("DIRETTA STANDARD"); }
       break;
+    case Act::AskDirect:
+    case Act::AskDirectAll: {                                              // chiede in voce di passare insieme alla diretta standard (nessun riavvio)
+      if (!voice || !voice->ok()) break;
+      const bool all = act == Act::AskDirectAll;
+      const char* to = all ? "CQ" : voice->lastHeardCall();
+      if (!to[0]) { setNotice("NESSUNO ASCOLTATO"); break; }
+      if (voice->askForData(to, v3::dr::kKindDirect, 0, nowS())) { askFromPhone = false; setNotice(all ? "CHIEDO A TUTTI" : "CHIEDO LA DIRETTA"); Serial.printf("[voce] chiedo la diretta standard a %s\n", to); }
+      else setNotice("RICHIESTA IN CORSO");
+      break;
+    }
 #endif
     case Act::CyclePower: {
       const int next = boost::nextBasePower(radio.basePowerDbm(), radio.boostState().minDbm());
@@ -936,13 +957,23 @@ void loop() {
   if (voiceMode && voice && voice->ok()) {                    // richiesta di dati in voce (05/12/2026): come e' finita decide il riavvio in modo Dati
     if (voice->askOpen()) {
       switch (voice->askPoll(nowS())) {
-        case v3::vv2::Host::AskEnd::Go: Serial.println("[dati] il destinatario ha accettato: passo ai dati"); tlog.addf(nowSec(), "richiesta accettata: passo ai dati"); switchMode(false, true); break;
-        case v3::vv2::Host::AskEnd::Denied: Serial.println("[dati] il destinatario ha rifiutato"); if (bridge) bridge->askResult(ble::ERR_ASK_NO); break;
-        case v3::vv2::Host::AskEnd::NoAnswer: Serial.println("[dati] nessuna risposta alla richiesta"); if (bridge) bridge->askResult(ble::ERR_ASK_TIMEOUT); break;
+        case v3::vv2::Host::AskEnd::Go:
+          if (v3::dr::isVoiceKind(voice->askKind())) { goVoice(voice->askKind()); }
+          else { Serial.println("[dati] il destinatario ha accettato: passo ai dati"); tlog.addf(nowSec(), "richiesta accettata: passo ai dati"); switchMode(false, true); }
+          break;
+        case v3::vv2::Host::AskEnd::Denied: Serial.println("[voce] il destinatario ha rifiutato"); if (bridge && askFromPhone) bridge->askResult(ble::ERR_ASK_NO); break;
+        case v3::vv2::Host::AskEnd::NoAnswer: Serial.println("[voce] nessuna risposta alla richiesta"); if (bridge && askFromPhone) bridge->askResult(ble::ERR_ASK_TIMEOUT); break;
         default: break;
       }
     }
-    if (voice->takeGoData()) { Serial.println("[dati] ho accettato: passo ai dati"); tlog.addf(nowSec(), "ho accettato: passo ai dati"); setNotice("RIAVVIO IN DATI..."); switchMode(false, true); }
+    { const int g = voice->takeGoKind();                                   // ho accettato io (tasto SI): dati = riavvio in modo Dati, diretta = a caldo
+      if (g >= 0) {
+        if (v3::dr::isVoiceKind(static_cast<uint8_t>(g))) goVoice(static_cast<uint8_t>(g));
+        else { Serial.println("[dati] ho accettato: passo ai dati"); tlog.addf(nowSec(), "ho accettato: passo ai dati"); setNotice("RIAVVIO IN DATI..."); switchMode(false, true); }
+      } }
+    if (dirBack.armed() && voice->directStandard() && dirBack.due(millis(), voice->voiceBusy())) {        // diretta aperta da una richiesta: dopo 5 minuti senza voce si torna a Standard
+      dirBack.arm(false, 0); voice->setDirectStandard(false); setNotice("TORNO A STANDARD"); Serial.println("[voce] 5 minuti senza voce: torno a Standard"); tlog.addf(nowSec(), "torno a Standard (5 minuti senza voce)");
+    }
   }
   if (!voiceMode && autoBack.armed()) {                       // modo Dati aperto da una richiesta: torna alla voce dopo 5 minuti senza trasmettere ne' ricevere
     const bool busy = station && (station->sending() || station->receiver().receiving());

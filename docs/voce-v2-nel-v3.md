@@ -222,3 +222,34 @@ Sequenza (decisioni dell'autore del 05/12/2026):
 - Errori nuovi del ponte Bluetooth: `ERR_ASKING` 11, `ERR_ASK_NO` 12, `ERR_ASK_TIMEOUT` 13 (`ble_bridge.h`).
 
 **Provato sul PC:** il ponte (gancio della richiesta, esiti, rifiuti per oggetti non validi: `tests/test_live.cpp`), il ritorno dopo 5 minuti (`tests/test_handoff.cpp`), la logica della richiesta e della risposta (`tests/test_data_request.cpp`, già c'era), la pagina del telefono con il Bluetooth che cade e riparte (`tests/page/run_telefono.js`, anche nell'app). **Non provato su schede vere:** il testo V2 in aria, i tasti PTT/volume al «DATI V3?», i due riavvii e il tempo che servono (il destinatario deve essere in modo Dati prima che il mittente finisca la ricerca), la riconnessione del telefono. Il destinatario che ha risposto SÌ ma non ha il modo Dati pronto in tempo: il mittente cerca con HELLO per il tempo di ricerca normale (docs/negoziazione-fsk.md).
+
+## 6j. Accordo in voce per la voce diretta (05/12/2026)
+
+Lo stesso dialogo della richiesta di dati (§6i) vale per passare alla **voce diretta**: due o più stazioni in modo Voce che parlano attraverso i nodi (o in diretta) si accordano a voce e poi **passano insieme**. Testi V2 normali ([data_request.h](../firmware/v3/src/data_request.h)):
+
+| Richiesta | Testo | Cosa succede dopo il SÌ | Riavvio |
+|---|---|---|---|
+| Diretta standard (Modo S) | `V3 IU5HJU>IK5PWR DIR` (a tutti: `V3 IU5HJU>CQ DIR 20S`) | le due schede passano **a caldo** alla stessa voce V2 sulla frequenza comune (`VFREQD`), simplex, lettera D | **no** (decisione dell'autore: basta riconfigurare la radio) |
+| Voce diretta V3 a scalini | `V3 IU5HJU>IK5PWR VOX` | **non esiste ancora nel firmware**: la richiesta non parte e, se arriva, la scheda risponde NO | **sì** (decisione dell'autore, quando ci sarà: modo con riavvio come i Dati) |
+
+- **Come si avvia:** dal menu, Voce diretta → **«Chiedi diretta»** (all'ultima stazione ascoltata: se nessuna, «NESSUNO ASCOLTATO») oppure **«Diretta a tutti»** (CQ); «Diretta standard» resta il passaggio immediato senza chiedere, per chi si è già accordato a voce. «Alte prestazioni» e «Alta qualità» restano «presto».
+- **Chi riceve:** «DIRETTA?» (o «CQ DIRETTA») con il nominativo; PTT = SÌ, volume = NO, 20 s. Con SÌ la risposta va in aria e poi passa alla diretta; con NO resta com'è.
+- **Ritorno:** a comando con «Modo Standard» dal menu; **automatico dopo 5 minuti senza voce** se la diretta è stata aperta da una richiesta ([mode_handoff.h](../firmware/v3/src/mode_handoff.h)), così una stazione non resta sorda ai nodi.
+- Il passaggio dei **dati V3** (§6i) usa lo stesso meccanismo ed è l'unico con riavvio oggi.
+
+**Provato sul PC:** messaggi, risposte, CQ e i controlli «è un testo V2 valido, al massimo 64 caratteri anche con nominativi lunghi» (`tests/test_data_request.cpp`, 205 controlli), voci del menu (`tests/test_menu_v3.cpp`), passaggio attraverso il reflector (vedi [reflector-v3.md](reflector-v3.md), punto 11). **Non provato su schede vere:** tutto il resto (testi in aria, tasti, il passaggio a caldo delle due schede e il suo tempo, il ritorno dopo 5 minuti).
+
+## 6k. Heltec WiFi LoRa 32 V3 con voce V2 + dati V3 (05/12/2026): MAI PROVATA, CERCASI VOLONTARI
+
+L'ambiente `mobile_voce_heltec_v3` (ESP32-S3, SX1262, OLED a bordo, senza GPS) è tornato nella pagina di installazione, **allineato al modo misto** (Voce V2 + Dati V3 con riavvio, menu, richiesta in voce). **Nessuna prova su scheda: servono volontari.**
+
+Cosa è stato fatto perché la voce V2 giri sulla Heltec senza toccare la v2:
+- la v2 ha solo le mappe dei pin di T3 e T-Beam: `firmware/v3/lib/v2src_heltec/` ha la **mappa dei pin della Heltec** (`board_pins_heltec_v3.h`) e collegamenti ai file della v2;
+- la radio della voce V2 è una **copia di `radio_lora.cpp`** (generata da `tools/gen_heltec_v2src.py`, controllata da `tests/sim/test_heltec_v2src.py`: a parte 6 righe è identica alla v2) che rimette **DIO2 come interruttore d'antenna** dopo ogni `begin` (il reset del chip lo cancella); tensione del TCXO 1,8 V con `-DLCR_TCXO_VOLTAGE=1.8f`.
+
+**Da confermare sulla scheda** (i volontari possono dirlo con il registro seriale e una foto del cablaggio):
+1. **Piedini audio**, scelti a tavolino fra quelli liberi del connettore: microfono INMP441 SCK **GPIO4**, WS **GPIO5**, SD **GPIO6**; amplificatore MAX98357A DIN **GPIO7**, SD **GPIO3**; volume (facoltativo) fra **GPIO2** e massa; PTT = tasto **PRG (GPIO0)**.
+2. Tensione del TCXO (1,8 V) e interruttore d'antenna sul DIO2: se la radio non parte o non trasmette, sono i primi sospetti.
+3. Lettura della batteria (GPIO1, partitore 4,9, abilitazione GPIO37): non nel repository Heltec letto.
+4. Memoria libera con la voce attiva (la riga `[voce] heap libero a voce pronta` e quelle `[avvio]`): l'ESP32-S3 ha più RAM del T3, ma non misurata.
+5. Il resto come per la T3: modo Dati e modo Voce, menu, richiesta di dati in voce con riavvio.

@@ -8,7 +8,7 @@ const path = require('path');
 const site = path.resolve(process.argv[2] || '_site');
 const shots = process.argv[3] ? path.resolve(process.argv[3]) : null;
 const types = { '.html': 'text/html', '.json': 'application/json', '.bin': 'application/octet-stream' };
-const ENVS = ['mobile_voce_t3', 'mobile_voce_tbeam1262', 'mobile_voce_tbeam1278'];
+const ENVS = ['mobile_voce_t3', 'mobile_voce_tbeam1262', 'mobile_voce_tbeam1278', 'mobile_voce_heltec_v3'];
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
 
@@ -18,7 +18,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     const d = path.join(site, 'firmware-v3', e);
     const m = JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8'));
     const parts = m.builds[0].parts;
-    check(parts.map(p => p.offset).join() === (e === 'mobile_heltec_v3' ? '0,32768,57344,65536' : '4096,32768,57344,65536') && m.builds[0].chipFamily === (e === 'mobile_heltec_v3' ? 'ESP32-S3' : 'ESP32') && parts.map(p => p.path).join() === 'bootloader.bin,partitions.bin,boot_app0.bin,firmware.bin', `${e}: manifest con le quattro parti agli indirizzi giusti (0x1000 o, per ESP32-S3, 0x0; poi 0x8000, 0xe000, 0x10000)`);
+    check(parts.map(p => p.offset).join() === (e === 'mobile_voce_heltec_v3' ? '0,32768,57344,65536' : '4096,32768,57344,65536') && m.builds[0].chipFamily === (e === 'mobile_voce_heltec_v3' ? 'ESP32-S3' : 'ESP32') && parts.map(p => p.path).join() === 'bootloader.bin,partitions.bin,boot_app0.bin,firmware.bin', `${e}: manifest con le quattro parti agli indirizzi giusti (0x1000 o, per ESP32-S3, 0x0; poi 0x8000, 0xe000, 0x10000)`);
     check(parts.every(p => fs.existsSync(path.join(d, p.path))) && m.new_install_prompt_erase === false, `${e}: i quattro file ci sono e la scheda non si cancella`);
   }
   const server = http.createServer((req, res) => {
@@ -46,7 +46,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
       check(await page.getAttribute('#installer', 'manifest') === `firmware-v3/${e}/manifest.json` && (await page.textContent('#desc')).length > 20, `[${scheme}] ${e}: manifest e descrizione`);
     }
     await page.selectOption('#board', 'mobile_voce_t3');
-    check(!/mobile_t3|bench_|ble_sim|Heltec/.test(await page.textContent('#board')) && (await page.$$('#board option')).length === 3, `[${scheme}] la scelta ha solo i tre firmware voce V2 + dati V3`);
+    check(!/mobile_t3|bench_|ble_sim/.test(await page.textContent('#board')) && (await page.$$('#board option')).length === 4, `[${scheme}] la scelta ha solo i quattro firmware voce V2 + dati V3`);
     check(await page.isHidden('#missing'), `[${scheme}] con il firmware pubblicato l'avviso di mancanza non compare`);
     const text = await page.textContent('body');
     check(/È uno studio/.test(text) && /115200/.test(text) && /BOOST ON RISCHIO/.test(text) && /IOF ON RISCHIO/.test(text) && /IZ5IOF/.test(text), `[${scheme}] la pagina dice che e' uno studio, la seriale e i due livelli di potenza`);

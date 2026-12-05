@@ -74,6 +74,8 @@ constexpr uint8_t kMenuVoiceId = 113;        // "Voce diretta": apre il sottomen
 constexpr uint8_t kVoiceModeSId = 120;       // "Diretta standard": voce V2 tal quale, frequenza comune (FREQDIR), simplex, senza shift
 constexpr uint8_t kVoiceModeLongId = 121;    // "Alte prestazioni": negoziazione a R10 e modi 3200 a R5, 1200 a R7, 700C a R8 (punto-punto)
 constexpr uint8_t kVoiceModeHighId = 122;    // "Alta qualita'": G.711 a 64 kbit/s a R1 o R0, cortissima distanza
+constexpr uint8_t kVoiceAskId = 125;         // "Chiedi diretta": chiede in voce all'ultima stazione ascoltata di passare alla diretta standard (05/12/2026)
+constexpr uint8_t kVoiceAskAllId = 126;      // "Diretta a tutti": la stessa richiesta a tutti (CQ)
 constexpr uint8_t kVoiceBackId = 124;        // "Indietro": torna al menu
 
 struct MenuItem {

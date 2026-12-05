@@ -13,6 +13,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include "mode_handoff.h"
 #include "audio_io.h"
 #include "codec2_adapter.h"
 #include "radio_lora.h"
@@ -286,14 +287,18 @@ class Host {
   // PTT (SI) o volume (NO) alla richiesta ricevuta
   void answerKey(bool yes, double now) {
     if (!resp_.answer(yes, now)) return;
-    if (yes && resp_.wasCq()) goData_ = true;                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
+    if (yes && resp_.wasCq()) goKind_ = resp_.kind();                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
     notifier_->setWarn(yes ? "OK: PASSO AI DATI" : "RIFIUTATO", 2500);
   }
   // Passaggio ai dati con riavvio (05/12/2026, due modi Voce/Dati): dopo il SI, mandato in aria o per il CQ, la scheda deve riavviarsi in modo Dati: main_mobile.cpp lo chiede qui, una volta sola.
-  bool takeGoData() { const bool g = goData_; goData_ = false; return g; }
+  // Ritorna il tipo accettato (0-2 dati V3 = riavvio in modo Dati; 3 diretta standard = a caldo; 4 voce diretta V3) oppure -1.
+  int takeGoKind() { const int g = goKind_; goKind_ = -1; return g; }
+  const char* lastHeardCall() const { return notifier_ && notifier_->haveLast ? notifier_->lastCall : ""; }
+  uint8_t askKind() const { return askKind_; }
   // Il mittente, in modo Voce: chiede al destinatario con un testo V2 (dest "CQ" = avviso a tutti). Falso se la voce non c'e' o una richiesta e' gia' aperta.
   bool askForData(const char* dest, uint8_t kind, uint32_t size, double now) {
     if (!ok_ || asker_.state() != dr::Asker::St::Idle) return false;
+    if (kind == dr::kKindVoiceV3 && !handoff::kVoiceV3Available) return false;        // la voce diretta V3 non c'e' ancora nel firmware
     asker_.begin(call_, std::strcmp(dest, "CQ") == 0 ? "" : dest, kind, size, now);
     return true;
   }
@@ -303,7 +308,7 @@ class Host {
   AskEnd askPoll(double now) {
     if (!ok_ || asker_.state() == dr::Asker::St::Idle) return AskEnd::None;
     const dr::Asker::St s = asker_.poll(now);
-    if (s == dr::Asker::St::Go) { asker_.reset(); return AskEnd::Go; }
+    if (s == dr::Asker::St::Go) { askKind_ = asker_.kind(); asker_.reset(); return AskEnd::Go; }
     if (s == dr::Asker::St::Denied) { asker_.reset(); notifier_->setWarn("RICHIESTA: NO", 3000); return AskEnd::Denied; }
     if (s == dr::Asker::St::NoAnswer) { asker_.reset(); notifier_->setWarn("NESSUNA RISPOSTA", 3000); return AskEnd::NoAnswer; }
     return AskEnd::None;
@@ -372,10 +377,10 @@ class Host {
     in.voxWarn = notifier_->warn;
     in.voxMsg = notifier_->msgKind;
     if (resp_.dialog()) {                                               // dialogo in voce: mi chiedono (PTT = SI, volume = NO) oppure un CQ
-      in.voxDlg = resp_.state() == dr::Responder::St::AskedCq ? 3 : 2;
+      in.voxDlg = resp_.state() == dr::Responder::St::AskedCq ? 3 : 2; in.voxDlgKind = resp_.kind() == dr::kKindDirect ? 1 : resp_.kind() == dr::kKindVoiceV3 ? 2 : 0;
       snprintf(in.voxDlgPeer, sizeof(in.voxDlgPeer), "%s", resp_.from()); snprintf(in.voxDlgWhat, sizeof(in.voxDlgWhat), "%s", resp_.what()); in.voxDlgSecs = resp_.secsLeft(lastNow_);
     } else if (asker_.state() == dr::Asker::St::Wait || asker_.state() == dr::Asker::St::Ask) {      // chiedo io (o avviso il CQ)
-      in.voxDlg = asker_.cq() ? 4 : 1;
+      in.voxDlg = asker_.cq() ? 4 : 1; in.voxDlgKind = asker_.kind() == dr::kKindDirect ? 1 : asker_.kind() == dr::kKindVoiceV3 ? 2 : 0;
       snprintf(in.voxDlgPeer, sizeof(in.voxDlgPeer), "%s", asker_.peer()); snprintf(in.voxDlgWhat, sizeof(in.voxDlgWhat), "%s", asker_.what());
       in.voxDlgSecs = asker_.state() == dr::Asker::St::Wait ? asker_.secsLeft(lastNow_) : static_cast<int>(dr::kAskWaitS);
     }
@@ -434,14 +439,17 @@ class Host {
       dr::Msg m;
       if (dr::parse(node_->inbox().text(), &m)) {
         if (m.type == dr::Type::Reply) asker_.onReply(m);
-        else if (resp_.onMsg(m, call_, now)) { audio_->beep(700, 80); audio_->pause(60); audio_->beep(900, 120); Serial.printf("[dati] %s chiede di inviare %s (PTT = SI, volume = NO)\n", m.from, resp_.what()); }
+        else if (resp_.onMsg(m, call_, now)) {
+          if (resp_.kind() == dr::kKindVoiceV3 && !handoff::kVoiceV3Available) { resp_.answer(false, now); Serial.printf("[voce] %s chiede la voce diretta V3: non disponibile, rispondo NO\n", m.from); }
+          else { audio_->beep(700, 80); audio_->pause(60); audio_->beep(900, 120); Serial.printf("[dati] %s chiede %s (PTT = SI, volume = NO)\n", m.from, resp_.what()); }
+        }
       }
       clearInbox(ms);                                                   // il testo del dialogo non resta in casella
     }
     resp_.poll(now);
     if (arb_.mode() != RadioArb::Mode::Voice || voiceBusy()) return;
     if (const char* t = resp_.textToSend()) {
-      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) goData_ = true; Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
+      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) goKind_ = resp_.kind(); Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
     } else if (const char* q = asker_.textToSend()) {
       if (node_->sendText(q, ms)) { asker_.textSent(now); Serial.printf("[dati] richiesta mandata: %s\n", q); }
     }
@@ -456,7 +464,9 @@ class Host {
   void toData() { if (toDataHook) toDataHook(); }
   void toVoice() { if (vradio_) vradio_->fskEnd(); }       // fskEnd() della v2 rifa' l'inizializzazione LoRa della voce (reset del chip, parametri del profilo, ascolto)
 
-  bool ok_ = false, direct_ = false, pttConsumed_ = false, goData_ = false;
+  bool ok_ = false, direct_ = false, pttConsumed_ = false;
+  int goKind_ = -1;
+  uint8_t askKind_ = 0;
   char call_[13] = "";
   double lastNow_ = 0;
   dr::Asker asker_;

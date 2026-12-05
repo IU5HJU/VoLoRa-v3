@@ -4,6 +4,8 @@
 //   richiesta   "V3 IU5HJU>IK5XYZ IMG 38KB"        (mittente > destinatario, tipo TXT|FILE|IMG, dimensione in B o KB)
 //   risposta    "V3 IK5XYZ>IU5HJU SI"  oppure  "NO"
 //   CQ          "V3 IU5HJU>CQ IMG 38KB 20S"         (nessun dialogo: avviso, poi si passa ai dati dopo 20 s)
+//   Voce diretta (05/12/2026), stesso dialogo: "V3 IU5HJU>IK5XYZ DIR" (diretta standard: stessa voce V2 su frequenza comune, senza riavvio) e "V3 IU5HJU>IK5XYZ VOX" (voce diretta V3 a scalini, con riavvio),
+//   anche a tutti: "V3 IU5HJU>CQ DIR 20S". Sono testi V2 normali: attraverso nodi e reflector viaggiano a TUTTI (il testo v2 non ha destinatario); chi non e' nominato li ignora (docs/reflector-v3.md, punto 11).
 // Logica pura (nessuna dipendenza dalla scheda), provata in tests/test_data_request.cpp. STUDIO: mai eseguita su una scheda.
 #pragma once
 #include <cstdint>
@@ -29,7 +31,9 @@ struct Msg {
   uint8_t secs = 0;                          // CQ: fra quanti secondi si passa ai dati
 };
 
-inline const char* kindName(uint8_t k) { return k == 0 ? "TXT" : k == 1 ? "FILE" : "IMG"; }
+constexpr uint8_t kKindDirect = 3, kKindVoiceV3 = 4;            // oltre ai tipi di oggetto (0 testo, 1 file, 2 immagine): le richieste di voce diretta
+inline bool isVoiceKind(uint8_t k) { return k >= kKindDirect; }
+inline const char* kindName(uint8_t k) { return k == 0 ? "TXT" : k == 1 ? "FILE" : k == 2 ? "IMG" : k == kKindDirect ? "DIR" : "VOX"; }
 inline bool validCall(const char* c) {
   const size_t n = std::strlen(c);
   if (n < 3 || n > 12) return false;
@@ -42,11 +46,17 @@ inline bool sameCall(const char* a, const char* b) {
 }
 // "38KB" (da 1000 byte in su, arrotondato per eccesso) oppure "900B"
 inline void formatSize(char* out, size_t cap, uint32_t size) { if (size < 1000) std::snprintf(out, cap, "%uB", static_cast<unsigned>(size)); else std::snprintf(out, cap, "%uKB", static_cast<unsigned>((size + 999) / 1000)); }
-inline void formatWhat(char* out, size_t cap, uint8_t kind, uint32_t size) { char s[16]; formatSize(s, sizeof(s), size); std::snprintf(out, cap, "%.4s %.10s", kindName(kind), s); }
+inline void formatWhat(char* out, size_t cap, uint8_t kind, uint32_t size) {
+  if (isVoiceKind(kind)) { std::snprintf(out, cap, "%s", kind == kKindDirect ? "DIRETTA STD" : "VOCE V3"); return; }
+  char s[16]; formatSize(s, sizeof(s), size); std::snprintf(out, cap, "%.4s %.10s", kindName(kind), s); }
 
-inline size_t encodeRequest(char* out, size_t cap, const char* from, const char* to, uint8_t kind, uint32_t size) { char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s", from, to, kindName(kind), s)); }
+inline size_t encodeRequest(char* out, size_t cap, const char* from, const char* to, uint8_t kind, uint32_t size) {
+  if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, kindName(kind)));
+  char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s", from, to, kindName(kind), s)); }
 inline size_t encodeReply(char* out, size_t cap, const char* from, const char* to, bool yes) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, yes ? "SI" : "NO")); }
-inline size_t encodeCq(char* out, size_t cap, const char* from, uint8_t kind, uint32_t size, uint8_t secs) { char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %s %uS", from, kindName(kind), s, static_cast<unsigned>(secs))); }
+inline size_t encodeCq(char* out, size_t cap, const char* from, uint8_t kind, uint32_t size, uint8_t secs) {
+  if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %uS", from, kindName(kind), static_cast<unsigned>(secs)));
+  char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %s %uS", from, kindName(kind), s, static_cast<unsigned>(secs))); }
 
 // Il testo e' uno dei nostri? Solo il prefisso "V3 ": se non e' ben formato ritorna false e il testo resta un normale messaggio V2.
 inline bool isOurs(const char* t) { return t[0] == 'V' && t[1] == '3' && t[2] == ' '; }
@@ -64,7 +74,7 @@ inline bool parse(const char* t, Msg* m) {
   std::snprintf(m->from, sizeof(m->from), "%s", tok[0]);
   std::snprintf(m->to, sizeof(m->to), "%s", gt + 1);
   if (!validCall(m->from) || (!validCall(m->to) && std::strcmp(m->to, "CQ") != 0)) return false;
-  auto kindOf = [](const char* s, uint8_t* k) { if (!std::strcmp(s, "TXT")) *k = 0; else if (!std::strcmp(s, "FILE")) *k = 1; else if (!std::strcmp(s, "IMG")) *k = 2; else return false; return true; };
+  auto kindOf = [](const char* s, uint8_t* k) { if (!std::strcmp(s, "TXT")) *k = 0; else if (!std::strcmp(s, "FILE")) *k = 1; else if (!std::strcmp(s, "IMG")) *k = 2; else if (!std::strcmp(s, "DIR")) *k = kKindDirect; else if (!std::strcmp(s, "VOX")) *k = kKindVoiceV3; else return false; return true; };
   auto sizeOf = [](const char* s, uint32_t* v) {
     unsigned x = 0; size_t i = 0;
     for (; s[i] >= '0' && s[i] <= '9' && i < 8; i++) x = x * 10 + static_cast<unsigned>(s[i] - '0');
@@ -74,8 +84,15 @@ inline bool parse(const char* t, Msg* m) {
     return false;
   };
   if (n == 2 && (!std::strcmp(tok[1], "SI") || !std::strcmp(tok[1], "NO"))) { m->type = Type::Reply; m->yes = tok[1][0] == 'S'; return std::strcmp(m->to, "CQ") != 0; }
-  if (n == 3 && kindOf(tok[1], &m->kind) && sizeOf(tok[2], &m->size)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }
-  if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && sizeOf(tok[2], &m->size)) {
+  if (n == 2 && kindOf(tok[1], &m->kind) && isVoiceKind(m->kind)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }     // voce diretta: nessuna dimensione
+  if (n == 3 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && isVoiceKind(m->kind)) {                                    // voce diretta a tutti: "DIR 20S"
+    unsigned s = 0; size_t i = 0;
+    for (; tok[2][i] >= '0' && tok[2][i] <= '9' && i < 3; i++) s = s * 10 + static_cast<unsigned>(tok[2][i] - '0');
+    if (i == 0 || std::strcmp(tok[2] + i, "S") != 0 || s > 120) { *m = Msg(); return false; }
+    m->type = Type::Cq; m->secs = static_cast<uint8_t>(s); return true;
+  }
+  if (n == 3 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }
+  if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size)) {
     unsigned s = 0; size_t i = 0;
     for (; tok[3][i] >= '0' && tok[3][i] <= '9' && i < 3; i++) s = s * 10 + static_cast<unsigned>(tok[3][i] - '0');
     if (i == 0 || std::strcmp(tok[3] + i, "S") != 0 || s > 120) return false;
@@ -91,12 +108,13 @@ class Asker {
   enum class St : uint8_t { Idle, Ask, Wait, Go, Denied, NoAnswer };
   St state() const { return st_; }
   bool cq() const { return cq_; }
+  uint8_t kind() const { return kind_; }
   const char* peer() const { return to_; }
   const char* what() const { return what_; }
   // to vuoto = CQ
   void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
     st_ = St::Ask; began_ = now; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
-    cq_ = to[0] == 0; formatWhat(what_, sizeof(what_), kind, size);
+    cq_ = to[0] == 0; kind_ = kind; formatWhat(what_, sizeof(what_), kind, size);
     if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS)); else encodeRequest(text_, sizeof(text_), own, to, kind, size);
   }
   void reset() { st_ = St::Idle; }
@@ -117,6 +135,7 @@ class Asker {
   St st_ = St::Idle;
   double began_ = 0, until_ = 0;
   bool cq_ = false;
+  uint8_t kind_ = 0;
   char own_[13] = "", to_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
 };
 
@@ -128,13 +147,14 @@ class Responder {
   bool dialog() const { return st_ == St::Asked || st_ == St::AskedCq; }
   const char* from() const { return from_; }
   const char* what() const { return what_; }
+  uint8_t kind() const { return kind_; }
   // ritorna true se la richiesta e' per questa scheda (o un CQ) ed e' stata aperta
   bool onMsg(const Msg& m, const char* own, double now) {
     if (st_ != St::Idle && st_ != St::Asked && st_ != St::AskedCq) return false;
     if (m.type == Type::Request && sameCall(m.to, own)) st_ = St::Asked;
     else if (m.type == Type::Cq && !sameCall(m.from, own)) st_ = St::AskedCq;
     else return false;
-    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); formatWhat(what_, sizeof(what_), m.kind, m.size);
+    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); kind_ = m.kind; formatWhat(what_, sizeof(what_), m.kind, m.size);
     until_ = now + (st_ == St::AskedCq && m.secs ? static_cast<double>(m.secs) : kPendingS);
     return true;
   }
@@ -157,6 +177,7 @@ class Responder {
   St st_ = St::Idle;
   double until_ = 0;
   bool answeredYes_ = false, wasCq_ = false;
+  uint8_t kind_ = 0;
   char own_[13] = "", from_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
 };
 

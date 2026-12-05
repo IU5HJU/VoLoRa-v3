@@ -59,7 +59,11 @@ static void testVoceMode() {
   // sottomenu: le voci non pronte si saltano, Indietro torna al menu principale
   p.open(); CHECK(p.go("Voce diretta")); p.ok();
   CHECK(p.m.starId() == kVoiceModeSId);
-  p.next(); CHECK(p.sel() == "Indietro");                  // salta "Alte prestazioni" e "Alta qualita'" (non abilitate)
+  p.next(); CHECK(p.sel() == "Chiedi diretta");
+  e = p.ok(); CHECK(e.act == Act::AskDirect && !p.m.anyOpen());                       // chiede in voce all'ultima stazione ascoltata
+  p.open(); CHECK(p.go("Voce diretta")); p.ok(); p.next(); p.next(); CHECK(p.sel() == "Diretta a tutti");
+  e = p.ok(); CHECK(e.act == Act::AskDirectAll && !p.m.anyOpen());                    // e a tutti (CQ)
+  p.open(); CHECK(p.go("Voce diretta")); p.ok(); p.next(); p.next(); p.next(); CHECK(p.sel() == "Indietro");   // salta "Alte prestazioni" e "Alta qualita'" (non abilitate)
   e = p.ok(); CHECK(e.act == Act::None && p.m.anyOpen() && p.sel() == "Voce diretta");
   p.esc(); CHECK(!p.m.anyOpen());
 }
@@ -117,7 +121,7 @@ static void testBusyAndEdges() {
   // firmware senza la voce V2: nessuna voce di cambio modo
   Pad r; r.m.configure(caps(false, false, false, true));
   CHECK(labels(r.m) == "Voce diretta|Potenza 17 dBm|GPS spento|Informazioni");
-  r.open(); CHECK(r.go("Voce diretta")); r.ok(); CHECK(r.sel() == "Indietro");     // tutte le voci "presto": resta solo Indietro
+  r.open(); CHECK(r.go("Voce diretta")); r.ok(); CHECK(r.sel() == "Indietro");     // senza la voce V2 tutte le voci "presto": resta solo Indietro
 }
 
 static void testLabelsFit() {
@@ -129,8 +133,7 @@ static void testLabelsFit() {
       c.gpsOn = gpsOn; c.powerDbm = pw;
       MenuSystem m; m.configure(c); m.refresh(c);
       for (size_t i = 0; i < m.itemCount(); i++) CHECK(strlen(m.item(i).label) <= kMaxLabel);
-      size_t vn = 0; const MenuItem* vi = voiceMenuItems(vn, vb && vm && vo);
-      for (size_t i = 0; i < vn; i++) CHECK(strlen(vi[i].label) + (vi[i].enabled ? 0 : 9) <= 19 + 9);   // " (presto)" taglia il fondo, come nella v2
+      for (size_t i = 0; i < 6; i++) CHECK(strlen(m.voiceItem(i).label) + (m.voiceItem(i).enabled ? 0 : 9) <= 19 + 9);   // " (presto)" taglia il fondo, come nella v2
     }
   }
   // le etichette della conferma

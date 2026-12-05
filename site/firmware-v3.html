@@ -55,6 +55,7 @@
         <option value="mobile_voce_t3">T3 V1.6.1 (SX1278): voce V2 + dati V3</option>
         <option value="mobile_voce_tbeam1262">T-Beam V1.2 (SX1262): voce V2 + dati V3</option>
         <option value="mobile_voce_tbeam1278">T-Beam V1.2 (SX1278): voce V2 + dati V3</option>
+        <option value="mobile_voce_heltec_v3">Heltec WiFi LoRa 32 V3 (SX1262, 433 MHz): voce V2 + dati V3 (MAI PROVATO: cercasi volontari)</option>
       </optgroup>
     </select>
     <p class="hint" id="desc"></p>
@@ -103,6 +104,7 @@ STATO</pre>
     var DESC = {
       mobile_voce_t3: 'Voce V2 (PTT, Codec2 3200, Modo Standard e Diretta standard) e dati V3 con Bluetooth LE e radio SX1278 a 433,475 MHz. Servono i moduli audio della v2 (microfono INMP441, amplificatore MAX98357A) e il PTT su GPIO0. Si parte in modo Dati; per la voce: menu della scheda \u2192 Passa alla VOCE (riavvio) o comando MODO VOCE. Alte prestazioni e Alta qualit\u00e0 (G.711) sono nel menu come \u201cpresto\u201d.',
       mobile_voce_tbeam1262: 'Come la T3, sulla T-Beam con la radio SX1262, il GPS (GPS ON) e il livello IOF MODE.',
+      mobile_voce_heltec_v3: 'MAI PROVATO SU UNA SCHEDA: CERCASI VOLONTARI per la prova (scrivi a IU5HJU con il registro seriale). Voce V2 e dati V3 sulla Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, OLED a bordo, senza GPS). Il tasto PRG \u00e8 il PTT. I piedini audio sono scelti a tavolino: microfono INMP441 SCK GPIO4, WS GPIO5, SD GPIO6; amplificatore MAX98357A DIN GPIO7, SD GPIO3; volume (facoltativo) fra GPIO2 e massa. Da confermare: piedini audio, tensione del TCXO (1,8 V), interruttore d\u2019antenna sul DIO2, lettura della batteria.',
       mobile_voce_tbeam1278: 'Come la T3, sulla T-Beam con la radio SX1278 e il GPS (GPS ON). Guarda la sigla sul modulo radio: SX1278 (questo) o SX1262 (quello sopra). Senza IOF MODE (solo SX1262).'
     };
     function env() { return $('board').value; }
