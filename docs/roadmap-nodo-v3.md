@@ -1,0 +1,71 @@
+# Roadmap del firmware per il nodo V3
+
+**Scopo:** raccogliere le caratteristiche volute dall'autore (IU5HJU) per il **firmware del nodo V3**, da rileggere a ogni sessione sul nodo. **Stato (05/12/2026): elenco delle richieste e primo inquadramento; nessun codice del nodo V3 esiste.** Il nodo deve restare **compatibile con la v2** (l'infrastruttura v2 non si modifica: [compatibilita-v2.md](compatibilita-v2.md)) e fare quello che chiede il V3. Ruoli, gateway e pappagallo: [configurazione-nodo.md](configurazione-nodo.md); logica mesh e registro delle decisioni: [mesh-v3.md](mesh-v3.md) (sezione 10); reflector: [reflector-v3.md](reflector-v3.md); tre modi della mobile: [voce-v2-nel-v3.md](voce-v2-nel-v3.md). Regole ferme del progetto: nominativo, rapporto e posizione sempre trasmessi; potenza e frequenze secondo [regole-radioamatoriali.md](regole-radioamatoriali.md) (restano solo i limiti tecnici).
+
+Come si legge: **R1-R7** sono le richieste dell'autore (05/12/2026); sotto ognuna le domande aperte e una proposta di prima misura. Non c'è ancora nessuna decisione presa oltre alle richieste stesse: le scelte si fanno con domande a scelta multipla.
+
+## Richieste
+
+### R1. Scheda T3 con scheda SD per immagini, testi e dati da ritrasmettere
+- **Richiesta:** il nodo usa la **LILYGO T3** e la sua **microSD** per **memorizzare immagini, testi e dati** che deve ritrasmettere (store-and-forward).
+- **Perché serve:** la mobile non ha memoria (il buffer è il telefono); il nodo deve tenere gli oggetti finché il destinatario o la rete non sono raggiungibili, e per il **pappagallo** (R3) e per il ripetitore a gruppo ([mesh-v3.md](mesh-v3.md)).
+- **Da sapere:** lo slot microSD della T3 usa **GPIO13/14/15/2** (SPI), che nella mobile sono **I2S della voce e volume**: il nodo non ha la voce V2 della mobile (la voce passa dalla rete e dal reflector) ma il **ripetitore a due schede** della v2 usa GPIO2/36 per il collegamento ([ripetitore della v2](../third_party/VoLoRa-v2/docs/studio-ripetitore.md)): il conflitto va verificato. Nel firmware di misura della v2 e nella mobile la SD non è usata.
+- **Da decidere:** formato (file per oggetto con indice, o piccolo database), quota e politica di cancellazione (più vecchio, già consegnato), cosa si conserva (oggetto intero o solo i livelli già ricevuti), robustezza allo spegnimento (scrittura atomica), durata della SD (usura).
+- **Prima misura:** letture e scritture di prova sulla T3 reale (velocità, consumo, pin liberi), con la radio in funzione.
+
+### R2. Aggiornamento OTA via Wi-Fi, Bluetooth, LoRa o FSK
+- **Richiesta:** aggiornare il firmware **a distanza** con quattro canali: **Wi-Fi**, **Bluetooth**, **radio LoRa** e **radio FSK**.
+- **Da sapere:** il Wi-Fi e il Bluetooth sono i canali normali dell'ESP32 (OTA di Arduino/ESP-IDF, partizioni `ota_0`/`ota_1`: la tabella `huge_app.csv` usata oggi **non ha due partizioni OTA**, serve una tabella diversa e quindi meno flash per il programma). **Via radio** è una funzione nuova: il firmware arriva a pezzi come un oggetto V3 (il protocollo immagini ha già CRC, ripresa e conferma per pezzo), si scrive in una partizione di appoggio e **si verifica prima di attivarlo**. A 150 kbit/s (FSK) un firmware da circa 1,2 MB richiede **circa 20 minuti** teorici; in LoRa ai gradini veloci circa un'ora e mezza, ai lenti giorni.
+- **Da decidere (sicurezza, essenziale):** **firma del firmware** (chiave del sysop; un nodo non deve accettare codice di chiunque, soprattutto via radio), **ritorno alla versione precedente** se il nuovo non parte (rollback), chi può comandare l'aggiornamento (come il Sysop della v2: comando firmato e contatore), aggiornamento a **gruppi** (un nodo per volta, per non lasciare la rete senza ripetitori), compatibilità fra versioni dello stesso protocollo.
+- **Prima misura:** OTA Wi-Fi con partizioni doppie e rollback su una T3; poi l'invio di un file grande via radio con la ripresa già esistente.
+
+### R3. Pappagallo se non c'è Internet o il reflector non risponde
+- **Richiesta:** il nodo lavora come **pappagallo** quando **non è connesso a Internet** o **manca il collegamento con il reflector**; torna **gateway** quando il collegamento c'è.
+- **Stato:** il ruolo e lo schema sono già scritti ([configurazione-nodo.md](configurazione-nodo.md): gateway e pappagallo; rete mesh come ripiego se il reflector non c'è, [reflector-v3.md](reflector-v3.md) punto 5); regola del progetto: **Internet non è affidabile**, annunci e voti vanno via radio ([voting-isofrequenza.md](voting-isofrequenza.md)).
+- **Da decidere:** come si rileva la perdita (keepalive del reflector, timeout, isteresi per non oscillare), cosa succede ai messaggi **in coda** al passaggio (con la SD di R1 si conservano), come due nodi vicini si accordano su chi fa il pappagallo (elezione via radio), come si segnala sullo schermo e ai vicini.
+- **Prima misura:** simulatore della perdita e del ritorno della rete (esiste il simulatore mesh e l'elezione fra due nodi).
+
+### R4. Posizione automatica su APRS.fi con Internet
+- **Richiesta:** gestione **autonoma del posizionamento su APRS.fi** quando il nodo è **connesso a Internet**.
+- **Da sapere:** APRS-IS accetta pacchetti di posizione da un nominativo con **passcode**; il nominativo del nodo, la posizione (locatore o GPS) e un commento sono dati essenziali e fissi del progetto (**sempre trasmessi**, nessuna opzione per nasconderli). Serve la stringa di posizione APRS (latitudine e longitudine in formato APRS, simbolo e commento), l'invio a un server APRS-IS (porta 14580, accesso con nominativo e passcode) e una cadenza sensata (ogni 10-30 minuti, più rado se non si muove; una piccola quantità di pacchetti per nodo).
+- **Da decidere:** simbolo e commento (per esempio «VoLoRa V3 nodo»), cadenza, se il nodo **ritrasmette su APRS anche le mobili** che sente (e come: con nominativo e posizione già nei frame V3), dove si tiene il passcode (non nel repository: nelle impostazioni del nodo), e cosa fa **senza Internet** (niente, e al ritorno ripropone l'ultima posizione).
+- **Prima misura:** un pacchetto di posizione di prova da un computer con il nominativo del sysop.
+
+### R5. Gestione della scheda a 2,4 GHz su linea seriale
+- **Richiesta:** il nodo gestisce la **scheda a 2,4 GHz** (modulo **Ebyte E28**) su **linea seriale**.
+- **Stato:** il modulo è nella scala dei modi ma **spento** fino alle misure ([voce-diretta-portata.md](voce-diretta-portata.md), `tools/ebyte_e28.py` e `tests/sim/test_ebyte_e28.py`: incapsulamento seriale e parametri del modulo provati sul PC); frequenze configurabili **solo nella banda dei radioamatori, 2400-2450 MHz**, sulla griglia del modulo ([regole-radioamatoriali.md](regole-radioamatoriali.md)). Il progetto lo vuole per i collegamenti fra nodi (dorsale) e per le mobili a cortissima distanza.
+- **Da decidere:** quale UART (la T3 ha UART libere? i pin sono presi da radio, OLED e SD), velocità e controllo di flusso, come si usa il modulo (dorsale fra due nodi, accesso per le mobili, o tutti e due), come si divide la memoria del nodo tra la radio a 433 MHz e il flusso del 2,4 GHz.
+- **Prima misura:** due moduli E28 su seriale con il banco (latenza, buffer, capacità reali: oggi sono tutte stime).
+
+### R6. Se le risorse della T3 non bastano: hardware aggiuntivo
+- **Richiesta:** se la T3 non basta per **memoria, calcolo e pin**, **studiare un nodo con hardware aggiuntivo**: per esempio un **Raspberry Pi**, oppure una **scheda ESP32 con più memoria e potenza** (PSRAM, più core, più flash), con **moduli radio esterni: uno a 433 MHz e uno a 2,4 GHz**.
+- **Perché potrebbe servire:** la T3 ha **nessuna PSRAM**, circa 143 KB di RAM libera in modo Dati (la voce V2 da sola ne chiede 168 KB), una sola radio e pochi pin; per SD + OTA con partizioni doppie + APRS + Wi-Fi + 2,4 GHz + store-and-forward è probabile che **non basti**.
+- **Opzioni da confrontare** (una bozza, da decidere):
+  | | ESP32-S3 (con PSRAM) | Raspberry Pi (Zero 2 W / 4) |
+  |---|---|---|
+  | RAM | 8 MB PSRAM tipici | 512 MB - 8 GB |
+  | Radio 433 MHz | modulo SX1278/SX1262 su SPI, uno o due | stesso modulo su SPI (HAT) con driver |
+  | Radio 2,4 GHz | E28 su UART | E28 su UART/USB |
+  | Tempo reale della radio | buono (firmware dedicato) | **da verificare** (Linux non è tempo reale: i turni a orologio del protocollo e l'FSK a 4-6 ms per frame vanno provati) |
+  | Consumo | basso | più alto |
+  | Sviluppo | stesso codice C++ del nucleo | il nucleo C++ gira anche su Linux (si compila già sul PC); radio e SD cambiano |
+  | Costo / reperibilità | basso | medio |
+- **Domande:** si vuole **un solo apparato** o **due schede** (una radio in tempo reale + un calcolatore che tiene SD, rete e OTA)? Cosa **deve** restare nel firmware radio in tempo reale (frame, turni, negoziazione) e cosa può stare sul calcolatore (archivio, APRS, OTA, pagine)? Le **due radio** (433 e 2,4 GHz) sono sulla stessa scheda o in nodi diversi?
+- **Prima misura:** il nucleo V3 (`firmware/v3/src`, header-only, senza Arduino) **si compila già con g++ sul PC**: provarlo su un Raspberry con un modulo SX127x/SX126x, e misurare i tempi del ciclo e del cambio gradino. In parallelo, misurare la T3 reale (memoria libera a pieno carico).
+
+### R7. Documentazione e prove
+- Ogni funzione si prova **prima sul PC** (simulatori e vettori), poi su schede; il progetto dichiara sempre **cosa è provato su schede vere e cosa no**. Il firmware del nodo non parte da zero: riusa il nucleo del V3 (`firmware/v3/src`), il pappagallo e il gateway della v2 per la compatibilità, e la scala dei modi.
+
+## Ordine proposto (da confermare)
+1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz) e **scelta T3 oppure hardware aggiuntivo** (R6): decide tutto il resto.
+2. **Nucleo del nodo e pappagallo con la SD** (R1 + R3): store-and-forward con oggetti V3, provato sul PC e poi su due schede.
+3. **OTA via Wi-Fi e Bluetooth con firma e rollback** (R2): la parte sicura prima; l'**OTA via radio** dopo, con il protocollo degli oggetti.
+4. **APRS-IS** (R4): piccolo, indipendente, con Internet.
+5. **2,4 GHz su seriale** (R5): dopo le misure del modulo.
+
+## Punti aperti da chiedere all'autore
+1. T3 sola oppure già da subito hardware più capace (S3, Raspberry)? Un nodo = un apparato o due schede?
+2. La SD conserva **oggetti interi** o anche i livelli parziali? Quanta memoria e per quanto tempo?
+3. OTA via radio: chi firma e con quale chiave; accettare il rischio di un aggiornamento a metà (con rollback) su un nodo in montagna?
+4. APRS: simbolo, commento, cadenza; ritrasmissione anche delle mobili?
+5. 2,4 GHz: dorsale fra nodi, accesso per le mobili, o tutti e due?

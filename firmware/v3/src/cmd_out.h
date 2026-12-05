@@ -24,6 +24,12 @@ class CmdOut {
   size_t print(const char* t) { return write(reinterpret_cast<const uint8_t*>(t), strlen(t)); }
   size_t println(const char* t) { const size_t n = print(t); return n + print("\n"); }
   size_t println() { return print("\n"); }
+  // le librerie incluse dopo la ridefinizione di `Serial` (per esempio XPowersLib) lo usano come la seriale vera: numeri, F("..."), basi: si inoltra alla seriale
+  template <typename T> size_t print(const T& v) { return s_.print(v); }
+  template <typename T> size_t print(const T& v, int base) { return s_.print(v, base); }
+  template <typename T> size_t println(const T& v) { return s_.println(v); }
+  template <typename T> size_t println(const T& v, int base) { return s_.println(v, base); }
+  size_t write(uint8_t c) { return write(&c, 1); }
   size_t printf(const char* f, ...) __attribute__((format(printf, 2, 3))) {
     va_list a, b;
     va_start(a, f); va_copy(b, a);
