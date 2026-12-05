@@ -131,6 +131,7 @@ for _ in range(100):
     pump(root, 0.2)
     if not app.busy.is_set():
         break
+pump(root, 0.6)                                    # i messaggi dal thread arrivano dopo la fine del lavoro
 check(_a.call == "IU5HJU" and _b.call == "IZ5FSN" and not _b.voice_mode and "pronte" in app.status.get(), "banco radio V3: preparazione automatica delle due schede dalla scheda")
 check("MODO DATI" in app.banco_text.get("1.0", "end"), "banco radio V3: la preparazione compare nel registro della scheda")
 # riga dei comandi con cronologia
