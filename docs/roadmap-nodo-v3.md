@@ -69,6 +69,25 @@ Conseguenze da tenere presenti:
 - **Domande:** si vuole **un solo apparato** o **due schede** (una radio in tempo reale + un calcolatore che tiene SD, rete e OTA)? Cosa **deve** restare nel firmware radio in tempo reale (frame, turni, negoziazione) e cosa può stare sul calcolatore (archivio, APRS, OTA, pagine)? Le **due radio** (433 e 2,4 GHz) sono sulla stessa scheda o in nodi diversi?
 - **Prima misura:** il nucleo V3 (`firmware/v3/src`, header-only, senza Arduino) **si compila già con g++ sul PC**: provarlo su un Raspberry con un modulo SX127x/SX126x, e misurare i tempi del ciclo e del cambio gradino. In parallelo, misurare la T3 reale (memoria libera a pieno carico).
 
+### R9. Compatibilità con la voce V2 e con i dati V3; cambio di modo e instradamento verso Internet
+- **Richiesta (05/12/2026):** il nodo V3 è **compatibile con la voce V2 e con i dati V3**; deve **gestire il cambio di modo** e **instradare verso la rete Internet immagini, testi e dati**.
+- **Voce V2:** resta quella della v2, **immutata** (3200, profili e frequenze della v2; l'infrastruttura v2 non si modifica): il nodo si comporta come un **nodo v2** per la voce, il messaggio vocale e il testo, con il gateway verso il reflector v2 quando c'è Internet e il pappagallo quando non c'è ([configurazione-nodo.md](configurazione-nodo.md), tabella dei ruoli v2/V3).
+- **Dati V3 sulla stessa radio (cambio di modo):** il nodo ha **una radio** (topologia singola) che ascolta **un profilo alla volta**: la voce V2 e i dati V3 (R10 e gradini) non si ascoltano insieme. La mobile risolve il problema con tre modi e riavvio; **il nodo no, perché non può riavviarsi sotto traffico e non ha RAM da spartire con la voce locale (non ha PTT né Codec2)**: serve un **arbitro della radio a caldo** (nella mobile c'è `radio_arb.h`: voce di base, dati a comando, ritorno alla voce dopo un tempo) e una regola esplicita per **chi ha la precedenza**: una trasmissione di voce in corso non si interrompe; i dati V3 (beacon, POLL, sessioni di immagini) si programmano **nelle pause della voce**; il rientro sulla voce è garantito a tempo. I nodi vicini sanno quando il nodo è sui dati dall'**annuncio (beacon/NODO)** e dagli accordi in voce (testi V2 «V3 A>B ...», [voce-v2-nel-v3.md](voce-v2-nel-v3.md) §6j).
+- **Instradamento verso Internet di immagini, testi e dati:** il nodo **inoltra al reflector V3** ([reflector-v3.md](reflector-v3.md): `REFL_ANNUNCIO` ogni minuto con le stazioni che sente, `REFL_INOLTRO` con la busta, `REFL_ESITO`; i limiti per client sono nel punto 10) gli oggetti il cui destinatario **non è sentito in radio** ma è annunciato da un altro nodo, e **trasmette in radio** quelli che arrivano dalla rete per un destinatario che sente. **Senza Internet o reflector** il nodo ripiega sulla **rete mesh** e, da solo, sul **pappagallo** (R4) con la coda su SD (R1).
+- **Da decidere:** come il nodo **arbitra voce e dati** con una radio sola (tempi di ascolto, finestre di dati a cadenza fissa o a richiesta), come **evita di perdere una voce** mentre fa una sessione di dati lunga (le immagini durano minuti), se per i dati serve una **seconda radio** (topologia doppia: nodo + radio dedicata, [configurazione-nodo.md](configurazione-nodo.md) §2) e quando conviene.
+- **Prima misura:** il simulatore dell'arbitro con traffico di voce reale e sessioni di immagini; poi due schede, una che parla in V2 e una che manda un'immagine al nodo.
+
+### R10. Partecipazione all'invio di immagini, dati e testi: diretti a un destinatario e CQ
+- **Richiesta (05/12/2026):** **come da specifiche del progetto del protocollo**, il nodo **partecipa all'invio di immagini, dati e testi**, sia **diretti a un singolo destinatario** sia **CQ**.
+- **Cosa dicono le specifiche** ([modalita-invio-v3.md](modalita-invio-v3.md), [mesh-v3.md](mesh-v3.md), [protocollo-immagini.md](protocollo-immagini.md), [messaggi-v3.md](messaggi-v3.md)): il destinatario viaggia come opzione in HELLO e OFFER; **punto-punto** (A: risponde solo il destinatario), **CQ di gruppo** (B: risposte a turni dallo slot del nominativo, il mittente ritrasmette l'unione dei pezzi mancanti, un gradino scelto sul ricevitore peggiore), **via nodo o ripetitore** (C: il mobile invia al nodo, il nodo instrada in rete e ritrasmette verso il destinatario finale; secondo nominativo nell'OFFER), il **GRUPPO di ripetitori** (due fasi o ping-pong a turni dall'orologio, nodi ISO) e i testi V3 (frame TESTO 14/12, due copie, scarto della seconda).
+- **Ruoli del nodo, secondo il caso:**
+  1. **Diretto a un solo destinatario:** il nodo **destinatario** (oggetto per il nodo, per esempio un comando o un archivio), **ripetitore** (il destinatario è altrove: lo ritrasmette nel gruppo o lo inoltra su Internet) o **testimone silenzioso** (non è per lui e non lo ritrasmette).
+  2. **CQ:** il nodo **riceve per tutti** e, secondo il ruolo, lo **ripete** (pappagallo, gruppo di ripetitori) e lo **conserva sulla SD** (R1) per chi non era in ascolto; risponde nello **slot** del suo nominativo con STATUS. In più lo **inoltra a Internet** (R9) e lo **ritrasmette** dai nodi collegati agli altri nodi.
+  3. **Testi:** TESTO (14/12) e testi V2: li ripete e li inoltra come gli altri oggetti.
+- **Stato:** il protocollo è **scritto e provato sul PC** (riferimento Python, nucleo C++, simulatori a tre stazioni, CQ di gruppo a turni, gruppo di ripetitori, ping-pong a orologio, linea di stazioni, mobile fra nodi ISO); il **lato nodo** (ripetitore a gruppo, instradamento in rete, risposta a slot al CQ) **non c'è nel firmware**; la mobile è provata su schede vere solo per il punto-punto LoRa fino a R9-R11.
+- **Da decidere:** quali parti del nucleo C++ si riusano così come sono nel nodo (ricevitore, mittente di gruppo, ripetitore `mesh_group.h`/`pp_engine.h`) e quali servono nuove (instradamento verso il reflector, coda su SD, secondo nominativo); la **consegna ai destinatari assenti** (messaggio che aspetta sulla SD, R1) e la sua scadenza.
+- **Prima misura:** il nucleo del ripetitore e del ricevitore compilato nel guscio del nodo (`nodo_t3`) e provato con le simulazioni esistenti, poi su due-tre schede (mittente, nodo, destinatario).
+
 ### R7. Documentazione e prove
 - Ogni funzione si prova **prima sul PC** (simulatori e vettori), poi su schede; il progetto dichiara sempre **cosa è provato su schede vere e cosa no**. Il firmware del nodo non parte da zero: riusa il nucleo del V3 (`firmware/v3/src`), il pappagallo e il gateway della v2 per la compatibilità, e la scala dei modi.
 
@@ -81,10 +100,11 @@ Conseguenze da tenere presenti:
 ## Ordine proposto (da confermare)
 0. **Creare lo scheletro del firmware del nodo** (`firmware/nodo/`, ambiente e guscio minimi che compilano in CI e usano il nucleo del V3), prima delle funzioni.
 1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz). Scelta dell'autore: **si parte dalla T3**; se le misure dicono che non basta si passa ad altro hardware (R6).
-2. **Nucleo del nodo, SD e pappagallo** (R1 + R4): store-and-forward con oggetti V3, provato sul PC e poi su due schede.
+2. **Nucleo del nodo: ripetitore e ricevitore del protocollo (R10), arbitro voce/dati (R9), SD e pappagallo** (R1 + R4): store-and-forward con oggetti V3, diretti e CQ, provato sul PC e poi su due-tre schede.
 3. **Sysop via Bluetooth e via radio** (R8) e **OTA via Wi-Fi e Bluetooth con firma e ritorno indietro** (R2): la parte sicura prima, con la stessa firma; l'**OTA via radio** dopo, con il protocollo degli oggetti.
-4. **Posizione su APRS** (R3): prima APRS-IS via Wi-Fi (piccolo, indipendente), poi LoRa APRS e MeshCom con il cambio di parametri e il ritorno su VoLoRa.
-5. **2,4 GHz su seriale** (R5): dopo le misure del modulo.
+4. **Instradamento verso il reflector V3** (R9): dopo il nucleo del nodo; il reflector in C++ (patch sulla v2) esiste già e si prova con il nodo.
+5. **Posizione su APRS** (R3): prima APRS-IS via Wi-Fi (piccolo, indipendente), poi LoRa APRS e MeshCom con il cambio di parametri e il ritorno su VoLoRa.
+6. **2,4 GHz su seriale** (R5): dopo le misure del modulo.
 
 ## Decisioni dell'autore (domande a scelta multipla, 05/12/2026)
 | Punto | Scelta |
@@ -108,6 +128,7 @@ Conseguenze da tenere presenti:
 - **SD e OTA (R1, R2):** la SD serve anche da appoggio per il firmware ricevuto via radio prima della verifica della firma.
 
 ## Punti ancora aperti
+0. **Arbitro della radio a caldo fra voce V2 e dati V3 (R9)**: precedenza, finestre e, se serve, seconda radio.
 1. Soglia di «in movimento» e tetto complessivo dell'iGate; simbolo e commento APRS del nodo; cadenza della posizione del nodo.
 2. Scadenza degli oggetti sulla SD (7 giorni di partenza) e quota massima.
 3. Formato e codici dei comandi nuovi del Sysop del nodo.
