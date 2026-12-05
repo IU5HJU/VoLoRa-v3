@@ -22,24 +22,31 @@ int main() {
   CHK(parse(t, &m) && m.type == Type::Reply && !m.yes, "risposta NO");
   encodeCq(t, sizeof(t), "IU5HJU", 2, 38000, 20);
   CHK(std::string(t) == "V3 IU5HJU>CQ IMG 38KB 20S" && parse(t, &m) && m.type == Type::Cq && m.secs == 20 && m.size == 38000, "CQ");
-  // voce diretta (05/12/2026): richiesta e CQ senza dimensione
-  encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", kKindDirect, 0);
-  CHK(std::string(t) == "V3 IU5HJU>IK5XYZ DIR" && parse(t, &m) && m.type == Type::Request && m.kind == kKindDirect && !std::strcmp(m.to, "IK5XYZ"), "richiesta di diretta standard");
+  // voce diretta (05/12/2026): la diretta standard porta la frequenza, la voce V3 nessun parametro
+  encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", kKindDirect, 433600);
+  CHK(std::string(t) == "V3 IU5HJU>IK5XYZ DIR 433.600" && parse(t, &m) && m.type == Type::Request && m.kind == kKindDirect && m.size == 433600 && !std::strcmp(m.to, "IK5XYZ"), "richiesta di diretta standard con la frequenza");
+  encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", kKindDirect, 433475);
+  CHK(std::string(t) == "V3 IU5HJU>IK5XYZ DIR 433.475" && parse(t, &m) && m.size == 433475, "frequenza con tre decimali");
+  CHK(parse("V3 IU5HJU>IK5XYZ DIR 433.6", &m) && m.size == 433600 && parse("V3 IU5HJU>IK5XYZ DIR 433.05", &m) && m.size == 433050, "frequenza con meno decimali");
   encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", kKindVoiceV3, 0);
   CHK(std::string(t) == "V3 IU5HJU>IK5XYZ VOX" && parse(t, &m) && m.type == Type::Request && m.kind == kKindVoiceV3, "richiesta di voce diretta V3");
-  encodeCq(t, sizeof(t), "IU5HJU", kKindDirect, 0, 20);
-  CHK(std::string(t) == "V3 IU5HJU>CQ DIR 20S" && parse(t, &m) && m.type == Type::Cq && m.kind == kKindDirect && m.secs == 20, "diretta standard a tutti (CQ)");
-  CHK(!parse("V3 IU5HJU>CQ DIR", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 20S", &m) && !parse("V3 IU5HJU>CQ DIR 999S", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 38KB", &m), "voce diretta malformata");
-  CHK(std::string(Responder().what()) == "" , "responder vuoto");
-  { Responder r; Msg q; parse("V3 IK5ABC>IU5HJU DIR", &q); CHK(r.onMsg(q, "IU5HJU", 10.0) && r.kind() == kKindDirect && std::string(r.what()) == "DIRETTA STD" && r.dialog(), "il destinatario vede DIRETTA STD");
-    CHK(r.answer(true, 12.0) && r.answeredYes() && std::string(r.textToSend()) == "V3 IU5HJU>IK5ABC SI", "SI alla diretta"); }
-  { Asker k; k.begin("IU5HJU", "IK5XYZ", kKindDirect, 0, 100.0); CHK(std::string(k.textToSend()) == "V3 IU5HJU>IK5XYZ DIR" && std::string(k.what()) == "DIRETTA STD" && k.kind() == kKindDirect, "il mittente della diretta");
+  encodeCq(t, sizeof(t), "IU5HJU", kKindDirect, 433600, 20);
+  CHK(std::string(t) == "V3 IU5HJU>CQ DIR 433.600 20S" && parse(t, &m) && m.type == Type::Cq && m.kind == kKindDirect && m.size == 433600 && m.secs == 20, "diretta standard a tutti (CQ)");
+  encodeCq(t, sizeof(t), "IU5HJU", kKindVoiceV3, 0, 20);
+  CHK(std::string(t) == "V3 IU5HJU>CQ VOX 20S" && parse(t, &m) && m.type == Type::Cq && m.kind == kKindVoiceV3, "voce V3 a tutti (CQ)");
+  CHK(!parse("V3 IU5HJU>IK5XYZ DIR", &m) && !parse("V3 IU5HJU>CQ DIR 20S", &m) && !parse("V3 IU5HJU>CQ DIR 433.600", &m) && !parse("V3 IU5HJU>CQ DIR 433.600 999S", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 38KB", &m), "voce diretta malformata");
+  CHK(!parse("V3 IU5HJU>IK5XYZ DIR 399.999", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 480.001", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 4336.00", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 433,600", &m) && !parse("V3 IU5HJU>IK5XYZ DIR 43.600", &m), "frequenza fuori dai 400-480 MHz o scritta male: non e' una richiesta nostra");
+  CHK(parse("V3 IU5HJU>IK5XYZ DIR 400.000", &m) && parse("V3 IU5HJU>IK5XYZ DIR 480.000", &m), "estremi ammessi");
+  CHK(!parse("V3 IU5HJU>IK5XYZ VOX 20S", &m) && !parse("V3 IU5HJU>CQ VOX", &m), "VOX: ne' parametri sul singolo ne' CQ senza secondi");
+  { Responder r; Msg q; parse("V3 IK5ABC>IU5HJU DIR 433.600", &q); CHK(r.onMsg(q, "IU5HJU", 10.0) && r.kind() == kKindDirect && r.size() == 433600 && std::string(r.what()) == "DIR 433.600" && r.dialog(), "il destinatario vede DIR e la frequenza");
+    CHK(r.answer(true, 12.0) && r.answeredYes() && std::string(r.textToSend()) == "V3 IU5HJU>IK5ABC SI" && r.size() == 433600, "SI alla diretta, la frequenza resta"); }
+  { Asker k; k.begin("IU5HJU", "IK5XYZ", kKindDirect, 433600, 100.0); CHK(std::string(k.textToSend()) == "V3 IU5HJU>IK5XYZ DIR 433.600" && std::string(k.what()) == "DIR 433.600" && k.kind() == kKindDirect && k.size() == 433600, "il mittente della diretta");
     k.begin("IU5HJU", "", kKindVoiceV3, 0, 100.0); CHK(std::string(k.textToSend()) == "V3 IU5HJU>CQ VOX 20S" && k.cq() && std::string(k.what()) == "VOCE V3", "CQ di voce diretta V3"); }
   // tutti i testi sono messaggi V2 validi: ASCII stampabile senza graffe, al massimo 150 caratteri (isValidText della v2), anche con nominativi lunghi
   { const char* longCall = "IU5HJU/QRP/9"; char u[160];
     for (uint8_t k = 0; k <= kKindVoiceV3; k++) {
-      encodeRequest(u, sizeof(u), longCall, longCall, k, 65536); CHK(std::strlen(u) <= 150 && std::strlen(u) <= kMaxText, "richiesta entro 64 caratteri");
-      encodeCq(u, sizeof(u), longCall, k, 65536, 120); CHK(std::strlen(u) <= kMaxText, "CQ entro 64 caratteri");
+      encodeRequest(u, sizeof(u), longCall, longCall, k, k == kKindDirect ? 480000 : 65536); CHK(std::strlen(u) <= 150 && std::strlen(u) <= kMaxText, "richiesta entro 64 caratteri");
+      encodeCq(u, sizeof(u), longCall, k, k == kKindDirect ? 480000 : 65536, 120); CHK(std::strlen(u) <= kMaxText, "CQ entro 64 caratteri");
       for (const char* c = u; *c; c++) CHK(*c >= 0x20 && *c <= 0x7E && *c != '{' && *c != '}', "carattere ammesso nei testi v2");
     }
     encodeReply(u, sizeof(u), longCall, longCall, true); CHK(std::strlen(u) <= kMaxText, "risposta entro 64 caratteri"); }

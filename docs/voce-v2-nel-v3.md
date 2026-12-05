@@ -229,12 +229,13 @@ Lo stesso dialogo della richiesta di dati (§6i) vale per passare alla **voce di
 
 | Richiesta | Testo | Cosa succede dopo il SÌ | Riavvio |
 |---|---|---|---|
-| Diretta standard (Modo S) | `V3 IU5HJU>IK5PWR DIR` (a tutti: `V3 IU5HJU>CQ DIR 20S`) | le due schede passano **a caldo** alla stessa voce V2 sulla frequenza comune (`VFREQD`), simplex, lettera D | **no** (decisione dell'autore: basta riconfigurare la radio) |
+| Diretta standard (Modo S) | `V3 IU5HJU>IK5PWR DIR 433.600` (a tutti: `V3 IU5HJU>CQ DIR 433.600 20S`) | le due schede passano **a caldo** alla stessa voce V2 sulla **frequenza della richiesta** (quella `VFREQD` di chi chiede, 400-480 MHz; non viene salvata), simplex, lettera D | **no** (decisione dell'autore: basta riconfigurare la radio) |
 | Voce diretta V3 a scalini | `V3 IU5HJU>IK5PWR VOX` | **non esiste ancora nel firmware**: la richiesta non parte e, se arriva, la scheda risponde NO | **sì** (decisione dell'autore, quando ci sarà: modo con riavvio come i Dati) |
 
 - **Come si avvia:** dal menu, Voce diretta → **«Chiedi diretta»** (all'ultima stazione ascoltata: se nessuna, «NESSUNO ASCOLTATO») oppure **«Diretta a tutti»** (CQ); «Diretta standard» resta il passaggio immediato senza chiedere, per chi si è già accordato a voce. «Alte prestazioni» e «Alta qualità» restano «presto».
 - **Chi riceve:** «DIRETTA?» (o «CQ DIRETTA») con il nominativo; PTT = SÌ, volume = NO, 20 s. Con SÌ la risposta va in aria e poi passa alla diretta; con NO resta com'è.
-- **Ritorno:** a comando con «Modo Standard» dal menu; **automatico dopo 5 minuti senza voce** se la diretta è stata aperta da una richiesta ([mode_handoff.h](../firmware/v3/src/mode_handoff.h)), così una stazione non resta sorda ai nodi.
+- **Ritorno:** **solo a comando** con «Modo Standard» dal menu (decisione dell'autore del 05/12/2026; il ritorno automatico dopo un po' senza voce è stato scartato). Tornando a Standard si rimette la `VFREQD` salvata. Attenzione: una stazione lasciata in diretta non sente i nodi.
+- **Destinatario dal menu:** ultima stazione ascoltata o tutti (decisione del 05/12/2026): dall'OLED non si scrive un nominativo.
 - Il passaggio dei **dati V3** (§6i) usa lo stesso meccanismo ed è l'unico con riavvio oggi.
 
 **Provato sul PC:** messaggi, risposte, CQ e i controlli «è un testo V2 valido, al massimo 64 caratteri anche con nominativi lunghi» (`tests/test_data_request.cpp`, 205 controlli), voci del menu (`tests/test_menu_v3.cpp`), passaggio attraverso il reflector (vedi [reflector-v3.md](reflector-v3.md), punto 11). **Non provato su schede vere:** tutto il resto (testi in aria, tasti, il passaggio a caldo delle due schede e il suo tempo, il ritorno dopo 5 minuti).
@@ -253,3 +254,5 @@ Cosa è stato fatto perché la voce V2 giri sulla Heltec senza toccare la v2:
 3. Lettura della batteria (GPIO1, partitore 4,9, abilitazione GPIO37): non nel repository Heltec letto.
 4. Memoria libera con la voce attiva (la riga `[voce] heap libero a voce pronta` e quelle `[avvio]`): l'ESP32-S3 ha più RAM del T3, ma non misurata.
 5. Il resto come per la T3: modo Dati e modo Voce, menu, richiesta di dati in voce con riavvio.
+
+**Decisioni dell'autore del 05/12/2026 su questo punto:** destinatario = ultimo ascoltato o tutti; la richiesta di diretta **porta la frequenza**; ritorno a Standard **solo a comando**; la **voce diretta V3 sarà un terzo modo con riavvio** (Voce V2, Dati V3, Voce V3: tre modi separati, ognuno con la sua RAM, con conferma del cambio come per i dati). Il terzo modo non è ancora nel firmware (`kVoiceV3Available` = false in `mode_handoff.h`): quando ci sarà, `vmodo` passerà da booleano a tre valori e il menu «Passa a …» offrirà i due modi diversi da quello in uso.

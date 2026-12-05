@@ -75,7 +75,7 @@ try:
     p2 = start(port2)
     b2 = subprocess.Popen([vlnode, "--id", "3", "--peer-id", "1000", "--key", keys[3], "--listen", "0", "--peer", f"127.0.0.1:{port2}", "--duration", "40"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     time.sleep(3)
-    richieste = ["V3 IU5HJU>IK5PWR IMG 38KB", "V3 IU5HJU>IK5PWR DIR", "V3 IU5HJU>CQ DIR 20S", "V3 IK5PWR>IU5HJU SI"]
+    richieste = ["V3 IU5HJU>IK5PWR IMG 38KB", "V3 IU5HJU>IK5PWR DIR 433.600", "V3 IU5HJU>CQ DIR 433.600 20S", "V3 IK5PWR>IU5HJU SI"]
     for t in richieste:
         subprocess.run([vlnode, "--id", "2", "--peer-id", "1000", "--key", keys[2], "--listen", "0", "--peer", f"127.0.0.1:{port2}", "--send-text", "IU5HJU", t, "--duration", "5"], capture_output=True, text=True, timeout=60)
     ob2 = b2.communicate(timeout=90)[0]

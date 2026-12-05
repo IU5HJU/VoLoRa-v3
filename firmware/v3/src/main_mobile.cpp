@@ -171,7 +171,6 @@ static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode dell
 size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 static bool askFromPhone = false;                  // la richiesta in voce e' partita da un invio del telefono (altrimenti dal menu): serve per dire al telefono come e' finita
-static v3::handoff::AutoReturn dirBack;            // diretta standard aperta da una richiesta in voce: torna a Standard dopo 5 minuti senza voce (mode_handoff.h)
 static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
 static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
@@ -436,8 +435,9 @@ static void switchMode(bool toVoice, bool viaRequest = false) {
 // Si passa alla voce diretta dopo un accordo in voce (decisioni del 05/12/2026): la diretta standard e' a caldo (stessa voce V2 su FREQDIR, nessun riavvio); la voce diretta V3 avra' un suo modo con riavvio.
 static void goVoice(uint8_t kind) {
   if (kind == v3::dr::kKindDirect && voice && voice->ok()) {
-    voice->setDirectStandard(true); dirBack.arm(true, millis());
-    setNotice("DIRETTA STANDARD"); Serial.println("[voce] accordo in voce: passo alla diretta standard"); tlog.addf(nowSec(), "passo alla diretta standard (accordo in voce)");
+    voice->setDirectStandard(true, voice->goFreqKhz());                  // sulla frequenza della richiesta; si torna a Standard a comando (menu)
+    char nb[24]; snprintf(nb, sizeof(nb), "DIRETTA %.3f", voice->goFreqKhz() / 1000.0); setNotice(nb);
+    Serial.printf("[voce] accordo in voce: passo alla diretta standard su %.3f MHz\n", voice->goFreqKhz() / 1000.0); tlog.addf(nowSec(), "passo alla diretta standard su %.3f MHz (accordo in voce)", voice->goFreqKhz() / 1000.0);
   } else { setNotice("VOCE V3: PRESTO"); Serial.println("[voce] la voce diretta V3 non e' ancora nel firmware"); }
 }
 #endif
@@ -447,10 +447,10 @@ static void menuAct(v3::menu::Act act, bool toVoice) {
 #if defined(VL3_VOICE_V2)
     case Act::SwitchMode: switchMode(toVoice); break;
     case Act::SetStandard:                                                 // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
-      if (voice && voice->ok() && voice->directStandard()) { voice->setDirectStandard(false); dirBack.arm(false, 0); setNotice("STANDARD"); }
+      if (voice && voice->ok() && voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
       break;
     case Act::SetDirectStandard:
-      if (voice && voice->ok()) { voice->setDirectStandard(true); dirBack.arm(false, 0); setNotice("DIRETTA STANDARD"); }
+      if (voice && voice->ok()) { voice->setDirectStandard(true); setNotice("DIRETTA STANDARD"); }
       break;
     case Act::AskDirect:
     case Act::AskDirectAll: {                                              // chiede in voce di passare insieme alla diretta standard (nessun riavvio)
@@ -458,7 +458,7 @@ static void menuAct(v3::menu::Act act, bool toVoice) {
       const bool all = act == Act::AskDirectAll;
       const char* to = all ? "CQ" : voice->lastHeardCall();
       if (!to[0]) { setNotice("NESSUNO ASCOLTATO"); break; }
-      if (voice->askForData(to, v3::dr::kKindDirect, 0, nowS())) { askFromPhone = false; setNotice(all ? "CHIEDO A TUTTI" : "CHIEDO LA DIRETTA"); Serial.printf("[voce] chiedo la diretta standard a %s\n", to); }
+      if (voice->askDirect(to, nowS())) { askFromPhone = false; setNotice(all ? "CHIEDO A TUTTI" : "CHIEDO LA DIRETTA"); Serial.printf("[voce] chiedo la diretta standard a %s\n", to); }
       else setNotice("RICHIESTA IN CORSO");
       break;
     }
@@ -971,9 +971,6 @@ void loop() {
         if (v3::dr::isVoiceKind(static_cast<uint8_t>(g))) goVoice(static_cast<uint8_t>(g));
         else { Serial.println("[dati] ho accettato: passo ai dati"); tlog.addf(nowSec(), "ho accettato: passo ai dati"); setNotice("RIAVVIO IN DATI..."); switchMode(false, true); }
       } }
-    if (dirBack.armed() && voice->directStandard() && dirBack.due(millis(), voice->voiceBusy())) {        // diretta aperta da una richiesta: dopo 5 minuti senza voce si torna a Standard
-      dirBack.arm(false, 0); voice->setDirectStandard(false); setNotice("TORNO A STANDARD"); Serial.println("[voce] 5 minuti senza voce: torno a Standard"); tlog.addf(nowSec(), "torno a Standard (5 minuti senza voce)");
-    }
   }
   if (!voiceMode && autoBack.armed()) {                       // modo Dati aperto da una richiesta: torna alla voce dopo 5 minuti senza trasmettere ne' ricevere
     const bool busy = station && (station->sending() || station->receiver().receiving());

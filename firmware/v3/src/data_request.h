@@ -4,8 +4,8 @@
 //   richiesta   "V3 IU5HJU>IK5XYZ IMG 38KB"        (mittente > destinatario, tipo TXT|FILE|IMG, dimensione in B o KB)
 //   risposta    "V3 IK5XYZ>IU5HJU SI"  oppure  "NO"
 //   CQ          "V3 IU5HJU>CQ IMG 38KB 20S"         (nessun dialogo: avviso, poi si passa ai dati dopo 20 s)
-//   Voce diretta (05/12/2026), stesso dialogo: "V3 IU5HJU>IK5XYZ DIR" (diretta standard: stessa voce V2 su frequenza comune, senza riavvio) e "V3 IU5HJU>IK5XYZ VOX" (voce diretta V3 a scalini, con riavvio),
-//   anche a tutti: "V3 IU5HJU>CQ DIR 20S". Sono testi V2 normali: attraverso nodi e reflector viaggiano a TUTTI (il testo v2 non ha destinatario); chi non e' nominato li ignora (docs/reflector-v3.md, punto 11).
+//   Voce diretta (05/12/2026), stesso dialogo: "V3 IU5HJU>IK5XYZ DIR 433.600" (diretta standard: stessa voce V2 sulla frequenza indicata, senza riavvio) e "V3 IU5HJU>IK5XYZ VOX" (voce diretta V3 a scalini, con riavvio),
+//   anche a tutti: "V3 IU5HJU>CQ DIR 433.600 20S". La frequenza (decisione dell'autore) la porta la richiesta: chi accetta passa a quella, anche se la sua VFREQD e' diversa; 400-480 MHz come VFREQD. Sono testi V2 normali: attraverso nodi e reflector viaggiano a TUTTI (il testo v2 non ha destinatario); chi non e' nominato li ignora (docs/reflector-v3.md, punto 11).
 // Logica pura (nessuna dipendenza dalla scheda), provata in tests/test_data_request.cpp. STUDIO: mai eseguita su una scheda.
 #pragma once
 #include <cstdint>
@@ -47,14 +47,16 @@ inline bool sameCall(const char* a, const char* b) {
 // "38KB" (da 1000 byte in su, arrotondato per eccesso) oppure "900B"
 inline void formatSize(char* out, size_t cap, uint32_t size) { if (size < 1000) std::snprintf(out, cap, "%uB", static_cast<unsigned>(size)); else std::snprintf(out, cap, "%uKB", static_cast<unsigned>((size + 999) / 1000)); }
 inline void formatWhat(char* out, size_t cap, uint8_t kind, uint32_t size) {
-  if (isVoiceKind(kind)) { std::snprintf(out, cap, "%s", kind == kKindDirect ? "DIRETTA STD" : "VOCE V3"); return; }
+  if (isVoiceKind(kind)) { if (kind == kKindDirect) std::snprintf(out, cap, "DIR %u.%03u", static_cast<unsigned>(size / 1000), static_cast<unsigned>(size % 1000)); else std::snprintf(out, cap, "VOCE V3"); return; }
   char s[16]; formatSize(s, sizeof(s), size); std::snprintf(out, cap, "%.4s %.10s", kindName(kind), s); }
 
 inline size_t encodeRequest(char* out, size_t cap, const char* from, const char* to, uint8_t kind, uint32_t size) {
+  if (kind == kKindDirect) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s DIR %u.%03u", from, to, static_cast<unsigned>(size / 1000), static_cast<unsigned>(size % 1000)));
   if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, kindName(kind)));
   char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s", from, to, kindName(kind), s)); }
 inline size_t encodeReply(char* out, size_t cap, const char* from, const char* to, bool yes) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, yes ? "SI" : "NO")); }
 inline size_t encodeCq(char* out, size_t cap, const char* from, uint8_t kind, uint32_t size, uint8_t secs) {
+  if (kind == kKindDirect) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ DIR %u.%03u %uS", from, static_cast<unsigned>(size / 1000), static_cast<unsigned>(size % 1000), static_cast<unsigned>(secs)));
   if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %uS", from, kindName(kind), static_cast<unsigned>(secs)));
   char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %s %uS", from, kindName(kind), s, static_cast<unsigned>(secs))); }
 
@@ -84,13 +86,26 @@ inline bool parse(const char* t, Msg* m) {
     return false;
   };
   if (n == 2 && (!std::strcmp(tok[1], "SI") || !std::strcmp(tok[1], "NO"))) { m->type = Type::Reply; m->yes = tok[1][0] == 'S'; return std::strcmp(m->to, "CQ") != 0; }
-  if (n == 2 && kindOf(tok[1], &m->kind) && isVoiceKind(m->kind)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }     // voce diretta: nessuna dimensione
-  if (n == 3 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && isVoiceKind(m->kind)) {                                    // voce diretta a tutti: "DIR 20S"
+  auto freqOf = [](const char* f, uint32_t* khz) {                     // "433.600" o "433.6": 400-480 MHz
+    unsigned mhz = 0, frac = 0, nf = 0; size_t i = 0;
+    for (; f[i] >= '0' && f[i] <= '9' && i < 3; i++) mhz = mhz * 10 + static_cast<unsigned>(f[i] - '0');
+    if (i != 3 || f[i] != '.') return false;
+    for (i++; f[i] >= '0' && f[i] <= '9' && nf < 3; i++, nf++) frac = frac * 10 + static_cast<unsigned>(f[i] - '0');
+    if (nf == 0 || f[i] != 0) return false;
+    while (nf < 3) { frac *= 10; nf++; }
+    *khz = mhz * 1000u + frac;
+    return *khz >= 400000u && *khz <= 480000u;
+  };
+  auto secsOf = [](const char* t, uint8_t* out) {
     unsigned s = 0; size_t i = 0;
-    for (; tok[2][i] >= '0' && tok[2][i] <= '9' && i < 3; i++) s = s * 10 + static_cast<unsigned>(tok[2][i] - '0');
-    if (i == 0 || std::strcmp(tok[2] + i, "S") != 0 || s > 120) { *m = Msg(); return false; }
-    m->type = Type::Cq; m->secs = static_cast<uint8_t>(s); return true;
-  }
+    for (; t[i] >= '0' && t[i] <= '9' && i < 3; i++) s = s * 10 + static_cast<unsigned>(t[i] - '0');
+    if (i == 0 || std::strcmp(t + i, "S") != 0 || s > 120) return false;
+    *out = static_cast<uint8_t>(s); return true;
+  };
+  if (n == 2 && kindOf(tok[1], &m->kind) && m->kind == kKindVoiceV3) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }                    // voce diretta V3: nessun parametro
+  if (n == 3 && std::strcmp(m->to, "CQ") != 0 && kindOf(tok[1], &m->kind) && m->kind == kKindDirect && freqOf(tok[2], &m->size)) { m->type = Type::Request; return true; }   // diretta standard: DIR <MHz>
+  if (n == 3 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && m->kind == kKindVoiceV3 && secsOf(tok[2], &m->secs)) { m->type = Type::Cq; return true; }       // VOX a tutti
+  if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && m->kind == kKindDirect && freqOf(tok[2], &m->size) && secsOf(tok[3], &m->secs)) { m->type = Type::Cq; return true; }   // DIR <MHz> <s>S a tutti
   if (n == 3 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }
   if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size)) {
     unsigned s = 0; size_t i = 0;
@@ -109,12 +124,13 @@ class Asker {
   St state() const { return st_; }
   bool cq() const { return cq_; }
   uint8_t kind() const { return kind_; }
+  uint32_t size() const { return size_; }
   const char* peer() const { return to_; }
   const char* what() const { return what_; }
   // to vuoto = CQ
   void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
     st_ = St::Ask; began_ = now; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
-    cq_ = to[0] == 0; kind_ = kind; formatWhat(what_, sizeof(what_), kind, size);
+    cq_ = to[0] == 0; kind_ = kind; size_ = size; formatWhat(what_, sizeof(what_), kind, size);
     if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS)); else encodeRequest(text_, sizeof(text_), own, to, kind, size);
   }
   void reset() { st_ = St::Idle; }
@@ -136,6 +152,7 @@ class Asker {
   double began_ = 0, until_ = 0;
   bool cq_ = false;
   uint8_t kind_ = 0;
+  uint32_t size_ = 0;
   char own_[13] = "", to_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
 };
 
@@ -148,13 +165,14 @@ class Responder {
   const char* from() const { return from_; }
   const char* what() const { return what_; }
   uint8_t kind() const { return kind_; }
+  uint32_t size() const { return size_; }          // diretta standard: frequenza in kHz
   // ritorna true se la richiesta e' per questa scheda (o un CQ) ed e' stata aperta
   bool onMsg(const Msg& m, const char* own, double now) {
     if (st_ != St::Idle && st_ != St::Asked && st_ != St::AskedCq) return false;
     if (m.type == Type::Request && sameCall(m.to, own)) st_ = St::Asked;
     else if (m.type == Type::Cq && !sameCall(m.from, own)) st_ = St::AskedCq;
     else return false;
-    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); kind_ = m.kind; formatWhat(what_, sizeof(what_), m.kind, m.size);
+    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); kind_ = m.kind; size_ = m.size; formatWhat(what_, sizeof(what_), m.kind, m.size);
     until_ = now + (st_ == St::AskedCq && m.secs ? static_cast<double>(m.secs) : kPendingS);
     return true;
   }
@@ -178,6 +196,7 @@ class Responder {
   double until_ = 0;
   bool answeredYes_ = false, wasCq_ = false;
   uint8_t kind_ = 0;
+  uint32_t size_ = 0;
   char own_[13] = "", from_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
 };
 

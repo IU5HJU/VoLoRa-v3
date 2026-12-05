@@ -80,8 +80,8 @@ net.send(2, txt)
 check(len(net.cl[3]["rx"]) == 1 and len(net.cl[4]["rx"]) == 1 and net.cl[2]["rx"] == [] and net.cl[3]["rx"][0][4] & rv.FLAG_RELAYED, "il testo di un client arriva agli altri con il flag RELAYED, mai a chi l'ha mandato")
 check(net.cl[3]["rx"][0][:4] == txt[:4] and net.cl[3]["rx"][0][5:] == txt[5:], "il pacchetto e' identico a parte il flag RELAYED")
 # richieste di cambio modo in voce (05/12/2026, firmware con voce V2 + dati V3): sono TESTI V2 normali, viaggiano a tutti e gli altri client le ignorano; il reflector non le tocca
-DIALOGO = [(2, b"IU5HJU", b"V3 IU5HJU>IK5PWR IMG 38KB"), (3, b"IK5PWR", b"V3 IK5PWR>IU5HJU SI"), (2, b"IU5HJU", b"V3 IU5HJU>IK5PWR DIR"), (3, b"IK5PWR", b"V3 IK5PWR>IU5HJU NO"),
-           (2, b"IU5HJU", b"V3 IU5HJU>CQ DIR 20S"), (2, b"IU5HJU", b"V3 IU5HJU>IK5PWR VOX"), (2, b"IU5HJU", b"V3 IU5HJU>CQ IMG 38KB 20S")]
+DIALOGO = [(2, b"IU5HJU", b"V3 IU5HJU>IK5PWR IMG 38KB"), (3, b"IK5PWR", b"V3 IK5PWR>IU5HJU SI"), (2, b"IU5HJU", b"V3 IU5HJU>IK5PWR DIR 433.600"), (3, b"IK5PWR", b"V3 IK5PWR>IU5HJU NO"),
+           (2, b"IU5HJU", b"V3 IU5HJU>CQ DIR 433.600 20S"), (2, b"IU5HJU", b"V3 IU5HJU>IK5PWR VOX"), (2, b"IU5HJU", b"V3 IU5HJU>CQ IMG 38KB 20S")]
 for c in net.cl.values():
     c["rx"].clear()
 for i, (mittente, call, testo) in enumerate(DIALOGO):

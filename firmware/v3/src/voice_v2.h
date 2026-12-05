@@ -287,7 +287,7 @@ class Host {
   // PTT (SI) o volume (NO) alla richiesta ricevuta
   void answerKey(bool yes, double now) {
     if (!resp_.answer(yes, now)) return;
-    if (yes && resp_.wasCq()) goKind_ = resp_.kind();                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
+    if (yes && resp_.wasCq()) { goKind_ = resp_.kind(); goFreq_ = resp_.size(); }                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
     notifier_->setWarn(yes ? "OK: PASSO AI DATI" : "RIFIUTATO", 2500);
   }
   // Passaggio ai dati con riavvio (05/12/2026, due modi Voce/Dati): dopo il SI, mandato in aria o per il CQ, la scheda deve riavviarsi in modo Dati: main_mobile.cpp lo chiede qui, una volta sola.
@@ -295,6 +295,9 @@ class Host {
   int takeGoKind() { const int g = goKind_; goKind_ = -1; return g; }
   const char* lastHeardCall() const { return notifier_ && notifier_->haveLast ? notifier_->lastCall : ""; }
   uint8_t askKind() const { return askKind_; }
+  uint32_t goFreqKhz() const { return goFreq_; }      // frequenza accordata per la diretta standard (dopo takeGoKind o askPoll Go)
+  // Chiede la diretta standard sulla MIA frequenza di diretta (VFREQD): chi accetta passa a quella.
+  bool askDirect(const char* dest, double now) { return askForData(dest, dr::kKindDirect, settings_.directFreqKhz(), now); }
   // Il mittente, in modo Voce: chiede al destinatario con un testo V2 (dest "CQ" = avviso a tutti). Falso se la voce non c'e' o una richiesta e' gia' aperta.
   bool askForData(const char* dest, uint8_t kind, uint32_t size, double now) {
     if (!ok_ || asker_.state() != dr::Asker::St::Idle) return false;
@@ -308,7 +311,7 @@ class Host {
   AskEnd askPoll(double now) {
     if (!ok_ || asker_.state() == dr::Asker::St::Idle) return AskEnd::None;
     const dr::Asker::St s = asker_.poll(now);
-    if (s == dr::Asker::St::Go) { askKind_ = asker_.kind(); asker_.reset(); return AskEnd::Go; }
+    if (s == dr::Asker::St::Go) { askKind_ = asker_.kind(); goFreq_ = asker_.size(); asker_.reset(); return AskEnd::Go; }
     if (s == dr::Asker::St::Denied) { asker_.reset(); notifier_->setWarn("RICHIESTA: NO", 3000); return AskEnd::Denied; }
     if (s == dr::Asker::St::NoAnswer) { asker_.reset(); notifier_->setWarn("NESSUNA RISPOSTA", 3000); return AskEnd::NoAnswer; }
     return AskEnd::None;
@@ -350,8 +353,11 @@ class Host {
   // «Diretta standard» (menu Voce diretta) o «Modo Standard»: la stessa voce V2 (stessi parametri radio, Codec2 3200, stessi pacchetti: si sente con ogni scheda V2 sulla stessa frequenza), ma la diretta usa la
   // frequenza comune FREQDIR e trasmette sulla stessa frequenza con cui ascolta (niente shift, simplex). Cambio a caldo, senza riavvio: la radio della v2 si reinizializza (ogni cambio lascia nello
   // heap i due piccoli oggetti RadioLib della v2, circa 300 byte: i cambi sono rari).
-  bool setDirectStandard(bool on) {
+  // freqKhz != 0 (diretta accordata in voce): si usa quella frequenza, senza salvarla (la VFREQD salvata resta); tornando a Standard si rimette la VFREQD salvata.
+  bool setDirectStandard(bool on, uint32_t freqKhz = 0) {
     if (!ok_) return false;
+    if (on && freqKhz) settings_.freqDirKhz = freqKhz;
+    else if (!on) settings_.freqDirKhz = prefs_->getUInt("vfreqd", settings_.freqKhz);
     direct_ = on;
     prefs_->putBool("vdir", on);
     settings_.profile = on ? lcr::kProfileDirect : lcr::kProfileStandard;
@@ -449,7 +455,7 @@ class Host {
     resp_.poll(now);
     if (arb_.mode() != RadioArb::Mode::Voice || voiceBusy()) return;
     if (const char* t = resp_.textToSend()) {
-      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) goKind_ = resp_.kind(); Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
+      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) { goKind_ = resp_.kind(); goFreq_ = resp_.size(); } Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
     } else if (const char* q = asker_.textToSend()) {
       if (node_->sendText(q, ms)) { asker_.textSent(now); Serial.printf("[dati] richiesta mandata: %s\n", q); }
     }
@@ -466,6 +472,7 @@ class Host {
 
   bool ok_ = false, direct_ = false, pttConsumed_ = false;
   int goKind_ = -1;
+  uint32_t goFreq_ = 0;
   uint8_t askKind_ = 0;
   char call_[13] = "";
   double lastNow_ = 0;
