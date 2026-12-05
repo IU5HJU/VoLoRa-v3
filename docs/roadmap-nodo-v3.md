@@ -130,6 +130,8 @@ Conseguenze da tenere presenti:
 | **Finestre dati: numeri (Road9)** | **durata 10 s, cadenza 60 s** quando la voce è libera (circa il 17 % del tempo ai dati; attesa massima 60 s, media 30 s). I 2 s di partenza non bastavano: a R10 un HELLO dura 2,0 s e la risposta 1,7 s, e l'incontro con la scelta del gradino richiede circa 8 s |
 | **Pause per la voce dentro una sessione (Road9)** | **20 s di dati, poi 5 s di ascolto della voce** (80 % dati, 20 % voce); una voce che comincia aspetta al massimo 20 s e non si interrompe mai |
 | **Annuncio nel beacon (Road9)** | il **beacon del nodo** (che già porta l'ora) aggiunge **«finestra fra N secondi» e la durata**: la mobile sa quando chiamare senza ritentare l'HELLO ogni 5 s |
+| **Formato dell'annuncio (Road9)** | **nel BEACON con l'ora, 2 byte in più**: il BEACON da 16 byte diventa da **18**; dopo i salti (byte 15) un byte **«secondi alla prossima finestra»** (0-254, secondi interi; **255 = dati sempre aperti**, per il nodo con la seconda radio) e un byte **«durata della finestra in secondi»** (di partenza 10; il nodo può allungarla durante una sessione, per esempio 20). Il decodificatore attuale (7 o 16 byte) va esteso ad accettare anche 18: oggi nessuna stazione V3 esiste fuori dalle schede di prova |
+| **Beacon perso o annuncio scaduto (Road9)** | la mobile **fa il conto dall'ultimo beacon** (se è recente, meno di tre cadenze, calcola da sola la prossima finestra); **oltre torna al comportamento di oggi**: HELLO ogni 5 s fino a trovare il nodo |
 
 **Conseguenze da trattare (aperte):**
 - **iGate delle mobili (Road3):** il nodo manda su APRS-IS posizione e nominativo di ogni mobile sentita: servono una cadenza per mobile (non più di un pacchetto ogni alcuni minuti per nominativo), un limite complessivo e la regola per i nominativi con suffisso; è la scelta dell'autore e va resa impostabile (acceso/spento per nodo). Senza Internet, lo stesso invio su LoRa APRS esce dal canale VoLoRa e va bilanciato con la finestra fuori frequenza.
@@ -137,7 +139,7 @@ Conseguenze da tenere presenti:
 - **SD e OTA (Road1, Road2):** la SD serve anche da appoggio per il firmware ricevuto via radio prima della verifica della firma.
 
 ## Punti ancora aperti
-0. **Arbitro (Road9), da definire:** il formato esatto dei due campi nel beacon (byte, risoluzione dei secondi, un nodo con la seconda radio come annuncia i dati sempre aperti), cosa fa la mobile se non ha l'ora o perde il beacon (ritenta l'HELLO come oggi), come si regola la finestra se la voce è occupata allo scoccare (la finestra slitta alla fine della voce e il beacon successivo la corregge), e la simulazione dell'arbitro con le due cadenze.
+0. **Arbitro (Road9), da fare:** estendere il BEACON a 18 byte nel riferimento Python (`tools/frame_mesh.py`, `tools/beacon_time.py`), nel nucleo C++ (`firmware/v3/src/mesh_group.h`) e nei vettori; cosa vede la mobile se la voce è occupata allo scoccare della finestra (proposta: la finestra slitta alla fine della voce e il beacon successivo la corregge); la simulazione dell'arbitro con le cadenze fissate.
 1. Soglia di «in movimento» e tetto complessivo dell'iGate; simbolo e commento APRS del nodo; cadenza della posizione del nodo.
 2. Scadenza degli oggetti sulla SD (7 giorni di partenza) e quota massima.
 3. Formato e codici dei comandi nuovi del Sysop del nodo.
