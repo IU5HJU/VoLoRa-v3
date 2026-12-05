@@ -58,7 +58,7 @@ class Board {
   uint32_t encodeMaxUs() const { return encMaxUs_; }
 
   // Dopo il Bluetooth e con il nominativo noto. pos7: posizione (locatore o GPS) da trasmettere sempre.
-  bool begin(const char* call, const uint8_t* pos7, BoardRadio* radio, int volumeStep, int micFloorDb) {
+  bool begin(const char* call, const uint8_t* pos7, v3::img::BoardRadio* radio, int volumeStep, int micFloorDb) {
     radio_ = radio;
     Serial.printf("[voce V3] heap libero %u byte (blocco massimo %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     audio_ = new (std::nothrow) AudioIo();                        // prima l'audio (buffer DMA e stack del task del microfono in blocchi grandi), poi il codec
@@ -172,7 +172,7 @@ class Board {
 
   bool ok_ = false;
   const char* why_ = "";
-  BoardRadio* radio_ = nullptr;
+  v3::img::BoardRadio* radio_ = nullptr;
   AudioIo* audio_ = nullptr;
   DirectCodec codec_;
   vd::Session sess_;
