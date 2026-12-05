@@ -45,6 +45,25 @@ check(sp == {"base": 5, "relayed": True, "hops": 2}, f"flag DATA con ripetuto e 
 b = fm.enc_beacon("IU5HJU")
 d = fm.decode(b)
 check(len(b) == 7 and d["nome"] == "BEACON" and d["call"] == "IU5HJU", "BEACON: 7 byte, solo nominativo")
+# BEACON con l'ora e l'annuncio della finestra dati (05/12/2026, Road9 della roadmap del nodo)
+bt16 = fm.enc_beacon("IU5HJU", 1_800_000_000_123, 25, 1)
+bt18 = fm.enc_beacon("IU5HJU", 1_800_000_000_123, 25, 1, 20, 10)
+d16, d18 = fm.decode(bt16), fm.decode(bt18)
+check(len(bt16) == 16 and len(bt18) == 18 and bt18[:16] == bt16 and "win_in" not in d16, "BEACON con l'ora: 16 byte; con l'annuncio della finestra 18 (i primi 16 sono quelli di prima)")
+check(d18["win_in"] == 20 and d18["win_len"] == 10 and d18["utc_ms"] == 1_800_000_000_123 and d18["hops"] == 1, "BEACON da 18 byte: secondi alla finestra e durata, ora intatta")
+check(fm.decode(fm.enc_beacon("IU5HJU", 1_800_000_000_000, 5, 0, 255, 255))["win_in"] == 255, "255 = dati sempre aperti")
+check(fm.decode(bt18[:17]) is None and fm.decode(bt18 + b"\x00") is None and fm.decode(bt16[:15]) is None, "17 e 19 byte si scartano")
+for bad in ({"win_in": 5}, {"win_len": 5}, {"win_in": 256, "win_len": 5}, {"win_in": 5, "win_len": -1}):
+    try:
+        fm.enc_beacon("IU5HJU", 1_800_000_000_000, 5, 0, **bad)
+        check(False, "annuncio incompleto o fuori campo rifiutato")
+    except ValueError:
+        check(True, "annuncio incompleto o fuori campo rifiutato")
+try:
+    fm.enc_beacon("IU5HJU", None, None, 0, 5, 10)
+    check(False, "l'annuncio senza l'ora e' rifiutato")
+except (ValueError, TypeError):
+    check(True, "l'annuncio senza l'ora e' rifiutato")
 
 # frame mesh
 d = fm.decode(fm.enc_poll("IU5HJU", "IK5XYZ"))

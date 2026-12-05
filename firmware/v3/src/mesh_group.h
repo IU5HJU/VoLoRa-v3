@@ -115,7 +115,9 @@ inline bool decodeBeacon(const uint8_t* b, size_t n, char call[9]) {
 }
 
 // BEACON con l'ora (02/12/2026): 16 byte = i 7 del BEACON + secondi Unix (32 bit) + millisecondi (16 bit, 0-999) + incertezza (16 bit, ms) + salti (8 bit)
-struct BeaconTime { char call[9]; bool hasTime = false; uint64_t utcMs = 0; uint16_t sigmaMs = 0; uint8_t hops = 0; };
+// Con 18 byte (05/12/2026, Road9 della roadmap del nodo) il BEACON porta anche la FINESTRA DATI del nodo: secondi alla prossima finestra (0-254; 255 = dati sempre aperti) e durata in secondi.
+constexpr uint8_t kWinAlwaysOpen = 255;
+struct BeaconTime { char call[9]; bool hasTime = false; uint64_t utcMs = 0; uint16_t sigmaMs = 0; uint8_t hops = 0; bool hasWindow = false; uint8_t winIn = 0, winLen = 0; };
 inline size_t encBeaconTime(uint8_t* out, size_t cap, const char* call, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops) {
   if (cap < 16 || sigmaMs == 0 || utcMs >= (1ull << 32) * 1000ull || !encBeacon(out, cap, call)) return 0;
   const uint32_t sec = static_cast<uint32_t>(utcMs / 1000);
@@ -125,14 +127,20 @@ inline size_t encBeaconTime(uint8_t* out, size_t cap, const char* call, uint64_t
   out[13] = static_cast<uint8_t>(sigmaMs >> 8); out[14] = static_cast<uint8_t>(sigmaMs); out[15] = hops;
   return 16;
 }
+inline size_t encBeaconWindow(uint8_t* out, size_t cap, const char* call, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops, uint8_t winIn, uint8_t winLen) {
+  if (cap < 18 || encBeaconTime(out, cap, call, utcMs, sigmaMs, hops) != 16) return 0;
+  out[16] = winIn; out[17] = winLen;
+  return 18;
+}
 inline bool decodeBeaconTime(const uint8_t* b, size_t n, BeaconTime* t) {
-  if ((n != 7 && n != 16) || (b[0] >> 4) != kVersion || (b[0] & 15) != kTBeacon || !unpackCall(b + 1, t->call)) return false;
-  t->hasTime = false;
-  if (n == 16) {
+  if ((n != 7 && n != 16 && n != 18) || (b[0] >> 4) != kVersion || (b[0] & 15) != kTBeacon || !unpackCall(b + 1, t->call)) return false;
+  t->hasTime = false; t->hasWindow = false;
+  if (n == 16 || n == 18) {
     const uint32_t sec = (static_cast<uint32_t>(b[7]) << 24) | (static_cast<uint32_t>(b[8]) << 16) | (static_cast<uint32_t>(b[9]) << 8) | b[10];
     const uint16_t ms = static_cast<uint16_t>((b[11] << 8) | b[12]), sg = static_cast<uint16_t>((b[13] << 8) | b[14]);
     if (ms > 999 || sg == 0) return false;
     t->hasTime = true; t->utcMs = static_cast<uint64_t>(sec) * 1000 + ms; t->sigmaMs = sg; t->hops = b[15];
+    if (n == 18) { t->hasWindow = true; t->winIn = b[16]; t->winLen = b[17]; }
   }
   return true;
 }

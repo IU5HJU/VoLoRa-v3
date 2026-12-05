@@ -31,6 +31,14 @@ int main(int argc, char** argv) {
       CHECK(hex(b, n) == h, "BCNENC %d: %s, atteso %s", id, hex(b, n).c_str(), h.c_str());
       mesh::BeaconTime t;
       CHECK(mesh::decodeBeaconTime(b, n, &t) && t.hasTime == (u != "-") && (u == "-" || (t.utcMs == std::strtoull(u.c_str(), nullptr, 10) && t.sigmaMs == std::atoi(sg.c_str()) && t.hops == std::atoi(hp.c_str()))), "BCNENC %d: decodifica", id);
+    } else if (kind == "BCNWIN") {
+      std::string call, u, sg, hp, wi, wl, eq, h; is >> call >> u >> sg >> hp >> wi >> wl >> eq >> h;
+      uint8_t b[32];
+      const size_t n = mesh::encBeaconWindow(b, sizeof b, call.c_str(), std::strtoull(u.c_str(), nullptr, 10), static_cast<uint16_t>(std::atoi(sg.c_str())), static_cast<uint8_t>(std::atoi(hp.c_str())), static_cast<uint8_t>(std::atoi(wi.c_str())), static_cast<uint8_t>(std::atoi(wl.c_str())));
+      CHECK(n == 18 && hex(b, n) == h, "BCNWIN %d: %s, atteso %s", id, hex(b, n).c_str(), h.c_str());
+      mesh::BeaconTime t;
+      CHECK(mesh::decodeBeaconTime(b, n, &t) && t.hasTime && t.hasWindow && t.winIn == std::atoi(wi.c_str()) && t.winLen == std::atoi(wl.c_str()) && t.utcMs == std::strtoull(u.c_str(), nullptr, 10) && t.hops == std::atoi(hp.c_str()), "BCNWIN %d: decodifica", id);
+      CHECK(!mesh::decodeBeaconTime(b, 17, &t) && !mesh::decodeBeaconTime(b, 19, &t), "BCNWIN %d: 17 e 19 byte si scartano", id);
     } else if (kind == "CLKNEW") {
       clk = UtcClock();
     } else if (kind == "CLKSET") {

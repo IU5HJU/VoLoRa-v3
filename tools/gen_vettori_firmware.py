@@ -509,6 +509,11 @@ def genera_beacon(out):
         else:
             utc, sg, hp = r.randrange(1_700_000_000_000, 2_000_000_000_000), r.choice([1, 5, 25, 300, 1000, 65535]), r.choice([0, 1, 3, 4, 255])
             L.append("BCNENC %d %s %d %d %d = %s" % (i, c, utc, sg, hp, fmesh.enc_beacon(c, utc, sg, hp).hex()))
+    for i in range(40):                                      # BEACON da 18 byte: annuncio della finestra dati (05/12/2026)
+        c = r.choice(calls)
+        utc, sg, hp = r.randrange(1_700_000_000_000, 2_000_000_000_000), r.choice([1, 5, 25, 300, 1000, 65535]), r.choice([0, 1, 3, 4, 255])
+        wi, wl = r.choice([0, 1, 10, 59, 60, 254, 255]), r.choice([0, 5, 10, 20, 255])
+        L.append("BCNWIN %d %s %d %d %d %d %d = %s" % (i, c, utc, sg, hp, wi, wl, fmesh.enc_beacon(c, utc, sg, hp, wi, wl).hex()))
     for sid in range(60):
         L.append("CLKNEW %d" % sid)
         clk = bt.Clock()

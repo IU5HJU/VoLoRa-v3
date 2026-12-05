@@ -218,16 +218,28 @@ def split_data_flags(flags):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- frame
-def enc_beacon(call, utc_ms=None, sigma_ms=None, hops=0):
+WIN_ALWAYS_OPEN = 255          # BEACON da 18 byte: «dati sempre aperti» (nodo con la seconda radio)
+
+
+def enc_beacon(call, utc_ms=None, sigma_ms=None, hops=0, win_in=None, win_len=None):
     """7 byte: intestazione + nominativo compatto (primo contatto: la regola ammette solo il nominativo). Con `utc_ms` (millisecondi Unix dell'inizio della trasmissione),
     `sigma_ms` (incertezza, 1-65535 ms) e `hops` (salti dalla sorgente dell'ora, 0-255) diventano 16 byte: l'ora viaggia nel BEACON (decisione del 02/12/2026, docs/messaggi-v3.md).
-    Formato: secondi Unix (32 bit), millisecondi (16 bit, 0-999), incertezza (16 bit), salti (8 bit)."""
+    Formato: secondi Unix (32 bit), millisecondi (16 bit, 0-999), incertezza (16 bit), salti (8 bit).
+    Con `win_in` e `win_len` (solo insieme all'ora) diventano 18 byte: l'annuncio della FINESTRA DATI del nodo (05/12/2026, docs/roadmap-nodo-v3.md, Road9): secondi alla prossima finestra (0-254; 255 = dati sempre aperti)
+    e durata della finestra in secondi (0-255)."""
     b = bytes([(VERSION << 4) | T_BEACON]) + pack_call(call)
     if utc_ms is None:
+        if win_in is not None or win_len is not None:
+            raise ValueError("l'annuncio della finestra viaggia solo con l'ora")
         return b
     if not 1 <= sigma_ms <= 65535 or not 0 <= hops <= 255 or not 0 <= utc_ms < (1 << 32) * 1000:
         raise ValueError("ora del BEACON fuori campo")
-    return b + struct.pack(">IHHB", utc_ms // 1000, utc_ms % 1000, sigma_ms, hops)
+    b += struct.pack(">IHHB", utc_ms // 1000, utc_ms % 1000, sigma_ms, hops)
+    if win_in is None and win_len is None:
+        return b
+    if win_in is None or win_len is None or not 0 <= win_in <= 255 or not 0 <= win_len <= 255:
+        raise ValueError("annuncio della finestra: servono tutti e due i campi, 0-255")
+    return b + bytes([win_in, win_len])
 
 
 def _mesh(sub, body):
@@ -553,14 +565,16 @@ def decode(b):
     t = b[0] & 15
     try:
         if t == T_BEACON:
-            if len(b) not in (7, 16):
+            if len(b) not in (7, 16, 18):
                 return None
             d = {"nome": "BEACON", "call": unpack_call(b[1:7]), "len": len(b)}
-            if len(b) == 16:
+            if len(b) in (16, 18):
                 sec, ms, sg, hp = struct.unpack(">IHHB", b[7:16])
                 if ms > 999 or sg == 0:
                     return None
                 d.update(utc_ms=sec * 1000 + ms, sigma_ms=sg, hops=hp)
+                if len(b) == 18:
+                    d.update(win_in=b[16], win_len=b[17])
             return d
         if t != T_MESH or b[1] not in SUBNAME:
             return None

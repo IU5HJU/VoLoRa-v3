@@ -139,7 +139,7 @@ Conseguenze da tenere presenti:
 - **SD e OTA (Road1, Road2):** la SD serve anche da appoggio per il firmware ricevuto via radio prima della verifica della firma.
 
 ## Punti ancora aperti
-0. **Arbitro (Road9), da fare:** estendere il BEACON a 18 byte nel riferimento Python (`tools/frame_mesh.py`, `tools/beacon_time.py`), nel nucleo C++ (`firmware/v3/src/mesh_group.h`) e nei vettori; cosa vede la mobile se la voce è occupata allo scoccare della finestra (proposta: la finestra slitta alla fine della voce e il beacon successivo la corregge); la simulazione dell'arbitro con le cadenze fissate.
+0. **Arbitro (Road9):** *fatto sul PC il 05/12/2026* l'estensione del BEACON a 18 byte (`tools/frame_mesh.py`, `firmware/v3/src/mesh_group.h`, vettori `beacon.txt`, prove `test_frame_mesh.py` e `test_beacon_time`) e il **conto della finestra dal lato mobile** (`firmware/v3/src/node_window.h`, `tests/test_node_window.cpp`: aperta/chiusa, beacon perso, annuncio scaduto dopo tre cadenze, dati sempre aperti). **Da fare:** il lato nodo (l'arbitro che apre e chiude le finestre e manda il beacon), cosa vede la mobile se la voce è occupata allo scoccare della finestra (proposta: la finestra slitta alla fine della voce e il beacon successivo la corregge), l'uso di `node_window.h` nella ricerca della mobile al posto dell'HELLO ogni 5 s, e la simulazione dell'arbitro con le cadenze fissate.
 1. Soglia di «in movimento» e tetto complessivo dell'iGate; simbolo e commento APRS del nodo; cadenza della posizione del nodo.
 2. Scadenza degli oggetti sulla SD (7 giorni di partenza) e quota massima.
 3. Formato e codici dei comandi nuovi del Sysop del nodo.
