@@ -157,3 +157,6 @@ Sulla stessa frequenza si parla a turno (mezzo duplex): **un solo modo per tutte
 - La **misura reale** dell'occupazione (commutazione TX/RX a 28 ms e 68 % di occupazione a R1 sono al limite per mezzi non pensati per questo) e della sensibilità FSK: le cifre vengono dalla scala dei modi, calcolate.
 - Il **2,4 GHz**: da misurare con il modulo reale (piano di prova da definire).
 - Lunga portata e alta qualità nel sottomenu sono mostrate «(presto)»: oggi si può solo tornare indietro.
+
+## 11. Realizzazione (05/12/2026)
+La voce diretta V3 a scalini è il **terzo modo** del firmware (Voce V3, accanto a Voce V2 e Dati V3), con riavvio: [voce-v2-nel-v3.md](voce-v2-nel-v3.md), sezione 6l. Scritta e provata sul PC, mai su schede. **Scostamento dalle decisioni del §7: un solo modo per tutta la sessione, uguale nei due versi** (non uno per direzione) e senza adattamento fra gli over, in attesa di una scelta dell'autore sul modo di non perdere l'allineamento.

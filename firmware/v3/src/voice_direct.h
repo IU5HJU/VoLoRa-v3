@@ -1,0 +1,362 @@
+// Voce diretta V3 fra due mobili (05/12/2026, terzo modo del firmware: Voce V2, Dati V3, Voce V3): frame VOCE (14/13) e sessione VOCE_SESS (14/14), scala dei modi, scelta del modo, impacchettamento del 700C e
+// la sessione (chiamata, risposta, conferma, conversazione a over, uscita). Logica pura, senza Arduino: si prova sul PC (tests/test_voice_direct.cpp, con i vettori del riferimento Python
+// tools/voce_diretta.py e tools/frame_mesh.py in tests/vettori/vocediretta.txt). Il guscio (voice_direct_board.h) porta il microfono, il codec, l'altoparlante e la radio. STUDIO: mai provata su una scheda.
+//
+// SEMPLIFICAZIONE DELLA PRIMA VERSIONE (da confermare con l'autore, docs/voce-diretta-portata.md §7): UN SOLO MODO PER TUTTA LA SESSIONE, uguale nei due versi, scelto alla negoziazione dal piu' debole dei due
+// collegamenti (come per «due o piu' stazioni»: group_mode). Niente modo per direzione e niente adattamento fra un over e l'altro: chi ascolta deve sapere su quale gradino ascoltare, e una proposta di
+// modo persa farebbe perdere l'allineamento senza modo di accorgersene. Il rapporto di ricezione viaggia comunque nel primo pacchetto di ogni over (si vede sullo schermo).
+#pragma once
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "estimate.h"
+#include "mesh_group.h"
+
+namespace v3 {
+namespace vd {
+
+constexpr uint8_t kSubVoce = 13, kSubSess = 14;
+constexpr uint8_t kFlagStart = 1, kFlagLast = 2;
+constexpr int kModeShift = 2;
+constexpr int kModeCount = 3;                      // 0 = 3200 a R5 (la V2), 1 = 1200 a R7, 2 = 700C a R8. G.711 e 2,4 GHz: non ancora
+constexpr int kNoMode = -1;
+constexpr int kFramesPerPacket = 12;               // 12 frame da 40 ms = 0,48 s di voce per pacchetto
+constexpr double kPacketS = 0.48;
+constexpr double kMarginDb = 6.0, kMarginMinDb = 3.0;
+constexpr int kCallRung = 10;                      // la sessione si fa a R10, come la negoziazione delle immagini
+constexpr double kCallEveryS = 5.0, kCallTimeoutS = 25.0, kReplyEveryS = 2.0, kReplyTimeoutS = 10.0;
+constexpr double kEndShownS = 4.0;                 // quanto resta sullo schermo «nessuna risposta»
+constexpr double kOverSilenceS = 1.5;              // senza pacchetti per tanto un over e' finito
+constexpr int kMaxAudio = 192;
+constexpr size_t kMaxFrame = 4 + 18 + kMaxAudio;
+
+struct ModeInfo { int rung; int audioBytes; int bps; const char* name; };
+inline const ModeInfo& modeInfo(int m) {
+  static const ModeInfo t[kModeCount] = {{5, 192, 3200, "3200"}, {7, 72, 1200, "1200"}, {8, 42, 700, "700C"}};
+  return t[m < 0 ? 0 : m >= kModeCount ? kModeCount - 1 : m];
+}
+inline size_t frameLen(int m, bool start) { return 4 + (start ? 18 : 0) + static_cast<size_t>(modeInfo(m).audioBytes); }
+inline double airtimeS(int m, bool start) { return frameAirtimeS(modeInfo(m).rung, static_cast<int>(frameLen(m, start))); }
+inline double occupancy(int m) { return airtimeS(m, false) / kPacketS; }
+
+// il modo di qualita' migliore che regge con 6 dB di margine; altrimenti il piu' robusto se c'e' 3 dB; altrimenti nessuno
+inline int bestMode(double levelDbm) {
+  for (int m = 0; m < kModeCount; m++) if (levelDbm - sensitivityDbm(modeInfo(m).rung) >= kMarginDb) return m;
+  return levelDbm - sensitivityDbm(modeInfo(kModeCount - 1).rung) >= kMarginMinDb ? kModeCount - 1 : kNoMode;
+}
+// un solo modo per tutti: decide il collegamento piu' debole
+inline int groupMode(double levelA, double levelB) { return bestMode(levelA < levelB ? levelA : levelB); }
+// margine in dB sul modo in uso, per le barre dello schermo
+inline double marginDb(double levelDbm, int m) { return levelDbm - sensitivityDbm(modeInfo(m).rung); }
+
+// ------------------------------------------------------------------------------------------------ 700C: 12 frame da 4 byte (28 bit alti) in 42 byte
+inline void pack700c(const uint8_t* frames /* 12 x 4 */, uint8_t* out /* 42 */) {
+  memset(out, 0, 42);
+  for (int i = 0; i < 12; i++) {
+    const uint32_t v = ((static_cast<uint32_t>(frames[4 * i]) << 24) | (static_cast<uint32_t>(frames[4 * i + 1]) << 16) | (static_cast<uint32_t>(frames[4 * i + 2]) << 8) | frames[4 * i + 3]) >> 4;
+    for (int b = 0; b < 28; b++) {
+      const int bit = (v >> (27 - b)) & 1, pos = i * 28 + b;
+      if (bit) out[pos >> 3] = static_cast<uint8_t>(out[pos >> 3] | (0x80 >> (pos & 7)));
+    }
+  }
+}
+inline void unpack700c(const uint8_t* in /* 42 */, uint8_t* frames /* 12 x 4 */) {
+  for (int i = 0; i < 12; i++) {
+    uint32_t v = 0;
+    for (int b = 0; b < 28; b++) { const int pos = i * 28 + b; v = (v << 1) | ((in[pos >> 3] >> (7 - (pos & 7))) & 1u); }
+    v <<= 4;
+    frames[4 * i] = static_cast<uint8_t>(v >> 24); frames[4 * i + 1] = static_cast<uint8_t>(v >> 16); frames[4 * i + 2] = static_cast<uint8_t>(v >> 8); frames[4 * i + 3] = static_cast<uint8_t>(v);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ frame VOCE 14/13
+struct StartInfo {
+  char call[9] = "";
+  uint8_t pos[7] = {0, 0, 0, 0, 0, 0, 0};
+  int8_t rssi = 0, snr = 0;
+  uint8_t lossPct = 0, proposed = 0, heard = 0;       // rapporto di ricezione dell'over precedente
+};
+inline int8_t clampS8(double v) { const long r = std::lround(v); return static_cast<int8_t>(r < -128 ? -128 : r > 127 ? 127 : r); }
+inline size_t encVoce(uint8_t* out, size_t cap, int mode, uint8_t seq, bool start, bool last, const StartInfo* si, const uint8_t* audio, size_t n) {
+  if (mode < 0 || mode > 7 || (start && !si) || cap < 4 + (start ? 18u : 0u) + n) return 0;
+  size_t o = 0;
+  out[o++] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[o++] = kSubVoce;
+  out[o++] = static_cast<uint8_t>((start ? kFlagStart : 0) | (last ? kFlagLast : 0) | (mode << kModeShift));
+  out[o++] = seq;
+  if (start) {
+    if (!mesh::packCall(si->call, out + o)) return 0;
+    o += 6;
+    memcpy(out + o, si->pos, 7); o += 7;
+    out[o++] = static_cast<uint8_t>(si->rssi); out[o++] = static_cast<uint8_t>(si->snr);
+    out[o++] = si->lossPct > 100 ? 100 : si->lossPct; out[o++] = si->proposed & 7; out[o++] = si->heard;
+  }
+  if (n) memcpy(out + o, audio, n);
+  return o + n;
+}
+struct VoceFrame { bool start = false, last = false; int mode = 0; uint8_t seq = 0; StartInfo si; const uint8_t* audio = nullptr; size_t audioLen = 0; };
+inline bool posValid(const uint8_t* p) {
+  if (p[0] > 1) return false;
+  if (p[0] == 0) for (int i = 1; i < 7; i++) if (p[i] > 0x7F) return false;
+  return true;
+}
+inline bool decVoce(const uint8_t* b, size_t n, VoceFrame* v) {
+  if (n < 4 || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubVoce) return false;
+  const uint8_t fl = b[2];
+  if (fl & 0xE0) return false;
+  v->start = fl & kFlagStart; v->last = fl & kFlagLast; v->mode = (fl >> kModeShift) & 7; v->seq = b[3];
+  size_t o = 4;
+  if (v->start) {
+    if (n < 4 + 18) return false;
+    if (!mesh::unpackCall(b + 4, v->si.call) || !posValid(b + 10)) return false;
+    memcpy(v->si.pos, b + 10, 7);
+    v->si.rssi = static_cast<int8_t>(b[17]); v->si.snr = static_cast<int8_t>(b[18]); v->si.lossPct = b[19]; v->si.proposed = b[20]; v->si.heard = b[21];
+    if (v->si.lossPct > 100 || v->si.proposed > 7) return false;
+    o = 22;
+  }
+  v->audio = b + o; v->audioLen = n - o;
+  return true;
+}
+
+// ------------------------------------------------------------------------------------------------ frame VOCE_SESS 14/14 (23 byte di corpo)
+enum SessKind : uint8_t { kSessCall = 1, kSessReply = 2, kSessConfirm = 3, kSessExit = 4 };
+struct Sess { uint8_t kind = 0; char frm[9] = "", to[9] = ""; uint8_t pos[7] = {0, 0, 0, 0, 0, 0, 0}; int8_t rssi = 0, snr = 0; uint8_t mode = 0; };
+constexpr size_t kSessLen = 2 + 23;
+inline size_t encSess(uint8_t* out, size_t cap, uint8_t kind, const char* frm, const char* to, const uint8_t* pos7, int8_t rssi, int8_t snr, uint8_t mode) {
+  if (cap < kSessLen || kind < 1 || kind > 4 || mode > 7) return 0;
+  out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubSess; out[2] = kind;
+  if (!mesh::packCall(frm, out + 3) || !mesh::packCall(to, out + 9)) return 0;
+  memcpy(out + 15, pos7, 7);
+  out[22] = static_cast<uint8_t>(rssi); out[23] = static_cast<uint8_t>(snr); out[24] = mode;
+  return kSessLen;
+}
+inline bool decSess(const uint8_t* b, size_t n, Sess* s) {
+  if (n != kSessLen || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubSess) return false;
+  if (b[2] < 1 || b[2] > 4 || b[24] > 7) return false;
+  if (!mesh::unpackCall(b + 3, s->frm) || !mesh::unpackCall(b + 9, s->to) || !posValid(b + 15)) return false;
+  s->kind = b[2]; memcpy(s->pos, b + 15, 7); s->rssi = static_cast<int8_t>(b[22]); s->snr = static_cast<int8_t>(b[23]); s->mode = b[24];
+  return true;
+}
+
+// ------------------------------------------------------------------------------------------------ la sessione
+enum class State : uint8_t { Listening, Calling, Replying, Connected, NoAnswer, Failed };
+struct Out { bool tx = false; uint8_t frame[kMaxFrame]; size_t n = 0; int setRung = -1; };
+struct RxAudio { uint8_t data[kMaxAudio]; size_t n = 0; int lostBefore = 0; bool first = false; bool last = false; };
+
+inline bool sameCall(const char* a, const char* b) {
+  for (; *a && *b; a++, b++) { char x = *a, y = *b; if (x >= 'a' && x <= 'z') x = static_cast<char>(x - 32); if (y >= 'a' && y <= 'z') y = static_cast<char>(y - 32); if (x != y) return false; }
+  return *a == *b;
+}
+
+class Session {
+ public:
+  void begin(const char* myCall, const uint8_t* pos7) {
+    snprintf(me_, sizeof(me_), "%s", myCall);
+    setPos(pos7);
+    toListening(0.0);
+  }
+  void setPos(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
+
+  // ----- comandi dell'operatore
+  bool call(const char* peer, double now) {
+    if (st_ != State::Listening && st_ != State::NoAnswer && st_ != State::Failed) return false;
+    uint8_t t[6];
+    if (!mesh::packCall(peer, t) || sameCall(peer, me_)) return false;
+    snprintf(peer_, sizeof(peer_), "%s", peer);
+    st_ = State::Calling; t0_ = now; nextTx_ = now; calls_ = 0; havePeer_ = false; peerLeft_ = false;
+    return true;
+  }
+  void listen(double now) { toListening(now); }
+  // l'operatore esce: ESCI mandato tre volte a un secondo; poi lo stato resta com'e' (chi ha chiamato deve cambiare modo)
+  void exitSession(double now) {
+    if (st_ == State::Connected || st_ == State::Replying || st_ == State::Calling) { exitLeft_ = 3; nextTx_ = now; }
+  }
+  bool exiting() const { return exitLeft_ > 0; }
+
+  // ----- stato
+  State state() const { return st_; }
+  const char* peer() const { return peer_; }
+  bool havePeerPos() const { return havePeer_; }
+  const uint8_t* peerPos() const { return peerPos_; }
+  int mode() const { return mode_; }
+  double peerLevelDbm() const { return level_; }          // ultimo livello misurato dell'altra mobile (dBm)
+  bool peerLeft() const { return peerLeft_; }
+  double elapsed(double now) const { return now - t0_; }
+  double sessionStart() const { return tConn_; }
+  int lossPct() const { return lastLoss_; }           // perdita dell'ultimo over ascoltato
+  int peerLossPct() const { return peerLoss_; }       // quello che l'altra mobile ha sentito del mio ultimo over
+  bool peerReport() const { return havePeerReport_; }
+  // il gradino su cui ascoltare: R10 finche' la sessione non e' avviata e le conferme non sono uscite; poi quello del modo. Il guscio lo applica DOPO aver trasmesso quello che poll() ha dato.
+  int rungNow() const { return st_ == State::Connected && confirmLeft_ == 0 ? modeInfo(mode_).rung : kCallRung; }
+  double lastRxAt() const { return lastRx_; }
+  bool rxOver() const { return rxOver_; }
+  bool txOver() const { return txOver_; }
+
+  // ----- un frame dalla radio. rung = il gradino su cui la radio ascoltava.
+  void onFrame(const uint8_t* b, size_t n, double rssi, double snr, int rung, double now) {
+    Sess s;
+    if (decSess(b, n, &s)) { onSess(s, rssi, snr, rung, now); return; }
+    VoceFrame v;
+    if (decVoce(b, n, &v)) onVoice(v, b, n, rssi, snr, rung, now);
+  }
+
+  // ----- quello che c'e' da trasmettere ora (chiamate, risposte, conferme, uscita)
+  bool poll(double now, Out* out) {
+    out->tx = false; out->setRung = -1;
+    if (exitLeft_ > 0) {
+      if (now < nextTx_) return false;
+      exitLeft_--; nextTx_ = now + 1.0;
+      out->n = encSess(out->frame, sizeof(out->frame), kSessExit, me_, peer_[0] ? peer_ : "CQ", pos_, 0, 0, static_cast<uint8_t>(mode_));
+      out->tx = out->n > 0;
+      return out->tx;
+    }
+    switch (st_) {
+      case State::Calling:
+        if (now - t0_ >= kCallTimeoutS) { st_ = State::NoAnswer; tEnd_ = now; return false; }
+        if (now >= nextTx_) {
+          calls_++; nextTx_ = now + kCallEveryS;
+          out->n = encSess(out->frame, sizeof(out->frame), kSessCall, me_, peer_, pos_, 0, 0, 0);
+          out->tx = out->n > 0; return out->tx;
+        }
+        break;
+      case State::Replying:
+        if (now - t0_ >= kReplyTimeoutS) { toListening(now); return false; }
+        if (now >= nextTx_) {
+          nextTx_ = now + kReplyEveryS;
+          out->n = encSess(out->frame, sizeof(out->frame), kSessReply, me_, peer_, pos_, clampS8(rssiHeard_), clampS8(snrHeard_), static_cast<uint8_t>(proposal_));
+          out->tx = out->n > 0; return out->tx;
+        }
+        break;
+      case State::Connected:
+        if (confirmLeft_ > 0 && now >= nextTx_) {                       // le conferme escono a R10; poi si passa al gradino del modo
+          confirmLeft_--; nextTx_ = now + 0.4;
+          out->n = encSess(out->frame, sizeof(out->frame), kSessConfirm, me_, peer_, pos_, 0, 0, static_cast<uint8_t>(mode_));
+          out->tx = out->n > 0;
+          if (confirmLeft_ == 0) out->setRung = modeInfo(mode_).rung;   // dopo l'ultima conferma (il guscio la trasmette e poi cambia gradino)
+          return out->tx;
+        }
+        break;
+      default: break;
+    }
+    return false;
+  }
+  // fine di un over ascoltato per silenzio
+  void tick(double now) {
+    if (rxOver_ && now - lastRx_ > kOverSilenceS) endRxOver();
+    if ((st_ == State::NoAnswer || st_ == State::Failed) && now - tEnd_ > kEndShownS) toListening(now);       // dopo qualche secondo si torna ad ascoltare (nessun timer verso la V2: si esce a comando)
+  }
+
+  // ----- la voce: il guscio chiama startOver quando si preme il PTT (falso se l'altra mobile sta parlando), txPacket per ogni 0,48 s di voce, endOver al rilascio
+  bool startOver(double now) {
+    if (st_ != State::Connected || confirmLeft_ > 0 || rxOver_) return false;
+    txOver_ = true; txSeq_ = 0; (void)now;
+    return true;
+  }
+  // audio = i byte del modo in uso (192 / 72 / 42); l'ultimo pacchetto porta last. Ritorna la lunghezza del frame da trasmettere (0 se non si puo')
+  size_t txPacket(const uint8_t* audio, size_t n, bool last, uint8_t* out, size_t cap) {
+    if (!txOver_ || n != static_cast<size_t>(modeInfo(mode_).audioBytes)) return 0;
+    const bool start = txSeq_ == 0;
+    StartInfo si;
+    snprintf(si.call, sizeof(si.call), "%s", me_);
+    memcpy(si.pos, pos_, 7);
+    si.rssi = clampS8(rxRssi_); si.snr = clampS8(rxSnr_); si.lossPct = static_cast<uint8_t>(lastLoss_ < 0 ? 0 : lastLoss_); si.proposed = static_cast<uint8_t>(mode_); si.heard = static_cast<uint8_t>(lastHeard_);
+    const size_t len = encVoce(out, cap, mode_, txSeq_, start, last, &si, audio, n);
+    if (len) txSeq_++;
+    if (last) txOver_ = false;
+    return len;
+  }
+  void endOver() { txOver_ = false; }
+  // audio ricevuto da decodificare (una volta per pacchetto)
+  bool popAudio(RxAudio* a) {
+    if (qn_ == 0) return false;
+    *a = q_[qh_]; qh_ = (qh_ + 1) % kQ; qn_--;
+    return true;
+  }
+
+ private:
+  static constexpr int kQ = 4;
+  void toListening(double now) {
+    st_ = State::Listening; peer_[0] = 0; t0_ = now; confirmLeft_ = 0; exitLeft_ = 0; txOver_ = false; rxOver_ = false; mode_ = 0; havePeer_ = false; peerLeft_ = false; qh_ = qn_ = 0;
+    lastLoss_ = -1; peerLoss_ = 0; havePeerReport_ = false; lastHeard_ = 0;
+  }
+  void onSess(const Sess& s, double rssi, double snr, int rung, double now) {
+    if (!sameCall(s.to, me_) && !(s.kind == kSessExit && sameCall(s.to, "CQ"))) return;           // non e' per me
+    if (sameCall(s.frm, me_)) return;
+    const double lvl = v3::levelDbm(rssi, snr, rung);
+    switch (s.kind) {
+      case kSessCall:
+        if (st_ != State::Listening && st_ != State::NoAnswer && st_ != State::Failed) { if (st_ == State::Replying && sameCall(s.frm, peer_)) { /* ritentativo del chiamante: si risponde al prossimo giro */ } return; }
+        if (rung != kCallRung) return;
+        {
+          const int m = bestMode(lvl);
+          if (m == kNoMode) return;                                      // troppo debole per qualunque modo: non si risponde (il chiamante scade)
+          snprintf(peer_, sizeof(peer_), "%s", s.frm); memcpy(peerPos_, s.pos, 7); havePeer_ = true; peerLeft_ = false;
+          rssiHeard_ = rssi; snrHeard_ = snr; level_ = lvl; proposal_ = m;
+          st_ = State::Replying; t0_ = now; nextTx_ = now;
+        }
+        break;
+      case kSessReply:
+        if (st_ != State::Calling || !sameCall(s.frm, peer_) || rung != kCallRung) return;
+        {
+          const double theirs = v3::levelDbm(s.rssi, s.snr, kCallRung);     // come mi ha sentito lui
+          int m = groupMode(lvl, theirs);
+          if (m == kNoMode) { st_ = State::Failed; tEnd_ = now; return; }
+          if (s.mode > static_cast<uint8_t>(m) && s.mode < kModeCount) m = s.mode;     // la proposta piu' robusta vince
+          memcpy(peerPos_, s.pos, 7); havePeer_ = true; level_ = lvl;
+          mode_ = m; st_ = State::Connected; tConn_ = now; confirmLeft_ = 3; nextTx_ = now; lastRx_ = now;
+        }
+        break;
+      case kSessConfirm:
+        if (st_ != State::Replying || !sameCall(s.frm, peer_) || rung != kCallRung || s.mode >= kModeCount) return;
+        mode_ = s.mode; st_ = State::Connected; tConn_ = now; lastRx_ = now;
+        break;
+      case kSessExit:
+        if (!sameCall(s.frm, peer_)) return;
+        peerLeft_ = true;
+        break;
+      default: break;
+    }
+  }
+  void onVoice(const VoceFrame& v, const uint8_t*, size_t, double rssi, double snr, int rung, double now) {
+    if (st_ != State::Connected || confirmLeft_ > 0 || txOver_ || rung != modeInfo(mode_).rung || v.mode != mode_) return;
+    if (v.audioLen != static_cast<size_t>(modeInfo(mode_).audioBytes)) return;
+    if (v.start) {
+      if (!sameCall(v.si.call, peer_)) return;                           // un'altra stazione sullo stesso gradino
+      if (rxOver_) endRxOver();
+      rxOver_ = true; expect_ = 0; heardN_ = 0; lostN_ = 0; overRssi_ = 0; overSnr_ = 0; overN_ = 0;
+      memcpy(peerPos_, v.si.pos, 7); havePeer_ = true;
+      peerLoss_ = v.si.lossPct; havePeerReport_ = true;                  // quello che lui ha sentito del mio over precedente
+    } else if (!rxOver_) return;
+    const int gap = static_cast<uint8_t>(v.seq - expect_);               // pacchetti persi fra il precedente e questo (aritmetica a 8 bit)
+    if (gap > 0 && gap < 64) lostN_ += gap;
+    expect_ = static_cast<uint8_t>(v.seq + 1);
+    heardN_++; overRssi_ += rssi; overSnr_ += snr; overN_++;
+    rxRssi_ = overRssi_ / overN_; rxSnr_ = overSnr_ / overN_; level_ = v3::levelDbm(rxRssi_, rxSnr_, rung);
+    lastRx_ = now;
+    if (qn_ < kQ) {
+      RxAudio& a = q_[(qh_ + qn_) % kQ]; memcpy(a.data, v.audio, v.audioLen); a.n = v.audioLen; a.lostBefore = gap > 0 && gap < 64 ? gap : 0; a.first = v.start; a.last = v.last; qn_++;
+    }
+    if (v.last) endRxOver();
+  }
+  void endRxOver() {
+    rxOver_ = false;
+    const int tot = heardN_ + lostN_;
+    lastLoss_ = tot > 0 ? (100 * lostN_ + tot / 2) / tot : 0;
+    lastHeard_ = heardN_ > 255 ? 255 : heardN_;
+  }
+
+  char me_[9] = "", peer_[9] = "";
+  uint8_t pos_[7] = {0}, peerPos_[7] = {0};
+  State st_ = State::Listening;
+  double t0_ = 0, nextTx_ = 0, tEnd_ = 0, tConn_ = 0, lastRx_ = 0, level_ = -140, rssiHeard_ = 0, snrHeard_ = 0, rxRssi_ = 0, rxSnr_ = 0, overRssi_ = 0, overSnr_ = 0;
+  int calls_ = 0, mode_ = 0, proposal_ = 0, confirmLeft_ = 0, exitLeft_ = 0, lastLoss_ = -1, peerLoss_ = 0, lastHeard_ = 0, heardN_ = 0, lostN_ = 0, overN_ = 0;
+  uint8_t txSeq_ = 0, expect_ = 0;
+  bool havePeer_ = false, peerLeft_ = false, havePeerReport_ = false, txOver_ = false, rxOver_ = false;
+  RxAudio q_[kQ];
+  int qh_ = 0, qn_ = 0;
+};
+
+}  // namespace vd
+}  // namespace v3

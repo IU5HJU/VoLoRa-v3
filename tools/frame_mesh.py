@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(VOCE_SESS=14, VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -319,6 +319,17 @@ VOCE_START, VOCE_LAST = 1, 2          # flag del frame VOCE; i bit 2-4 sono il m
 VOCE_MODE_SHIFT = 2
 
 
+VOCE_SESS_CHIAMA, VOCE_SESS_RISPONDE, VOCE_SESS_CONFERMA, VOCE_SESS_ESCI = 1, 2, 3, 4
+
+
+def enc_voce_sess(kind, frm, to, pos, rssi=0, snr=0, mode=0):
+    """VOCE_SESS (14/14, 05/12/2026): la sessione della voce diretta V3 a R10. Corpo (23 byte): tipo (1 CHIAMA, 2 RISPONDE, 3 CONFERMA, 4 ESCI), chi manda (6), a chi (6), posizione (7),
+    RSSI e SNR con cui ha sentito il frame precedente (2) e modo proposto o scelto (1). La chiamata e la risposta portano nominativo e posizione, sempre."""
+    if kind not in (1, 2, 3, 4) or not 0 <= mode <= 7:
+        raise ValueError("tipo 1-4, modo 0-7")
+    return _mesh("VOCE_SESS", bytes([kind]) + pack_call(frm) + pack_call(to) + pack_pos(pos) + _s8(rssi) + _s8(snr) + bytes([mode]))
+
+
 def enc_voce(mode, seq, payload, start=False, last=False, call=None, pos=None, rssi=0, snr=0, loss_pct=0, proposed=0, heard=0):
     """VOCE (14/13): un pacchetto di voce della voce diretta. Corpo: flag (bit 0 START, bit 1 ultimo pacchetto, bit 2-4 modo), sequenza a 8 bit (0 nel primo pacchetto di ogni over),
     poi, solo con START, 18 byte: nominativo (6), posizione (7) e rapporto di ricezione dell'over precedente (5: RSSI, SNR, perdita %, modo proposto, pacchetti sentiti); infine l'audio Codec2."""
@@ -572,6 +583,13 @@ def decode(b):
                 if d["loss_pct"] > 100 or d["proposed"] > 7:
                     return None
             d["payload"] = bytes(x[o:])
+        elif n == "VOCE_SESS":
+            if len(x) != 23 or x[0] not in (1, 2, 3, 4) or x[22] > 7:
+                return None
+            try:
+                d.update(kind=x[0], frm=unpack_call(x[1:7]), to=unpack_call(x[7:13]), pos=unpack_pos(x[13:20]), rssi=struct.unpack("b", x[20:21])[0], snr=struct.unpack("b", x[21:22])[0], mode=x[22])
+            except ValueError:
+                return None
         elif n == "TESTO":
             if len(x) < 15 or len(x) != 15 + x[14]:
                 return None

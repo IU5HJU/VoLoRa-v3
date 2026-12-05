@@ -29,7 +29,7 @@ enum class Power { Normal, Boost, Iof };
 enum class Layout { A, B, C };
 enum class Kind { Normal, Pairing, Message, Menu, Info };
 // Voce diretta fra due mobili (03/12/2026): fasi dello schermo durante la chiamata e la conversazione (docs/voce-diretta-portata.md)
-enum class Voice : uint8_t { None, Calling, Found, Connected, NoReply };
+enum class Voice : uint8_t { None, Calling, Found, Connected, NoReply, Idle };      // Idle: modo Voce V3 in attesa di una chiamata (05/12/2026)
 
 struct Input {
   const char* call = "";
@@ -84,6 +84,8 @@ struct Input {
   int voiceLossPct = 0;
   int voiceSessionS = 0;                  // durata della conversazione
   int voiceSilenceS = 0;                  // secondi dall'ultimo pacchetto sentito
+  uint8_t voiceTalk = 0;                  // in conversazione: 0 nessuno parla, 1 parlo io (TX), 2 parla l'altra (RX)
+  bool voicePeerLeft = false;             // l'altra mobile ha chiuso (ESCI): resto dove sono finche' non esco io
   // voce V2 (firmware con voce, 03/12/2026): schermate della v2 (docs/display.md) con la lettera del profilo e il volume veri. voxOn = false: firmware senza voce, tutto come prima.
   bool voxOn = false;
   enum class Vox : uint8_t { Idle, Rx, Tx } vox = Vox::Idle;
@@ -189,12 +191,20 @@ inline void buildVoice(const Input& in, Screen* s) {
     put(s->l38, sizeof(s->l38), b);
     s->bar = in.voicePhasePct < 0 ? 0 : in.voicePhasePct > 100 ? 100 : in.voicePhasePct;
     std::snprintf(s->left, sizeof(s->left), "%ds %s", in.voiceElapsedS, bars);
+  } else if (in.voice == Voice::Idle) {
+    put(s->head, sizeof(s->head), "VOCE V3");
+    std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
+    put(s->l38, sizeof(s->l38), "Attendo una chiamata");
+    put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Menu: Passa alla VOCE");
   } else if (in.voice == Voice::Connected) {
     put(s->head, sizeof(s->head), "VOCE DIRETTA V2 OFF");
-    std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
+    if (in.voiceTalk == 1) std::snprintf(s->big, sizeof(s->big), "TX %.9s", in.call[0] ? in.call : "-");
+    else if (in.voiceTalk == 2) std::snprintf(s->big, sizeof(s->big), "RX %.9s", peer);
+    else std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
     std::snprintf(b, sizeof(b), "TX%s RX%s", voiceModeName(in.voiceTxMode), voiceModeName(in.voiceRxMode));
     put(s->l38, sizeof(s->l38), b);
-    if (in.voiceSilenceS >= 10) std::snprintf(b, sizeof(b), "Nessun segnale %ds", in.voiceSilenceS);
+    if (in.voicePeerLeft) std::snprintf(b, sizeof(b), "%.8s ha chiuso", peer);
+    else if (in.voiceSilenceS >= 10) std::snprintf(b, sizeof(b), "Nessun segnale %ds", in.voiceSilenceS);
     else std::snprintf(b, sizeof(b), "Perd %d%%  Liv %s", in.voiceLossPct, bars);
     put(s->l47, sizeof(s->l47), b);
     std::snprintf(s->left, sizeof(s->left), "DIR %02d:%02d", in.voiceSessionS / 60 % 100, in.voiceSessionS % 60);

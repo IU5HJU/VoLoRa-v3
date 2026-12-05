@@ -1,4 +1,4 @@
-// Prove del menu a bordo del V3 (src/menu_v3.h, 05/12/2026): tutte le voci in modo Voce e in modo Dati, il sottomenu Voce diretta, la conferma del cambio di modo, i casi di errore.
+// Prove del menu a bordo del V3 (src/menu_v3.h, 05/12/2026): tutte le voci nei tre modi (Dati, Voce V2, Voce V3), il sottomenu Voce diretta, la conferma del cambio di modo, i casi di errore.
 // Si pilotano i tasti come sulla scheda: PTT breve = voce successiva, volume breve = conferma, volume lungo = apre il menu o esce, 10 s fermi = esce.
 #include <cstring>
 #include <string>
@@ -19,17 +19,20 @@ struct Pad {
   Effect esc() { return key(P::None, G::Long); }
   std::string sel() const { const Menu* o = m.openMenu(); return o ? o->item(o->selectedIndex()).label : ""; }
   // va alla voce con quell'etichetta (al massimo un giro); falso se non c'e'
-  bool go(const char* label) { for (int i = 0; i < 10; i++) { if (sel() == label) return true; next(); } return false; }
+  bool go(const char* label) { for (int i = 0; i < 12; i++) { if (sel() == label) return true; next(); } return false; }
+  bool goPrefix(const char* prefix) { for (int i = 0; i < 12; i++) { if (sel().rfind(prefix, 0) == 0) return true; next(); } return false; }
 };
 
-static MenuCaps caps(bool voiceBuild, bool voiceMode, bool voiceOk, bool gps) {
-  MenuCaps c; c.voiceBuild = voiceBuild; c.voiceMode = voiceMode; c.voiceOk = voiceOk; c.gpsPresent = gps; c.gpsOn = false; c.powerDbm = 17; return c;
+static MenuCaps caps(bool voiceBuild, int mode, bool voiceOk, bool gps, const char* last = "") {
+  MenuCaps c; c.voiceBuild = voiceBuild; c.mode = mode; c.voiceOk = voiceOk; c.gpsPresent = gps; c.gpsOn = false; c.powerDbm = 17;
+  std::snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", last);
+  return c;
 }
 static std::string labels(const MenuSystem& m) { std::string s; for (size_t i = 0; i < m.itemCount(); i++) { if (i) s += "|"; s += m.item(i).label; } return s; }
 
 static void testVoceMode() {
-  Pad p; p.m.configure(caps(true, true, true, true));
-  CHECK(labels(p.m) == "Modo Standard|Passa ai DATI|Voce diretta|Potenza 17 dBm|GPS spento|Informazioni");
+  Pad p; p.m.configure(caps(true, kModeVoice, true, true));
+  CHECK(labels(p.m) == "Modo Standard|Passa ai DATI|Passa a VOCE V3|Voce diretta|Potenza 17 dBm|GPS spento|Informazioni");
   CHECK(!p.m.anyOpen());
   Effect e = p.open();
   CHECK(p.m.anyOpen() && e.beep == MenuBeep::Open && e.redraw);
@@ -41,8 +44,8 @@ static void testVoceMode() {
   p.open(); CHECK(p.go("Potenza 17 dBm")); e = p.ok(); CHECK(e.act == Act::CyclePower && !p.m.anyOpen());
   // GPS
   p.open(); CHECK(p.go("GPS spento")); e = p.ok(); CHECK(e.act == Act::ToggleGps);
-  MenuCaps c = caps(true, true, true, true); c.gpsOn = true; c.powerDbm = 10; p.m.refresh(c);
-  CHECK(labels(p.m) == "Modo Standard|Passa ai DATI|Voce diretta|Potenza 10 dBm|GPS acceso|Informazioni");   // le etichette seguono lo stato
+  MenuCaps c = caps(true, kModeVoice, true, true); c.gpsOn = true; c.powerDbm = 10; p.m.refresh(c);
+  CHECK(labels(p.m) == "Modo Standard|Passa ai DATI|Passa a VOCE V3|Voce diretta|Potenza 10 dBm|GPS acceso|Informazioni");   // le etichette seguono lo stato
   // Modo Standard: gia' in uso, la conferma chiude e basta
   p.open(); e = p.ok(); CHECK(e.act == Act::None && !p.m.anyOpen());
   // Voce diretta -> Diretta standard
@@ -53,7 +56,6 @@ static void testVoceMode() {
   c.directStandard = true; p.m.refresh(c);
   p.open(); CHECK(p.sel() == "Voce diretta"); e = p.ok(); CHECK(p.m.anyOpen() && p.sel() == "Diretta standard"); p.esc();
   // con la diretta standard attiva il segno * e' su Voce diretta e Modo Standard si puo' scegliere
-  c.directStandard = true; p.m.refresh(c);
   p.open(); CHECK(p.m.starId() == kMenuVoiceId); CHECK(p.sel() == "Voce diretta");
   CHECK(p.go("Modo Standard")); e = p.ok(); CHECK(e.act == Act::SetStandard);
   // sottomenu: le voci non pronte si saltano, Indietro torna al menu principale
@@ -63,48 +65,72 @@ static void testVoceMode() {
   e = p.ok(); CHECK(e.act == Act::AskDirect && !p.m.anyOpen());                       // chiede in voce all'ultima stazione ascoltata
   p.open(); CHECK(p.go("Voce diretta")); p.ok(); p.next(); p.next(); CHECK(p.sel() == "Diretta a tutti");
   e = p.ok(); CHECK(e.act == Act::AskDirectAll && !p.m.anyOpen());                    // e a tutti (CQ)
-  p.open(); CHECK(p.go("Voce diretta")); p.ok(); p.next(); p.next(); p.next(); CHECK(p.sel() == "Indietro");   // salta "Alte prestazioni" e "Alta qualita'" (non abilitate)
+  p.open(); CHECK(p.go("Voce diretta")); p.ok(); p.next(); p.next(); p.next(); CHECK(p.sel() == "Alte prestazioni");
+  e = p.ok(); CHECK(e.act == Act::AskVoiceV3 && !p.m.anyOpen());                      // chiede in voce la voce diretta V3 (terzo modo)
+  p.open(); CHECK(p.go("Voce diretta")); p.ok(); p.next(); p.next(); p.next(); p.next(); CHECK(p.sel() == "Indietro");   // salta «Alta qualita'» (non pronta)
   e = p.ok(); CHECK(e.act == Act::None && p.m.anyOpen() && p.sel() == "Voce diretta");
   p.esc(); CHECK(!p.m.anyOpen());
 }
 
 static void testDatiMode() {
-  Pad p; p.m.configure(caps(true, false, false, true));
-  CHECK(labels(p.m) == "Passa alla VOCE|Potenza 17 dBm|GPS spento|Informazioni");   // niente voci della voce V2 in modo Dati
+  Pad p; p.m.configure(caps(true, kModeData, false, true));
+  CHECK(labels(p.m) == "Passa alla VOCE|Passa a VOCE V3|Potenza 17 dBm|GPS spento|Informazioni");   // niente voci della voce V2 in modo Dati
   p.open(); CHECK(p.sel() == "Passa alla VOCE"); CHECK(p.m.starId() == 255);
   CHECK(p.go("Potenza 17 dBm")); CHECK(p.ok().act == Act::CyclePower);
   p.open(); CHECK(p.go("GPS spento")); CHECK(p.ok().act == Act::ToggleGps);
   p.open(); CHECK(p.go("Informazioni")); CHECK(p.ok().act == Act::ShowInfo);
 }
 
+static void testVoice3Mode() {
+  Pad p; p.m.configure(caps(true, kModeVoice3, true, false, "IK5PWR"));
+  CHECK(labels(p.m) == "Chiama IK5PWR|Passa ai DATI|Passa alla VOCE|Potenza 17 dBm|Informazioni");
+  p.open(); CHECK(p.sel() == "Chiama IK5PWR");
+  Effect e = p.ok(); CHECK(e.act == Act::CallLast && !p.m.anyOpen());
+  // senza nessuno da chiamare la voce c'e' ma non si sceglie
+  Pad q; q.m.configure(caps(true, kModeVoice3, true, false, ""));
+  CHECK(labels(q.m).rfind("Chiama (nessuno)|", 0) == 0);
+  q.open(); CHECK(q.sel() == "Passa ai DATI");                      // la voce non scegliibile si salta: si parte dalla prima scegliibile
+  // l'audio non e' partito: neanche con un ultimo nominativo
+  Pad r; r.m.configure(caps(true, kModeVoice3, false, false, "IK5PWR"));
+  r.open(); CHECK(r.sel() == "Passa ai DATI");
+  // il menu segue il nominativo che cambia (dopo una sessione)
+  Pad s; s.m.configure(caps(true, kModeVoice3, true, false, ""));
+  s.m.refresh(caps(true, kModeVoice3, true, false, "IZ5FSN"));
+  CHECK(labels(s.m).rfind("Chiama IZ5FSN|", 0) == 0); s.open(); CHECK(s.sel() == "Chiama IZ5FSN");
+  // nessuna voce della voce V2 e nessun sottomenu Voce diretta
+  CHECK(labels(p.m).find("Voce diretta") == std::string::npos && labels(p.m).find("Modo Standard") == std::string::npos);
+}
+
 static void testSwitch() {
-  for (int voice = 0; voice < 2; voice++) {
-    Pad p; p.m.configure(caps(true, voice == 1, voice == 1, false));
-    const char* mode = voice ? "VOCE" : "DATI";
-    const std::string other = voice ? "DATI" : "VOCE";
-    p.open(); CHECK(p.go(voice ? "Passa ai DATI" : "Passa alla VOCE"));
+  const int modes[3] = {kModeData, kModeVoice, kModeVoice3};
+  for (int from = 0; from < 3; from++) for (int to = 0; to < 3; to++) {
+    if (from == to) continue;
+    Pad p; p.m.configure(caps(true, modes[from], true, false, "IK5PWR"));
+    const char* label = to == kModeData ? "Passa ai DATI" : to == kModeVoice ? "Passa alla VOCE" : "Passa a VOCE V3";
+    p.open(); CHECK(p.go(label));
     Effect e = p.ok();
     CHECK(e.act == Act::None && p.m.anyOpen());              // non riavvia subito: chiede conferma
-    CHECK(p.sel() == std::string("No, resto in ") + mode);    // si parte da "No"
+    const std::string stay = std::string(std::strlen(modeName(from)) + 13 <= kMaxLabel ? "No, resto in " : "No: resto ") + modeName(from);
+    CHECK(p.sel() == stay);                                    // si parte da «No»
     CHECK(p.m.starId() == kModeStayId);
-    // OK sul "No": non cambia niente
+    // OK sul «No»: non cambia niente
     e = p.ok(); CHECK(e.act == Act::None && !p.m.anyOpen());
     // volume lungo: annulla
-    p.open(); p.go(voice ? "Passa ai DATI" : "Passa alla VOCE"); p.ok(); e = p.esc(); CHECK(e.act == Act::None && !p.m.anyOpen());
+    p.open(); p.go(label); p.ok(); e = p.esc(); CHECK(e.act == Act::None && !p.m.anyOpen());
     // 10 s senza toccare: annulla
-    p.open(); p.go(voice ? "Passa ai DATI" : "Passa alla VOCE"); p.ok();
+    p.open(); p.go(label); p.ok();
     e = p.m.update(P::None, G::None, true, p.t + kMenuTimeoutMs + 100); CHECK(e.act == Act::None && !p.m.anyOpen());
-    // PTT sul Si' e conferma: riavvia nell'altro modo
+    // PTT sul Si' e conferma: riavvia nel modo scelto
     p.t += 20000;
-    p.open(); p.go(voice ? "Passa ai DATI" : "Passa alla VOCE"); p.ok();
-    p.next(); CHECK(p.sel() == "Si, riavvia: " + other);
-    e = p.ok(); CHECK(e.act == Act::SwitchMode && e.toVoice == (voice == 0) && !p.m.anyOpen());
+    p.open(); p.go(label); p.ok();
+    p.next(); CHECK(p.sel().rfind("Si", 0) == 0 && p.sel().find(modeName(to)) != std::string::npos);
+    e = p.ok(); CHECK(e.act == Act::SwitchMode && e.toMode == to && !p.m.anyOpen());
   }
 }
 
 static void testBusyAndEdges() {
   // la scheda sta trasmettendo o ricevendo: il menu non si apre e, se e' aperto, si chiude
-  Pad p; p.m.configure(caps(true, true, true, false));
+  Pad p; p.m.configure(caps(true, kModeVoice, true, false));
   p.idle = false; p.open(); CHECK(!p.m.anyOpen());
   p.idle = true; p.open(); CHECK(p.m.anyOpen());
   p.idle = false; Effect e = p.next(); CHECK(!p.m.anyOpen() && e.beep == MenuBeep::Cancel);
@@ -115,20 +141,20 @@ static void testBusyAndEdges() {
   p.idle = true; e = p.key(P::Pressed, G::None); CHECK(e.pttToNode && !p.m.anyOpen());
   e = p.key(P::Released, G::None); CHECK(e.pttToNode);
   e = p.key(P::None, G::Short); CHECK(e.volumeUp);
-  // voce V2 non partita (senza nominativo): niente voci della voce, ma il cambio di modo resta (e si puo' tornare ai dati)
-  Pad q; q.m.configure(caps(true, true, false, false));
-  CHECK(labels(q.m) == "Passa ai DATI|Potenza 17 dBm|Informazioni");
+  // voce V2 non partita (senza nominativo): niente voci della voce, ma i cambi di modo restano
+  Pad q; q.m.configure(caps(true, kModeVoice, false, false));
+  CHECK(labels(q.m) == "Passa ai DATI|Passa a VOCE V3|Potenza 17 dBm|Informazioni");
   // firmware senza la voce V2: nessuna voce di cambio modo
-  Pad r; r.m.configure(caps(false, false, false, true));
+  Pad r; r.m.configure(caps(false, kModeData, false, true));
   CHECK(labels(r.m) == "Voce diretta|Potenza 17 dBm|GPS spento|Informazioni");
-  r.open(); CHECK(r.go("Voce diretta")); r.ok(); CHECK(r.sel() == "Indietro");     // senza la voce V2 tutte le voci "presto": resta solo Indietro
+  r.open(); CHECK(r.go("Voce diretta")); r.ok(); CHECK(r.sel() == "Indietro");     // senza la voce V2 tutte le voci «presto»: resta solo Indietro
 }
 
 static void testLabelsFit() {
   const bool b[2] = {false, true};
-  for (int vb = 0; vb < 2; vb++) for (int vm = 0; vm < 2; vm++) for (int vo = 0; vo < 2; vo++) for (int g = 0; g < 2; g++) {
-    if (!b[vb] && (b[vm] || b[vo])) continue;
-    MenuCaps c = caps(b[vb], b[vm], b[vo], b[g]);
+  for (int vb = 0; vb < 2; vb++) for (int mode = 0; mode < 3; mode++) for (int vo = 0; vo < 2; vo++) for (int g = 0; g < 2; g++) {
+    if (!b[vb] && (mode != kModeData || b[vo])) continue;
+    MenuCaps c = caps(b[vb], mode, b[vo], b[g], "IW5ABC/QRP");
     for (int gpsOn = 0; gpsOn < 2; gpsOn++) for (int pw = 2; pw <= 20; pw += 9) {
       c.gpsOn = gpsOn; c.powerDbm = pw;
       MenuSystem m; m.configure(c); m.refresh(c);
@@ -136,15 +162,19 @@ static void testLabelsFit() {
       for (size_t i = 0; i < 6; i++) CHECK(strlen(m.voiceItem(i).label) + (m.voiceItem(i).enabled ? 0 : 9) <= 19 + 9);   // " (presto)" taglia il fondo, come nella v2
     }
   }
-  // le etichette della conferma
-  MenuSystem m; MenuCaps c = caps(true, true, true, false); m.configure(c);
-  Pad p; p.m.configure(c);
-  p.open(); p.go("Passa ai DATI"); p.ok(); CHECK(strlen(p.sel().c_str()) <= kMaxLabel); p.next(); CHECK(strlen(p.sel().c_str()) <= kMaxLabel);
+  // le etichette della conferma: tutte le coppie di modi
+  for (int from = 0; from < 3; from++) for (int to = 0; to < 3; to++) {
+    if (from == to) continue;
+    Pad p; p.m.configure(caps(true, from, true, false, "IK5PWR"));
+    p.open(); p.go(to == kModeData ? "Passa ai DATI" : to == kModeVoice ? "Passa alla VOCE" : "Passa a VOCE V3"); p.ok();
+    CHECK(strlen(p.sel().c_str()) <= kMaxLabel); p.next(); CHECK(strlen(p.sel().c_str()) <= kMaxLabel);
+  }
 }
 
 int main() {
   testVoceMode();
   testDatiMode();
+  testVoice3Mode();
   testSwitch();
   testBusyAndEdges();
   testLabelsFit();

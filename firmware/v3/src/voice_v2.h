@@ -287,14 +287,15 @@ class Host {
   // PTT (SI) o volume (NO) alla richiesta ricevuta
   void answerKey(bool yes, double now) {
     if (!resp_.answer(yes, now)) return;
-    if (yes && resp_.wasCq()) { goKind_ = resp_.kind(); goFreq_ = resp_.size(); }                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
-    notifier_->setWarn(yes ? "OK: PASSO AI DATI" : "RIFIUTATO", 2500);
+    if (yes && resp_.wasCq()) { goKind_ = resp_.kind(); goFreq_ = resp_.size(); snprintf(goPeer_, sizeof(goPeer_), "%s", resp_.from()); }                         // CQ: nessuna risposta da mandare, si passa subito ai dati; con una richiesta si passa dopo che il SI e' andato in aria (dialogs)
+    notifier_->setWarn(!yes ? "RIFIUTATO" : resp_.kind() == dr::kKindDirect ? "OK: PASSO ALLA DIRETTA" : resp_.kind() == dr::kKindVoiceV3 ? "OK: PASSO A VOCE V3" : "OK: PASSO AI DATI", 2500);
   }
   // Passaggio ai dati con riavvio (05/12/2026, due modi Voce/Dati): dopo il SI, mandato in aria o per il CQ, la scheda deve riavviarsi in modo Dati: main_mobile.cpp lo chiede qui, una volta sola.
   // Ritorna il tipo accettato (0-2 dati V3 = riavvio in modo Dati; 3 diretta standard = a caldo; 4 voce diretta V3) oppure -1.
   int takeGoKind() { const int g = goKind_; goKind_ = -1; return g; }
   const char* lastHeardCall() const { return notifier_ && notifier_->haveLast ? notifier_->lastCall : ""; }
   uint8_t askKind() const { return askKind_; }
+  const char* goPeer() const { return goPeer_; }      // l'altra stazione dell'accordo (chi ha chiesto, o chi ha risposto SI)
   uint32_t goFreqKhz() const { return goFreq_; }      // frequenza accordata per la diretta standard (dopo takeGoKind o askPoll Go)
   // Chiede la diretta standard sulla MIA frequenza di diretta (VFREQD): chi accetta passa a quella.
   bool askDirect(const char* dest, double now) { return askForData(dest, dr::kKindDirect, settings_.directFreqKhz(), now); }
@@ -311,7 +312,7 @@ class Host {
   AskEnd askPoll(double now) {
     if (!ok_ || asker_.state() == dr::Asker::St::Idle) return AskEnd::None;
     const dr::Asker::St s = asker_.poll(now);
-    if (s == dr::Asker::St::Go) { askKind_ = asker_.kind(); goFreq_ = asker_.size(); asker_.reset(); return AskEnd::Go; }
+    if (s == dr::Asker::St::Go) { askKind_ = asker_.kind(); goFreq_ = asker_.size(); snprintf(goPeer_, sizeof(goPeer_), "%s", asker_.peer()); asker_.reset(); return AskEnd::Go; }
     if (s == dr::Asker::St::Denied) { asker_.reset(); notifier_->setWarn("RICHIESTA: NO", 3000); return AskEnd::Denied; }
     if (s == dr::Asker::St::NoAnswer) { asker_.reset(); notifier_->setWarn("NESSUNA RISPOSTA", 3000); return AskEnd::NoAnswer; }
     return AskEnd::None;
@@ -455,7 +456,7 @@ class Host {
     resp_.poll(now);
     if (arb_.mode() != RadioArb::Mode::Voice || voiceBusy()) return;
     if (const char* t = resp_.textToSend()) {
-      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) { goKind_ = resp_.kind(); goFreq_ = resp_.size(); } Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
+      if (node_->sendText(t, ms)) { const bool yes = resp_.answeredYes(); resp_.textSent(); if (yes) { goKind_ = resp_.kind(); goFreq_ = resp_.size(); snprintf(goPeer_, sizeof(goPeer_), "%s", resp_.from()); } Serial.printf("[dati] risposta %s mandata\n", yes ? "SI" : "NO"); }
     } else if (const char* q = asker_.textToSend()) {
       if (node_->sendText(q, ms)) { asker_.textSent(now); Serial.printf("[dati] richiesta mandata: %s\n", q); }
     }
@@ -473,6 +474,7 @@ class Host {
   bool ok_ = false, direct_ = false, pttConsumed_ = false;
   int goKind_ = -1;
   uint32_t goFreq_ = 0;
+  char goPeer_[13] = "";
   uint8_t askKind_ = 0;
   char call_[13] = "";
   double lastNow_ = 0;

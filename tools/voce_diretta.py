@@ -46,6 +46,23 @@ LADDER = PROFILI["ALTA"]
 MODO_24GHZ_ATTIVO = False
 
 
+def pack_700c(frames):
+    """12 frame Codec2 700C (ognuno 4 byte, di cui contano i 28 bit alti: l'uscita del codec e' riempita a zero) in 42 byte: 12 x 28 bit = 336 bit."""
+    if len(frames) != 12 or any(len(f) != 4 for f in frames):
+        raise ValueError("12 frame da 4 byte")
+    v = 0
+    for f in frames:
+        v = (v << 28) | (int.from_bytes(f, "big") >> 4)
+    return v.to_bytes(42, "big")
+
+
+def unpack_700c(b):
+    if len(b) != 42:
+        raise ValueError("42 byte")
+    v = int.from_bytes(b, "big")
+    return [(((v >> (28 * (11 - i))) & 0xFFFFFFF) << 4).to_bytes(4, "big") for i in range(12)]
+
+
 def frame_len(mode, start=False):
     """Byte del frame VOCE: tipo e sottotipo (2), flag e sequenza (2), 18 con START, poi l'audio."""
     return 4 + (18 if start else 0) + MODI[mode][4]

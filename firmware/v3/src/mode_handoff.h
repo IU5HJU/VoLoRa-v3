@@ -7,8 +7,8 @@ namespace v3 {
 namespace handoff {
 
 constexpr uint32_t kReturnIdleMs = 300000;     // 5 minuti
-// La voce diretta V3 a scalini (menu «Alte prestazioni») non e' ancora nel firmware: finche' e' false la richiesta non parte e, se arriva, si risponde NO.
-constexpr bool kVoiceV3Available = false;
+// La voce diretta V3 a scalini (menu «Alte prestazioni»): terzo modo del firmware (voice_direct.h); se false la richiesta non parte e, se arriva, si risponde NO.
+constexpr bool kVoiceV3Available = true;
 
 class AutoReturn {
  public:

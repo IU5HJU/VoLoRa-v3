@@ -230,9 +230,9 @@ Lo stesso dialogo della richiesta di dati (§6i) vale per passare alla **voce di
 | Richiesta | Testo | Cosa succede dopo il SÌ | Riavvio |
 |---|---|---|---|
 | Diretta standard (Modo S) | `V3 IU5HJU>IK5PWR DIR 433.600` (a tutti: `V3 IU5HJU>CQ DIR 433.600 20S`) | le due schede passano **a caldo** alla stessa voce V2 sulla **frequenza della richiesta** (quella `VFREQD` di chi chiede, 400-480 MHz; non viene salvata), simplex, lettera D | **no** (decisione dell'autore: basta riconfigurare la radio) |
-| Voce diretta V3 a scalini | `V3 IU5HJU>IK5PWR VOX` | **non esiste ancora nel firmware**: la richiesta non parte e, se arriva, la scheda risponde NO | **sì** (decisione dell'autore, quando ci sarà: modo con riavvio come i Dati) |
+| Voce diretta V3 a scalini | `V3 IU5HJU>IK5PWR VOX` | le due schede si riavviano nel **terzo modo, Voce V3** (§6l): chi ha chiesto chiama, chi ha risposto aspetta | **sì** (decisione dell'autore: modo con riavvio come i Dati) |
 
-- **Come si avvia:** dal menu, Voce diretta → **«Chiedi diretta»** (all'ultima stazione ascoltata: se nessuna, «NESSUNO ASCOLTATO») oppure **«Diretta a tutti»** (CQ); «Diretta standard» resta il passaggio immediato senza chiedere, per chi si è già accordato a voce. «Alte prestazioni» e «Alta qualità» restano «presto».
+- **Come si avvia:** dal menu, Voce diretta → **«Chiedi diretta»** (all'ultima stazione ascoltata: se nessuna, «NESSUNO ASCOLTATO») oppure **«Diretta a tutti»** (CQ); «Diretta standard» resta il passaggio immediato senza chiedere, per chi si è già accordato a voce. «Alte prestazioni» chiede in voce la voce diretta V3 (§6l); «Alta qualità» resta «presto».
 - **Chi riceve:** «DIRETTA?» (o «CQ DIRETTA») con il nominativo; PTT = SÌ, volume = NO, 20 s. Con SÌ la risposta va in aria e poi passa alla diretta; con NO resta com'è.
 - **Ritorno:** **solo a comando** con «Modo Standard» dal menu (decisione dell'autore del 05/12/2026; il ritorno automatico dopo un po' senza voce è stato scartato). Tornando a Standard si rimette la `VFREQD` salvata. Attenzione: una stazione lasciata in diretta non sente i nodi.
 - **Destinatario dal menu:** ultima stazione ascoltata o tutti (decisione del 05/12/2026): dall'OLED non si scrive un nominativo.
@@ -256,3 +256,35 @@ Cosa è stato fatto perché la voce V2 giri sulla Heltec senza toccare la v2:
 5. Il resto come per la T3: modo Dati e modo Voce, menu, richiesta di dati in voce con riavvio.
 
 **Decisioni dell'autore del 05/12/2026 su questo punto:** destinatario = ultimo ascoltato o tutti; la richiesta di diretta **porta la frequenza**; ritorno a Standard **solo a comando**; la **voce diretta V3 sarà un terzo modo con riavvio** (Voce V2, Dati V3, Voce V3: tre modi separati, ognuno con la sua RAM, con conferma del cambio come per i dati). Il terzo modo non è ancora nel firmware (`kVoiceV3Available` = false in `mode_handoff.h`): quando ci sarà, `vmodo` passerà da booleano a tre valori e il menu «Passa a …» offrirà i due modi diversi da quello in uso.
+
+## 6l. Voce diretta V3: il terzo modo (05/12/2026)
+
+**Stato: scritta e provata sul PC, compilata dalla CI, MAI PROVATA SU UNA SCHEDA.** I modi sono tre, ognuno con la sua RAM, e si passa dall'uno all'altro con riavvio e conferma: **Dati V3** (immagini e testi), **Voce V2** (la voce di sempre, 3200, PTT, nodi) e **Voce V3** (voce diretta fra due mobili, modi lenti per la portata). Da ognuno il menu offre gli altri due («Passa ai DATI», «Passa alla VOCE», «Passa a VOCE V3»); `MODO DATI|VOCE|VOCE3` sulla seriale.
+
+**Cos'è:** due mobili V3 sulla stessa frequenza dati si parlano a turni (PTT) con la voce Codec2 sulla scala **3200 a R5, 1200 a R7, 700C a R8** (pacchetti da 0,48 s: 196, 76 e 46 byte, occupazione 33, 47 e 64 %), con la portata che cresce di circa 1,8-2,9 volte contro la V2 ([voce-diretta-portata.md](voce-diretta-portata.md)). La **V2 non è in ascolto** in questo modo. Verso nodi e ripetitori resta la V2: la voce V3 è solo fra due mobili.
+
+**Come si avvia**
+1. **Dal menu in modo Voce V2:** Voce diretta → **«Alte prestazioni»** chiede in voce (testo V2 `V3 A>B VOX`, §6j) all'ultima stazione ascoltata; se risponde SÌ (PTT) **tutte e due si riavviano nel modo Voce V3**: chi ha chiesto **chiama** appena riparte, chi ha risposto **aspetta**.
+2. **A mano:** «Passa a VOCE V3» su entrambe, poi su una **«Chiama \<ultimo\>»** (menu) oppure `VCALL <nominativo>` (seriale).
+3. **Sessione** (frame VOCE_SESS 14/14 a R10, [voice_direct.h](../firmware/v3/src/voice_direct.h)): la chiamata esce ogni 5 s per 25 s; chi è chiamato misura il livello e risponde (nominativo, posizione, RSSI/SNR); il chiamante sceglie il modo e manda tre conferme; poi **tutte e due passano al gradino del modo**. Schermo: «CERCO...» con il tempo che scorre, il nominativo che appare a caratteri grandi con locatore e distanza, poi in conversazione «TX/RX nominativo», modo, perdita e barre.
+4. **Conversazione:** PTT = si parla (si può solo se l'altra non sta parlando); primo pacchetto di ogni over con nominativo, posizione e rapporto di ricezione. **Uscita solo a comando** (nessun timer verso la V2): menu «Passa alla VOCE» (riavvio) o `VEXIT` (avvisa l'altra con ESCI e poi `MODO VOCE`). Se l'altra esce, lo schermo dice «ha chiuso» e si resta dove si è.
+
+**Semplificazione della prima versione (da confermare con l'autore):** **un solo modo per tutta la sessione, uguale nei due versi**, scelto alla negoziazione dal **più debole dei due collegamenti** (come per «due o più stazioni»). Non c'è ancora il modo per direzione e l'adattamento fra un over e l'altro del §7 di `voce-diretta-portata.md`: chi ascolta deve sapere su quale gradino ascoltare, e una proposta di modo persa farebbe perdere l'allineamento senza modo di accorgersene. Se il collegamento peggiora, oggi si esce e si richiama. Il rapporto di ricezione viaggia comunque in ogni primo pacchetto (si vede la perdita dell'altra).
+
+**Altre scelte di questa versione**
+- **Negoziazione senza PROBE:** il livello viene dall'HELLO (la chiamata) e dalla risposta; tempo previsto circa 6 s. Una risposta al chiamante con un livello sotto il modo più robusto (3 dB di margine) non viene data: il chiamante scade dopo 25 s.
+- **700C a 42 byte per pacchetto:** i 12 frame da 28 bit del codec si impacchettano in 42 byte (`pack700c`), come nel riferimento.
+- **Audio:** Codec2 creato nel modo scelto, microfono con pre-roll e AGC della v2 (`AudioIo`), 12 frame da 40 ms per pacchetto; nell'ultimo pacchetto di un over i frame mancanti si completano con silenzio. Un pacchetto perso vale 12 frame di «perso» (`playLost`).
+- **Posizione:** sempre trasmessa (GPS, telefono o locatore `LOC`); senza nessuna posizione nota va un locatore vuoto e lo schermo non mostra distanza.
+- **G.711, FSK e 2,4 GHz:** non ci sono (restano «presto»).
+- **Bluetooth** resta acceso (telefono per posizione e registro); le immagini e il Sysop no.
+
+**Provato sul PC:** frame VOCE e VOCE_SESS **byte per byte contro il riferimento Python** (`tests/vettori/vocediretta.txt`: 80 frame, 320 decodifiche anche di frame rovinati, 60 sessioni, 40 pacchetti 700C, scelta del modo su 120 livelli e 100 coppie), la **sessione fra due mobili simulate** (`tests/test_voice_direct.cpp`: collegamento a 3200 con livello alto, 700C quando un verso è debole, nessuna risposta dopo 25 s con cinque chiamate, 30 % di perdita, conferma persa, over con pacchetti persi contati, non si parla sopra, estranei e altri modi ignorati, uscita), il menu nei tre modi (`tests/test_menu_v3.cpp`), le schermate (`tests/test_display.cpp`) e la richiesta VOX nel reflector. **Non provato su schede vere, e probabilmente da correggere:**
+1. tutto l'audio: microfono, Codec2 nei tre modi, riproduzione, tempi di codifica e decodifica, buchi fra i pacchetti;
+2. la **commutazione TX/RX** (la radio trasmette in modo bloccante: 0,16-0,31 s per pacchetto) e il ritardo che crea;
+3. i **riavvii** e la loro sincronia (chi chiama parte subito, chi risponde riparte dopo qualche secondo: le chiamate ogni 5 s per 25 s devono bastare);
+4. la memoria in modo Voce V3 (audio + Codec2 + Bluetooth; non misurata);
+5. la **qualità del parlato** del 700C e la comprensibilità con i buchi;
+6. la **coesistenza** con le V2 vicine sulla stessa frequenza (le V2 non decodificano i frame V3 e il loro CAD non li vede: rischio di collisione, piano P8).
+
+**Prova suggerita (due schede):** (1) tutte e due in modo Voce V2 con il firmware nuovo; (2) una preme Voce diretta → «Alte prestazioni», l'altra PTT al «VOCE V3?»; (3) guardare sulla seriale le righe `[voce V3]` (sessione, modo scelto, livello, gradino) e `[modo]`; (4) parlare a turni e dire com'è il parlato nei tre modi (a vicinanza il livello alto sceglie 3200: per provare 1200 e 700C abbassare la potenza con `POWER` o allontanare le schede); (5) mandare registro e righe seriali.

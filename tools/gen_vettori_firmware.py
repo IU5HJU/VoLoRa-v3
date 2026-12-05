@@ -582,6 +582,77 @@ def genera_testo(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_voce_diretta(out):
+    """vocediretta.txt: frame VOCE (14/13) e VOCE_SESS (14/14), impacchettamento del 700C, scelta del modo (tools/voce_diretta.py, tools/frame_mesh.py). Porta in C++ in firmware/v3/src/voice_direct.h."""
+    import frame_mesh as fmesh
+    import voce_diretta as vd
+    r = random.Random(20261205)
+    L = []
+    calls = ["IU5HJU", "IK5PWR", "A", "I0ABC/P", "IZ5-FSN"]
+    def rnd_pos():
+        return {"loc": r.choice(["JN53ml", "JN54aa"])} if r.random() < 0.5 else {"lat": r.uniform(-80, 80), "lon": r.uniform(-170, 170)}
+    for i in range(80):
+        mode = r.randrange(0, 3)
+        n = vd.MODI[mode][4]
+        audio = bytes(r.randrange(256) for _ in range(n))
+        start, last = r.random() < 0.5, r.random() < 0.3
+        seq = r.randrange(256)
+        call = r.choice(calls)
+        pos = rnd_pos()
+        rssi, snr = r.randrange(-128, 0), r.randrange(-20, 15)
+        loss, prop, heard = r.randrange(0, 101), r.randrange(0, 3), r.randrange(256)
+        raw = fmesh.enc_voce(mode, seq, audio, start=start, last=last, call=call if start else None, pos=pos if start else None, rssi=rssi, snr=snr, loss_pct=loss, proposed=prop, heard=heard)
+        L.append("VENC %d %d %d %d %d %s %s %d %d %d %d %d %s = %s" % (i, mode, seq, int(start), int(last), call, fmesh.pack_pos(pos).hex(), rssi, snr, loss, prop, heard, audio.hex(), raw.hex()))
+        for k in range(4):
+            b = bytearray(raw)
+            if k == 1 and len(b) > 3:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[r.randrange(0, len(b))] ^= 1 << r.randrange(8)
+            elif k == 3:
+                b[2] |= 0xE0
+            d = fmesh.decode(bytes(b))
+            if d and d.get("nome") == "VOCE":
+                if d["start"]:
+                    L.append("VDEC %d.%d %s = 1 %d %d %d %d %s %s %d %d %d %d %d %s" % (i, k, bytes(b).hex(), int(d["start"]), int(d["last"]), d["mode"], d["seq"], d["call"], fmesh.pack_pos(d["pos"]).hex(), d["rssi"], d["snr"], d["loss_pct"], d["proposed"], d["heard"], d["payload"].hex() or "-"))
+                else:
+                    L.append("VDEC %d.%d %s = 1 %d %d %d %d - - 0 0 0 0 0 %s" % (i, k, bytes(b).hex(), int(d["start"]), int(d["last"]), d["mode"], d["seq"], d["payload"].hex() or "-"))
+            else:
+                L.append("VDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    for i in range(60):
+        kind = r.randrange(1, 5)
+        frm, to = r.choice(calls), r.choice(calls + ["CQ"])
+        pos = rnd_pos()
+        rssi, snr, mode = r.randrange(-128, 0), r.randrange(-20, 15), r.randrange(0, 3)
+        raw = fmesh.enc_voce_sess(kind, frm, to, pos, rssi, snr, mode)
+        L.append("SENC %d %d %s %s %s %d %d %d = %s" % (i, kind, frm, to, fmesh.pack_pos(pos).hex(), rssi, snr, mode, raw.hex()))
+        for k in range(3):
+            b = bytearray(raw)
+            if k == 1:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[r.randrange(0, len(b))] ^= 1 << r.randrange(8)
+            d = fmesh.decode(bytes(b))
+            if d and d.get("nome") == "VOCE_SESS":
+                L.append("SDEC %d.%d %s = 1 %d %s %s %s %d %d %d" % (i, k, bytes(b).hex(), d["kind"], d["frm"], d["to"], fmesh.pack_pos(d["pos"]).hex(), d["rssi"], d["snr"], d["mode"]))
+            else:
+                L.append("SDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    for i in range(40):
+        fr = [bytes([r.randrange(256) for _ in range(3)] + [r.randrange(256) & 0xF0]) for _ in range(12)]
+        packed = vd.pack_700c(fr)
+        L.append("P700 %d %s = %s" % (i, b"".join(fr).hex(), packed.hex()))
+    for lv in range(-1400, -799, 5):
+        level = lv / 10.0
+        m = vd.best_mode(level, "ALTE")
+        L.append("BEST %r = %d" % (level, -1 if m is None else m))
+    for a in range(-1300, -900, 37):
+        for b in range(-1300, -900, 41):
+            m = vd.group_mode([a / 10.0, b / 10.0], "ALTE")
+            L.append("GROUP %r %r = %d" % (a / 10.0, b / 10.0, -1 if m is None else m))
+    with open(os.path.join(out, "vocediretta.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def genera_voce(out):
     """voce.txt: messaggio vocale come oggetto V3 (tools/voce_msg.py). Porta in C++ in firmware/v3/src/voice_msg.h."""
     import voce_msg as vm
@@ -713,7 +784,8 @@ def genera(out):
     genera_beacon(out)
     genera_testo(out)
     genera_voce(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce"] + genera_frames(out)
+    genera_voce_diretta(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "vocediretta"] + genera_frames(out)
 
 
 if __name__ == "__main__":

@@ -154,6 +154,19 @@ class BoardRadio : public Radio {
     vl3Radio.startReceive();
     return s == RADIOLIB_ERR_NONE ? n : 0;
   }
+  // come benchPoll, con RSSI e SNR del pacchetto (gradini LoRa: voce diretta V3, 05/12/2026)
+  size_t benchPollRx(uint8_t* buf, size_t cap, double* rssi, double* snr) {
+    if (!vl3Irq) return 0;
+    vl3Irq = false;
+    const size_t n = vl3Radio.getPacketLength();
+    if (n == 0 || n > cap) { vl3Radio.startReceive(); return 0; }
+    const int s = vl3Radio.readData(buf, n);
+    *rssi = vl3Radio.getRSSI();
+    *snr = vl3Radio.getSNR();
+    vl3Radio.startReceive();
+    if (s != RADIOLIB_ERR_NONE) { rxErrors_++; return 0; }
+    return n;
+  }
   bool benchSend(const uint8_t* f, size_t n) {
     if (!transmit(f, n)) return false;
     const uint32_t t0 = millis();
