@@ -80,16 +80,32 @@ Conseguenze da tenere presenti:
 
 ## Ordine proposto (da confermare)
 0. **Creare lo scheletro del firmware del nodo** (`firmware/nodo/`, ambiente e guscio minimi che compilano in CI e usano il nucleo del V3), prima delle funzioni.
-1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz) e **scelta T3 oppure hardware aggiuntivo** (R6): decide tutto il resto.
+1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz). Scelta dell'autore: **si parte dalla T3**; se le misure dicono che non basta si passa ad altro hardware (R6).
 2. **Nucleo del nodo, SD e pappagallo** (R1 + R4): store-and-forward con oggetti V3, provato sul PC e poi su due schede.
 3. **Sysop via Bluetooth e via radio** (R8) e **OTA via Wi-Fi e Bluetooth con firma e ritorno indietro** (R2): la parte sicura prima, con la stessa firma; l'**OTA via radio** dopo, con il protocollo degli oggetti.
 4. **Posizione su APRS** (R3): prima APRS-IS via Wi-Fi (piccolo, indipendente), poi LoRa APRS e MeshCom con il cambio di parametri e il ritorno su VoLoRa.
 5. **2,4 GHz su seriale** (R5): dopo le misure del modulo.
 
-## Punti aperti da chiedere all'autore
-1. T3 sola oppure già da subito hardware più capace (S3, Raspberry)? Un nodo = un apparato o due schede?
-2. La SD conserva **oggetti interi** o anche i livelli parziali? Quanta memoria e per quanto tempo?
-3. OTA via radio: chi firma e con quale chiave; accettare l'aggiornamento a metà (con ritorno indietro) su un nodo difficile da raggiungere?
-4. APRS: simbolo, commento, cadenza, ordine dei canali (Wi-Fi, LoRa APRS, MeshCom); quando può uscire dalla frequenza VoLoRa; ritrasmissione anche delle mobili?
-5. Sysop: un solo formato firmato per radio, rete e Bluetooth? Più sysop con più chiavi? Comandi nuovi?
-6. 2,4 GHz: dorsale fra nodi, accesso per le mobili, o tutti e due?
+## Decisioni dell'autore (domande a scelta multipla, 05/12/2026)
+| Punto | Scelta |
+|---|---|
+| **Hardware (R6)** | **T3 sola, poi si vede**: si parte dalla T3 con SD e si misura la memoria libera con Wi-Fi, OTA e radio; se non basta, altro hardware (il nucleo resta lo stesso) |
+| **SD (R1)** | **oggetti interi, con scadenza**: un file per oggetto con indice; si cancella il più vecchio già consegnato o scaduto (scadenza di partenza circa 7 giorni, da impostare) |
+| **Firma OTA (R2)** | **una chiave del sysop**: un firmware vale solo se firmato; ritorno alla versione precedente se il nuovo non parte; un nodo per volta |
+| **Canali APRS (R3)** | **Wi-Fi, poi LoRa APRS, poi MeshCom**, a cadenza impostabile, poi ritorno su VoLoRa; la finestra fuori frequenza solo a canale libero |
+| **Sysop (R8)** | **un solo formato firmato, tre strade** (radio, rete, Bluetooth con l'app APK): lo stesso comando firmato della v2 (HMAC, contatore); il nodo non distingue la strada |
+| **APRS delle mobili (R3)** | **sì, il nodo ritrasmette su APRS le mobili che sente**, con nominativo e posizione (già nei frame V3): il nodo fa da iGate |
+| **Messaggi in coda al pappagallo (R4)** | **si conservano sulla SD e si ritrasmettono** finché non sono consegnati o scaduti; al ritorno della rete il nodo, tornato gateway, li inoltra |
+| **2,4 GHz (R5)** | **dorsale fra nodi e accesso per le mobili a cortissima distanza**: il nodo ascolta anche le mobili con il modulo a 2,4 GHz (richiede il modulo sulle mobili); frequenze nella banda dei radioamatori, 2400-2450 MHz |
+
+**Conseguenze da trattare (aperte):**
+- **iGate delle mobili (R3):** il nodo manda su APRS-IS posizione e nominativo di ogni mobile sentita: servono una cadenza per mobile (non più di un pacchetto ogni alcuni minuti per nominativo), un limite complessivo e la regola per i nominativi con suffisso; è la scelta dell'autore e va resa impostabile (acceso/spento per nodo). Senza Internet, lo stesso invio su LoRa APRS esce dal canale VoLoRa e va bilanciato con la finestra fuori frequenza.
+- **2,4 GHz per le mobili (R5):** il modulo sulla mobile non esiste ancora nel firmware (spento fino alle misure): il firmware della mobile dovrà avere un terzo canale radio; la scala dei modi ha già i posti G.711 e 2,4 GHz.
+- **SD e OTA (R1, R2):** la SD serve anche da appoggio per il firmware ricevuto via radio prima della verifica della firma.
+
+## Punti ancora aperti
+1. Cadenza e limiti dell'iGate delle mobili; simbolo e commento APRS del nodo; cadenza di partenza della posizione del nodo.
+2. Scadenza degli oggetti sulla SD (7 giorni di partenza) e quota massima; cosa fare a SD piena.
+3. Più sysop con più chiavi? Comandi nuovi del nodo (OTA, ruolo, APRS, SD) oltre ai sette della v2.
+4. Come si accorda il 2,4 GHz delle mobili con la dorsale (canale, turni) e quando si farà il modulo sulla mobile.
+5. Tempi: da dove si comincia (proposta: scheletro del firmware del nodo, poi SD e pappagallo, poi Sysop e OTA, poi APRS, poi 2,4 GHz).
