@@ -249,7 +249,7 @@ class Bridge {
  private:
   struct Slot { int16_t blk = -1; uint16_t fill = 0; bool complete = false; uint8_t data[kBlock]; };
   struct Session {
-    uint16_t obj; uint8_t kind; uint32_t size, crc; uint16_t w, h; uint8_t nl; uint32_t layerEnds[kMaxLayers]; char dest[13]; uint8_t name[kMaxNameBytes + 1]; uint8_t nameLen;
+    uint16_t obj; uint8_t kind; uint32_t size, crc; uint16_t w, h; uint8_t nl; uint32_t layerEnds[kMaxLayers]; char dest[13]; char via[13] = ""; uint8_t name[kMaxNameBytes + 1]; uint8_t nameLen;
     Slot slot[kCacheBlocks];
     uint64_t asked = 0, served = 0, sent = 0, retxLeft = 0;
     uint8_t seq[kMaxSeq]; int seqLen = 0, idx = 0;
@@ -298,8 +298,15 @@ class Bridge {
     if (!detail::ascii(b + p + 1, dl)) return false;
     p += 1 + dl;
     const size_t nm = b[p];
-    if (n != p + 1 + nm) return false;
+    const size_t base = p + 1 + nm;
+    if (n < base) return false;
     if (!detail::utf8Valid(b + p + 1, nm)) return false;
+    ns.via[0] = 0;
+    if (n != base) {                                                // campo VIA facoltativo (06/12/2026)
+      const size_t vl = b[base];
+      if (vl == 0 || vl > 12 || n != base + 1 + vl || !detail::ascii(b + base + 1, vl)) return false;
+      memcpy(ns.via, b + base + 1, vl); ns.via[vl] = 0;
+    }
     const size_t dk = dl > 12 ? 12 : dl;                         // il telefono ne manda al massimo 12; di piu' si tronca
     memcpy(ns.dest, b + 16 + 3 * static_cast<size_t>(ns.nl) + 1, dk); ns.dest[dk] = 0;
     ns.nameLen = static_cast<uint8_t>(nm > kMaxNameBytes ? kMaxNameBytes : nm); memcpy(ns.name, b + p + 1, ns.nameLen);

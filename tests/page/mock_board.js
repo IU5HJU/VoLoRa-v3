@@ -77,8 +77,8 @@ module.exports = `
     else if (b[0] === 0x10) {
       const obj = rd(b, 1, 2), kind = b[3], size = rd(b, 4, 3), crc = rd(b, 7, 4), nl = b[15];
       const lends = Array.from({ length: nl }, (_, i) => rd(b, 16 + 3 * i, 3));
-      let p = 16 + 3 * nl; const dl = b[p]; const dest = new TextDecoder().decode(b.slice(p + 1, p + 1 + dl)); p += 1 + dl; const nn = b[p]; const name = new TextDecoder().decode(b.slice(p + 1, p + 1 + nn));
-      if (board.askMode) { board.askReq = { obj, kind, size, dest }; board.askCount = (board.askCount || 0) + 1; ev(0x82, be(obj, 2), 11); return; }   // scheda in modo Voce: chiede al destinatario in voce (ERR_ASKING)
+      let p = 16 + 3 * nl; const dl = b[p]; const dest = new TextDecoder().decode(b.slice(p + 1, p + 1 + dl)); p += 1 + dl; const nn = b[p]; const name = new TextDecoder().decode(b.slice(p + 1, p + 1 + nn)); const pv = p + 1 + nn; const via = b.length > pv ? new TextDecoder().decode(b.slice(pv + 1, pv + 1 + b[pv])) : '';
+      if (board.askMode) { board.askReq = { obj, kind, size, dest, via }; board.askCount = (board.askCount || 0) + 1; ev(0x82, be(obj, 2), 11); return; }   // scheda in modo Voce: chiede al destinatario in voce (ERR_ASKING)
       if (!board.pos || board.noPosition) { ev(0x82, be(obj, 2), 4); return; }
       if (board.sess) { ev(0x82, be(obj, 2), 1); return; }
       board.sess = { obj, kind, size, crc, dest, name, lends, n: Math.ceil(size / BLOCK), idx: 0, cache: new Map(), partial: new Map(), asked: new Set(), sent: new Map() };

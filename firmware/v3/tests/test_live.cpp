@@ -82,7 +82,7 @@ struct Phone : LiveSink {
   void back() { connected = true; br->onConnect(); }
 };
 
-static std::vector<uint8_t> encBegin(uint16_t obj, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ", const char* name = "") {
+static std::vector<uint8_t> encBegin(uint16_t obj, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ", const char* name = "", const char* via = nullptr) {
   std::vector<uint8_t> b;
   b.push_back(C_BEGIN);
   uint8_t t[4];
@@ -95,6 +95,7 @@ static std::vector<uint8_t> encBegin(uint16_t obj, uint8_t kind, const std::vect
   for (uint32_t e : ends) { bd::wr(t, e, 3); b.insert(b.end(), t, t + 3); }
   b.push_back(static_cast<uint8_t>(strlen(dest))); b.insert(b.end(), dest, dest + strlen(dest));
   b.push_back(static_cast<uint8_t>(strlen(name))); b.insert(b.end(), name, name + strlen(name));
+  if (via) { b.push_back(static_cast<uint8_t>(strlen(via))); b.insert(b.end(), via, via + strlen(via)); }      // campo VIA facoltativo (06/12/2026)
   return b;
 }
 static std::vector<uint8_t> cmd3(uint8_t c, uint16_t obj) { return {c, static_cast<uint8_t>(obj >> 8), static_cast<uint8_t>(obj & 255)}; }
@@ -123,9 +124,9 @@ struct Rig {
     w.wakeHook = [](double t) { return t + 0.05; };
   }
   void position(LiveBridge& br) { const uint8_t p[] = {C_POSITION, 0, 'J', 'N', '5', '3', 'a', 'b'}; br.onCommand(p, sizeof(p)); }
-  void send(uint16_t id, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ") {
+  void send(uint16_t id, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ", const char* via = nullptr) {
     pA.obj = data; pA.objId = id;
-    const std::vector<uint8_t> b = encBegin(id, kind, data, ends, dest);
+    const std::vector<uint8_t> b = encBegin(id, kind, data, ends, dest, "", via);
     brA.onCommand(b.data(), b.size());
   }
   void runUntilDone(double maxT = 3 * 3600.0) { g_cond = [this] { return pA.done >= 0; }; w.run(maxT, condStop); }
@@ -337,6 +338,33 @@ int main() {
     std::printf("destinatario diverso: E_DONE %d dopo %.0f s, E_RX %d\n", r.pA.done, r.w.t, r.pB.rxEvents);
     CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "destinatario ZZ9ZZ: B non e' il destinatario, nessuna consegna e nessun E_RX (%d, %d)", r.pA.done, r.pB.rxEvents);
   }
+  // 10c. invio VIA NODO (06/12/2026): il campo VIA e' il nodo a cui si manda (opzione 5 in HELLO e OFFER), il destinatario va nell'OFFER come destinatario finale (opzione 10)
+  {
+    Rig r(15, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(400, 124);
+    r.send(33, kKindText, obj, {400}, "CQ", "IK5XYZ");              // B fa da nodo: e' lui il destinatario in aria
+    r.runUntilDone(2 * 3600.0);
+    r.settleB();
+    CHECK(r.pA.done == DONE_DELIVERED && r.pB.rx == obj, "via nodo (B e' il nodo): consegnato al nodo (%d)", r.pA.done);
+  }
+  {
+    Rig r(16, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(400, 125);
+    r.send(34, kKindText, obj, {400}, "IK5XYZ", "ZZ9ZZ/N");           // il nodo indicato non e' B: B tace, anche se il destinatario finale sarebbe lui
+    r.runUntilDone(2 * 3600.0);
+    CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "via un altro nodo: B non e' il nodo, nessuna consegna (%d, %d)", r.pA.done, r.pB.rxEvents);
+  }
+  {
+    Rig r(17, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(300, 126);
+    std::vector<uint8_t> bad = encBegin(35, kKindText, obj, {300}, "CQ", "", "IU5HJU/NODO12345");   // VIA oltre 12 caratteri: comando non valido
+    r.pA.errs.clear();
+    r.brA.onCommand(bad.data(), bad.size());
+    CHECK(!r.brA.busy(), "VIA troppo lungo: nessun invio");
+  }
   // 10d. testi dall'app (03/12/2026): C_TEXT_SEND [lunghezza, testo] (i testi predeterminati stanno nell'app), E_TEXT [esito] e il testo arrivato dalla radio (E_TEXT_RX)
   {
     Rig r(17, -100.0);
@@ -399,6 +427,14 @@ int main() {
     r.brA.onCommand(bg.data(), bg.size());
     CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_ASKING && !r.brA.busy(), "modo Voce con richiesta: ERR_ASKING, nessun invio");
     CHECK(ask.n == 1 && ask.dest == "IK5PWR" && ask.kind == kKindImage && ask.size == 2000, "la richiesta porta destinatario, tipo e dimensione");
+    {                                                                        // con VIA la richiesta in voce va al nodo, non al destinatario finale
+      Ask askv; askv.accept = true;
+      Rig rv(19, -100.0); askv.accept = false;
+      rv.brA.setObjectsEnabled(false); rv.brA.setAskHook(&Ask::hook, &askv);
+      auto bv = encBegin(9, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR", "", "IU5HJU/N");
+      rv.brA.onCommand(bv.data(), bv.size());
+      CHECK(askv.n == 1 && askv.dest == "IU5HJU/N", "con VIA la richiesta in voce e' per il nodo");
+    }
     r.brA.askResult(ERR_ASK_NO);
     CHECK(r.pA.errs.size() == 2 && r.pA.errs[1] == ERR_ASK_NO, "rifiuto del destinatario: ERR_ASK_NO");
     r.brA.askResult(ERR_ASK_TIMEOUT);

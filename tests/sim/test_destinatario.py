@@ -44,6 +44,18 @@ except ValueError:
 check(hello(1, "IZ5FSN")["opts"] == {5: b"IZ5FSN"}, "HELLO porta il destinatario e si decodifica")
 check(offer(1, "CQ")["opts"] == {5: b"CQ"}, "OFFER porta il destinatario e si decodifica")
 
+# ---- destinatario finale (invio via nodo, 06/12/2026)
+fo = fm.opt_final("ik5pwr")
+check(fo == (fm.OPT_FINAL, b"IK5PWR") and fm.OPT_FINAL == 10, "opzione destinatario finale: maiuscolo, tipo 10")
+of = sim.decode(sim.enc_offer(3, "IU5HJU", 0, 1000, 16, 63, 0, 0, [63], 0x1234, opts=[fm.opt_dest("IU5HJU/N"), fm.opt_final("CQ")]))
+check(of["opts"] == {5: b"IU5HJU/N", 10: b"CQ"}, "OFFER via nodo: il nodo in opzione 5 e il destinatario finale in opzione 10")
+N = ip.Receiver("IU5HJU/N", "SX1278", False, 16, "hello")
+N.on_frame(hello(3, "IU5HJU/N"), -100, 5, 0, 10, False)
+check(N.on_frame(of, -100, 5, 0, 10, False).frame is not None and N.final_call == "CQ" and N.dest_call == "IU5HJU/N", "il nodo accetta l'OFFER e ricorda il destinatario finale")
+O = rx("IZ5FSN")
+check(O.on_frame(of, -100, 5, 0, 10, False).frame is None, "una mobile che non e' il nodo ignora l'OFFER via nodo")
+S1 = ip.Sender(5, "IU5HJU", "SX1278", False, bytes(2000), [2000], 300, 16, dest="IU5HJU/N", final="IK5PWR")
+check(S1.offer_opts == [(5, b"IU5HJU/N"), (10, b"IK5PWR")] and S1.dest_opts == [(5, b"IU5HJU/N")], "il mittente: HELLO al nodo (opzione 5), OFFER con anche il destinatario finale (opzione 10)")
 # ---- ricevitore
 R = rx()
 check(R.on_frame(hello(10, "IZ5FSN"), -100, 5, 0, 10, False).frame is not None, "destinatario: risponde all'HELLO")

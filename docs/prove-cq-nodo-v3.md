@@ -50,6 +50,22 @@ Tempo dall'avviso all'ultimo STATUS; chi ha l'oggetto completo; gradino scelto e
 
 Effetti sui casi: Q6 e Q7 provano la ritrasmissione dei mancanti da parte di N; Q5 e Q9 devono mostrare che chi arriva dopo non rientra; Q4 e Q8 che il gradino non sale mai.
 
+## Risultati del simulatore (`tools/sim_cq_nodo.py`, 06/12/2026; modello astratto, nessuna misura su schede)
+200 prove per caso, oggetto 5000 B, livelli fissi più rumore e deriva; ogni riga è **senza nodo / con nodo alleato / via nodo (CQ dal nodo)**.
+| Caso | Servite | Mediana |
+|---|---|---|
+| 1) 4 mobili forti | 4/4 · 4/4 · 4/4 | 50 s · 58 s · 72 s |
+| 2) 3 forti e 1 debole dal mittente | 4/4 · 4/4 · 4/4 | 79 s · 63 s · 72 s |
+| 3) 3 forti e 1 nascosta | **3/4** · 4/4 · 4/4 | 45 s · 71 s · 72 s |
+| 4) una mobile si allontana (-12 dB/min) | 3/4 · 4/4 · 4/4 | 56 s · 62 s · 72 s |
+| 4b) una mobile esce di copertura | 3/4 · 3/4 · 3/4 | 56 s · 70 s · 78 s |
+| 5) 8 mobili (2 deboli, 1 nascosta) | 7/8 · 8/8 · 8/8 | 2 min · 2 min · 2 min |
+| 6) mittente in posizione scarsa (-131 dBm) | 4/4 · 4/4 · 4/4 | **13 min** · 69 s · **72 s** |
+Letture: il nodo che ripete i mancanti **serve la nascosta e la debole**, costa pochi secondi con mobili tutte forti (il nodo trasmette quasi nulla), non ritrasmette dopo l'ultimo STATUS e non rallenta l'uscita di chi esce di copertura; il **via nodo** vince quando il **mittente è in posizione scarsa** (un tratto veloce dal mittente al nodo, poi il nodo parla a tutte con il suo livello). **Limiti:** livelli fissi, perdita per frame da una tabella semplice, nessun terminale nascosto fra le mobili, incontro a slot con costo fisso, N conta come un partecipante e si assume che sia sempre libero.
+
+## Invio via nodo dall'app (06/12/2026)
+Il campo **VIA** dell'app (e dell'APK) manda l'oggetto al nodo, per esempio `IU5HJU/N`; il destinatario scelto (`CQ` o un nominativo) viaggia nell'OFFER come destinatario finale. Il nodo memorizza e ritrasmette con le regole decise: a un **nominativo** con ritentativi a scalare, avviso e conferma (Road12); a **CQ** una sola volta, poi cancella (nessuna ripetizione in differita). Casi di prova su schede da aggiungere: **Q17** mobile con VIA = nodo di casa e destinatario CQ (A resta libero appena il nodo ha tutto); **Q18** lo stesso con destinatario nominato fuori portata del nodo; **Q19** VIA con un nominativo che non è un nodo (nessuno risponde: l'invio fallisce senza bloccare il canale); **Q20** VIA in modo Voce (la richiesta in voce è per il nodo).
+
 ## Superato: domande aperte prima delle decisioni (per memoria)
 1. **Come N aiuta nel CQ:** (a) solo **ascolta e conta come partecipante** (non ritrasmette); (b) **ripete nello slot dei mancanti** i pezzi che le mobili deboli non hanno (ponte per i terminali nascosti), senza conservare; (c) **ripete tutto in parallelo** (come un ripetitore del GRUPPO, ISO) per estendere la copertura.
 2. **Quando N smette:** appena tutti i partecipanti dichiarati hanno tutto, o allo scadere di una finestra.

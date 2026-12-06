@@ -26,7 +26,7 @@ PROFILE_SUBGHZ, PROFILE_2G4, PROFILE_2G4_UART = 0, 1, 2   # profilo fisico: 0 = 
 BAND_AT_ACK, BAND_AT_UTC = 0, 1               # BAND-SET: il cambio avviene alla fine del BAND-ACK oppure all'ora UTC indicata
 BACK_PROBE_FAILED, BACK_TIMEOUT, BACK_USER = 1, 2, 3
 F_OPT = 128                                   # flag dei frame di controllo: in coda ci sono opzioni TLV
-OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST, OPT_SLOTS, OPT_GROUP, OPT_ROLE, OPT_PP = 1, 2, 3, 4, 5, 6, 7, 8, 9    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
+OPT_REV, OPT_PROFILES, OPT_SIGN, OPT_ID32, OPT_DEST, OPT_SLOTS, OPT_GROUP, OPT_ROLE, OPT_PP, OPT_FINAL = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10    # tipi di opzione (OPT_SIGN: riservata alla firma di autenticita', formato da definire)
 F_RELAYED, HOP_SHIFT = 16, 5                  # flag del frame DATA: bit 4 = ritrasmesso da un ripetitore, bit 5-7 = numero di salti (0-7)
 
 _CH = "\0" + "0123456789" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "/-"
@@ -139,6 +139,15 @@ def opt_dest(call):
     if not 1 <= len(c) <= 12:
         raise ValueError("destinatario da 1 a 12 caratteri")
     return (OPT_DEST, c)
+
+
+def opt_final(call):
+    """Destinatario FINALE dell'oggetto (06/12/2026, invio via nodo), solo nell'OFFER: quando l'opzione 5 e' il nodo a cui si manda (per esempio IU5HJU/N), questa dice a chi il nodo deve portare l'oggetto
+    ("CQ" = a chi e' in ascolto, una sola volta; un nominativo = consegna con le regole del nodo). Stesso formato dell'opzione 5."""
+    c = call.strip().upper().encode("ascii")
+    if not 1 <= len(c) <= 12:
+        raise ValueError("destinatario finale da 1 a 12 caratteri")
+    return (OPT_FINAL, c)
 
 
 def opt_slots(n_slots, rnd):

@@ -260,10 +260,14 @@ const MOCK = require('./mock_board.js');
     await page.click('#invia');
     check(await wait(() => window.__tel.tx.state === 'asking') && (await page.textContent('#inviomsg')).includes('Ho chiesto a IK5PWR'), `[${scheme}] ERR_ASKING: la pagina dice che ha chiesto al destinatario e aspetta (non e' un errore)`);
     check(await page.evaluate(() => window.__board.askReq.dest === 'IK5PWR' && window.__board.askCount === 1), `[${scheme}] il C_BEGIN con destinatario e tipo arriva alla scheda`);
+    check(await page.evaluate(() => window.__board.askReq.via === ''), `[${scheme}] senza VIA il BEGIN non porta il campo (formato di prima)`);
     await page.evaluate(() => { const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 12); });
     check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('ha rifiutato'), `[${scheme}] il destinatario rifiuta (ERR_ASK_NO): messaggio comprensibile`);
+    await page.fill('#via', 'iu5hju/n');                                  // invio via nodo (06/12/2026): il campo VIA porta il nodo; la richiesta in voce e' per il nodo
     await page.click('#invia');
     check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 2), `[${scheme}] seconda richiesta`);
+    check(await page.evaluate(() => window.__board.askReq.via === 'IU5HJU/N' && window.__board.askReq.dest === 'IK5PWR'), `[${scheme}] il BEGIN porta il destinatario e il campo VIA (nodo) in maiuscolo`);
+    check((await page.textContent('#inviomsg')).includes('IU5HJU/N'), `[${scheme}] il messaggio dice che la richiesta e' per il nodo`);
     await page.evaluate(() => { const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 13); });
     check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('non ha risposto'), `[${scheme}] nessuna risposta (ERR_ASK_TIMEOUT): messaggio comprensibile`);
     await page.evaluate(() => { window.__doneBefore = window.__board.done.length; });

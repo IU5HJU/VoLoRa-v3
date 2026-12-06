@@ -130,6 +130,7 @@ class Receiver {
   const uint8_t* offerPos() const { return offerPos_; }
   // OFFER di un ripetitore o di S con elenco e ruoli (02/12/2026): servono ai ripetitori e a D per il ping-pong
   const char* destCall() const { return destCall_; }
+  const char* finalCall() const { return finalCall_; }     // destinatario finale dell'ultimo OFFER (opzione 10, invio via nodo); vuoto se non c'e'
   bool relayRole() const { return relayRole_; }
   int ppRelays() const { return ppRelays_; }
   int ppGuardMs() const { return ppGuard10_ * 10; }
@@ -231,6 +232,8 @@ class Receiver {
           const uint8_t* dv; size_t dn;
           destCall_[0] = 0;
           if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptDest, &dv, &dn) && dn <= kMaxCall) { memcpy(destCall_, dv, dn); destCall_[dn] = 0; }
+          finalCall_[0] = 0;
+          if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptFinal, &dv, &dn) && dn <= kMaxCall) { memcpy(finalCall_, dv, dn); finalCall_[dn] = 0; }
           relayRole_ = isRelayFor(f);
           nGroup_ = 0;
           if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptGroup, &dv, &dn)) {
@@ -363,6 +366,7 @@ class Receiver {
   int ppRelays_ = 0, ppGuard10_ = 0, ppRung_ = 0, nGroup_ = 0, ppSessions_ = 0;
   bool relayRole_ = false;
   char destCall_[kMaxCall + 1] = {0};
+  char finalCall_[kMaxCall + 1] = {0};
   char groupCall_[8][kMaxCall + 1] = {};
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
@@ -475,6 +479,14 @@ class Sender {
     destOpt_[0] = kOptDest; destOpt_[1] = static_cast<uint8_t>(n);
     for (size_t i = 0; i < n; i++) destOpt_[2 + i] = static_cast<uint8_t>(toupper(d[i]));
     destOptLen_ = n + 2;
+  }
+  // destinatario FINALE (invio via nodo, 06/12/2026): va solo nell'OFFER come opzione 10; l'opzione 5 e' il nodo a cui si manda. Vuoto = nessun destinatario finale.
+  void setFinal(const uint8_t* d, size_t n) {
+    finalOptLen_ = 0;
+    if (!d || n == 0 || n > 12) return;
+    finalOpt_[0] = kOptFinal; finalOpt_[1] = static_cast<uint8_t>(n);
+    for (size_t i = 0; i < n; i++) finalOpt_[2 + i] = static_cast<uint8_t>(toupper(d[i]));
+    finalOptLen_ = n + 2;
   }
   // CQ di gruppo: `nSlots` risposte al massimo (1-8); il destinatario di HELLO e OFFER e' "CQ". Da chiamare prima del primo poll.
   void setGroup(int nSlots) {
@@ -650,7 +662,7 @@ class Sender {
   Action mkBurst(int n) { Action a; a.kind = Action::Burst; a.count = n; return a; }
   Action mkStatus() { Action a; a.kind = Action::Status; return a; }
   Action mkOffer(uint32_t crc) {
-    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, hasPos_ ? pos_ : nullptr, destOptLen_ ? destOpt_ : nullptr, destOptLen_);
+    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, hasPos_ ? pos_ : nullptr, offerOpts(), destOptLen_ + finalOptLen_);
     return exchange(tx_, txLen_, ACCEPT, 2);
   }
   Action mkDone(int li, uint32_t* nbytes) {
@@ -1115,6 +1127,10 @@ class Sender {
   uint8_t pos_[7] = {0};
   uint8_t destOpt_[14] = {0};
   size_t destOptLen_ = 0;
+  uint8_t finalOpt_[14] = {0};
+  size_t finalOptLen_ = 0;
+  uint8_t offerOpt_[28] = {0};
+  const uint8_t* offerOpts() { if (destOptLen_ + finalOptLen_ == 0) return nullptr; memcpy(offerOpt_, destOpt_, destOptLen_); memcpy(offerOpt_ + destOptLen_, finalOpt_, finalOptLen_); return offerOpt_; }
   size_t objLen_;
   uint8_t objType_;
   uint16_t layerEnds_[kMaxLayers];

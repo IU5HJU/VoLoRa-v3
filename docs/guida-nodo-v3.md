@@ -55,6 +55,9 @@ Organizzazione (`firmware/v3/src/sd_layout.h`):
 5. A scaricamento riuscito NB lo comunica a NA, che **avvisa A** con un testo V2 **«consegnato a IK5PWR»** e, se il telefono è collegato, con un evento nell'app. Se l'oggetto scade, avviso di scadenza.
 6. Senza Internet, **ogni nodo ricorda chi ha sentito** (rubrica dei sentiti con l'ora dell'ultimo ascolto; RAM, poi salvata sulla SD).
 
+### Invio via nodo (campo VIA dell'app, 06/12/2026)
+La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nodo di casa) scrive il nominativo del nodo nel campo **VIA** dell'app. La scheda manda HELLO e OFFER al nodo (opzione 5) e mette il destinatario scelto, `CQ` o un nominativo, nell'OFFER come **destinatario finale (opzione 10)**. Il nodo **memorizza** l'oggetto e poi: a un **nominativo** lo consegna come da §5 (reflector o radio, ritentativi a scalare, avviso, conferma, scadenza 7 giorni); a **CQ** lo trasmette **una volta** a chi è in ascolto e lo cancella, senza ripetizioni in differita. Realizzato sul PC: campo e frame (`telefono.html`, `live_bridge.h`, `frames.h`, `img_proto.h`, `tools/ble_bridge.py`), simulatore (`tools/sim_cq_nodo.py`). **Da fare nel nodo:** leggere l'opzione 10 e fare le due consegne.
+
 ### Regola dei ritentativi fra nodi (decisa il 06/12/2026)
 - **Subito**, poi **6 tentativi ogni 10 minuti**, poi intervalli **raddoppiati** (20, 40, 80, 160, 320, 640 minuti), poi **uno ogni 24 ore**, fino alla scadenza di 7 giorni: **18 tentativi in tutto**, non 1009.
 - **Tentativo immediato sugli eventi:** torna Internet; il destinatario si fa sentire dal nodo; un altro nodo segnala che il destinatario è da lui. Per gli eventi diversi dal ritorno di Internet, un tentativo solo se dall'ultimo è passata **almeno metà dell'intervallo corrente** (mai meno di 10 minuti): i transiti frequenti non producono raffiche.
@@ -78,6 +81,8 @@ Organizzazione (`firmware/v3/src/sd_layout.h`):
 | Beacon da 18 byte, conto della finestra, arbitro | sì | no |
 | Codici Sysop 8-11 e firma lato app | sì | no |
 | Simulatore del percorso e dei ritentativi | sì | no |
+| Campo VIA dell'app, opzione 10, simulatore del CQ con il nodo | sì | no |
+| Lato nodo: lettura dell'opzione 10, consegna a nominativo e CQ una volta, ripetizione dei mancanti | — | da fare |
 | Reflector C++ (patch sulla v2) | sì | no |
 | Scheletro `nodo_t3` (MISURA, SDTEST, OTAPREPARA, STATO; preparazione automatica della SD al primo avvio) | compila in CI; scelta dei casi sul PC | **mai eseguito** |
 | Guscio del nodo (radio voce/dati, SD, Sysop, reflector) | — | da fare |

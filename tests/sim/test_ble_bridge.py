@@ -35,6 +35,13 @@ def payload(n, seed=1):
 d = payload(300)
 h = bb.dec_begin(bb.enc_begin(7, bb.KIND_IMAGE, d, "IK5XYZ", "foto.jpg", 160, 120, (200, 600, 1200)))
 check(h["obj"] == 7 and h["kind"] == 2 and h["size"] == 300 and h["crc"] == zlib.crc32(d) & 0xFFFFFFFF and h["dest"] == "IK5XYZ" and h["name"] == "foto.jpg" and h["layer_ends"] == [200, 600, 1200] and (h["width"], h["height"]) == (160, 120), "BEGIN: codifica e decodifica di tutti i campi (immagine a livelli)")
+hv = bb.dec_begin(bb.enc_begin(8, bb.KIND_IMAGE, d, "IK5PWR", "f.jpg", via="IU5HJU/N"))
+check(hv["via"] == "IU5HJU/N" and hv["dest"] == "IK5PWR" and h["via"] == "", "BEGIN con il campo VIA (nodo): si decodifica; senza VIA il campo e' vuoto e il formato di prima vale")
+for bad in (bb.enc_begin(8, bb.KIND_IMAGE, d, "IK5PWR", "f.jpg", via="IU5HJU/N") + b"x", bb.enc_begin(8, bb.KIND_IMAGE, d, "IK5PWR", "f.jpg", via="IU5HJU/N")[:-1]):
+    try:
+        bb.dec_begin(bad); check(False, "VIA con lunghezza sbagliata rifiutato")
+    except bb.BadFrame:
+        check(True, "VIA con lunghezza sbagliata rifiutato")
 check(bb.dec_data(bb.enc_data(9, 70000, b"abc")) == (9, 70000, b"abc"), "DATA: oggetto, offset a 24 bit, byte")
 ev = [(bb.E_BEGIN_OK, 3, (14, 5, 1024)), (bb.E_ERR, 3, (bb.ERR_BUSY,)), (bb.E_PROGRESS, 3, (50, 5, 30)), (bb.E_DONE, 3, (0,)), (bb.E_PULL, 3, (4096, 1024))]
 check(all(bb.dec_event(bb.enc_event(c, o, *f)) == (c, o, list(f)) for c, o, f in ev), "eventi: tutti si decodificano come sono stati scritti")
