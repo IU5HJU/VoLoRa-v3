@@ -73,11 +73,12 @@ try:
     # richieste di cambio modo in voce (05/12/2026): testi V2 con il prefisso "V3 ": un nodo v2 vero li riceve intatti dal reflector C++ con la patch, uno dopo l'altro
     port2 = random.randint(30000, 60000)
     p2 = start(port2)
-    b2 = subprocess.Popen([vlnode, "--id", "3", "--peer-id", "1000", "--key", keys[3], "--listen", "0", "--peer", f"127.0.0.1:{port2}", "--duration", "40"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    time.sleep(3)
+    b2 = subprocess.Popen([vlnode, "--id", "3", "--peer-id", "1000", "--key", keys[3], "--listen", "0", "--peer", f"127.0.0.1:{port2}", "--duration", "70"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(6)                                    # il nodo v2 deve essersi collegato al reflector prima delle richieste (a 3 s ogni tanto in CI partivano troppo presto)
     richieste = ["V3 IU5HJU>IK5PWR IMG 38KB", "V3 IU5HJU>IK5PWR DIR 433.600", "V3 IU5HJU>CQ DIR 433.600 20S", "V3 IK5PWR>IU5HJU SI"]
     for t in richieste:
-        subprocess.run([vlnode, "--id", "2", "--peer-id", "1000", "--key", keys[2], "--listen", "0", "--peer", f"127.0.0.1:{port2}", "--send-text", "IU5HJU", t, "--duration", "5"], capture_output=True, text=True, timeout=60)
+        for _ in range(2):                           # UDP: ogni richiesta due volte (basta che ne arrivi una intatta; il controllo guarda se il testo c'e')
+            subprocess.run([vlnode, "--id", "2", "--peer-id", "1000", "--key", keys[2], "--listen", "0", "--peer", f"127.0.0.1:{port2}", "--send-text", "IU5HJU", t, "--duration", "5"], capture_output=True, text=True, timeout=60)
     ob2 = b2.communicate(timeout=90)[0]
     for t in richieste:
         check(f'testo "{t}"' in ob2, f"la richiesta in voce \"{t}\" arriva intatta al nodo")
