@@ -17,6 +17,8 @@ Conseguenze da tenere presenti:
 - **Compatibilità v2 invariata:** il nodo resta un sostituto compatibile del nodo v2 ([compatibilita-v2.md](compatibilita-v2.md)); l'infrastruttura v2 non si modifica.
 - **Hardware (Road6):** poiché il firmware è a parte, la scelta fra T3 e hardware più capace (ESP32-S3 con PSRAM, Raspberry) non tocca la mobile: il nucleo si può compilare per più bersagli.
 
+Per chi realizza un nodo: la sintesi operativa è in [guida-nodo-v3.md](guida-nodo-v3.md) (da tenere allineata a questa roadmap).
+
 ## Richieste
 
 ### Road1. SD per immagini, testi e dati

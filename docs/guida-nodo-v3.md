@@ -1,0 +1,85 @@
+# Guida per chi realizza un nodo VoLoRa V3
+
+*Stato: 06/12/2026. Il progetto è uno **studio**. Questa guida raccoglie in un posto solo la logica del nodo decisa dall'autore (IU5HJU) e dice per ogni parte **che cosa è provato**: «PC» = provato sul PC con simulatori e prove automatiche; «scheda» = provato su una scheda vera. **Oggi nessuna parte del nodo è provata su una scheda**: il nodo `nodo_t3` compila in CI e misura la T3, ma non è mai stato eseguito in aria. Il registro completo delle decisioni è in [roadmap-nodo-v3.md](roadmap-nodo-v3.md); la configurazione hardware in [configurazione-nodo.md](configurazione-nodo.md).*
+
+## 1. Che cos'è il nodo e che cosa non è
+- Un **firmware a parte** (`nodo_t3`, `firmware/v3/src/main_nodo.cpp`) per la **T3 V1.6.1** con microSD. Il nucleo C++ è condiviso con la mobile (header-only, `firmware/v3/src/`).
+- **L'infrastruttura v2 non si modifica** ([compatibilita-v2.md](compatibilita-v2.md)). Il nodo V3 **parla V2 per la voce in tempo reale a 3200** e V3 solo per messaggio vocale, testo e oggetti (immagini, dati). Una stazione v2 non vede differenze.
+- Il nodo **conserva gli oggetti** (store-and-forward) perché la mobile non ha memoria: il buffer della mobile è il telefono.
+- **Nome nel V3: suffisso «/N»** (`IU5HJU/N`): il nominativo compatto dei frame è di 8 caratteri al massimo, «IU5HJU-ND» non entra. Nominativo, rapporto e posizione si trasmettono sempre (regola ferma del progetto).
+
+## 2. La microSD: preparazione e gestione
+**Risposta breve: la scheda va formattata FAT32 prima, su un PC; tutto il resto lo prepara il firmware.**
+
+| Chi | Che cosa |
+|---|---|
+| **Tu, una volta, su un PC** | **Formatti la microSD in FAT32.** Il firmware non formatta mai: la libreria `SD` di Arduino legge solo FAT16/FAT32, e un formato automatico cancellerebbe per errore una scheda con dati. Le schede **sopra i 32 GB** vengono vendute **exFAT** e Windows non le formatta FAT32 dal menu: usa uno strumento apposito (`mkfs.vfat -F 32` su Linux, «guiformat» su Windows) oppure una scheda **da 4 a 32 GB**. Va bene una scheda di classe 10 o migliore. Non serve copiare nulla. |
+| **Il firmware, con il comando `OTAPREPARA`** | controlla che la scheda sia abbastanza grande (**almeno 12 MB**: sotto, il nodo lavora senza SD e lo dice), crea le cartelle `/ota` e `/oggetti` e **riserva il file `/ota/staging.bin` da 4 MB** (scrive 0xFF, può richiedere diversi secondi). Se l'area c'è già, non rifà nulla. |
+| **Il firmware, in funzionamento** | scrive e cancella gli oggetti in `/oggetti`, tiene l'indice, applica scadenza e quote (§3). Se la scheda non risponde, il log dice «NESSUNA scheda (inserita? FAT32?)». |
+
+Stato: `SD.begin`, `SDTEST` (scrive e rilegge 64 kB e misura la velocità), `OTAPREPARA` e `STATO` (area OTA e spazio libero dell'archivio) esistono in `main_nodo.cpp` e **compilano, ma non sono mai stati eseguiti su una scheda** (la prima misura su T3 è nel piano di prova). **Da fare:** oggi `OTAPREPARA` è un comando da seriale; il guscio dovrebbe prepararla da solo al primo avvio con una SD valida (proposta, da confermare), e rifarla se manca.
+
+Organizzazione (`firmware/v3/src/sd_layout.h`):
+```
+/ota/staging.bin   4 MB riservati all'aggiornamento (mai usati dagli oggetti)
+/ota/stato         (da fare) versione, lunghezza e CRC di ciò che c'è nell'appoggio
+/oggetti/          un file per oggetto, più un indice (da fare)
+```
+**Spazio dell'archivio = SD − 4 MB riservati** (`archiveFree`). Un oggetto non può mai prendere lo spazio del firmware.
+
+## 3. Che cosa fa il nodo con un oggetto
+**Accettazione** (`node_responder.h`, PC, 53 controlli):
+1. La mobile mittente manda in voce V2 un testo «V3 A>B IMG 38KB» (dialogo di `data_request.h`). Il nodo risponde **SÌ** se: la SD ha spazio per l'oggetto (più 1 MB di riserva), il tipo è ammesso, non c'è un'altra sessione aperta e il mittente non ha superato la sua quota. Altrimenti **NO con motivo**: PIENO, OCCUPATO, GRANDE (oltre 64 kB), TIPO.
+2. **Una richiesta per volta:** la seconda riceve NO OCCUPATO e la rifà dopo. **2 minuti** di attesa dopo il SÌ. Se la richiesta si perde la mobile **la ripete una volta dopo 8 s**; il nodo rimanda il SÌ senza contare due accettazioni.
+3. **Quota per mittente: al massimo il 25 % dell'archivio** per un nominativo (NO PIENO oltre). La quota si libera quando l'oggetto è consegnato, scade o viene cancellato.
+4. Le richieste di voce diretta o di voce V3 si **ignorano**.
+
+**Cancellazione:** scadenza **7 giorni**; se la SD si riempie prima, si cancella il **più vecchio già consegnato**, poi il **più vecchio**, e lo si scrive nel registro.
+
+**Segnalazione ai vicini:** ogni 10 minuti il nodo manda nel suo ID V2 un testo «V3 NODO>NODO RICH» (le stazioni v2 lo vedono come un normale testo).
+
+## 4. Voce e dati sulla stessa radio (arbitro)
+- **La voce ha sempre la precedenza** e non si interrompe mai. I dati aspettano la fine dell'over.
+- **Politica di partenza: «solo su richiesta»**: nessuna finestra periodica e nessun beacon V3; il nodo sta in voce e passa ai dati solo dopo il dialogo del §3. Il sysop può scegliere «solo finestre» o «entrambe».
+- **Finestre dati (se attive):** 10 s ogni 60 s, **solo dopo 30 s di silenzio** della voce; sessioni lunghe a blocchi di **20 s di dati e 5 s di ascolto voce**. Annuncio nel **BEACON da 18 byte** (byte 16: secondi alla prossima finestra, 255 = sempre aperto; byte 17: durata). La mobile calcola da sola la prossima finestra se l'ultimo beacon è recente (meno di tre cadenze).
+- **Seconda radio opzionale** per i nodi con molto traffico.
+- Stato: logica e simulatore sul **PC** (`node_window.h`, `tools/sim_arbitro.py`); il **guscio del nodo** che riceve i testi V2 dal ricevitore della voce, trasmette la risposta, passa ai dati e torna **non c'è ancora**. I tempi della radio sono un modello: nessuna misura su schede.
+
+## 5. Il percorso di un oggetto (mobile A → nodo NA → nodo NB → mobile B)
+1. A passa in modo Dati e manda l'oggetto **al suo nodo** NA con il nominativo del destinatario finale nell'OFFER; NA lo **conserva sulla SD**.
+2. **Con Internet:** NA lo manda al **reflector V3** (`REFL_INOLTRO`), che conosce il nodo che ha sentito B per ultimo (`REFL_ANNUNCIO`, scadenza 10 minuti) e lo inoltra a NB. **Senza Internet:** i due nodi provano fra loro con il protocollo V3 (mesh, ripetitori, GRUPPO) e, se in ottima copertura, anche a 2,4 GHz (dorsale).
+3. NB, quando ha l'oggetto, **avvisa B in voce V2**: «V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU» (richiesta iniziata dal nodo, con «da IU5HJU»). **PTT = SÌ**: B passa in Dati e scarica subito dal nodo (negoziando il gradino come in ogni invio di immagini). **Volume = NO:** B resta in voce, l'oggetto aspetta e **B è riavvisata dopo 10 minuti**.
+4. B può anche **chiedere al nodo** ciò che ha per lei, in qualunque momento.
+5. A scaricamento riuscito NB lo comunica a NA, che **avvisa A** con un testo V2 **«consegnato a IK5PWR»** e, se il telefono è collegato, con un evento nell'app. Se l'oggetto scade, avviso di scadenza.
+6. Senza Internet, **ogni nodo ricorda chi ha sentito** (rubrica dei sentiti con l'ora dell'ultimo ascolto; RAM, poi salvata sulla SD).
+
+### Regola dei ritentativi fra nodi (decisa il 06/12/2026)
+- **Subito**, poi **6 tentativi ogni 10 minuti**, poi intervalli **raddoppiati** (20, 40, 80, 160, 320, 640 minuti), poi **uno ogni 24 ore**, fino alla scadenza di 7 giorni: **18 tentativi in tutto**, non 1009.
+- **Tentativo immediato sugli eventi:** torna Internet; il destinatario si fa sentire dal nodo; un altro nodo segnala che il destinatario è da lui. Per gli eventi diversi dal ritorno di Internet, un tentativo solo se dall'ultimo è passata **almeno metà dell'intervallo corrente** (mai meno di 10 minuti): i transiti frequenti non producono raffiche.
+- **Sapere cosa aspettarsi** (modello `tools/sim_percorso.py`, nessuna misura su schede): con Internet o radio fra i nodi la consegna avviene in minuti (mediana 23-29 min con la destinataria che transita 2 volte all'ora); con Internet giù 3 giorni la mediana è 3,0 giorni con il tentativo al ritorno e 3,8 senza; se i nodi non si sentono e la destinataria non passa mai sotto il nodo mittente **nessuna regola consegna**, serve un transito.
+
+## 6. Comandi del sysop (Sysop)
+- **Un solo formato firmato per tre strade** (radio, rete, Bluetooth con l'app): lo stesso della v2 (modo 5, HMAC-SHA256, contatore). **Una chiave per nodo**, la stessa per tutti i comandi. La verifica la fa `SysopAuth` della v2.
+- Codici **1-7** della v2 (`RepeaterControl`, invariati); codici nuovi: **8 AGGIORNA** (parametro = versione; attiva l'immagine già nell'appoggio OTA se è valida), **9 RUOLO** (0 pappagallo, 1 gateway), **10 APRS** (minuti, 0 = spento, di partenza 15), **11 STATO SD** (flag SD, area OTA, immagine valida, MB liberi). Risposta nel formato della v2. Un nodo v2 vede 8-11 come «codice sconosciuto».
+- Il file del firmware **non** passa dentro il comando: arriva come **oggetto V3** (pezzi con CRC e ripresa) nell'appoggio `/ota/staging.bin`, viene **verificato (lunghezza e CRC)** e poi attivato; se il nuovo non parte si torna alla versione precedente; **un nodo per volta**.
+- Stato: logica dei codici 8-11 e firma lato app sul **PC** (`node_sysop.h`, `site/sysop.js`, vettori generati dal codice della v2). **Da fare:** il guscio che collega `SysopAuth`, `NodeControl`, `RepeaterControl`, la risposta firmata, il riavvio nell'immagine OTA e la verifica dell'immagine (`stagedValid`).
+
+## 7. Ruoli di rete e APRS
+- **Gateway** (con Internet): inoltra al reflector. **Pappagallo** (senza Internet o reflector): ripete e conserva sulla SD gli oggetti da consegnare; quando la rete torna, il nodo torna gateway e li inoltra.
+- **APRS** (da fare, nessun codice): il nodo manda la propria posizione ogni **15 minuti** con Internet (30 via LoRa APRS senza), simbolo di digipeater, commento «VoLoRa V3 nodo». Canali in ordine: Wi-Fi, LoRa APRS, MeshCom, poi ritorno su VoLoRa (finestra fuori frequenza solo a canale libero). Il nodo fa da **iGate delle mobili**: una mobile che si è mossa di **più di 50 m** dall'ultima posizione inoltrata va su APRS a ogni over, altrimenti ogni 10 minuti; **tetto 30 pacchetti ogni 10 minuti** per nodo (impostabile).
+- **2,4 GHz** (da fare): dorsale fra nodi e accesso per le mobili a cortissima distanza; **un canale fisso per rete** (2400-2450 MHz, impostabile) e **turni dall'orologio comune dei beacon**. Frequenze e potenza: solo limiti tecnici ([regole-radioamatoriali.md](regole-radioamatoriali.md)).
+
+## 8. Che cosa c'è e che cosa manca
+| Parte | PC | scheda |
+|---|---|---|
+| Risponditore, quota, dialogo in voce V2 | sì | no |
+| Beacon da 18 byte, conto della finestra, arbitro | sì | no |
+| Codici Sysop 8-11 e firma lato app | sì | no |
+| Simulatore del percorso e dei ritentativi | sì | no |
+| Reflector C++ (patch sulla v2) | sì | no |
+| Scheletro `nodo_t3` (MISURA, SDTEST, OTAPREPARA, STATO) | compila in CI | **mai eseguito** |
+| Guscio del nodo (radio voce/dati, SD, Sysop, reflector) | — | da fare |
+| Archivio e indice su SD, rubrica dei sentiti, casella, richiesta iniziata dal nodo, conferma | — | da fare |
+| OTA vero e proprio, APRS, 2,4 GHz | — | da fare |
+
+**Ordine consigliato per chi comincia:** (1) FAT32 sulla SD e `MISURA`, `SDTEST`, `OTAPREPARA` sulla T3, per avere i numeri veri di memoria e velocità; (2) archivio e indice; (3) guscio radio con il risponditore; (4) lato reflector; (5) ritentativi e conferma; (6) OTA e Sysop; (7) APRS e 2,4 GHz. Riscrivere qui ciò che le misure smentiscono.
