@@ -79,3 +79,5 @@ I registri vanno confrontati con i vettori e i test del PC (`make -C firmware/v3
 ## Esiti della prova del 04/12/2026 (T3 con la voce V2, autore)
 
 P19-P30 (voce V2 nel V3): **superati su T3:** avvio della voce, PTT (il nodo V2 sente), ricezione dei beacon, bip, menù, Bluetooth cifrato, cambio Voce/Dati con riavvio, registro con gli eventi della voce. **Da fare:** conversazione in ricezione, ripetitore, Diretta standard, Alte prestazioni, T-Beam, fasi dell'invio (OLED, app, registro) con due schede in modo Dati, FSK nella negoziazione.
+
+CQ con il nodo e più mobili in copertura (principio «il nodo è alleato, non archivio»): casi Q1-Q16 in [prove-cq-nodo-v3.md](prove-cq-nodo-v3.md).
