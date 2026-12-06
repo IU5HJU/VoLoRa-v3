@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "data_request.h"
+#include "sd_layout.h"
 
 namespace v3 {
 namespace nodedlg {
@@ -18,7 +19,7 @@ constexpr uint32_t kMaxObject = 65536;      // come il ponte del telefono e il r
 constexpr uint64_t kSdReserve = 1024ull * 1024ull;   // si lascia libero almeno 1 MB sulla SD
 
 struct Caps {
-  uint64_t sdFreeBytes = 0;                 // spazio libero sulla SD
+  uint64_t sdFreeBytes = 0;                 // spazio libero per l'ARCHIVIO: quello della SD tolta la parte riservata all'OTA (sd_layout.h, archiveFree)
   bool allowText = true, allowFile = true, allowImage = true;
 };
 
@@ -43,6 +44,7 @@ class Responder {
     if (!reply_[0]) return;
     reply_[0] = 0;
     if (pendingYes_) { phase_ = Phase::Hold; holdUntil_ = now + kHoldS; pendingYes_ = false; }
+    else if (phase_ == Phase::Hold) holdUntil_ = now + kHoldS;                 // SI rimandato: l'attesa riparte da qui
   }
   // La sessione dati e' cominciata (il mittente si e' fatto vivo) o finita.
   void sessionStarted() { if (phase_ == Phase::Hold) phase_ = Phase::Session; }
@@ -61,6 +63,7 @@ class Responder {
   uint32_t accepted() const { return accepted_; }
   uint32_t refused() const { return refused_; }
   uint32_t timeouts() const { return timeouts_; }
+  uint32_t repeated() const { return repeated_; }       // SI rimandati a un mittente che aveva ripetuto la richiesta
   const char* lastReason() const { return lastReason_; }
 
  private:
@@ -82,7 +85,11 @@ class Responder {
     (void)now;
     if (dr::isVoiceKind(m.kind)) return false;                   // DIR e VOX sono fra mobili, non per il nodo
     if (phase_ != Phase::Voice || reply_[0] || pendingYes_) {     // una richiesta per volta
-      if (phase_ != Phase::Voice && dr::sameCall(m.from, peer_)) return false;     // ripetizione della stessa richiesta mentre si aspetta il suo mittente: nessuna risposta in piu'
+      if (phase_ == Phase::Hold && dr::sameCall(m.from, peer_) && !reply_[0] && !pendingYes_) {   // il mittente ripete la richiesta: il SI non gli e' arrivato, lo si rimanda (senza contare un'altra accettazione)
+        dr::encodeReply(reply_, sizeof(reply_), call_, m.from, true); ++repeated_;
+        return true;
+      }
+      if (phase_ != Phase::Voice && dr::sameCall(m.from, peer_)) return false;     // richiesta ripetuta con il SI ancora da mandare, o a sessione in corso: nessuna risposta in piu'
       return refuse(m, "OCCUPATO");
     }
     if (const char* why = check(m, caps)) return refuse(m, why);
@@ -104,7 +111,7 @@ class Responder {
   Phase phase_ = Phase::Voice;
   double holdUntil_ = 0, cqAt_ = -1, lastId_ = -1;
   bool pendingYes_ = false;
-  uint32_t accepted_ = 0, refused_ = 0, timeouts_ = 0;
+  uint32_t accepted_ = 0, refused_ = 0, timeouts_ = 0, repeated_ = 0;
 };
 
 }  // namespace nodedlg

@@ -19,6 +19,7 @@ constexpr double kAskWaitS = 20.0;          // il mittente aspetta la risposta
 constexpr double kTextTryS = 10.0;          // il mittente prova a mandare la richiesta (canale occupato...) per questo tempo
 constexpr double kPendingS = 20.0;          // il destinatario puo' rispondere per questo tempo
 constexpr double kCqAnnounceS = 20.0;       // CQ: avviso, poi si passa ai dati
+constexpr double kRetryS = 8.0;             // richiesta a un nominativo senza risposta: si ripete UNA volta dopo tanti secondi (05/12/2026: con il 10 % di testi persi il dialogo riusciva 86 volte su 100)
 constexpr size_t kMaxText = 64;
 
 enum class Type : uint8_t { None, Request, Reply, Cq, NodeId };
@@ -140,29 +141,34 @@ class Asker {
   const char* what() const { return what_; }
   // to vuoto = CQ
   void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
-    st_ = St::Ask; began_ = now; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
+    st_ = St::Ask; began_ = now; retried_ = false; sentAt_ = 0; until_ = 0; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
     cq_ = to[0] == 0; kind_ = kind; size_ = size; formatWhat(what_, sizeof(what_), kind, size);
     if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS)); else encodeRequest(text_, sizeof(text_), own, to, kind, size);
   }
   void reset() { st_ = St::Idle; }
   void goNow() { st_ = St::Go; }                                     // i dati partono senza dialogo (radio gia' sui dati)
   const char* textToSend() const { return st_ == St::Ask ? text_ : nullptr; }
-  void textSent(double now) { if (st_ == St::Ask) { st_ = St::Wait; until_ = now + (cq_ ? kCqAnnounceS : kAskWaitS); } }
+  void textSent(double now) { if (st_ == St::Ask) { st_ = St::Wait; sentAt_ = now; until_ = now + (cq_ ? kCqAnnounceS : kAskWaitS); } }
+  bool retried() const { return retried_; }
   void onReply(const Msg& m) {
     if (st_ != St::Wait || cq_ || m.type != Type::Reply || !sameCall(m.from, to_) || !sameCall(m.to, own_)) return;
     st_ = m.yes ? St::Go : St::Denied;
     std::snprintf(reason_, sizeof(reason_), "%s", m.reason);
   }
   St poll(double now) {
-    if (st_ == St::Ask && now - began_ >= kTextTryS) st_ = St::NoAnswer;
+    if (st_ == St::Ask && retried_) {                                // la ripetizione non e' riuscita a partire (canale occupato): si resta in attesa della risposta alla prima
+      if (now >= until_) st_ = St::NoAnswer;
+      else if (now - began_ >= kTextTryS) st_ = St::Wait;
+    } else if (st_ == St::Ask && now - began_ >= kTextTryS) st_ = St::NoAnswer;
+    else if (st_ == St::Wait && !cq_ && !retried_ && now - sentAt_ >= kRetryS && now < until_) { retried_ = true; st_ = St::Ask; began_ = now; }   // nessuna risposta: la richiesta si rimanda una volta
     else if (st_ == St::Wait && now >= until_) st_ = cq_ ? St::Go : St::NoAnswer;
     return st_;
   }
   int secsLeft(double now) const { return st_ == St::Wait ? static_cast<int>(until_ - now + 0.999) : 0; }
  private:
   St st_ = St::Idle;
-  double began_ = 0, until_ = 0;
-  bool cq_ = false;
+  double began_ = 0, until_ = 0, sentAt_ = 0;
+  bool cq_ = false, retried_ = false;
   uint8_t kind_ = 0;
   uint32_t size_ = 0;
   char reason_[12] = "";

@@ -1,7 +1,7 @@
 // Firmware del NODO V3 (05/12/2026): scheletro e misure della T3. Firmware a PARTE rispetto alla mobile (docs/roadmap-nodo-v3.md): stesso nucleo C++ (radio_board.h, medium.h, ...), guscio proprio.
 // Questo e' il passo zero della roadmap: compila in CI e MISURA se la T3 basta (memoria libera con radio, SD, Wi-Fi e Bluetooth; spazio per un secondo programma, cioe' per l'OTA; velocita' della SD).
 // Non fa ancora il nodo (niente pappagallo, SD di archivio, OTA, APRS, Sysop): solo l'avvio e i comandi di misura. STUDIO: compilato dalla CI, MAI eseguito su una scheda.
-//   MISURA  tutte le tappe di memoria      SDTEST  scrive e rilegge 64 kB sulla SD      WIFI <ssid> <password>  si collega e misura      CALL <nominativo>      STATO      ?
+//   MISURA  tutte le tappe di memoria      SDTEST  scrive e rilegge 64 kB sulla SD      OTAPREPARA  riserva sulla SD lo spazio dell'OTA (4 MB)      WIFI <ssid> <password>  si collega e misura      CALL <nominativo>      STATO      ?
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
@@ -11,6 +11,7 @@
 #include <esp_system.h>
 
 #include "radio_board.h"
+#include "sd_layout.h"
 
 #ifndef LCR_VERSION
 #define LCR_VERSION "dev"
@@ -66,6 +67,34 @@ static void sdTest() {
   Serial.printf("[sd] scritti 64 kB in %u ms (%.0f kB/s), riletti %u byte in %u ms (%.0f kB/s), contenuto %s\n", static_cast<unsigned>(tw), tw ? 64000.0 / tw : 0.0, static_cast<unsigned>(n), static_cast<unsigned>(tr), tr ? n / 1000.0 / (tr / 1000.0) : 0.0, same && n == 65536 ? "identico" : "DIVERSO");
 }
 
+// Spazio dedicato all'OTA sulla SD (sd_layout.h): crea /ota/staging.bin della sua dimensione piena (una volta sola); scrive a blocchi da 4 kB e dice quanto ci mette.
+static uint64_t otaFileBytes() {
+  if (!sdOk || !SD.exists(v3::sdl::kOtaFile)) return 0;
+  File f = SD.open(v3::sdl::kOtaFile, FILE_READ);
+  if (!f) return 0;
+  const uint64_t n = f.size(); f.close();
+  return n;
+}
+static void otaPrepare() {
+  if (!startSd()) return;
+  if (!v3::sdl::cardUsable(SD.cardSize())) { Serial.printf("[ota] la SD (%llu MB) e' troppo piccola: servono almeno %llu MB\n", SD.cardSize() / (1024ULL * 1024ULL), v3::sdl::kMinCardBytes / (1024ULL * 1024ULL)); return; }
+  SD.mkdir(v3::sdl::kOtaDir);
+  SD.mkdir(v3::sdl::kObjectsDir);
+  const uint64_t have = otaFileBytes();
+  if (have >= v3::sdl::kOtaReserveBytes) { Serial.printf("[ota] area OTA gia' pronta: %s, %llu byte\n", v3::sdl::kOtaFile, have); return; }
+  Serial.printf("[ota] creo %s da %llu MB (puo' richiedere diversi secondi)...\n", v3::sdl::kOtaFile, v3::sdl::kOtaReserveBytes / (1024ULL * 1024ULL));
+  const uint32_t t0 = millis();
+  SD.remove(v3::sdl::kOtaFile);
+  File f = SD.open(v3::sdl::kOtaFile, FILE_WRITE);
+  if (!f) { Serial.println("[ota] ERRORE: non riesco a creare il file"); return; }
+  static uint8_t z[4096];
+  memset(z, 0xFF, sizeof(z));                                           // 0xFF come la flash cancellata
+  uint64_t done = 0;
+  while (done < v3::sdl::kOtaReserveBytes) { if (f.write(z, sizeof(z)) != sizeof(z)) break; done += sizeof(z); }
+  f.close();
+  Serial.printf("[ota] %s: %llu byte in %u ms%s\n", v3::sdl::kOtaFile, done, static_cast<unsigned>(millis() - t0), done >= v3::sdl::kOtaReserveBytes ? ", area pronta" : " (INCOMPLETA: SD piena o in errore)");
+}
+
 static void measureAll() {
   stage("adesso");
   Serial.printf("[misura] programma %u byte, spazio per un secondo programma (OTA) %u byte: %s\n", static_cast<unsigned>(ESP.getSketchSize()), static_cast<unsigned>(ESP.getFreeSketchSpace()),
@@ -93,10 +122,12 @@ static void handleLine(char* line) {
     for (char* p = call; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
     prefs.putString("call", call);
     Serial.printf("OK nominativo %s (salvato)\n", call);
+  } else if (!strcasecmp(line, "OTAPREPARA")) { otaPrepare();
   } else if (!strcasecmp(line, "STATO")) {
     Serial.printf("nodo V3 (scheletro) %s, firmware %s, nominativo %s, radio %s, SD %s, %.3f MHz\n", VL3_CHIP, LCR_VERSION, call[0] ? call : "(non impostato)", radioOk ? "ok" : "ERRORE", sdOk ? "ok" : "no", radio.frequencyKhz() / 1000.0);
+    if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
-  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | WIFI <ssid> <password> | CALL <nominativo> | STATO");
+  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO");
 }
 
 void setup() {

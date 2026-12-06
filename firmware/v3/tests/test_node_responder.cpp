@@ -4,6 +4,7 @@
 #include <string>
 
 #include "../src/node_responder.h"
+#include "../src/sd_layout.h"
 #include "testing.h"
 
 using namespace v3;
@@ -31,7 +32,10 @@ static void unit() {
     CHECK(r.onText(t, 5.0, c) && std::string(r.replyText()) == "V3 IU5NODO>IZ5FSN NO OCCUPATO" && "seconda richiesta con la prima aperta: NO OCCUPATO");
     r.replySent(6.0); CHECK(r.phase() == Phase::Hold && std::string(r.peer()) == "IK5PWR" && "il NO non cambia il mittente atteso");
     dr::encodeRequest(t, sizeof t, "IK5PWR", "IU5NODO", 1, 5000);
-    CHECK(!r.onText(t, 7.0, c) && "la stessa richiesta ripetuta dal mittente atteso non riceve un'altra risposta"); }
+    CHECK(r.onText(t, 7.0, c) && std::string(r.replyText()) == "V3 IU5NODO>IK5PWR SI" && r.repeated() == 1 && r.accepted() == 1 && "la richiesta ripetuta dal mittente atteso (il SI non gli e' arrivato): il SI si rimanda, senza contare un'altra accettazione");
+    r.replySent(7.5); CHECK(r.phase() == Phase::Hold);
+    r.sessionStarted();
+    CHECK(!r.onText(t, 9.0, c) && "a sessione in corso una richiesta ripetuta non riceve altre risposte"); }
   // motivi del NO
   { Responder r("IU5NODO"); char t[80]; Caps full = c; full.sdFreeBytes = 1024ull * 1024 + 1000;
     dr::encodeRequest(t, sizeof t, "IK5PWR", "IU5NODO", 2, 40000);
@@ -46,6 +50,18 @@ static void unit() {
     r.replySent(5.0);
     CHECK(r.refused() == 3 && r.accepted() == 0 && r.phase() == Phase::Voice && "tre rifiuti, nessuna sessione");
     dr::Msg m; CHECK(dr::parse("V3 IU5NODO>IK5PWR NO PIENO", &m) && m.type == dr::Type::Reply && !m.yes && std::string(m.reason) == "PIENO" && "il motivo si rilegge"); }
+  // la parte della SD riservata all'OTA non e' dell'archivio (05/12/2026)
+  { using namespace v3::sdl; const uint64_t MB = 1024ull * 1024ull;
+    CHECK(kOtaReserveBytes == 4 * MB && std::string(kOtaFile) == "/ota/staging.bin" && std::string(kObjectsDir) == "/oggetti" && "spazio dedicato all'OTA: 4 MB, file /ota/staging.bin, archivio in /oggetti");
+    CHECK(archiveFree(1024 * MB, 100 * MB, 0) == 1024 * MB - 100 * MB - 4 * MB && "file OTA non ancora creato: i suoi 4 MB contano gia' come presi");
+    CHECK(archiveFree(1024 * MB, 104 * MB, 4 * MB) == 1024 * MB - 104 * MB && "file OTA creato: gia' dentro lo spazio usato, non si toglie due volte");
+    CHECK(archiveFree(1024 * MB, 100 * MB, 2 * MB) == 1024 * MB - 100 * MB - 2 * MB && "file OTA a meta' creato: si toglie solo la parte mancante");
+    CHECK(archiveFree(8 * MB, 6 * MB, 0) == 0 && archiveFree(2 * MB, 0, 0) == 0 && "SD quasi piena o piccola: nessuno spazio per l'archivio, mai negativo");
+    CHECK(cardUsable(12 * MB) && !cardUsable(11 * MB) && "una SD sotto 12 MB non serve a un archivio: il nodo lavora senza");
+    // un oggetto non puo' prendere lo spazio dell'OTA: SD da 6 MB con 1 MB usato = 5 MB liberi, 4 riservati, 1 per l'archivio
+    Responder r("IU5NODO"); char t[80]; Caps cp; cp.sdFreeBytes = archiveFree(6 * MB, 1 * MB, 0);
+    dr::encodeRequest(t, sizeof t, "IK5PWR", "IU5NODO", 2, 40000);
+    CHECK(cp.sdFreeBytes == 1 * MB && r.onText(t, 0, cp) && std::string(r.replyText()) == "V3 IU5NODO>IK5PWR NO PIENO" && "con la parte dell'OTA tolta l'archivio e' sotto la riserva: NO PIENO"); }
   // quello che non e' per il nodo si ignora
   { Responder r("IU5NODO"); char t[80];
     dr::encodeRequest(t, sizeof t, "IK5PWR", "IZ5FSN", 2, 1000); CHECK(!r.onText(t, 0, c) && !r.hasReply() && "richiesta per un altro nominativo");
@@ -117,8 +133,8 @@ static void dialog() {
   { Sim s(4); auto r = s.run(c, 2, 38000, 15.0); CHECK(!r.ok && !r.denied && "se la voce occupa il canale oltre i 10 s la richiesta non parte (nessuna risposta)"); }
   int okc = 0, n = 200;
   for (int i = 0; i < n; i++) { Sim s(1000 + i); s.textLoss = 0.10; okc += s.run(c, 2, 38000, 0.0).ok; }
-  CHECK(okc > n * 0.72 && okc < n * 0.90);
-  std::printf("dialogo con il 10%% di testi persi: %d/%d riusciti\n", okc, n);
+  CHECK(okc > n * 0.86 && okc < n * 0.99);
+  std::printf("dialogo con il 10%% di testi persi (con una ripetizione dopo 8 s): %d/%d riusciti\n", okc, n);
 }
 
 int main() {

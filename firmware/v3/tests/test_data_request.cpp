@@ -58,6 +58,23 @@ int main() {
   CHK(!parse("V3 iu5hju>ik5xyz IMG 38KB", &m), "i nominativi sono in maiuscolo");
   CHK(sameCall("iu5hju", "IU5HJU") && !sameCall("IU5HJU", "IU5HJV"), "confronto dei nominativi senza maiuscole");
 
+  // ripetizione della richiesta dopo 8 s senza risposta (05/12/2026)
+  { Asker k; k.begin("IU5HJU", "IK5XYZ", 2, 38000, 100.0);
+    k.textSent(100.0);
+    CHK(k.poll(107.9) == Asker::St::Wait && !k.retried(), "prima degli 8 s si aspetta");
+    CHK(k.poll(108.0) == Asker::St::Ask && k.retried() && std::string(k.textToSend()) == "V3 IU5HJU>IK5XYZ IMG 38KB", "dopo 8 s senza risposta la richiesta si rimanda (stesso testo)");
+    k.textSent(108.5);
+    CHK(k.state() == Asker::St::Wait && k.secsLeft(108.5) == 20, "dopo la ripetizione si aspetta di nuovo 20 s");
+    CHK(k.poll(116.0) == Asker::St::Wait && !k.textToSend(), "una sola ripetizione");
+    CHK(k.poll(128.4) == Asker::St::Wait && k.poll(128.6) == Asker::St::NoAnswer, "poi la rinuncia");
+    Asker j; j.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); j.textSent(0.0); Msg rep; parse("V3 IK5XYZ>IU5HJU SI", &rep); j.onReply(rep);
+    CHK(j.poll(9.0) == Asker::St::Go && !j.retried(), "con la risposta arrivata non si ripete");
+    // la ripetizione non riesce a partire (canale occupato): si resta in attesa della prima risposta
+    Asker b; b.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); b.textSent(0.0); b.poll(8.0);
+    CHK(b.poll(18.0) == Asker::St::Wait && b.state() == Asker::St::Wait, "ripetizione bloccata 10 s: si torna ad aspettare la risposta alla prima");
+    Msg yes; parse("V3 IK5XYZ>IU5HJU SI", &yes); b.onReply(yes); CHK(b.state() == Asker::St::Go, "e la risposta alla prima e' ancora buona");
+    Asker c2; c2.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); c2.textSent(0.0); c2.poll(8.0); CHK(c2.poll(20.0) == Asker::St::NoAnswer, "ripetizione bloccata fino alla scadenza della prima: nessuna risposta");
+    Asker q; q.begin("IU5HJU", "", 2, 38000, 0.0); q.textSent(0.0); CHK(q.poll(9.0) == Asker::St::Wait && !q.retried(), "il CQ non si ripete (nessuna risposta attesa)"); }
   // il mittente, richiesta con SI
   Asker a;
   a.begin("IU5HJU", "IK5XYZ", 2, 38000, 100.0);
@@ -75,7 +92,8 @@ int main() {
   CHK(a.state() == Asker::St::Denied, "NO: il mittente rinuncia");
   // nessuna risposta
   a.begin("IU5HJU", "IK5XYZ", 2, 38000, 300.0); a.textSent(301);
-  CHK(a.poll(320) == Asker::St::Wait && a.poll(321.1) == Asker::St::NoAnswer, "nessuna risposta in 20 s: rinuncia");
+  CHK(a.poll(309.1) == Asker::St::Ask, "senza risposta la richiesta si rimanda dopo 8 s"); a.textSent(309.5);
+  CHK(a.poll(329.4) == Asker::St::Wait && a.poll(329.6) == Asker::St::NoAnswer, "nessuna risposta in 20 s dalla ripetizione: rinuncia");
   // richiesta che non riesce a partire (canale occupato)
   a.begin("IU5HJU", "IK5XYZ", 2, 38000, 400.0);
   CHK(a.poll(409) == Asker::St::Ask && a.poll(410) == Asker::St::NoAnswer, "la richiesta non parte in 10 s: rinuncia");
