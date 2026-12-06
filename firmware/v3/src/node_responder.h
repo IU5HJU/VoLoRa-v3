@@ -1,0 +1,111 @@
+// Risponditore automatico del NODO in modo voce stabile (05/12/2026, Road11 della roadmap del nodo, docs/roadmap-nodo-v3.md). Il nodo sta in voce V2 e interpreta il testo V2 che precede un invio di dati V3
+// (data_request.h): una richiesta per il suo nominativo, o un CQ di oggetti, e decide da solo (nessuno preme un tasto). Decisioni dell'autore: SI se la SD ha spazio per l'oggetto, il nodo non ha un'altra
+// sessione aperta e il tipo e' ammesso; altrimenti NO con un motivo breve (PIENO, OCCUPATO, GRANDE, TIPO); una richiesta per volta; 2 minuti di attesa dopo il SI; il nodo si segnala nel suo testo di ID V2
+// («V3 NODO>NODO RICH») ogni 10 minuti. Le richieste di voce diretta (DIR, VOX) NON sono per il nodo: si ignorano. Logica pura, provata in tests/test_node_responder.cpp. STUDIO: mai usata su una scheda.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "data_request.h"
+
+namespace v3 {
+namespace nodedlg {
+
+constexpr double kHoldS = 120.0;            // dopo il SI la radio resta sui dati ad aspettare il mittente
+constexpr double kIdEveryS = 600.0;         // il testo di ID V2 con «su richiesta» ogni 10 minuti
+constexpr uint32_t kMaxObject = 65536;      // come il ponte del telefono e il reflector
+constexpr uint64_t kSdReserve = 1024ull * 1024ull;   // si lascia libero almeno 1 MB sulla SD
+
+struct Caps {
+  uint64_t sdFreeBytes = 0;                 // spazio libero sulla SD
+  bool allowText = true, allowFile = true, allowImage = true;
+};
+
+enum class Phase : uint8_t { Voice, Hold, Session };   // Voice: in ascolto sulla voce; Hold: SI dato, la radio sui dati ad aspettare il mittente; Session: la sessione dati e' in corso
+
+class Responder {
+ public:
+  explicit Responder(const char* call) { std::snprintf(call_, sizeof(call_), "%s", call); }
+
+  // Un testo V2 sentito dal nodo. Ritorna true se il nodo deve rispondere (replyText()).
+  bool onText(const char* text, double now, const Caps& caps) {
+    dr::Msg m;
+    if (!dr::parse(text, &m)) return false;
+    if (m.type == dr::Type::Request && dr::sameCall(m.to, call_)) return handleRequest(m, now, caps);
+    if (m.type == dr::Type::Cq && !dr::sameCall(m.from, call_)) return handleCq(m, now, caps);
+    return false;
+  }
+  bool hasReply() const { return reply_[0] != 0; }
+  const char* replyText() const { return reply_; }
+  // Il testo di risposta e' uscito (canale libero): se era un SI si apre l'attesa dei dati.
+  void replySent(double now) {
+    if (!reply_[0]) return;
+    reply_[0] = 0;
+    if (pendingYes_) { phase_ = Phase::Hold; holdUntil_ = now + kHoldS; pendingYes_ = false; }
+  }
+  // La sessione dati e' cominciata (il mittente si e' fatto vivo) o finita.
+  void sessionStarted() { if (phase_ == Phase::Hold) phase_ = Phase::Session; }
+  void sessionEnded() { phase_ = Phase::Voice; peer_[0] = 0; cqAt_ = -1; }
+  // A ogni giro: scade l'attesa, si apre la finestra di un CQ annunciato.
+  void poll(double now) {
+    if (phase_ == Phase::Hold && now >= holdUntil_) { phase_ = Phase::Voice; peer_[0] = 0; ++timeouts_; }
+    if (cqAt_ >= 0 && phase_ == Phase::Voice && now >= cqAt_) { phase_ = Phase::Hold; holdUntil_ = now + kHoldS; cqAt_ = -1; }
+  }
+  Phase phase() const { return phase_; }
+  bool dataOpen() const { return phase_ != Phase::Voice; }       // la radio e' sui dati (non ascolta la voce)
+  const char* peer() const { return peer_; }
+  // Il testo di ID da trasmettere con la voce V2 del nodo ogni 10 minuti; true se e' ora.
+  bool idDue(double now) const { return lastId_ < 0 || now - lastId_ >= kIdEveryS; }
+  size_t idText(char* out, size_t cap, double now) { lastId_ = now; return dr::encodeNodeId(out, cap, call_); }
+  uint32_t accepted() const { return accepted_; }
+  uint32_t refused() const { return refused_; }
+  uint32_t timeouts() const { return timeouts_; }
+  const char* lastReason() const { return lastReason_; }
+
+ private:
+  bool refuse(const dr::Msg& m, const char* why) {
+    dr::encodeReplyReason(reply_, sizeof(reply_), call_, m.from, why);
+    std::snprintf(lastReason_, sizeof(lastReason_), "%s", why);
+    pendingYes_ = false; ++refused_;
+    return true;
+  }
+  bool kindAllowed(uint8_t k, const Caps& c) const { return k == 0 ? c.allowText : k == 1 ? c.allowFile : c.allowImage; }
+  // spazio e dimensione: l'oggetto deve entrare nella SD lasciando la riserva
+  const char* check(const dr::Msg& m, const Caps& c) const {
+    if (!kindAllowed(m.kind, c)) return "TIPO";
+    if (m.size > kMaxObject) return "GRANDE";
+    if (c.sdFreeBytes < kSdReserve + m.size) return "PIENO";
+    return nullptr;
+  }
+  bool handleRequest(const dr::Msg& m, double now, const Caps& caps) {
+    (void)now;
+    if (dr::isVoiceKind(m.kind)) return false;                   // DIR e VOX sono fra mobili, non per il nodo
+    if (phase_ != Phase::Voice || reply_[0] || pendingYes_) {     // una richiesta per volta
+      if (phase_ != Phase::Voice && dr::sameCall(m.from, peer_)) return false;     // ripetizione della stessa richiesta mentre si aspetta il suo mittente: nessuna risposta in piu'
+      return refuse(m, "OCCUPATO");
+    }
+    if (const char* why = check(m, caps)) return refuse(m, why);
+    dr::encodeReply(reply_, sizeof(reply_), call_, m.from, true);
+    std::snprintf(peer_, sizeof(peer_), "%s", m.from);
+    pendingYes_ = true; ++accepted_;
+    return true;
+  }
+  // CQ di oggetti: nessuna risposta in aria; se il nodo ha capacita' si apre dopo i secondi annunciati
+  bool handleCq(const dr::Msg& m, double now, const Caps& caps) {
+    if (dr::isVoiceKind(m.kind)) return false;
+    if (phase_ != Phase::Voice || cqAt_ >= 0 || check(m, caps)) return false;
+    std::snprintf(peer_, sizeof(peer_), "%s", m.from);
+    cqAt_ = now + (m.secs ? m.secs : dr::kCqAnnounceS);
+    ++accepted_;
+    return false;
+  }
+  char call_[13] = "", peer_[13] = "", reply_[dr::kMaxText + 1] = "", lastReason_[12] = "";
+  Phase phase_ = Phase::Voice;
+  double holdUntil_ = 0, cqAt_ = -1, lastId_ = -1;
+  bool pendingYes_ = false;
+  uint32_t accepted_ = 0, refused_ = 0, timeouts_ = 0;
+};
+
+}  // namespace nodedlg
+}  // namespace v3

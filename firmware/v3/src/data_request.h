@@ -21,13 +21,14 @@ constexpr double kPendingS = 20.0;          // il destinatario puo' rispondere p
 constexpr double kCqAnnounceS = 20.0;       // CQ: avviso, poi si passa ai dati
 constexpr size_t kMaxText = 64;
 
-enum class Type : uint8_t { None, Request, Reply, Cq };
+enum class Type : uint8_t { None, Request, Reply, Cq, NodeId };
 struct Msg {
   Type type = Type::None;
   char from[13] = "", to[13] = "";
   uint8_t kind = 0;                          // 0 testo, 1 file, 2 immagine (come kKindText/File/Image del V3)
   uint32_t size = 0;                         // byte (arrotondati ai KB dal testo)
   bool yes = false;
+  char reason[12] = "";                      // risposta NO: motivo breve (PIENO, OCCUPATO, GRANDE, TIPO), vuoto se non c'e'
   uint8_t secs = 0;                          // CQ: fra quanti secondi si passa ai dati
 };
 
@@ -55,6 +56,10 @@ inline size_t encodeRequest(char* out, size_t cap, const char* from, const char*
   if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, kindName(kind)));
   char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s", from, to, kindName(kind), s)); }
 inline size_t encodeReply(char* out, size_t cap, const char* from, const char* to, bool yes) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, yes ? "SI" : "NO")); }
+// Risposta con motivo (nodo, 05/12/2026): "V3 IU5NODO>IK5XYZ NO PIENO". Il motivo e' una parola maiuscola di al massimo 10 lettere.
+inline size_t encodeReplyReason(char* out, size_t cap, const char* from, const char* to, const char* reason) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s NO %.10s", from, to, reason)); }
+// Il nodo in modo voce stabile si segnala nel suo testo di ID V2 (roadmap del nodo, Road11): "V3 IU5NODO>NODO RICH" = «su richiesta in voce».
+inline size_t encodeNodeId(char* out, size_t cap, const char* from) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>NODO RICH", from)); }
 inline size_t encodeCq(char* out, size_t cap, const char* from, uint8_t kind, uint32_t size, uint8_t secs) {
   if (kind == kKindDirect) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ DIR %u.%03u %uS", from, static_cast<unsigned>(size / 1000), static_cast<unsigned>(size % 1000), static_cast<unsigned>(secs)));
   if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>CQ %s %uS", from, kindName(kind), static_cast<unsigned>(secs)));
@@ -85,6 +90,11 @@ inline bool parse(const char* t, Msg* m) {
     if (!std::strcmp(s + i, "B")) { *v = x; return true; }
     return false;
   };
+  if (n == 2 && !std::strcmp(m->to, "NODO") && !std::strcmp(tok[1], "RICH")) { m->type = Type::NodeId; return true; }
+  if (n == 3 && !std::strcmp(tok[1], "NO") && std::strlen(tok[2]) >= 1 && std::strlen(tok[2]) <= 10) {
+    for (const char* c = tok[2]; *c; c++) if (*c < 'A' || *c > 'Z') return false;
+    std::snprintf(m->reason, sizeof(m->reason), "%s", tok[2]); m->type = Type::Reply; m->yes = false; return std::strcmp(m->to, "CQ") != 0;
+  }
   if (n == 2 && (!std::strcmp(tok[1], "SI") || !std::strcmp(tok[1], "NO"))) { m->type = Type::Reply; m->yes = tok[1][0] == 'S'; return std::strcmp(m->to, "CQ") != 0; }
   auto freqOf = [](const char* f, uint32_t* khz) {                     // "433.600" o "433.6": 400-480 MHz
     unsigned mhz = 0, frac = 0, nf = 0; size_t i = 0;
@@ -125,6 +135,7 @@ class Asker {
   bool cq() const { return cq_; }
   uint8_t kind() const { return kind_; }
   uint32_t size() const { return size_; }
+  const char* reason() const { return reason_; }      // motivo del NO (vuoto se non detto)
   const char* peer() const { return to_; }
   const char* what() const { return what_; }
   // to vuoto = CQ
@@ -140,6 +151,7 @@ class Asker {
   void onReply(const Msg& m) {
     if (st_ != St::Wait || cq_ || m.type != Type::Reply || !sameCall(m.from, to_) || !sameCall(m.to, own_)) return;
     st_ = m.yes ? St::Go : St::Denied;
+    std::snprintf(reason_, sizeof(reason_), "%s", m.reason);
   }
   St poll(double now) {
     if (st_ == St::Ask && now - began_ >= kTextTryS) st_ = St::NoAnswer;
@@ -153,6 +165,7 @@ class Asker {
   bool cq_ = false;
   uint8_t kind_ = 0;
   uint32_t size_ = 0;
+  char reason_[12] = "";
   char own_[13] = "", to_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
 };
 
