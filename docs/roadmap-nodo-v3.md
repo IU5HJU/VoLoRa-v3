@@ -2,7 +2,7 @@
 
 **Scopo:** raccogliere le caratteristiche volute dall'autore (IU5HJU) per il **firmware del nodo V3**, da rileggere a ogni sessione sul nodo. **Stato (05/12/2026): elenco delle richieste e primo inquadramento; nessun codice del nodo V3 esiste.** Due elenchi dell'autore nello stesso giorno: il **secondo** (in fondo a Road1-Road4 e Road8-Road9) **precisa** SD, OTA, APRS, pappagallo e Sysop; **Road5 (2,4 GHz) e Road6 (hardware aggiuntivo) vengono dal primo elenco e non sono ritirate**. Il nodo deve restare **compatibile con la v2** (l'infrastruttura v2 non si modifica: [compatibilita-v2.md](compatibilita-v2.md)) e fare quello che chiede il V3. Ruoli, gateway e pappagallo: [configurazione-nodo.md](configurazione-nodo.md); logica mesh e registro delle decisioni: [mesh-v3.md](mesh-v3.md) (sezione 10); reflector: [reflector-v3.md](reflector-v3.md); tre modi della mobile: [voce-v2-nel-v3.md](voce-v2-nel-v3.md). Regole ferme del progetto: nominativo, rapporto e posizione sempre trasmessi; potenza e frequenze secondo [regole-radioamatoriali.md](regole-radioamatoriali.md) (restano solo i limiti tecnici).
 
-Come si legge: **Road1-Road11** sono le richieste dell'autore (05/12/2026); sotto ognuna le domande aperte e una proposta di prima misura. Non c'è ancora nessuna decisione presa oltre alle richieste stesse: le scelte si fanno con domande a scelta multipla.
+Come si legge: **Road1-Road12** sono le richieste dell'autore (05/12/2026); sotto ognuna le domande aperte e una proposta di prima misura. Non c'è ancora nessuna decisione presa oltre alle richieste stesse: le scelte si fanno con domande a scelta multipla.
 
 **Nota sui nomi:** i punti di questa roadmap si chiamano **Road1, Road2, ...** (non R1, R2...) per non confonderli con i **gradini della scala dei modi** (R0-R14) quando si tratta la parte dei modi di trasmissione.
 
@@ -104,6 +104,38 @@ Conseguenze da tenere presenti:
 - **Da decidere:** la **politica di accettazione** del nodo (cosa rifiuta e con che motivo), il **tempo di attesa** del mittente dopo il SI (2 minuti di partenza), cosa fa il nodo se due richieste arrivano insieme (una per volta, la seconda riceve NO «occupato»), se risponde **a tutti i mittenti** o solo a quelli ammessi (elenco del sysop), e come il nodo **segnala** ai vicini che è in modo voce stabile (un campo nel frame NODO o nel beacon V2 «ID»?).
 - **Prima misura:** simulazione del dialogo con il nodo risponditore (mittente, nodo, destinatario) con voce di fondo, poi due schede (mittente mobile e nodo) per il testo V2 e il passaggio ai dati.
 
+### Road12. Scenario operativo: dalla mobile al destinatario attraverso i due nodi (con Internet e senza)
+- **Richiesta (06/12/2026), scenario dell'autore:** **IU5HJU** (mobile V3, in voce tramite il suo nodo **IU5HJU-ND** collegato a Internet) è in QSO con **IK5PWR** (che usa il suo nodo **IK5PWR-ND**). IU5HJU vuole mandare un'immagine a IK5PWR. **Lo stesso ragionamento vale per testi e piccoli file.**
+- **A. Con Internet (via reflector):**
+  1. IU5HJU **passa in modo Dati** e invia l'immagine **al suo nodo** (il nodo la riceve come destinatario intermedio: modalità C di [modalita-invio-v3.md](modalita-invio-v3.md), con il nominativo del destinatario finale nell'OFFER). **Il nodo passa ai dati** (dialogo in voce di Road11 e finestra su richiesta), **negozia il gradino e riceve** l'immagine, che **conserva sulla SD** (Road1).
+  2. Il nodo la **manda al reflector V3** (`REFL_INOLTRO`, [reflector-v3.md](reflector-v3.md)), che sa quale gateway ha sentito IK5PWR per ultimo (`REFL_ANNUNCIO`, scadenza 10 minuti) e la inoltra a **IK5PWR-ND**.
+  3. **IK5PWR-ND passa ai dati** e manda a IK5PWR mobile **la richiesta: «vuoi ricevere l'immagine?»** (un testo V2 in voce, come il dialogo di Road11, ma **iniziato dal nodo** e con il nominativo del mittente originale). **L'immagine resta nel nodo** finché IK5PWR **non la scarica**.
+  4. Se IK5PWR accetta, **passa in modo Dati** e **scarica dal nodo negoziando il gradino con il nodo** (lo stesso protocollo delle immagini, con il nodo come mittente).
+- **B. Senza Internet o reflector (nodi isolati o «standalone»):**
+  1. **Ogni nodo ricorda chi è sotto la sua copertura dall'ultima trasmissione delle mobili** (una **rubrica dei sentiti** con l'ora dell'ultimo ascolto, tenuta in RAM e salvata sulla SD).
+  2. Quando IU5HJU manda l'immagine, **IU5HJU-ND e IK5PWR-ND provano a comunicare fra loro** con le **logiche del protocollo V3** (mesh, ripetitori, GRUPPO), **e, se sono in ottima copertura, anche via 2,4 GHz** (dorsale, Road5).
+  3. Se **non riescono**, **l'immagine resta nella memoria del nodo** (SD, Road1) e la trasmissione **si ritenta** quando **IK5PWR transita in rete** (il nodo lo risente) **oppure impegna il nodo che ha in memoria l'immagine** (IK5PWR si rivolge al nodo, che gli consegna ciò che ha per lui).
+- **Cosa c'è già e cosa manca** (rispetto ai componenti scritti):
+  | Passo | Stato |
+  |---|---|
+  | mobile → nodo (modalità C, secondo nominativo nell'OFFER) | **da fare**: il protocollo la prevede, non è nel firmware; il dialogo in voce verso il nodo c'è (Road11, provato sul PC) |
+  | nodo riceve e conserva (SD, quota, scadenza) | risponditore e quota sul PC; **archivio vero e indice da fare** |
+  | nodo → reflector → nodo | reflector C++ con la patch **provato sul PC** (buste, rubrica, esiti, limiti); **il lato nodo da fare** |
+  | nodo → mobile: richiesta iniziata dal nodo | **da fare**: oggi il dialogo lo inizia solo la mobile; serve il campo «da chi» nel testo V2 e il nodo come Asker |
+  | mobile scarica dal nodo | protocollo delle immagini con il nodo come mittente: **da fare** (il nodo oggi non è mittente) |
+  | rubrica dei sentiti del nodo | **da fare** (esiste solo la rubrica del reflector) |
+  | nodo ↔ nodo in radio (mesh, GRUPPO, 2,4 GHz) | protocollo scritto e simulato sul PC; **lato nodo e 2,4 GHz da fare** |
+  | ritentativo e consegna a posta in attesa («casella») | **da fare** |
+- **Problema trovato: i nominativi dei nodi con il suffisso.** Il nominativo **compatto dei frame V3 è di 8 caratteri al massimo** (6 bit per carattere in 6 byte: beacon, testo, sessione, rapporti); **«IU5HJU-ND» ha 9 caratteri e «IK5PWR-ND» pure: non entrano** (verificato con `pack_call`). Servono: un nominativo di nodo di 8 caratteri (per esempio «IU5HJU/N»), oppure un nominativo compatto più lungo (cambia tutti i frame), oppure la forma **lunga** (fino a 12 caratteri) solo dove c'è posto (i testi V2 del dialogo ammettono 12, ma gli OFFER e i beacon no). **Da decidere.**
+- **Da decidere:**
+  1. il nominativo dei nodi (8 caratteri compatti);
+  2. il **modello di consegna**: un oggetto è **«in attesa» nel nodo che lo ha** e viene consegnato (a) quando il destinatario viene risentito dal nodo, (b) quando il destinatario si rivolge al nodo, (c) quando un altro nodo comunica che il destinatario è da lui; **quante volte e a che intervalli** si ritenta fra nodi e quando si rinuncia (la scadenza di 7 giorni è già decisa);
+  3. se il mittente **riceve una conferma di consegna** («consegnato a IK5PWR») e dove (testo V2, evento al telefono quando riconnesso);
+  4. **come la mobile destinataria viene avvisata** quando è in voce in un QSO (richiesta in voce con «da IU5HJU», possibile rifiuto) e se si scaricano **subito** o **più tardi**;
+  5. i **duplicati** (due nodi con la stessa immagine) e un destinatario che **cambia nodo**;
+  6. testi e piccoli file: **stesso percorso**; per i **testi V2 brevi** potrebbe bastare la via più semplice (il testo in voce) senza passare ai dati.
+- **Prima misura:** un **simulatore del percorso completo** (mobile A, nodo NA, reflector, nodo NB, mobile B; con e senza reflector; con rubrica, casella e ritentativi) sul modello del simulatore mesh, prima di scrivere il lato nodo.
+
 ### Road7. Documentazione e prove
 - Ogni funzione si prova **prima sul PC** (simulatori e vettori), poi su schede; il progetto dichiara sempre **cosa è provato su schede vere e cosa no**. Il firmware del nodo non parte da zero: riusa il nucleo del V3 (`firmware/v3/src`), il pappagallo e il gateway della v2 per la compatibilità, e la scala dei modi.
 
@@ -116,7 +148,7 @@ Conseguenze da tenere presenti:
 ## Ordine proposto (da confermare)
 0. **Creare lo scheletro del firmware del nodo** (`firmware/nodo/`, ambiente e guscio minimi che compilano in CI e usano il nucleo del V3), prima delle funzioni.
 1. **Studio delle risorse della T3** (memoria libera con SD + Wi-Fi + radio, pin della SD, UART libera per il 2,4 GHz). Scelta dell'autore: **si parte dalla T3**; se le misure dicono che non basta si passa ad altro hardware (Road6).
-2. **Nucleo del nodo: ripetitore e ricevitore del protocollo (Road10), arbitro voce/dati (Road9) con le tre politiche (solo richieste, solo finestre, entrambe: Road11), SD e pappagallo** (Road1 + Road4): store-and-forward con oggetti V3, diretti e CQ, provato sul PC e poi su due-tre schede.
+2. **Nucleo del nodo: percorso mobile → nodo → rete → nodo → mobile con rubrica dei sentiti e casella (Road12), ripetitore e ricevitore del protocollo (Road10), arbitro voce/dati (Road9) con le tre politiche (solo richieste, solo finestre, entrambe: Road11), SD e pappagallo** (Road1 + Road4): store-and-forward con oggetti V3, diretti e CQ, provato sul PC e poi su due-tre schede.
 3. **Sysop via Bluetooth e via radio** (Road8) e **OTA via Wi-Fi e Bluetooth con firma e ritorno indietro** (Road2): la parte sicura prima, con la stessa firma; l'**OTA via radio** dopo, con il protocollo degli oggetti.
 4. **Instradamento verso il reflector V3** (Road9): dopo il nucleo del nodo; il reflector in C++ (patch sulla v2) esiste già e si prova con il nodo.
 5. **Posizione su APRS** (Road3): prima APRS-IS via Wi-Fi (piccolo, indipendente), poi LoRa APRS e MeshCom con il cambio di parametri e il ritorno su VoLoRa.
@@ -168,6 +200,7 @@ Conseguenze da tenere presenti:
 - **SD e OTA (Road1, Road2):** la SD serve anche da appoggio per il firmware ricevuto via radio prima della verifica della firma.
 
 ## Punti ancora aperti
+00. **Scenario operativo (Road12):** nominativo dei nodi (8 caratteri), modello di consegna e ritentativi, conferma al mittente, avviso alla destinataria in voce, duplicati; simulatore del percorso completo.
 0b. **Modo voce stabile (Road11):** *fatto sul PC il 06/12/2026* il **risponditore automatico** (`firmware/v3/src/node_responder.h`: SÌ se c'è spazio sulla SD (con 1 MB di riserva), il tipo è ammesso e non c'è un'altra sessione; NO con motivo PIENO, OCCUPATO, GRANDE (oltre 64 kB) o TIPO; 2 minuti di attesa dopo il SÌ; il CQ di oggetti apre i dati dopo i secondi annunciati senza risposta in aria; le richieste di diretta e di voce V3 si ignorano), il **testo di ID V2** «V3 NODO>NODO RICH» ogni 10 minuti, l'estensione di `data_request.h` (risposta «NO motivo», tipo NodeId) e il **simulatore del dialogo** con mittente, nodo e voce di fondo (`tests/test_node_responder.cpp`, 35 controlli). **Risultati (modello, nessuna misura in aria):** senza perdite il SÌ arriva in meno di 1 s; con la voce in corso la richiesta aspetta che il canale si liberi (fino a 10 s, poi non parte); con il **10 % di testi V2 persi** (richiesta o risposta) il dialogo riesce circa **86 volte su 100**: **la mobile ripete la richiesta una volta dopo 8 s (06/12/2026): con la ripetizione il dialogo riesce circa 98 volte su 100. **Da fare:** il guscio del nodo (ricevere i testi V2 dal ricevitore della voce, trasmettere la risposta con la voce V2, passare ai dati e tornare), lo spazio libero reale della SD, e la prova in aria con una mobile e un nodo. Con la politica di partenza «solo su richiesta» le finestre periodiche, il BEACON da 18 byte e `node_window.h` servono ai nodi configurati «solo finestre» o «entrambe».
 0. **Arbitro (Road9):** *fatto sul PC il 05/12-06/12/2026* l'estensione del BEACON a 18 byte, il **conto della finestra lato mobile** (`node_window.h`) e il **simulatore dell'arbitro** (`tools/sim_arbitro.py`, `tests/sim/test_arbitro.py`). **Risultati** (6 ore simulate, over di voce di 3-15 s; **modello semplificato, nessuna misura su schede**):
    - **Finestre a cadenza fissa (10 s ogni 60 s):** il nodo non interrompe mai una voce (i dati non cominciano mai dentro un over), ma **perde circa il 14 % della voce** (è il tempo che la radio passa sui dati: 16,7 %); a 20 over/ora il 14 % delle finestre slitta (massimo circa 16 s). A cadenza 30 s si perde il 28 %, a 120 s il 7 %.
