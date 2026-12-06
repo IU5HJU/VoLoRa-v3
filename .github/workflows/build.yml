@@ -34,6 +34,8 @@ jobs:
         run: python3 tests/sim/test_golden_sim_immagini.py
       - name: Simulatore mesh
         run: python3 tests/sim/test_sim_mesh.py
+      - name: Arbitro del nodo fra voce V2 e dati V3 (simulatore)
+        run: python3 -I tests/sim/test_arbitro.py
       - name: Voce V2 sulla Heltec (copia della radio e pin)
         run: python3 -I tests/sim/test_heltec_v2src.py
       - name: Prove codice a fontana
