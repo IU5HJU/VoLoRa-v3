@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   const Sysop = {};
-  Sysop.CODES = { STATO: 1, SPEGNI: 2, RIACCENDI: 3, SPEGNI_MIN: 4, RIAVVIA: 5, IDENTIFICA: 6, POTENZA: 7 };
+  Sysop.CODES = { STATO: 1, SPEGNI: 2, RIACCENDI: 3, SPEGNI_MIN: 4, RIAVVIA: 5, IDENTIFICA: 6, POTENZA: 7, AGGIORNA: 8, RUOLO: 9, APRS: 10, STATO_SD: 11 };      // 8-11: comandi del NODO V3 (06/12/2026), stesso pacchetto firmato della v2
   Sysop.RESULTS = { 0: 'eseguito', 1: 'parametro fuori limiti', 2: 'comando sconosciuto', 3: 'non consentito', 4: 'contatore troppo basso (ci si risincronizza)' };
   Sysop.MAX_OFF_MIN = 1440;
 
@@ -28,7 +28,7 @@
     if (!Sysop.validCall(call)) throw new Error('nominativo non valido');
     if (!Sysop.validKeyHex(keyHex)) throw new Error('chiave non valida (32 caratteri esadecimali)');
     if (!Number.isInteger(session) || session < 1 || session > 0xFFFF) throw new Error('sessione non valida');
-    if (!Number.isInteger(code) || code < 1 || code > 7) throw new Error('codice non valido');
+    if (!Number.isInteger(code) || code < 1 || code > 11) throw new Error('codice non valido');
     if (!Number.isInteger(param) || param < 0 || param > 0xFFFF) throw new Error('parametro non valido');
     if (!Number.isInteger(counter) || counter < 0 || counter > 0xFFFFFFFF) throw new Error('contatore non valido');
     const cs = Array.from(call, ch => ch.charCodeAt(0));
@@ -63,6 +63,10 @@
   // testo per l'operatore
   Sysop.describeReply = r => {
     const res = Sysop.RESULTS[r.result] || ('esito ' + r.result);
+    if (r.code === 8) return `${r.call}: ${res}. Versione in funzione ${r.data >>> 16}, nell'appoggio OTA ${(r.data & 0xFFFF) || 'nessuna'}, contatore ${r.counter}.`;
+    if (r.code === 9) return `${r.call}: ${res}. Ruolo ${(r.data & 255) === 1 ? 'gateway' : 'pappagallo'}, contatore ${r.counter}.`;
+    if (r.code === 10) return `${r.call}: ${res}. Posizione APRS ${(r.data & 0xFFFF) === 0 ? 'spenta' : 'ogni ' + (r.data & 0xFFFF) + ' minuti'}, contatore ${r.counter}.`;
+    if (r.code === 11) { const f = r.data >>> 24; return `${r.call}: ${res}. SD ${f & 1 ? 'presente' : 'assente'}, area OTA ${f & 2 ? 'pronta' : 'da creare'}, immagine nell'appoggio ${f & 4 ? 'valida' : 'nessuna'}, archivio libero ${r.data & 0xFFFFFF} MB, contatore ${r.counter}.`; }
     const stato = r.off ? (r.minutes === 0xFFFF ? 'TX spenta' : `TX spenta, ${r.minutes} min`) : 'TX accesa';
     return `${r.call}: ${res}. ${stato}, potenza ${r.power} dBm, contatore ${r.counter}.`;
   };

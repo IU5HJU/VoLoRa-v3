@@ -151,6 +151,7 @@
       <select id="syscmd">
         <option value="1">STATO</option><option value="2">SPEGNI</option><option value="4">SPEGNI A TEMPO (minuti)</option><option value="3">RIACCENDI</option>
         <option value="5">RIAVVIA</option><option value="6">IDENTIFICA</option><option value="7">POTENZA (dBm)</option>
+        <optgroup label="Solo nodo V3"><option value="8">AGGIORNA (versione)</option><option value="9">RUOLO (0 pappagallo, 1 gateway)</option><option value="10">APRS (minuti, 0 = spento)</option><option value="11">STATO DELLA SD</option></optgroup>
       </select>
       <input id="sysparam" type="number" min="0" max="1440" value="15" style="width:5em" hidden>
       <button type="button" id="syssend">Invia comando</button></div>
@@ -633,8 +634,8 @@ function sysShowCounter() { $('sysstat').textContent = `Contatore: ${sysCounter(
 (function buildSysop() {
   $('syskey').value = lsGet(SYS.key, '');
   $('syscall').value = lsGet(SYS.call, '');
-  const needsParam = () => ['4', '7'].includes($('syscmd').value);
-  const syncParam = () => { $('sysparam').hidden = !needsParam(); if ($('syscmd').value === '7') { $('sysparam').max = 22; if (+$('sysparam').value > 22 || +$('sysparam').value === 15) $('sysparam').value = 17; } else { $('sysparam').max = 1440; if ($('syscmd').value === '4' && +$('sysparam').value > 1440) $('sysparam').value = 15; } };
+  const needsParam = () => ['4', '7', '8', '9', '10'].includes($('syscmd').value);
+  const syncParam = () => { $('sysparam').hidden = !needsParam(); const sc = $('syscmd').value; if (sc === '8') { $('sysparam').max = 65535; $('sysparam').value = ''; } else if (sc === '9') { $('sysparam').max = 1; $('sysparam').value = 1; } else if (sc === '10') { $('sysparam').max = 1440; $('sysparam').value = 15; } else if ($('syscmd').value === '7') { $('sysparam').max = 22; if (+$('sysparam').value > 22 || +$('sysparam').value === 15) $('sysparam').value = 17; } else { $('sysparam').max = 1440; if ($('syscmd').value === '4' && +$('sysparam').value > 1440) $('sysparam').value = 15; } };
   $('syscmd').addEventListener('change', syncParam); syncParam();
   $('syskeynew').addEventListener('click', () => { const k = Sysop.newKeyHex(); $('syskey').value = k; $('syskey').type = 'text'; lsSet(SYS.key, k); lsSet(SYS.counter, '0'); $('sysstat').textContent = 'Chiave nuova salvata (contatore azzerato). Mettila uguale sul ripetitore.'; $('sysstat').className = 'ok'; });
   $('syskeyshow').addEventListener('click', () => { const t = $('syskey'); t.type = t.type === 'password' ? 'text' : 'password'; $('syskeyshow').textContent = t.type === 'password' ? 'Mostra' : 'Nascondi'; });
@@ -650,12 +651,15 @@ function sysShowCounter() { $('sysstat').textContent = `Contatore: ${sysCounter(
 async function sysopSend(retry) {
   const keyHex = $('syskey').value.trim().toLowerCase(), call = $('syscall').value.trim().toUpperCase();
   const code = parseInt($('syscmd').value, 10);
-  const param = ['4', '7'].includes($('syscmd').value) ? parseInt($('sysparam').value, 10) : 0;
+  const param = ['4', '7', '8', '9', '10'].includes($('syscmd').value) ? parseInt($('sysparam').value, 10) : 0;
   const err = m => { $('sysstat').textContent = m; $('sysstat').className = 'err'; };
   if (!Sysop.validKeyHex(keyHex)) return err('Manca la chiave: premi Nuova (o incolla quella del ripetitore) e Salva.');
   if (!Sysop.validCall(call)) return err('Scrivi il tuo nominativo (lo stesso del sysop sul ripetitore).');
   if (!S.connected) return err('Collega prima la scheda.');
   if (code === 4 && !(param >= 1 && param <= Sysop.MAX_OFF_MIN)) return err('Minuti da 1 a ' + Sysop.MAX_OFF_MIN + '.');
+  if (code === 8 && !(param >= 1 && param <= 65535)) return err('Scrivi la versione da installare (numero da 1 a 65535).');
+  if (code === 9 && !(param === 0 || param === 1)) return err('Ruolo: 0 pappagallo, 1 gateway.');
+  if (code === 10 && !(param >= 0 && param <= 1440)) return err('Minuti da 0 (APRS spento) a 1440.');
   if (code === 7 && !(param >= 2 && param <= 22)) return err('Potenza in dBm (da 2 a 22; il ripetitore la limita ai suoi valori).');
   lsSet(SYS.call, call); lsSet(SYS.key, keyHex);
   const counter = sysCounter() + 1;

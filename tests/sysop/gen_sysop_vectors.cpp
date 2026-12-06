@@ -14,14 +14,14 @@ static void keyFrom(int seed, uint8_t* k) { for (int i = 0; i < 16; i++) k[i] = 
 
 int main() {
   const char* calls[] = {"IU5HJU", "IZ0SOP", "IK5XYZ/P", "N0CALL", "A1B"};
-  const uint8_t codes[] = {kSysopStatus, kSysopOff, kSysopOn, kSysopOffMinutes, kSysopRestart, kSysopIdentify, kSysopPower};
+  const uint8_t codes[] = {kSysopStatus, kSysopOff, kSysopOn, kSysopOffMinutes, kSysopRestart, kSysopIdentify, kSysopPower, 8, 9, 10, 11};      // 8-11: comandi del nodo V3 (06/12/2026): stesso pacchetto, la v2 non controlla il campo
   const uint16_t params[] = {0, 15, 60, 1440, 17, 10, 65535};
   const uint32_t counters[] = {1, 7, 255, 65536, 123456789u, 4294967295u};
   int n = 0;
   for (int i = 0; i < 40; i++) {
     uint8_t key[16]; keyFrom(i, key);
     const char* call = calls[i % 5];
-    const uint8_t code = codes[i % 7];
+    const uint8_t code = codes[i % 11];
     const uint16_t param = params[(i * 3) % 7];
     const uint32_t counter = counters[i % 6];
     const uint16_t session = static_cast<uint16_t>(i == 0 ? 1 : (i * 2654435761u) & 0xFFFF ? (i * 2654435761u) & 0xFFFF : 1);

@@ -25,7 +25,17 @@ const check = (c, m) => { checks++; if (!c) { fails++; console.log('FALLITO: ' +
   const bad = async o => { try { await Sysop.buildCommand(Object.assign({ call: 'IU5HJU', keyHex: '00'.repeat(16), session: 1, code: 1, param: 0, counter: 1 }, o)); return false; } catch (e) { return true; } };
   check(await bad({ call: 'iu5hju' }) && await bad({ call: '' }) && await bad({ call: 'ABCDEFGHI' }), 'nominativi non validi rifiutati');
   check(await bad({ keyHex: '00' }) && await bad({ keyHex: 'zz'.repeat(16) }), 'chiavi non valide rifiutate');
-  check(await bad({ session: 0 }) && await bad({ session: 65536 }) && await bad({ code: 0 }) && await bad({ code: 8 }) && await bad({ param: 65536 }) && await bad({ counter: -1 }) && await bad({ counter: 4294967296 }), 'valori fuori campo rifiutati');
+  // descrizione delle risposte dei comandi del nodo (8-11, 06/12/2026)
+  const d8 = Sysop.describeReply({ call: 'IU5NODO', result: 0, counter: 5, code: 8, data: (100 << 16) | 101, off: 0, power: 0, minutes: 0 });
+  check(/in funzione 100/.test(d8) && /appoggio OTA 101/.test(d8), 'descrizione del comando 8: ' + d8);
+  check(/nessuna/.test(Sysop.describeReply({ call: 'N', result: 3, counter: 1, code: 8, data: (100 << 16), off: 0, power: 0, minutes: 0 })), 'comando 8 senza immagine nell\'appoggio');
+  check(/gateway/.test(Sysop.describeReply({ call: 'N', result: 0, counter: 1, code: 9, data: 1 })) && /pappagallo/.test(Sysop.describeReply({ call: 'N', result: 0, counter: 1, code: 9, data: 0 })), 'comando 9: ruolo');
+  check(/ogni 30 minuti/.test(Sysop.describeReply({ call: 'N', result: 0, counter: 1, code: 10, data: 30 })) && /spenta/.test(Sysop.describeReply({ call: 'N', result: 0, counter: 1, code: 10, data: 0 })), 'comando 10: cadenza APRS');
+  const d11 = Sysop.describeReply({ call: 'N', result: 0, counter: 1, code: 11, data: (7 << 24) | 100 });
+  check(/presente/.test(d11) && /pronta/.test(d11) && /valida/.test(d11) && /100 MB/.test(d11), 'comando 11: stato della SD ' + d11);
+  check(/assente/.test(Sysop.describeReply({ call: 'N', result: 0, counter: 1, code: 11, data: 0 })), 'comando 11: SD assente');
+  check(Sysop.CODES.AGGIORNA === 8 && Sysop.CODES.RUOLO === 9 && Sysop.CODES.APRS === 10 && Sysop.CODES.STATO_SD === 11, 'codici 8-11 del nodo');
+  check(await bad({ session: 0 }) && await bad({ session: 65536 }) && await bad({ code: 0 }) && await bad({ code: 12 }) && await bad({ param: 65536 }) && await bad({ counter: -1 }) && await bad({ counter: 4294967296 }), 'valori fuori campo rifiutati');
   const k = Sysop.newKeyHex();
   check(Sysop.validKeyHex(k) && k !== Sysop.newKeyHex(), 'chiave nuova: 32 caratteri esadecimali, ogni volta diversa');
   check(Sysop.nextSession(65536) === 1 && Sysop.nextSession(0x12345) === 0x2345, 'sessione = contatore a 16 bit, mai 0');
