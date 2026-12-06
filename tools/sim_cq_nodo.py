@@ -86,8 +86,10 @@ def pick_rung(stations, node_ok, rng, t=0.0):
     return best
 
 
-def run_cq(stations, size=DEFAULT_SIZE, node=None, seed=0):
-    """CQ del mittente A. `node` = None oppure dict(lvl_an=livello dell'A al nodo). Risultato: tempi, consegne, trasmissioni."""
+def run_cq(stations, size=DEFAULT_SIZE, node=None, seed=0, rule="livelli"):
+    """CQ del mittente A. `node` = None oppure dict(lvl_an=livello dell'A al nodo). Risultato: tempi, consegne, trasmissioni.
+    `rule`: chi aiuta il nodo. "livelli" = chi lo sente almeno 3 dB meglio del mittente (serve conoscere i livelli); "persistenti" = la regola realizzabile nel firmware (src/node_store.h, CqAlly): i pezzi che
+    mancano ancora dopo la finestra del mittente, e tutti quelli di chi non sente il mittente."""
     rng = random.Random(seed)
     for s in stations:
         s.have, s.silent, s.out, s.joined, s.done_at = set(), 0, False, False, None
@@ -111,6 +113,8 @@ def run_cq(stations, size=DEFAULT_SIZE, node=None, seed=0):
     pieces = math.ceil(size / pi.PIECE)
     frames_total = math.ceil(pieces / k)
     node_have = set()
+    prev_missing = {}
+    hidden = {s.name for s in part if margin(s.lvl_a(0, rng), 14) < MIN_DB}
     a_air = n_air = n_idle_air = 0.0
     last_status_end = t
     node_heard_a = 0.0
@@ -157,9 +161,20 @@ def run_cq(stations, size=DEFAULT_SIZE, node=None, seed=0):
                 s.silent = 0
         # turno del nodo: ripete nello slot dei mancanti, solo per chi lo sente meglio del mittente e solo i pezzi che ha
         if node_present:
-            helped = [s for s in part if not s.out and len(s.have) < frames_total and s.base_n is not None
-                      and margin(s.lvl_n(t, rng), rung) >= margin(s.lvl_a(t, rng), rung) + 3.0]
-            want = sorted(set(f for s in helped for f in range(frames_total) if f not in s.have and f in node_have))[:WINDOW_FRAMES]
+            if rule == "persistenti":
+                helped = [s for s in part if not s.out and len(s.have) < frames_total and s.base_n is not None]
+                want_set = set()
+                for s in helped:
+                    miss = {f for f in range(frames_total) if f not in s.have}
+                    keep = miss if s.name in hidden else (miss & prev_missing.get(s.name, set()))
+                    want_set |= {f for f in keep if f in node_have}
+                want = sorted(want_set)[:WINDOW_FRAMES]
+                for s in part:
+                    prev_missing[s.name] = {f for f in range(frames_total) if f not in s.have}
+            else:
+                helped = [s for s in part if not s.out and len(s.have) < frames_total and s.base_n is not None
+                          and margin(s.lvl_n(t, rng), rung) >= margin(s.lvl_a(t, rng), rung) + 3.0]
+                want = sorted(set(f for s in helped for f in range(frames_total) if f not in s.have and f in node_have))[:WINDOW_FRAMES]
             if not want:
                 n_idle_air += 0.0                     # niente da dare: il nodo tace
             for f in want:

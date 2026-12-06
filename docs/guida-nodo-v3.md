@@ -56,7 +56,7 @@ Organizzazione (`firmware/v3/src/sd_layout.h`):
 6. Senza Internet, **ogni nodo ricorda chi ha sentito** (rubrica dei sentiti con l'ora dell'ultimo ascolto; RAM, poi salvata sulla SD).
 
 ### Invio via nodo (campo VIA dell'app, 06/12/2026)
-La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nodo di casa) scrive il nominativo del nodo nel campo **VIA** dell'app. La scheda manda HELLO e OFFER al nodo (opzione 5) e mette il destinatario scelto, `CQ` o un nominativo, nell'OFFER come **destinatario finale (opzione 10)**. Il nodo **memorizza** l'oggetto e poi: a un **nominativo** lo consegna come da §5 (reflector o radio, ritentativi a scalare, avviso, conferma, scadenza 7 giorni); a **CQ** lo trasmette **una volta** a chi è in ascolto e lo cancella, senza ripetizioni in differita. Realizzato sul PC: campo e frame (`telefono.html`, `live_bridge.h`, `frames.h`, `img_proto.h`, `tools/ble_bridge.py`), simulatore (`tools/sim_cq_nodo.py`). **Da fare nel nodo:** leggere l'opzione 10 e fare le due consegne.
+La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nodo di casa) scrive il nominativo del nodo nel campo **VIA** dell'app. La scheda manda HELLO e OFFER al nodo (opzione 5) e mette il destinatario scelto, `CQ` o un nominativo, nell'OFFER come **destinatario finale (opzione 10)**. Il nodo **memorizza** l'oggetto e poi: a un **nominativo** lo consegna come da §5 (reflector o radio, ritentativi a scalare, avviso, conferma, scadenza 7 giorni); a **CQ** lo trasmette **una volta** a chi è in ascolto e lo cancella, senza ripetizioni in differita. Realizzato sul PC: campo e frame (`telefono.html`, `live_bridge.h`, `frames.h`, `img_proto.h`, `tools/ble_bridge.py`), simulatore (`tools/sim_cq_nodo.py`). **Fatto sul PC il 06/12/2026:** la logica (`firmware/v3/src/node_store.h`: `Store` con i ritentativi a scalare, gli eventi, la conferma, la scadenza e il CQ una sola volta; `CqAlly` con la ripetizione dei mancanti) e la lettura dell'opzione 10 nel ricevitore (`Receiver::finalCall`). **Da fare:** il guscio che passa gli eventi (Internet, destinatario sentito, mittente risentito, nodo occupato) e trasmette davvero i tentativi, il CQ e gli avvisi.
 
 ### Regola dei ritentativi fra nodi (decisa il 06/12/2026)
 - **Subito**, poi **6 tentativi ogni 10 minuti**, poi intervalli **raddoppiati** (20, 40, 80, 160, 320, 640 minuti), poi **uno ogni 24 ore**, fino alla scadenza di 7 giorni: **18 tentativi in tutto**, non 1009.
@@ -82,7 +82,8 @@ La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nod
 | Codici Sysop 8-11 e firma lato app | sì | no |
 | Simulatore del percorso e dei ritentativi | sì | no |
 | Campo VIA dell'app, opzione 10, simulatore del CQ con il nodo | sì | no |
-| Lato nodo: lettura dell'opzione 10, consegna a nominativo e CQ una volta, ripetizione dei mancanti | — | da fare |
+| Logica del nodo: archivio con ritentativi a scalare, eventi, conferma, scadenza, CQ una sola volta, nodo alleato nel CQ (`node_store.h`, 36 controlli) e lettura dell'opzione 10 (`Receiver::finalCall`) | sì | no |
+| Guscio che collega tutto alla radio e alla SD (ricevitore dell'OFFER nel nodo, trasmissione dei tentativi e del CQ, avvisi in voce V2) | — | da fare |
 | Reflector C++ (patch sulla v2) | sì | no |
 | Scheletro `nodo_t3` (MISURA, SDTEST, OTAPREPARA, STATO; preparazione automatica della SD al primo avvio) | compila in CI; scelta dei casi sul PC | **mai eseguito** |
 | Guscio del nodo (radio voce/dati, SD, Sysop, reflector) | — | da fare |

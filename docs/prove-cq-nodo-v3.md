@@ -61,6 +61,7 @@ Effetti sui casi: Q6 e Q7 provano la ritrasmissione dei mancanti da parte di N; 
 | 4b) una mobile esce di copertura | 3/4 · 3/4 · 3/4 | 56 s · 70 s · 78 s |
 | 5) 8 mobili (2 deboli, 1 nascosta) | 7/8 · 8/8 · 8/8 | 2 min · 2 min · 2 min |
 | 6) mittente in posizione scarsa (-131 dBm) | 4/4 · 4/4 · 4/4 | **13 min** · 69 s · **72 s** |
+La regola **realizzata nel firmware** (`CqAlly`: pezzi che mancano ancora dopo la finestra del mittente, e tutti quelli di chi non sente il mittente: il nodo non conosce i livelli) è provata nel simulatore (`rule="persistenti"`): serve la nascosta sempre, non trasmette nulla con mobili forti e, con una mobile debole, mediana 66 s contro 63 s della regola ideale sui livelli.
 Letture: il nodo che ripete i mancanti **serve la nascosta e la debole**, costa pochi secondi con mobili tutte forti (il nodo trasmette quasi nulla), non ritrasmette dopo l'ultimo STATUS e non rallenta l'uscita di chi esce di copertura; il **via nodo** vince quando il **mittente è in posizione scarsa** (un tratto veloce dal mittente al nodo, poi il nodo parla a tutte con il suo livello). **Limiti:** livelli fissi, perdita per frame da una tabella semplice, nessun terminale nascosto fra le mobili, incontro a slot con costo fisso, N conta come un partecipante e si assume che sia sempre libero.
 
 ## Invio via nodo dall'app (06/12/2026)

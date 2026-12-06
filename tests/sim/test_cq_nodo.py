@@ -16,11 +16,11 @@ def check(c, m):
     fails += 0 if c else 1
 
 
-def runs(build, node, via=False, lvl_an=-85.0, n=60):
+def runs(build, node, via=False, lvl_an=-85.0, n=60, rule="livelli"):
     out = []
     for sd in range(1, n + 1):
         st = build(random.Random(sd * 7919))
-        out.append(sc.run_via_node(st, lvl_an, seed=sd) if via else sc.run_cq(st, node=node, seed=sd))
+        out.append(sc.run_via_node(st, lvl_an, seed=sd) if via else sc.run_cq(st, node=node, seed=sd, rule=rule))
     return out
 
 
@@ -55,6 +55,15 @@ l1 = sc.summarize(runs(leave, node))
 check(l0["served"] == 3.0 and l1["served"] == 3.0 and l1["exited"] >= 0.99, "una mobile che esce di copertura esce dal gruppo e le altre ricevono")
 check(l1["time"] < 120.0, "l'uscita non blocca l'invio oltre le 3 finestre di attesa (%.0f s)" % l1["time"])
 
+# la regola realizzabile nel firmware (CqAlly: pezzi che mancano ancora dopo la finestra del mittente, e tutti quelli di chi non sente il mittente)
+for nm, bld in (("nascosta", hidden), ("debole", weak), ("tutte forti", allgood), ("esce di copertura", leave)):
+    z = sc.summarize(runs(bld, node, rule="persistenti"))
+    ref = sc.summarize(runs(bld, None))
+    check(z["served"] >= ref["served"] and z["tail"] == 0.0, "regola dei pezzi persistenti, %s: serve almeno quanto senza nodo (%.2f contro %.2f) e non trasmette dopo la fine" % (nm, z["served"], ref["served"]))
+z = sc.summarize(runs(hidden, node, rule="persistenti"))
+check(z["all"] == 1.0, "regola dei pezzi persistenti: la nascosta riceve sempre")
+z = sc.summarize(runs(allgood, node, rule="persistenti"))
+check(z["n_air"] < 5.0, "regola dei pezzi persistenti: con mobili forti il nodo trasmette quasi nulla (%.1f s)" % z["n_air"])
 d = sc.summarize(runs(poor, None))
 v = sc.summarize(runs(poor, None, via=True, lvl_an=-88.0))
 check(v["all"] == 1.0 and v["time"] < d["time"], "mittente in posizione scarsa: via nodo e' piu' rapido del CQ diretto (%.0f s contro %.0f s)" % (v["time"], d["time"]))
