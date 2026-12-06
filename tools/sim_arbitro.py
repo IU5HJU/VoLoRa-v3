@@ -13,7 +13,7 @@ MAX_SLIP_S = 30.0                         # una finestra che deve aspettare la v
 GUARD_S = 1.0                             # pausa dopo la fine di una voce prima di passare ai dati
 
 
-def make_voice(rate_per_h, horizon_s, rng):
+def make_voice(rate_per_h, horizon_s, rng, pause=(1.0, 4.0)):
     """Over di voce: (inizio, fine). Durata 3-15 s; fra un over e il successivo di un QSO 1-4 s, fra QSO esponenziale."""
     overs, t = [], 0.0
     mean_gap = 3600.0 / rate_per_h if rate_per_h > 0 else 1e12
@@ -22,14 +22,15 @@ def make_voice(rate_per_h, horizon_s, rng):
         for _ in range(rng.randint(1, 6)):
             d = rng.uniform(3, 15)
             overs.append((t, t + d))
-            t += d + rng.uniform(1, 4)
+            t += d + rng.uniform(*pause)
     return overs
 
 
 class Arbiter:
     """Una radio, due compiti. `voice` e' la lista degli over; `heard_voice(t)` dice se a t c'e' una voce in corso che il nodo sta sentendo (cioe' la radio e' sulla voce)."""
 
-    def __init__(self, voice, horizon_s, window=WINDOW_S, cadence=CADENCE_S, block=BLOCK_S, pause=PAUSE_S, quiet=0.0):
+    def __init__(self, voice, horizon_s, window=WINDOW_S, cadence=CADENCE_S, block=BLOCK_S, pause=PAUSE_S, quiet=0.0, max_slip=MAX_SLIP_S):
+        self.max_slip = max_slip
         self.quiet = quiet                                          # la finestra si apre solo dopo `quiet` secondi di silenzio della voce (0 = a cadenza fissa)
         self.voice, self.horizon = voice, horizon_s
         self.window, self.cadence, self.block, self.pause = window, cadence, block, pause
@@ -67,10 +68,10 @@ class Arbiter:
             if busy > start:
                 start = busy + GUARD_S
             if self.quiet > 0:                                      # aspetta un silenzio abbastanza lungo (fine di un QSO), per non aprire la finestra in mezzo a uno scambio
-                while self.quiet_since(start) < self.quiet and start - t <= MAX_SLIP_S:
+                while self.quiet_since(start) < self.quiet and start - t <= self.max_slip:
                     start += 0.5
             slip = start - t
-            if slip > MAX_SLIP_S:
+            if slip > self.max_slip:
                 self.skipped += 1
                 t += self.cadence
                 continue
@@ -120,11 +121,11 @@ def lost_voice(voice, data_intervals):
     return lost, total, all_lost, touched
 
 
-def windows_only(rate_per_h, seed, hours=6, window=WINDOW_S, cadence=CADENCE_S, quiet=0.0):
+def windows_only(rate_per_h, seed, hours=6, window=WINDOW_S, cadence=CADENCE_S, quiet=0.0, max_slip=MAX_SLIP_S, pause=(1.0, 4.0)):
     rng = random.Random(seed)
     h = hours * 3600.0
-    voice = make_voice(rate_per_h, h, rng)
-    ar = Arbiter(voice, h, window, cadence, quiet=quiet)
+    voice = make_voice(rate_per_h, h, rng, pause)
+    ar = Arbiter(voice, h, window, cadence, quiet=quiet, max_slip=max_slip)
     ar.run_windows()
     lost, total, al, touched = lost_voice(voice, ar.data_intervals)
     return dict(voice_total=total, voice_lost=lost, over=len(voice), over_lost=al, over_touched=touched, slips=ar.slips, skipped=ar.skipped, data_s=sum(y - x for x, y in ar.data_intervals))
@@ -158,13 +159,26 @@ def main():
         vl = sum(r["voice_lost"] for r in rs) / sum(r["voice_total"] for r in rs)
         dt = sum(r["data_s"] for r in rs) / (20 * 6 * 3600.0)
         print("  cadenza %3d s: voce persa %.2f%%, tempo ai dati %.1f%%" % (cad, 100 * vl, 100 * dt))
-    print("\n2b) Regola del silenzio: la finestra si apre solo dopo N s senza voce (cadenza 60 s, finestra 10 s, 20 over/ora; slittamento massimo 30 s, poi la finestra si salta)")
-    for q in (0, 3, 5, 8):
-        rs = [windows_only(20, s, quiet=q) for s in range(1, 21)]
-        vl = sum(r["voice_lost"] for r in rs) / sum(r["voice_total"] for r in rs)
-        sl = [x for r in rs for x in r["slips"]]
-        nw = sum(len(r["slips"]) + r["skipped"] for r in rs)
-        print("  silenzio %2d s: voce persa %5.2f%%, finestre saltate %4.1f%%, slittamento medio %4.1f s, massimo %4.1f s" % (q, 100 * vl, 100 * sum(r["skipped"] for r in rs) / nw, sum(sl) / len(sl), max(sl)))
+    print("\n2b) Regola del silenzio: la finestra si apre solo dopo N s senza voce (cadenza 60 s, finestra 10 s; slittamento massimo 60 s, poi la finestra si salta)")
+    print("%-34s %10s %10s %12s %12s %12s" % ("over/ora, silenzio richiesto", "voce persa", "saltate", "slitt. medio", "slitt. max", "tempo dati"))
+    for rate in (6, 20, 60):
+        for q in (0, 5, 30):
+            rs = [windows_only(rate, s, quiet=q, max_slip=60.0) for s in range(1, 21)]
+            vl = sum(r["voice_lost"] for r in rs) / sum(r["voice_total"] for r in rs)
+            sl = [x for r in rs for x in r["slips"]] or [0.0]
+            nw = sum(len(r["slips"]) + r["skipped"] for r in rs)
+            dt = sum(r["data_s"] for r in rs) / (rate * 0 + 20 * 6 * 3600.0)
+            print("%-34s %9.2f%% %9.1f%% %10.1f s %10.1f s %10.1f%%" % ("%d over/ora, silenzio %d s" % (rate, q), 100 * vl, 100 * sum(r["skipped"] for r in rs) / nw, sum(sl) / len(sl), max(sl), 100 * dt))
+    print("\n2c) Pause naturali di un QSO piu' lunghe (3-25 s fra un passaggio e l'altro, come dice l'autore): 5 s di silenzio non bastano piu', 30 s si")
+    print("%-34s %10s %10s %12s %12s %12s" % ("over/ora, silenzio richiesto", "voce persa", "saltate", "slitt. medio", "slitt. max", "tempo dati"))
+    for rate in (6, 20, 60):
+        for q in (0, 5, 30):
+            rs = [windows_only(rate, s, quiet=q, max_slip=60.0, pause=(3.0, 25.0)) for s in range(1, 21)]
+            vl = sum(r["voice_lost"] for r in rs) / sum(r["voice_total"] for r in rs)
+            sl = [x for r in rs for x in r["slips"]] or [0.0]
+            nw = sum(len(r["slips"]) + r["skipped"] for r in rs)
+            dt = sum(r["data_s"] for r in rs) / (20 * 6 * 3600.0)
+            print("%-34s %9.2f%% %9.1f%% %10.1f s %10.1f s %10.1f%%" % ("%d over/ora, silenzio %d s" % (rate, q), 100 * vl, 100 * sum(r["skipped"] for r in rs) / nw, sum(sl) / len(sl), max(sl), 100 * dt))
     print("\n3) Una sessione di immagini da 120 s di radio (media di 20 prove, voce 20 over/ora): quanto dura")
     print("%-26s %12s %14s %12s %12s" % ("regola", "durata", "senza voce", "attese voce", "voce persa"))
     for name, kw in (("20 s dati + 5 s voce", {}), ("30 s dati + 10 s voce", dict(block=30.0, pause=10.0)), ("10 s dati + 5 s voce", dict(block=10.0, pause=5.0))):
