@@ -25,5 +25,13 @@ inline uint64_t archiveFree(uint64_t total, uint64_t used, uint64_t otaAllocated
 }
 inline bool cardUsable(uint64_t total) { return total >= kMinCardBytes; }
 
+// Che cosa fa il nodo all'avvio con la SD (06/12/2026: la prepara da solo, ma NON la formatta mai: la scheda arriva gia' FAT32).
+enum class Prep : uint8_t { NoCard, TooSmall, Ready, Create };
+inline Prep prepNeeded(bool cardPresent, uint64_t total, uint64_t otaBytes) {
+  if (!cardPresent) return Prep::NoCard;
+  if (!cardUsable(total)) return Prep::TooSmall;
+  return otaBytes >= kOtaReserveBytes ? Prep::Ready : Prep::Create;
+}
+
 }  // namespace sdl
 }  // namespace v3

@@ -58,6 +58,11 @@ static void unit() {
     CHECK(archiveFree(1024 * MB, 100 * MB, 2 * MB) == 1024 * MB - 100 * MB - 2 * MB && "file OTA a meta' creato: si toglie solo la parte mancante");
     CHECK(archiveFree(8 * MB, 6 * MB, 0) == 0 && archiveFree(2 * MB, 0, 0) == 0 && "SD quasi piena o piccola: nessuno spazio per l'archivio, mai negativo");
     CHECK(cardUsable(12 * MB) && !cardUsable(11 * MB) && "una SD sotto 12 MB non serve a un archivio: il nodo lavora senza");
+    CHECK(prepNeeded(false, 0, 0) == Prep::NoCard && "senza SD il nodo lavora senza archivio");
+    CHECK(prepNeeded(true, 8 * MB, 0) == Prep::TooSmall && "SD troppo piccola: nessuna preparazione");
+    CHECK(prepNeeded(true, 1024 * MB, 0) == Prep::Create && "primo avvio: crea cartelle e area OTA");
+    CHECK(prepNeeded(true, 1024 * MB, 1 * MB) == Prep::Create && "area incompleta: si rifa");
+    CHECK(prepNeeded(true, 1024 * MB, kOtaReserveBytes) == Prep::Ready && "area pronta: ai riavvii non si rifa nulla");
     // un oggetto non puo' prendere lo spazio dell'OTA: SD da 6 MB con 1 MB usato = 5 MB liberi, 4 riservati, 1 per l'archivio
     Responder r("IU5NODO"); char t[80]; Caps cp; cp.sdFreeBytes = archiveFree(6 * MB, 1 * MB, 0);
     dr::encodeRequest(t, sizeof t, "IK5PWR", "IU5NODO", 2, 40000);

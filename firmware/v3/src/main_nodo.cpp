@@ -95,6 +95,18 @@ static void otaPrepare() {
   Serial.printf("[ota] %s: %llu byte in %u ms%s\n", v3::sdl::kOtaFile, done, static_cast<unsigned>(millis() - t0), done >= v3::sdl::kOtaReserveBytes ? ", area pronta" : " (INCOMPLETA: SD piena o in errore)");
 }
 
+// Al primo avvio con una SD valida (FAT32, almeno 12 MB) il nodo crea da solo /ota, /oggetti e il file riservato; la scheda non si formatta mai. Ai riavvii successivi l'area c'e' gia' e non si rifa nulla.
+static void autoPrepareSd() {
+  const bool present = startSd();
+  const v3::sdl::Prep w = v3::sdl::prepNeeded(present, present ? SD.cardSize() : 0, otaFileBytes());
+  switch (w) {
+    case v3::sdl::Prep::NoCard: Serial.println("[sd] nessuna SD: il nodo lavora senza archivio (formattala FAT32 su un PC e riavvia)"); break;
+    case v3::sdl::Prep::TooSmall: Serial.println("[sd] SD troppo piccola per l'archivio: il nodo lavora senza"); break;
+    case v3::sdl::Prep::Ready: Serial.println("[sd] area OTA gia' pronta"); break;
+    case v3::sdl::Prep::Create: Serial.println("[sd] primo avvio con questa SD: preparo le cartelle e l'area OTA"); otaPrepare(); break;
+  }
+}
+
 static void measureAll() {
   stage("adesso");
   Serial.printf("[misura] programma %u byte, spazio per un secondo programma (OTA) %u byte: %s\n", static_cast<unsigned>(ESP.getSketchSize()), static_cast<unsigned>(ESP.getFreeSketchSpace()),
@@ -143,6 +155,7 @@ void setup() {
   stage("dopo la radio");
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU)");
   measureAll();
+  autoPrepareSd();
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO");
 }
 
