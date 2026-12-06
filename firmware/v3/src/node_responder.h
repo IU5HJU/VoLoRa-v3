@@ -18,8 +18,35 @@ constexpr double kIdEveryS = 600.0;         // il testo di ID V2 con «su richie
 constexpr uint32_t kMaxObject = 65536;      // come il ponte del telefono e il reflector
 constexpr uint64_t kSdReserve = 1024ull * 1024ull;   // si lascia libero almeno 1 MB sulla SD
 
+// Quanto spazio dell'archivio ha gia' preso ogni mittente (decisione del 06/12/2026: al massimo il 25 % dell'archivio per nominativo). Si riserva alla risposta SI, si conferma a sessione riuscita
+// (l'oggetto resta sulla SD) e si libera se la sessione non parte o fallisce, o quando l'archivio cancella l'oggetto (release).
+class SenderQuota {
+ public:
+  static constexpr int kN = 32;
+  uint64_t used(const char* call) const { for (int i = 0; i < n_; i++) if (dr::sameCall(e_[i].call, call)) return e_[i].bytes; return 0; }
+  // false se il mittente non ha un posto nella tabella (piena di mittenti con oggetti)
+  bool reserve(const char* call, uint64_t bytes) {
+    int i = find(call);
+    if (i < 0) {
+      if (n_ == kN) { int z = -1; for (int k = 0; k < n_; k++) if (e_[k].bytes == 0) { z = k; break; } if (z < 0) return false; i = z; }
+      else i = n_++;
+      std::snprintf(e_[i].call, sizeof(e_[i].call), "%s", call); e_[i].bytes = 0;
+    }
+    e_[i].bytes += bytes;
+    return true;
+  }
+  void release(const char* call, uint64_t bytes) { const int i = find(call); if (i >= 0) e_[i].bytes = e_[i].bytes > bytes ? e_[i].bytes - bytes : 0; }
+ private:
+  int find(const char* call) const { for (int i = 0; i < n_; i++) if (dr::sameCall(e_[i].call, call)) return i; return -1; }
+  struct Entry { char call[13]; uint64_t bytes; };
+  Entry e_[kN];
+  int n_ = 0;
+};
+constexpr double kQuotaShare = 0.25;        // quota per mittente: un quarto dell'archivio
+
 struct Caps {
   uint64_t sdFreeBytes = 0;                 // spazio libero per l'ARCHIVIO: quello della SD tolta la parte riservata all'OTA (sd_layout.h, archiveFree)
+  uint64_t archiveTotalBytes = 0;           // capacita' dell'archivio (SD tolta la parte dell'OTA); 0 = la quota per mittente non si controlla
   bool allowText = true, allowFile = true, allowImage = true;
 };
 
@@ -48,10 +75,14 @@ class Responder {
   }
   // La sessione dati e' cominciata (il mittente si e' fatto vivo) o finita.
   void sessionStarted() { if (phase_ == Phase::Hold) phase_ = Phase::Session; }
-  void sessionEnded() { phase_ = Phase::Voice; peer_[0] = 0; cqAt_ = -1; }
+  // ok = l'oggetto e' arrivato (resta sull'archivio e conta nella quota del mittente); altrimenti la riserva si libera
+  void sessionEnded(bool ok = true) { if (!ok) releaseCurrent(); phase_ = Phase::Voice; peer_[0] = 0; cqAt_ = -1; curSize_ = 0; }
+  // l'archivio ha cancellato o consegnato un oggetto di quel mittente
+  void objectGone(const char* from, uint64_t bytes) { quota_.release(from, bytes); }
+  uint64_t senderBytes(const char* from) const { return quota_.used(from); }
   // A ogni giro: scade l'attesa, si apre la finestra di un CQ annunciato.
   void poll(double now) {
-    if (phase_ == Phase::Hold && now >= holdUntil_) { phase_ = Phase::Voice; peer_[0] = 0; ++timeouts_; }
+    if (phase_ == Phase::Hold && now >= holdUntil_) { releaseCurrent(); phase_ = Phase::Voice; peer_[0] = 0; curSize_ = 0; ++timeouts_; }
     if (cqAt_ >= 0 && phase_ == Phase::Voice && now >= cqAt_) { phase_ = Phase::Hold; holdUntil_ = now + kHoldS; cqAt_ = -1; }
   }
   Phase phase() const { return phase_; }
@@ -79,6 +110,7 @@ class Responder {
     if (!kindAllowed(m.kind, c)) return "TIPO";
     if (m.size > kMaxObject) return "GRANDE";
     if (c.sdFreeBytes < kSdReserve + m.size) return "PIENO";
+    if (c.archiveTotalBytes && quota_.used(m.from) + m.size > static_cast<uint64_t>(c.archiveTotalBytes * kQuotaShare)) return "PIENO";     // il mittente ha gia' il suo quarto dell'archivio
     return nullptr;
   }
   bool handleRequest(const dr::Msg& m, double now, const Caps& caps) {
@@ -93,8 +125,10 @@ class Responder {
       return refuse(m, "OCCUPATO");
     }
     if (const char* why = check(m, caps)) return refuse(m, why);
+    if (!quota_.reserve(m.from, m.size)) return refuse(m, "PIENO");
     dr::encodeReply(reply_, sizeof(reply_), call_, m.from, true);
     std::snprintf(peer_, sizeof(peer_), "%s", m.from);
+    curSize_ = m.size;
     pendingYes_ = true; ++accepted_;
     return true;
   }
@@ -102,11 +136,16 @@ class Responder {
   bool handleCq(const dr::Msg& m, double now, const Caps& caps) {
     if (dr::isVoiceKind(m.kind)) return false;
     if (phase_ != Phase::Voice || cqAt_ >= 0 || check(m, caps)) return false;
+    if (!quota_.reserve(m.from, m.size)) return false;
     std::snprintf(peer_, sizeof(peer_), "%s", m.from);
+    curSize_ = m.size;
     cqAt_ = now + (m.secs ? m.secs : dr::kCqAnnounceS);
     ++accepted_;
     return false;
   }
+  void releaseCurrent() { if (peer_[0] && curSize_) quota_.release(peer_, curSize_); }
+  SenderQuota quota_;
+  uint32_t curSize_ = 0;
   char call_[13] = "", peer_[13] = "", reply_[dr::kMaxText + 1] = "", lastReason_[12] = "";
   Phase phase_ = Phase::Voice;
   double holdUntil_ = 0, cqAt_ = -1, lastId_ = -1;

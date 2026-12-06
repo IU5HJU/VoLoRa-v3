@@ -62,6 +62,38 @@ static void unit() {
     Responder r("IU5NODO"); char t[80]; Caps cp; cp.sdFreeBytes = archiveFree(6 * MB, 1 * MB, 0);
     dr::encodeRequest(t, sizeof t, "IK5PWR", "IU5NODO", 2, 40000);
     CHECK(cp.sdFreeBytes == 1 * MB && r.onText(t, 0, cp) && std::string(r.replyText()) == "V3 IU5NODO>IK5PWR NO PIENO" && "con la parte dell'OTA tolta l'archivio e' sotto la riserva: NO PIENO"); }
+  // quota per mittente: al massimo il 25 % dell'archivio (06/12/2026)
+  { const uint64_t MB = 1024ull * 1024ull;
+    Caps q = roomy(); q.archiveTotalBytes = 4 * MB;                       // archivio da 4 MB: un mittente puo' avere 1 MB
+    Responder r("IU5NODO"); char t[80]; double now = 0;
+    auto deposit = [&](const char* from, uint32_t size, bool ok) {          // una richiesta completa: SI, sessione, esito
+      dr::encodeRequest(t, sizeof t, from, "IU5NODO", 2, size);
+      const bool reply = r.onText(t, now, q);
+      const bool yes = reply && std::string(r.replyText()).find(" SI") != std::string::npos;
+      r.replySent(now += 1.0);
+      if (yes) { r.sessionStarted(); r.sessionEnded(ok); }
+      return yes;
+    };
+    int accepted = 0; while (deposit("IK5PWR", 60000, true) && accepted < 100) accepted++;
+    CHECK(accepted == 17 && r.senderBytes("IK5PWR") == 17 * 60000 && "un mittente ottiene al massimo il suo quarto dell'archivio (17 oggetti da 60 kB in 1 MB)");
+    CHECK(!deposit("IK5PWR", 60000, true) && std::string(r.lastReason()) == "PIENO" && "oltre la quota: NO PIENO");
+    CHECK(deposit("IZ5FSN", 60000, true) && r.senderBytes("IZ5FSN") == 60000 && "un altro mittente non e' toccato dalla quota del primo");
+    r.objectGone("IK5PWR", 60000 * 3);
+    CHECK(r.senderBytes("IK5PWR") == 14 * 60000 && deposit("IK5PWR", 60000, true) && deposit("IK5PWR", 60000, true) && deposit("IK5PWR", 60000, true) && !deposit("IK5PWR", 60000, true) && "gli oggetti consegnati o scaduti liberano la quota");
+    // sessione che fallisce: la riserva si libera
+    Responder f("IU5NODO");
+    dr::encodeRequest(t, sizeof t, "IW5ABC", "IU5NODO", 2, 50000); f.onText(t, 0, q); f.replySent(1.0);
+    CHECK(f.senderBytes("IW5ABC") == 50000 && "al SI la quota e' gia' riservata");
+    f.sessionStarted(); f.sessionEnded(false);
+    CHECK(f.senderBytes("IW5ABC") == 0 && "sessione fallita: riserva liberata");
+    // mittente che non si fa vivo entro 2 minuti: riserva liberata
+    dr::encodeRequest(t, sizeof t, "IW5ABC", "IU5NODO", 2, 50000); f.onText(t, 10.0, q); f.replySent(11.0);
+    CHECK(f.senderBytes("IW5ABC") == 50000 && "riserva presa");
+    f.poll(11.0 + 120.0); CHECK(f.senderBytes("IW5ABC") == 0 && f.phase() == Phase::Voice && "scaduta l'attesa senza mittente: riserva liberata");
+    // senza capacita' dell'archivio (0) la quota non si controlla; con la tabella dei mittenti piena, un nuovo mittente riceve NO PIENO
+    Caps noq = roomy(); Responder g("IU5NODO");
+    for (int i = 0; i < 40; i++) { char c[16]; std::snprintf(c, sizeof c, "IK5A%02d", i); dr::encodeRequest(t, sizeof t, c, "IU5NODO", 2, 1000); g.onText(t, i * 200.0, noq); g.replySent(i * 200.0 + 1.0); if (std::string(g.replyText()).empty()) { g.sessionStarted(); g.sessionEnded(true); } }
+    CHECK(g.accepted() == 32 && g.refused() == 8 && "con 32 mittenti che hanno oggetti la tabella e' piena: i nuovi ricevono NO PIENO fin quando qualcuno libera"); }
   // quello che non e' per il nodo si ignora
   { Responder r("IU5NODO"); char t[80];
     dr::encodeRequest(t, sizeof t, "IK5PWR", "IZ5FSN", 2, 1000); CHECK(!r.onText(t, 0, c) && !r.hasReply() && "richiesta per un altro nominativo");
