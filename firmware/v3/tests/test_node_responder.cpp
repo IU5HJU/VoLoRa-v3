@@ -114,7 +114,7 @@ static void unit() {
     r.poll(120.0); CHECK(r.phase() == Phase::Hold && r.dataOpen() && "dopo i 20 s annunciati la radio e' sui dati");
     r.poll(120.0 + 120.0); CHECK(r.phase() == Phase::Voice && "se nessuno si fa vivo torna alla voce");
     Caps full; full.sdFreeBytes = 0;
-    Responder q("IU5NODO"); dr::encodeCq(t, sizeof t, "IK5PWR", 2, 20000, 20); q.onText(t, 0, full); q.poll(30.0); CHECK(!q.dataOpen() && "CQ con la SD piena: il nodo resta in voce");
+    Responder q("IU5NODO"); dr::encodeCq(t, sizeof t, "IK5PWR", 2, 20000, 20); q.onText(t, 0, full); q.poll(30.0); CHECK(q.dataOpen() && "CQ con la SD piena: il nodo e' alleato, non archivio: si apre lo stesso"); Responder q2("IU5NODO"); q2.onText(t, 0, full); CHECK(q2.senderBytes("IK5PWR") == 0 && "il CQ non riserva quota durante la sessione"); q2.poll(30.0); q2.sessionEnded(); CHECK(q2.senderBytes("IK5PWR") == 0 && "il CQ non lascia quota riservata");
     Responder s("IU5NODO"); dr::encodeCq(t, sizeof t, "IU5NODO", 2, 20000, 20); s.onText(t, 0, c); s.poll(30.0); CHECK(!s.dataOpen() && "un CQ del nodo stesso non lo riguarda"); }
   // testo di ID V2
   { Responder r("IU5NODO"); char t[80]; dr::Msg m;

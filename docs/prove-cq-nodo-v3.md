@@ -42,7 +42,15 @@ Tempo dall'avviso all'ultimo STATUS; chi ha l'oggetto completo; gradino scelto e
 - Una mobile che si indebolisce **non rallenta** le altre oltre le 3 finestre di attesa.
 - Voce mai interrotta; tutte le trasmissioni nei propri slot.
 
-## Da decidere (prima di Q6, Q7, Q8)
+## Decisioni dell'autore del 06/12/2026 (domande a scelta multipla)
+1. **Aiuto del nodo: ripete i mancanti.** Il nodo è partecipante con il suo slot e, avendo sentito il mittente dall'alto, **ritrasmette nello slot dei mancanti solo i pezzi che le mobili deboli o nascoste non hanno**. Non conserva nulla sulla SD. (Realizzato sul PC: solo l'apertura della finestra e l'assenza di quota; **la ritrasmissione dei mancanti non è ancora scritta**.)
+2. **Quando smette: appena tutti hanno tutto.** Quando tutti i partecipanti dell'OFFER hanno completato o sono usciti (3 finestre di silenzio); canale libero subito dopo l'ultimo STATUS.
+3. **Chi arriva dopo: ignorato.** Il gruppo è quello dell'OFFER; niente ripetizione in differita. Per recuperare serve il ritentativo dell'operatore (punto-punto, Q10).
+4. **Gradino: solo scendere.** Si sceglie all'inizio sul peggiore e si può solo abbassare se un partecipante peggiora.
+
+Effetti sui casi: Q6 e Q7 provano la ritrasmissione dei mancanti da parte di N; Q5 e Q9 devono mostrare che chi arriva dopo non rientra; Q4 e Q8 che il gradino non sale mai.
+
+## Superato: domande aperte prima delle decisioni (per memoria)
 1. **Come N aiuta nel CQ:** (a) solo **ascolta e conta come partecipante** (non ritrasmette); (b) **ripete nello slot dei mancanti** i pezzi che le mobili deboli non hanno (ponte per i terminali nascosti), senza conservare; (c) **ripete tutto in parallelo** (come un ripetitore del GRUPPO, ISO) per estendere la copertura.
 2. **Quando N smette:** appena tutti i partecipanti dichiarati hanno tutto, o allo scadere di una finestra.
 3. **Chi entra dopo l'inizio** (mobile in movimento): ignorata, oppure ammessa se N la sente e ha ancora pezzi da dare.

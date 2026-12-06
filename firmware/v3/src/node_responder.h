@@ -132,13 +132,13 @@ class Responder {
     pendingYes_ = true; ++accepted_;
     return true;
   }
-  // CQ di oggetti: nessuna risposta in aria; se il nodo ha capacita' si apre dopo i secondi annunciati
+  // CQ di oggetti (06/12/2026): nessuna risposta in aria. Il nodo e' un ALLEATO nella consegna, non un archivio: non conserva nulla sulla SD, quindi non controlla lo spazio ne' riserva la quota del mittente
+  // (curSize_ resta 0: niente da rilasciare). Si apre dopo i secondi annunciati solo se il tipo e' ammesso e il nodo e' libero.
   bool handleCq(const dr::Msg& m, double now, const Caps& caps) {
     if (dr::isVoiceKind(m.kind)) return false;
-    if (phase_ != Phase::Voice || cqAt_ >= 0 || check(m, caps)) return false;
-    if (!quota_.reserve(m.from, m.size)) return false;
+    if (phase_ != Phase::Voice || cqAt_ >= 0 || !kindAllowed(m.kind, caps)) return false;
     std::snprintf(peer_, sizeof(peer_), "%s", m.from);
-    curSize_ = m.size;
+    curSize_ = 0;
     cqAt_ = now + (m.secs ? m.secs : dr::kCqAnnounceS);
     ++accepted_;
     return false;
