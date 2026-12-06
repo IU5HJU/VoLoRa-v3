@@ -194,7 +194,7 @@ Conseguenze da tenere presenti:
 | **Quota per mittente sull'archivio (Road1)** | **al massimo il 25 % dello spazio dell'archivio** per un nominativo: oltre, il nodo risponde NO PIENO a quel mittente (gli altri non sono toccati) |
 | **2,4 GHz: accordo con la dorsale (Road5)** | **un canale fisso per rete** (nella banda 2400-2450 MHz, impostabile) e **accesso a turni dall'orologio comune dei beacon**, come per i dati a 433 MHz: dorsale e mobili si alternano senza collidere |
 | **Nome del nodo nei frame V3 (Road12)** | **suffisso «/N»**: il nodo di IU5HJU è **IU5HJU/N** (8 caratteri: entra nel nominativo compatto di beacon, testi, sessioni e OFFER senza cambiare i frame); sulla radio v2 resta un nominativo valido. Il «-ND» dell'esempio dell'autore **non entra** (9 caratteri) |
-| **Ritentativi fra nodi (Road12)** | **appena il destinatario si fa sentire** (o un altro nodo lo segnala), **poi ogni 10 minuti** verso gli altri nodi o il reflector, **fino alla scadenza di 7 giorni**; il destinatario può **sempre chiedere al nodo** ciò che ha per lui |
+| **Ritentativi fra nodi (Road12)** (decisione del 06/12/2026, sostituisce «ogni 10 minuti» giudicato troppo aggressivo) | **a scalare**: subito, poi **6 tentativi ogni 10 minuti**, poi intervalli raddoppiati (20, 40, 80, 160, 320, 640 minuti) fino a **uno ogni 24 ore**, fino alla scadenza di 7 giorni (18 tentativi a calendario invece di 1009). In più **un tentativo subito sugli eventi** (ritorna Internet, il destinatario si fa sentire, un altro nodo lo segnala), con limite: dopo il primo giorno non più di uno ogni metà intervallo corrente (mai meno di 10 minuti), così i transiti frequenti non fanno raffiche; il destinatario può **sempre chiedere al nodo** ciò che ha per lui |
 | **Conferma di consegna (Road12)** | **sì**: quando il destinatario ha scaricato l'oggetto, il nodo di origine lo sa (via rete o radio) e **avvisa il mittente** con un **testo V2 «consegnato a IK5PWR»** e, se il telefono è collegato, con **un evento nell'app**; se l'oggetto **scade**, avviso di scadenza |
 | **Avviso alla mobile destinataria (Road12)** | **richiesta in voce con «da IU5HJU»** (testo V2 del nodo: «V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU»): **PTT = SÌ → passa in Dati e scarica subito**; volume = NO → resta in voce e l'oggetto aspetta, **riavvisata dopo 10 minuti** |
 
@@ -219,3 +219,22 @@ Conseguenze da tenere presenti:
 3. **Sysop (Road8):** *fatti sul PC il 06/12/2026* i **codici 8-11** (`firmware/v3/src/node_sysop.h`, 25 controlli): **8 AGGIORNA** (parametro = versione; attiva l'immagine dell'appoggio OTA se la SD c'è, l'area è pronta, l'immagine è valida e della versione chiesta; altrimenti NO consentito / parametro fuori limiti; risposta con la versione in funzione e quella nell'appoggio), **9 RUOLO** (0 pappagallo, 1 gateway), **10 APRS** (minuti da 0 = spento a 1440; di partenza 15), **11 STATO SD** (flag SD presente, area OTA pronta, immagine valida, e MB liberi dell'archivio a 24 bit). Esiti come la v2 (0 ok, 1 parametro, 2 sconosciuto, 3 non consentito); **la firma, il nominativo e il contatore li controlla `SysopAuth` della v2** con la stessa chiave, e i codici 1-7 restano di `RepeaterControl` della v2. **Lato app:** `site/sysop.js` firma i codici 1-11 (vettori **generati dal codice della v2**, 160 righe, 213 controlli), la pagina ha il gruppo «Solo nodo V3» nel menu dei comandi con il controllo dei parametri, e le risposte dei codici 8-11 si leggono in chiaro. **Da fare:** il guscio del nodo che prende da `SysopAuth` il comando verificato, chiama `NodeControl::apply` per i codici 8-11 e `RepeaterControl::apply` per 1-7, manda la risposta firmata (`makeSysopReply`) e applica gli effetti (riavvio nell'immagine OTA, cambio di ruolo, cadenza APRS), e la verifica dell'immagine dell'appoggio (lunghezza e CRC) che alimenta `stagedValid`. Un nodo v2 vedrebbe 8-11 come «codice sconosciuto».
 4. **2,4 GHz (Road5), da fare:** la scelta del canale (valore di partenza e impostazione), i turni dall'orologio sul modulo (dipende dalle misure di latenza e capacità del modulo: oggi stime), e quando fare il modulo sulla mobile.
 5. Dopo le misure della T3: scelta della tabella delle partizioni (OTA) e ordine dei passi successivi (SD e pappagallo, Sysop e OTA, APRS, 2,4 GHz).
+
+
+## Percorso completo e ritentativi a scalare (simulatore, 06/12/2026)
+
+`tools/sim_percorso.py` (prova `tests/sim/test_percorso.py`): mobile A → nodo NA → reflector / radio V3 / 2,4 GHz → nodo NB → richiesta a mobile B → B scarica → «consegnato» ad A. **È un modello astratto a eventi con probabilità scelte da noi: nessuna misura su schede vere.** 300 oggetti per scenario, scadenza 7 giorni.
+
+| scenario | consegna | mediana | tentativi |
+|---|---|---|---|
+| Internet su, B sotto NB (2 transiti/ora) | 100% | 23 min | 1,0 |
+| Internet giù, radio fra nodi p=0,5 | 100% | 29 min | 1,9 |
+| Internet giù, nodi fuori portata, B solo sotto NB | 0% | – | 28,5 |
+| come sopra, B passa sotto NA dopo 2 giorni | 77% | 2,0 giorni | 20,7 |
+| Internet giù 6 ore | 100% | 6,3 h | 13,5 |
+| Internet giù 3 giorni | 100% | 3,0 giorni | 21,5 |
+| B fuori rete 1 giorno | 100% | 24,4 h | 1,0 |
+
+- Con Internet o radio disponibili la consegna avviene in minuti, comandata dalla presenza di B e non dai ritentativi.
+- Il costo del calendario a scalare è solo ritardo dopo un ripristino **silenzioso**: con Internet giù 3 giorni la mediana sale a 3,8 giorni se non c'è il tentativo immediato al ritorno di Internet, 3,0 con il tentativo (come ogni 10 minuti, ma con 21 tentativi invece di 433).
+- Se i nodi non si sentono e B non passa sotto NA, nessuna regola di ritentativo consegna: serve un transito (da qui la scelta «B può sempre chiedere al nodo»).
