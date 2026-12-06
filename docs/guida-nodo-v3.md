@@ -77,9 +77,9 @@ Organizzazione (`firmware/v3/src/sd_layout.h`):
 | Codici Sysop 8-11 e firma lato app | sì | no |
 | Simulatore del percorso e dei ritentativi | sì | no |
 | Reflector C++ (patch sulla v2) | sì | no |
-| Scheletro `nodo_t3` (MISURA, SDTEST, OTAPREPARA, STATO) | compila in CI | **mai eseguito** |
+| Scheletro `nodo_t3` (MISURA, SDTEST, OTAPREPARA, STATO; preparazione automatica della SD al primo avvio) | compila in CI; scelta dei casi sul PC | **mai eseguito** |
 | Guscio del nodo (radio voce/dati, SD, Sysop, reflector) | — | da fare |
 | Archivio e indice su SD, rubrica dei sentiti, casella, richiesta iniziata dal nodo, conferma | — | da fare |
 | OTA vero e proprio, APRS, 2,4 GHz | — | da fare |
 
-**Ordine consigliato per chi comincia:** (1) FAT32 sulla SD e `MISURA`, `SDTEST`, `OTAPREPARA` sulla T3, per avere i numeri veri di memoria e velocità; (2) archivio e indice; (3) guscio radio con il risponditore; (4) lato reflector; (5) ritentativi e conferma; (6) OTA e Sysop; (7) APRS e 2,4 GHz. Riscrivere qui ciò che le misure smentiscono.
+**Ordine consigliato per chi comincia:** (1) FAT32 sulla SD, poi sulla T3 il primo avvio (prepara da solo l'area OTA: controlla il log `[sd]`), `MISURA`, `SDTEST` e `STATO`, per avere i numeri veri di memoria e velocità; (2) archivio e indice; (3) guscio radio con il risponditore; (4) lato reflector; (5) ritentativi e conferma; (6) OTA e Sysop; (7) APRS e 2,4 GHz. Riscrivere qui ciò che le misure smentiscono.

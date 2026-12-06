@@ -1,7 +1,7 @@
 // Firmware del NODO V3 (05/12/2026): scheletro e misure della T3. Firmware a PARTE rispetto alla mobile (docs/roadmap-nodo-v3.md): stesso nucleo C++ (radio_board.h, medium.h, ...), guscio proprio.
 // Questo e' il passo zero della roadmap: compila in CI e MISURA se la T3 basta (memoria libera con radio, SD, Wi-Fi e Bluetooth; spazio per un secondo programma, cioe' per l'OTA; velocita' della SD).
 // Non fa ancora il nodo (niente pappagallo, SD di archivio, OTA, APRS, Sysop): solo l'avvio e i comandi di misura. STUDIO: compilato dalla CI, MAI eseguito su una scheda.
-//   MISURA  tutte le tappe di memoria      SDTEST  scrive e rilegge 64 kB sulla SD      OTAPREPARA  riserva sulla SD lo spazio dell'OTA (4 MB)      WIFI <ssid> <password>  si collega e misura      CALL <nominativo>      STATO      ?
+//   MISURA  tutte le tappe di memoria      SDTEST  scrive e rilegge 64 kB sulla SD      OTAPREPARA  rifà a mano la preparazione della SD (di norma la fa da solo al primo avvio)      WIFI <ssid> <password>  si collega e misura      CALL <nominativo>      STATO      ?
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
