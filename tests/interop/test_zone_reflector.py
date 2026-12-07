@@ -76,6 +76,8 @@ try:
         r = c.getresponse(); body = r.read(); h = dict((k.lower(), v) for k, v in r.getheaders()); c.close()
         return r.status, h, body
 
+    st, h, b = get("/")
+    check(st == 200 and b'href="mappa"' in b, "la pagina principale ha il collegamento alla mappa")
     st, h, b = get("/zone/indice.json")
     idx = json.loads(b)
     nomi = {f["nome"]: f["byte"] for f in idx["file"]}

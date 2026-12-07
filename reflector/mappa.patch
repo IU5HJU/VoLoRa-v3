@@ -111,3 +111,13 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
      else if (a == "--aprs-file") adm.aprsPath = next();
      else if (a == "--listen-file") adm.listenPath = next();
      else if (a == "--listen-history-max") listenHistoryMax = atol(next());  // per le prove: dimensione oltre la quale lo storico degli ascolti si ruota (di base 262144 byte)
+--- a/tools/vlreflector_public.h	2026-12-07 18:30:08.834451601 +0000
++++ b/tools/vlreflector_public.h	2026-12-07 18:30:08.892508855 +0000
+@@ -61,6 +61,7 @@
+     <div class="eyebrow">Reflector</div>
+     <h1>VoLoRa</h1>
+     <div class="muted small" id="info">Carico...</div>
++    <p class="small"><a href="mappa">Mappa in diretta</a> (stazioni, nodi e tratte, sola visualizzazione)</p>
+   </div>
+   <div class="card" id="now"><div class="call muted">Silenzio</div></div>
+   <h2>Stazioni collegate <span id="count"></span></h2>
