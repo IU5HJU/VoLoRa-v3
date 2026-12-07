@@ -959,7 +959,7 @@ static void handleSerial() {
 }
 
 // La risposta di un comando dal Bluetooth: E_CMD [seq, flag (bit 0 = ultimo pezzo), byte], pezzi da 100 byte ogni 40 ms (come il registro)
-static char cmdReply[CmdOut::kCap + 1];
+static char* cmdReply = nullptr;                      // allocata per ogni risposta e liberata a invio finito (prima: 1,4 kB fissi)
 static size_t cmdLen = 0, cmdPos = 0;
 static uint8_t cmdSeq = 0;
 static uint32_t cmdLastMs = 0;
@@ -975,8 +975,13 @@ static void runBleCommand(const uint8_t* d, size_t n) {
   Serial.capture(true);
   handleLine(l);
   Serial.capture(false);
-  cmdLen = Serial.capturedLen(); memcpy(cmdReply, Serial.captured(), cmdLen);
-  if (Serial.truncated() && cmdLen > 3) { cmdReply[cmdLen - 3] = '.'; cmdReply[cmdLen - 2] = '.'; cmdReply[cmdLen - 1] = '.'; }
+  cmdLen = Serial.capturedLen();
+  free(cmdReply); cmdReply = static_cast<char*>(malloc((cmdLen > 3 ? cmdLen : 3) + 4));
+  if (!cmdReply) { Serial.release(); cmdActive = false; return; }                // senza memoria l'app non riceve la risposta (il comando e' stato eseguito)
+  memcpy(cmdReply, Serial.captured(), cmdLen);
+  const bool tr = Serial.truncated();
+  Serial.release();
+  if (tr && cmdLen > 3) { cmdReply[cmdLen - 3] = '.'; cmdReply[cmdLen - 2] = '.'; cmdReply[cmdLen - 1] = '.'; }
   if (cmdLen == 0) { memcpy(cmdReply, "OK\n", 3); cmdLen = 3; }
   cmdPos = 0; cmdSeq = 0; cmdLastMs = 0; cmdActive = true;
 }
@@ -989,7 +994,7 @@ static void pumpCmdSend(uint32_t ms) {
   memcpy(o + 3, cmdReply + cmdPos, want);
   cmdPos += want;
   linkEvt(o, 3 + want);
-  if (o[2] & 1) cmdActive = false;
+  if (o[2] & 1) { cmdActive = false; free(cmdReply); cmdReply = nullptr; }
 }
 
 void setup() {
