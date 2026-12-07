@@ -9,7 +9,7 @@
 # Cosa fa, in ordine: scarica; controlla l'impronta SHA256; prova che il programma parta e abbia l'HTTPS; si ferma se e' gia' lo stesso;
 # tiene una copia del programma in uso; ferma il servizio, copia, riavvia; se il servizio non e' "active" dopo il riavvio rimette da solo
 # il programma di prima. I dati e la configurazione (/var/lib/vlreflector, il servizio systemd) non si toccano mai.
-# Variabili (solo per le prove o per un'installazione diversa): VL_DIR (di base /opt/vlreflector), VL_SERVICE (vlreflector), VL_BASE (indirizzo di base).
+# Variabili (solo per le prove o per un'installazione diversa): VL_SUDO, VL_ATTESA (secondi di attesa dopo il riavvio, 4), VL_DIR (di base /opt/vlreflector), VL_SERVICE (vlreflector), VL_BASE (indirizzo di base).
 # Questo script non cambia la v2: sta nel repository V3 (reflector/) e si pubblica sul sito accanto al programma.
 set -u
 DIR="${VL_DIR:-/opt/vlreflector}"
@@ -33,7 +33,8 @@ while [ $# -gt 0 ]; do
 done
 say() { echo "• $*"; }
 die() { echo "ERRORE: $*" >&2; exit 1; }
-SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
+# sudo solo se non si e' root; VL_SUDO (anche vuota) lo impone o lo toglie: serve alle prove, che usano un systemctl finto
+if [ "${VL_SUDO+x}" = x ]; then SUDO="$VL_SUDO"; elif [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=sudo; fi
 
 attiva_e_controlla() {   # riavvia il servizio e dice se e' "active" dopo qualche secondo
   $SUDO systemctl start "$SERVICE" || return 1

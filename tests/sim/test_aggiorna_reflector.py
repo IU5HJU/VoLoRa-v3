@@ -47,7 +47,7 @@ esac
     open(os.path.join(stub, "journalctl"), "w").write("#!/bin/sh\necho riga-di-registro\n")
     for n in ("systemctl", "journalctl"):
         os.chmod(os.path.join(stub, n), 0o755)
-    env = dict(os.environ, PATH=stub + ":" + os.environ["PATH"], VL_DIR=d, VL_ATTESA="0", TMPDIR=tmp)
+    env = dict(os.environ, PATH=stub + ":" + os.environ["PATH"], VL_DIR=d, VL_ATTESA="0", VL_SUDO="", TMPDIR=tmp)
 
     def run(*a, extra=None):
         e = dict(env); e.update(extra or {})
