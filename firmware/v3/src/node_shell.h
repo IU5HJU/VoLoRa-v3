@@ -122,6 +122,12 @@ class Shell {
   const char* currentFin() const { return (act_ != Act::Idle && idx_ >= 0) ? store_.entry(idx_).fin : ""; }
   nodedlg::Responder& responder() { return resp_; }
   nodestore::Store& store() { return store_; }
+  // Le stazioni sentite negli ultimi 10 minuti (per l'annuncio al reflector): nominativi ed eta' in secondi. Ritorna quante.
+  int heardList(char (*calls)[13], uint32_t* ageS, int cap, double now) const {
+    int n = 0;
+    for (int i = 0; i < kHeardN && n < cap; i++) if (heard_[i].call[0] && now - heard_[i].t <= kHeardS) { std::snprintf(calls[n], 13, "%s", heard_[i].call); ageS[n] = static_cast<uint32_t>(now - heard_[i].t); n++; }
+    return n;
+  }
   bool isHeard(const char* call, double now) const { for (int i = 0; i < kHeardN; i++) if (heard_[i].call[0] && dr::sameCall(heard_[i].call, call) && now - heard_[i].t <= kHeardS) return true; return false; }
 
  private:

@@ -8,6 +8,7 @@
 #include <SD.h>
 #include <SPI.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 
@@ -15,8 +16,11 @@
 #include "../lib/voicecore/packet.cpp"
 #include "../lib/voicecore/position.cpp"
 #include "../lib/voicecore/profile.cpp"
+#include "../lib/voicecore/node_link.cpp"
+#include "../lib/voicecore/sha256.cpp"
 #include "display_oled.h"
 #include "node_data.h"
+#include "node_net.h"
 #include "node_radio.h"
 #include "node_display.h"
 #include "node_selftest.h"
@@ -137,11 +141,30 @@ struct BenchNet : v3::node::NetLink {
   bool netUp = false;
   v3::node::Res fwdRes = v3::node::Res::Fail;
   bool online() override { return netUp; }
-  void forward(const char* from, const char* fin, uint16_t id, uint32_t size) override { fwdRes = v3::node::Res::Pending; Serial.printf("[nodo] INOLTRO %u (%u byte, da %s per %s) al reflector (client non scritto: ESITO OK|FAIL)\n", static_cast<unsigned>(id), static_cast<unsigned>(size), from, fin); }
+  void forward(const char* from, const char* fin, uint16_t id, uint32_t size, uint8_t kind) override { (void)kind; fwdRes = v3::node::Res::Pending; Serial.printf("[nodo] INOLTRO %u (%u byte, da %s per %s) al reflector (client non scritto: ESITO OK|FAIL)\n", static_cast<unsigned>(id), static_cast<unsigned>(size), from, fin); }
   v3::node::Res forwardResult() override { return fwdRes; }
   void notifyDelivered(const char* from, const char* fin) override { Serial.printf("[nodo] AVVISO all'altro nodo: l'oggetto di %s e' stato consegnato a %s\n", from, fin); }
 };
 static BenchNet benchNet;
+
+// Il collegamento al reflector: UDP del Wi-Fi. Il nome del reflector si risolve quando il Wi-Fi e' su (e di nuovo ogni 5 minuti); i pacchetti si perdono in silenzio se la rete non c'e': il client li rimanda.
+struct WifiUdp : v3::node::Udp {
+  WiFiUDP u; IPAddress ip; bool haveIp = false, begun = false; uint16_t port = 0; uint32_t lastTry = 0; char host[48] = "";
+  void config(const char* h, uint16_t p) { snprintf(host, sizeof(host), "%s", h); port = p; haveIp = false; }
+  void tick() {
+    if (WiFi.status() != WL_CONNECTED || !host[0]) return;
+    if (!begun) { u.begin(static_cast<uint16_t>(40000 + esp_random() % 20000)); begun = true; }
+    const uint32_t ms = millis();
+    if ((!haveIp && ms - lastTry > 5000) || (haveIp && ms - lastTry > 300000)) { lastTry = ms; IPAddress a; if (WiFi.hostByName(host, a)) { ip = a; haveIp = true; Serial.printf("[rete] reflector %s = %s\n", host, a.toString().c_str()); } }
+  }
+  void send(const uint8_t* d, size_t n) override { if (!haveIp || !begun || WiFi.status() != WL_CONNECTED) return; u.beginPacket(ip, port); u.write(d, n); u.endPacket(); }
+  int recv(uint8_t* b, size_t cap) override { if (!begun) return 0; const int n = u.parsePacket(); if (n <= 0) return 0; const int k = u.read(b, cap); return k > 0 ? k : 0; }
+};
+static WifiUdp wifiUdp;
+static v3::node::NodeNet* nodeNet = nullptr;
+static uint32_t espRng() { return esp_random(); }
+static char reflHost[48] = "", reflKey[33] = "";
+static uint16_t reflPort = 0; static uint32_t reflNodeId = 0;
 
 // I file dell'archivio sulla SD: /oggetti/<id>.bin. Il file in scrittura resta aperto durante una sessione (aprirlo e chiuderlo a ogni pezzo da 16 byte sarebbe lentissimo); in lettura si tiene aperto l'ultimo.
 struct SdFs : v3::node::Fs {
@@ -244,10 +267,20 @@ static v3::node::Shell* ensureShell() {
                                  kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());          // R3 sull'SX1278 non c'e', come sulla mobile
   nodeData = new v3::node::NodeData(station, &sdFs, nodeFsStore);
   if (nodeHasPos) nodeData->setPosition(nodePos);
-  nodeRadio = new v3::node::NodeRadio(nodeCall(), &boardMode, &boardV2Tx, nodeData, &sdFs, &sdEnv, &benchNet);
+  v3::node::NetLink* netLink = &benchNet;                                // senza reflector configurato (REFLETTORE ...) la rete e' quella simulata dal banco
+  if (reflHost[0] && reflPort && reflNodeId && strlen(reflKey) == 32) {
+    v3::refl::ReflClient::Config rc; rc.nodeId = reflNodeId; rc.reflectorId = 1000;
+    for (int i = 0; i < 16; i++) { char b[3] = {reflKey[2 * i], reflKey[2 * i + 1], 0}; rc.key[i] = static_cast<uint8_t>(strtoul(b, nullptr, 16)); }
+    wifiUdp.config(reflHost, reflPort);
+    nodeNet = new v3::node::NodeNet(nodeCall(), rc, esp_random(), espRng, &wifiUdp, &sdFs, &sdEnv);
+    netLink = nodeNet;
+    Serial.printf("[nodo] reflector %s:%u, id nodo %u: la rete e' VERA\n", reflHost, static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId));
+  } else Serial.println("[nodo] nessun reflector configurato (REFLETTORE <host> <porta> <idnodo> <chiave>): la rete e' simulata dal banco (RETE ON|OFF)");
+  nodeRadio = new v3::node::NodeRadio(nodeCall(), &boardMode, &boardV2Tx, nodeData, &sdFs, &sdEnv, netLink);
   nodeRadio->onEvent = noteEvent;
   shell = new v3::node::Shell(nodeCall(), nodeRadio);
   nodeRadio->bind(shell);
+  if (nodeNet) nodeNet->bind(shell);
   boardMode.toVoice();                                                    // il nodo sta in voce: ascolta i testi V2
   Serial.printf("[nodo] guscio pronto: %s, radio in modo VOCE\n", nodeCall());
   return shell;
@@ -257,7 +290,7 @@ static void nodeStatus() {
   v3::node::Shell* sh = ensureShell();
   static const char* const acts[] = {"libero", "richiesta alla destinataria", "trasmissione alla destinataria", "inoltro", "avviso CQ", "CQ"};
   static const char* const sts[] = {"-", "in attesa", "inoltrato", "consegnato", "CQ da fare"};
-  Serial.printf("[nodo] %s, attivita': %s, risponditore: fase %d, oggetti in archivio %d, rete %s\n", nodeCall(), acts[static_cast<int>(sh->act())], static_cast<int>(sh->responder().phase()), sh->store().count(), benchNet.netUp ? "su" : "giu'");
+  Serial.printf("[nodo] %s, attivita': %s, risponditore: fase %d, oggetti in archivio %d, rete %s\n", nodeCall(), acts[static_cast<int>(sh->act())], static_cast<int>(sh->responder().phase()), sh->store().count(), (nodeNet ? nodeNet->online() : benchNet.netUp) ? "su" : "giu'");
   for (int i = 0; i < v3::nodestore::Store::kN; i++) {
     const v3::nodestore::Entry& e = sh->store().entry(i);
     if (e.st == v3::nodestore::St::Free) continue;
@@ -266,6 +299,14 @@ static void nodeStatus() {
 }
 static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
+  if (!strncasecmp(line, "REFLETTORE", 10)) {                            // REFLETTORE <host> <porta> <idnodo> <chiave 32 cifre esadecimali>: il collegamento al reflector V3 (stesso file dei client della v2); poi riavviare
+    char h[48] = "", k[40] = ""; unsigned pt = 0, id = 0;
+    if (line[10] == 0) { Serial.printf("reflettore: %s\n", reflHost[0] ? reflHost : "(non configurato)"); return true; }
+    if (sscanf(line + 10, "%47s %u %u %39s", h, &pt, &id, k) != 4 || pt == 0 || pt > 65535 || id == 0 || strlen(k) != 32) { Serial.println("ERR REFLETTORE <host> <porta> <idnodo> <chiave di 32 cifre esadecimali>"); return true; }
+    prefs.putString("rhost", h); prefs.putUInt("rport", pt); prefs.putUInt("rnid", id); prefs.putString("rkey", k);
+    Serial.println("OK reflector salvato: riavvia il nodo per attivarlo (e imposta il Wi-Fi con WIFI <ssid> <password>)");
+    return true;
+  }
   if (!strncasecmp(line, "LOC ", 4)) {                                    // la posizione del nodo (regola fissa del progetto: va in ogni OFFER): locatore a 6 caratteri, per esempio JN53ab
     const char* l = line + 4; char loc[7] = "";
     if (strlen(l) == 6 && toupper(l[0]) >= 'A' && toupper(l[0]) <= 'R' && toupper(l[1]) >= 'A' && toupper(l[1]) <= 'R' && isdigit(l[2]) && isdigit(l[3]) && toupper(l[4]) >= 'A' && toupper(l[4]) <= 'X' && toupper(l[5]) >= 'A' && toupper(l[5]) <= 'X') {
@@ -290,6 +331,7 @@ static bool nodeCommand(char* line) {
   if (!strncasecmp(line, "RETE ", 5)) {
     const bool isOn = !strcasecmp(line + 5, "ON"), isOff = !strcasecmp(line + 5, "OFF");
     if (!isOn && !isOff) { Serial.println("ERR RETE ON|OFF: un comando per riga (se hai incollato piu' righe, il monitor le ha unite: scrivile una alla volta)"); return true; }
+    if (nodeNet) { Serial.println("[nodo] la rete e' vera (reflector configurato): RETE non cambia nulla"); return true; }
     const bool on = isOn; benchNet.netUp = on; if (on) sh->onNetBack(nowS()); Serial.printf("[nodo] rete %s\n", on ? "su" : "giu'"); return true; }
   if (!strncasecmp(line, "ESITO ", 6)) { const auto r = !strncasecmp(line + 6, "OK", 2) ? v3::node::Res::Ok : v3::node::Res::Fail; if (benchNet.fwdRes == v3::node::Res::Pending) benchNet.fwdRes = r; return true; }      // l'esito dell'inoltro al reflector (il client non c'e' ancora)
   if (!strncasecmp(line, "AVVISO ", 7)) { char a[13] = "", b[13] = ""; if (sscanf(line + 7, "%12s %12s", a, b) == 2) sh->onDeliveredNotice(a, b, nowS()); return true; }
@@ -331,6 +373,7 @@ static void handleLine(char* line) {
   else if (!strncasecmp(line, "WIFI ", 5)) {
     char ssid[40] = "", pass[70] = "";
     if (sscanf(line + 5, "%39s %69s", ssid, pass) < 1) { Serial.println("ERR WIFI <ssid> <password>"); return; }
+    prefs.putString("wssid", ssid); prefs.putString("wpass", pass);           // salvate: al prossimo avvio il nodo si collega da solo
     WiFi.mode(WIFI_STA); wifiOn = true;
     WiFi.begin(ssid, pass);
     const uint32_t t0 = millis();
@@ -353,7 +396,7 @@ static void handleLine(char* line) {
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
   } else if (nodeCommand(line)) {
-  } else if (line[0]) Serial.println("comandi: LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+  } else if (line[0]) Serial.println("comandi: REFLETTORE <host> <porta> <idnodo> <chiave> | LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
 }
 
 // OLED: si costruisce la schermata a ogni giro (costa microsecondi) e la si disegna solo se la regola (node_display.h) lo permette: una volta sola all'ingresso in una fase critica, poi niente fino a 0,6 s dopo l'ultimo frame.
@@ -366,7 +409,7 @@ static void updateOled() {
   lastCheck = ms;
   v3::nodeui::Info in;
   snprintf(in.call, sizeof(in.call), "%s", call);
-  in.freqMhz = radio.frequencyKhz() / 1000.0; in.radioOk = radioOk; in.sdOk = sdOk; in.net = benchNet.netUp;
+  in.freqMhz = radio.frequencyKhz() / 1000.0; in.radioOk = radioOk; in.sdOk = sdOk; in.net = nodeNet ? nodeNet->online() : benchNet.netUp;
   if (shell) {
     in.act = shell->act(); in.phase = shell->responder().phase();
     snprintf(in.peer, sizeof(in.peer), "%s", shell->responder().peer());
@@ -397,6 +440,8 @@ void setup() {
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU, il /N si aggiunge da solo)");
   measureAll();
   autoPrepareSd();
+  { const String h = prefs.getString("rhost", ""); snprintf(reflHost, sizeof(reflHost), "%s", h.c_str()); reflPort = static_cast<uint16_t>(prefs.getUInt("rport", 0)); reflNodeId = prefs.getUInt("rnid", 0); const String k = prefs.getString("rkey", ""); snprintf(reflKey, sizeof(reflKey), "%s", k.c_str()); }
+  { const String ss = prefs.getString("wssid", ""); if (ss.length()) { WiFi.mode(WIFI_STA); wifiOn = true; WiFi.begin(ss.c_str(), prefs.getString("wpass", "").c_str()); Serial.printf("[rete] mi collego al Wi-Fi %s\n", ss.c_str()); } }
   { const String l = prefs.getString("loc", ""); if (l.length() == 6) { nodePos[0] = 0; memcpy(nodePos + 1, l.c_str(), 6); nodeHasPos = true; } }
   if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC JN53ab (va in ogni offerta di dati)");
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
@@ -411,6 +456,7 @@ static void onV2Rx(const uint8_t* f, size_t n, double rssi, double snr) {
 }
 static void onV2TxDone() { if (nodeRadio) nodeRadio->txDone(nowS()); }
 static void radioLoop() {
+  if (nodeNet) { wifiUdp.tick(); nodeNet->service(nowS()); }
   if (!nodeRadio || !station) return;
   const double now = nowS();
   if (radio.inV2()) radio.serviceV2(onV2Rx, onV2TxDone);

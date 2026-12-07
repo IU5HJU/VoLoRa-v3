@@ -27,7 +27,7 @@ struct FakeEnv : NodeEnv { MemFs* fs; uint64_t sdFree() override { return 100ull
 struct FakeNet : NetLink {
   bool up = true; Res res = Res::Ok; int fwds = 0; std::string lastFin; std::vector<std::string> delivered;
   bool online() override { return up; }
-  void forward(const char*, const char* fin, uint16_t, uint32_t) override { fwds++; lastFin = fin; }
+  void forward(const char*, const char* fin, uint16_t, uint32_t, uint8_t) override { fwds++; lastFin = fin; }
   Res forwardResult() override { return res; }
   void notifyDelivered(const char* f, const char* fin) override { delivered.push_back(std::string(f) + ">" + fin); }
 };
