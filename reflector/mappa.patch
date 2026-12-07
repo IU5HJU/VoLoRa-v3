@@ -1,18 +1,18 @@
-diff -u -r -x build -x vlreflector_map.h a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
+diff -u -r a/lib/voicecore/reflector_core.cpp c/lib/voicecore/reflector_core.cpp
 --- a/lib/voicecore/reflector_core.cpp
 +++ b/lib/voicecore/reflector_core.cpp
-@@ -428,6 +428,7 @@
-     i.lostDatagrams = c->link->stats().lost;
-     i.rxDatagrams = c->link->stats().received;
+@@ -584,6 +584,7 @@
+     i.v3 = c->v3;
+     i.v3Caps = c->v3Caps;
      i.declaredAddr = c->link->peerPublicAddress();
 +    if (c->info.valid && isValidCoordinate(c->info.latE7, c->info.lonE7)) { i.posValid = true; i.latE7 = c->info.latE7; i.lonE7 = c->info.lonE7; }
      v.push_back(i);
    }
    return v;
-diff -u -r -x build -x vlreflector_map.h a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
+diff -u -r a/lib/voicecore/reflector_core.h c/lib/voicecore/reflector_core.h
 --- a/lib/voicecore/reflector_core.h
 +++ b/lib/voicecore/reflector_core.h
-@@ -122,6 +122,8 @@
+@@ -147,6 +147,8 @@
      uint32_t rxDatagrams = 0;   // datagrammi del nodo accettati
      uint32_t upSinceMs = 0;     // da quando il collegamento e' attivo senza interruzioni (valido se up)
      uint32_t downs = 0;         // quante volte il collegamento e' caduto da quando il reflector e' acceso (nodo che non risponde piu' o collegamento non piu' attivo)
@@ -21,7 +21,7 @@ diff -u -r -x build -x vlreflector_map.h a/lib/voicecore/reflector_core.h b/lib/
      uint32_t declaredAddr = 0;  // l'indirizzo pubblico che il nodo dice di avere (a<<24|b<<16|c<<8|d), 0 = non lo dice; non verificato
    };
  
-diff -u -r -x build -x vlreflector_map.h a/tools/vlreflector.cpp b/tools/vlreflector.cpp
+diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
 --- a/tools/vlreflector.cpp
 +++ b/tools/vlreflector.cpp
 @@ -55,6 +55,7 @@
