@@ -23,5 +23,10 @@ Tutto ciò che segue è **provato solo sul PC** (scheda finta, due stazioni simu
 9. **Percorsi V3** (`routes`): una busta fra due nodi V3 collegati compare come tratta Internet tratteggiata e nell'elenco.
 10. **Le tessere**: la mappa online carica le tessere da OpenStreetMap con la CSP del reflector (nessun blocco nella console del browser).
 
+## D. Mappa senza Internet (tessere)
+11. **APK**: il WebView carica `vendor/sqljs/sql-wasm.wasm` (se la sezione dice «File non valido» con un MBTiles buono, è qui il problema). Carica un pacchetto vero (`tools/tessere_zona.py`), poi metti il telefono in modo aereo e apri la mappa: strade visibili, nessun errore.
+12. **Peso e memoria**: pacchetto da 50, 100 e 150 MB sul telefono più piccolo che hai; tempo di apertura e consumo.
+13. **Download dal sito**: indirizzo `zone/<nome>.mbtiles` sul sito pubblicato.
+
 ## Cosa annotare sempre
 RSSI/SNR dell'invio, durata del riavvio dopo il SI, se la mappa ha mostrato posizioni vecchie, consumo del telefono con la mappa aperta durante un invio lungo.

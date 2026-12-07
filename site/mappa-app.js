@@ -30,12 +30,12 @@
     opts = opts || {};
     var L = root.L, map = null, layers = null;
     var P = { me: null, peer: null, nodes: [] }, rubrica = [];
-    var moved = false, state = 'idle', phaseText = '';
+    var moved = false, state = 'idle', phaseText = '', online = null, offlineLayer = null, usingPack = false;
 
     function ensure() {
       if (map || !L) return !!map;
       map = L.map(el, { zoomControl: true, attributionControl: true, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false });
-      L.tileLayer(opts.tiles || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+      online = L.tileLayer(opts.tiles || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
       layers = L.layerGroup().addTo(map);
       ['pointerdown', 'wheel', 'touchstart'].forEach(function (t) { el.addEventListener(t, function () { moved = true; }, { passive: true }); });
       map.setView([42.5, 12.5], 5);
@@ -77,6 +77,9 @@
 
     return {
       participants: P,
+      // sfondo: il pacchetto scaricato (senza Internet) al posto delle tessere di OpenStreetMap; null = di nuovo online
+      setPackLayer: function (lay) { ensure(); if (offlineLayer) map.removeLayer(offlineLayer); offlineLayer = lay; if (lay) { if (online) map.removeLayer(online); lay.addTo(map); usingPack = true; } else { if (online && !map.hasLayer(online)) online.addTo(map); usingPack = false; } },
+      usingPack: function () { return usingPack; },
       setRubrica: function (list) { rubrica = list || []; draw(); },
       setState: function (s) { state = s; draw(); fit(false); },
       getState: function () { return state; },
@@ -85,6 +88,7 @@
       addNode: function (pt) { P.nodes = P.nodes.filter(function (n) { return n.call !== pt.call; }).concat([pt]); draw(); fit(false); },
       reset: function () { P.peer = null; P.nodes = []; moved = false; state = 'idle'; draw(); },
       recenter: function () { fit(true); },
+      showBounds: function (b) { ensure(); if (map && !moved && el.clientWidth) map.fitBounds(b, { animate: false }); },
       shown: function () { ensure(); if (map) map.invalidateSize(); fit(false); },
       hasMoved: function () { return moved; },
       map: function () { return map; }

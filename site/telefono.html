@@ -159,6 +159,14 @@
       <p id="rubstato" class="muted">Nessuna rubrica caricata.</p>
       <button type="button" id="rubtogli" hidden>Togli la rubrica</button>
     </details>
+    <details class="exp2"><summary>Mappa scaricata (strade senza Internet)</summary>
+      <p class="hint">Pacchetto <code>.mbtiles</code> della tua zona (si prepara con <code>tools/tessere_zona.py</code> da un estratto OpenStreetMap; fino a circa 150 MB). Si può caricare da file o scaricare dall'indirizzo del sito del progetto. Con il pacchetto la mappa non usa più Internet.</p>
+      <input type="file" id="tilefile" accept=".mbtiles,application/octet-stream">
+      <p><input type="url" id="tileurl" placeholder="indirizzo del pacchetto, per esempio zone/toscana.mbtiles" style="width:100%"> <button type="button" id="tilescarica">Scarica</button></p>
+      <p id="tilestato" class="muted">Nessun pacchetto caricato: la mappa usa OpenStreetMap con Internet.</p>
+      <label><input type="checkbox" id="tileusa" checked> Usa la mappa scaricata</label>
+      <button type="button" id="tiletogli" hidden>Togli il pacchetto</button>
+    </details>
   </section>
 
   <section>
@@ -197,6 +205,8 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="mappa-core.js"></script>
+<script src="vendor/sqljs/sql-wasm.js"></script>
+<script src="mappa-tiles.js"></script>
 <script src="mappa-app.js"></script>
 <script src="sysop.js"></script>
 <script src="jpeg_prog.js"></script>
@@ -609,11 +619,38 @@ $('rubfile').addEventListener('change', async e => { const f = e.target.files[0]
 $('rubtogli').addEventListener('click', () => { RUB.r = null; try { localStorage.removeItem('vl_rubrica'); } catch (e) {} $('rubstato').textContent = 'Nessuna rubrica caricata.'; $('rubtogli').hidden = true; const m = mapa(); if (m) m.setRubrica([]); });
 try { const t = localStorage.getItem('vl_rubrica'); if (t) rubricaCarica(t, false); } catch (e) {}
 function mapaDaRubrica(call) { const n = MappaCore.lookupCall(RUB.r, call); return n ? { lat: n.lat, lon: n.lon, call: n.call, rubrica: true } : null; }
+// pacchetto di tessere senza Internet (MBTiles): caricato da file o dal sito, ricordato nel telefono
+const TILE = { pack: null };
+function tileApplica() {
+  const m = mapa(); if (!m) return;
+  m.setPackLayer(TILE.pack && $('tileusa').checked ? MappaTiles.layer(window.L, TILE.pack) : null);
+}
+async function tileCarica(buf, nome, salva) {
+  try {
+    const p = await MappaTiles.open(buf);
+    TILE.pack = p; $('tiletogli').hidden = false;
+    $('tilestato').textContent = `Pacchetto «${p.meta.name || nome}»: ${p.count} tessere, zoom ${p.minzoom}-${p.maxzoom}, ${(p.bytes / 1e6).toFixed(1)} MB.`;
+    if (salva) await MappaTiles.save(nome, buf).catch(e => log('pacchetto non ricordato: ' + e));
+    tileApplica(); const m = mapa(); if (m && p.bounds && !m.participants.me) m.showBounds([[p.bounds[1], p.bounds[0]], [p.bounds[3], p.bounds[2]]]);
+    return true;
+  } catch (e) { $('tilestato').textContent = 'File non valido: serve un MBTiles con le tessere (' + (e && e.message || e) + ').'; return false; }
+}
+$('tilefile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await tileCarica(await f.arrayBuffer(), f.name, true); });
+$('tilescarica').addEventListener('click', async () => {
+  const u = $('tileurl').value.trim(); if (!u) return;
+  $('tilestato').textContent = 'Scarico…';
+  try { const r = await fetch(u); if (!r.ok) throw new Error('errore ' + r.status); await tileCarica(await r.arrayBuffer(), u.split('/').pop(), true); }
+  catch (e) { $('tilestato').textContent = 'Download non riuscito: ' + (e && e.message || e); }
+});
+$('tileusa').addEventListener('change', tileApplica);
+$('tiletogli').addEventListener('click', async () => { TILE.pack = null; await MappaTiles.remove().catch(() => {}); $('tilestato').textContent = 'Nessun pacchetto caricato: la mappa usa OpenStreetMap con Internet.'; $('tiletogli').hidden = true; tileApplica(); });
+if (window.MappaTiles && window.indexedDB) MappaTiles.load().then(r => { if (r) { tileCarica(r.buf, r.name, false); if (navigator.onLine === false) $('tileusa').checked = true; } }).catch(() => {});
 function mapaMostra(grande) {
   const m = mapa(); if (!m) return null;
   $('mapasec').classList.toggle('grande', !!grande);
   m.shown();
   if (RUB.r) m.setRubrica(RUB.r.nodi);
+  if (TILE.pack && $('tileusa').checked && !m.usingPack()) tileApplica();
   if (S.pos) m.setMe(S.pos.lat !== undefined ? { lat: S.pos.lat, lon: S.pos.lon } : MappaCore.fromLocator(S.pos.loc));
   $('mapasec').scrollIntoView({ block: 'start' });
   return m;

@@ -193,3 +193,17 @@ Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa r
 **Fatto e provato sul PC:** formato `vl-rubrica-1` (`{ formato, zona, nodi: [{ call, label, lat, lon }] }`); `tools/rubrica_da_reflector.py` la prepara dal `/status.json` pubblico di un reflector (solo nodi con posizione dichiarata); la sezione «Mappa» dell'app la carica da file (controlli sul formato, ricordata nel telefono, tasto «Togli la rubrica»), disegna i nodi tratteggiati senza spostare lo zoom e piazza dal nominativo il destinatario che si sta scrivendo (finché la risposta HELLO non porta la posizione vera) e il mittente di un invio in arrivo (poi corretto da `E_PEER`). Prove: `tests/map/test_mappa_core.js` (45), `tests/sim/test_rubrica.py`, `tests/page/run_telefono.js`.
 
 **Non fatto:** le **tessere della mappa** offline. Le tessere vanno prodotte da un estratto OpenStreetMap (non si scaricano in massa dal server, Tile Usage Policy) e servite al telefono: oggi la mappa offline mostra stazioni, tratte e rubrica su sfondo vuoto. Serve decidere il formato (raster MBTiles con Leaflet, oppure PMTiles) e dove si distribuisce il pacchetto. La rubrica non è ancora distribuita dal reflector (il bit di capacità «annuncio della rubrica» di `reflector-v3.md` §4 non è stato esaminato come veicolo).
+
+## 15. Tessere della mappa senza Internet (07/12/2026)
+
+**Decisioni (IU5HJU):** raster **MBTiles** con Leaflet; pacchetto distribuito dal **sito del progetto** e importato dall'app.
+
+**Fatto e provato sul PC:** `tools/tessere_zona.py` crea (`crea cartella-z-x-y zona.mbtiles --nome ...`) e controlla (`controlla zona.mbtiles`: metadati, zoom, riquadro, peso, attribuzione «© OpenStreetMap contributors» obbligatoria) un MBTiles in schema TMS; `site/mappa-tiles.js` lo legge nel telefono con sql.js 1.17 (incluso in `site/vendor/sqljs/`, licenza MIT, circa 750 kB), lo ricorda in IndexedDB e lo disegna come livello Leaflet al posto delle tessere di OpenStreetMap; la sezione «Mappa» ha il caricamento da file, il download da un indirizzo (per esempio `zone/toscana.mbtiles` sul sito), l'interruttore «Usa la mappa scaricata» e «Togli il pacchetto». Prove: `tests/sim/test_tessere.py`, `tests/page/run_telefono.js` (pacchetto di 86 tessere: disegnate dal pacchetto, **zero richieste a OpenStreetMap**, file sbagliato rifiutato).
+
+**Come si prepara un pacchetto (sul PC dell'autore, non qui):**
+1. estratto della regione da Geofabrik (`.osm.pbf`);
+2. tessere raster z/x/y.png con un generatore a scelta (tilemaker con stile raster, mapnik, o QGIS «Genera tessere XYZ»), zoom 5-13 per una regione, 5-15 per una provincia;
+3. `python3 tools/tessere_zona.py crea cartella zona.mbtiles --nome "Toscana"` e poi `controlla`;
+4. si mette il file in `site/zone/` (pubblicato con il sito) e si scrive l'indirizzo nell'app.
+
+**Limiti dichiarati:** l'app tiene il pacchetto **in memoria**: oltre circa 150 MB non è prudente sui telefoni piccoli (il controllo lo segnala). Il generatore di tessere non c'è in questo repository e **questa sessione non ha potuto produrre tessere vere** (nessun accesso a Geofabrik, nessun renderer): la prova usa tessere colorate finte. Il peso reale di una regione e la leggibilità delle strade a zoom 13 sono da vedere con un pacchetto vero. Il pacchetto non porta la rubrica (file separato `rubrica-zona.json`). Non provato su Android: il caricamento del `.wasm` di sql.js nel WebView dell'APK va verificato (tesserino 1 del piano di prova).

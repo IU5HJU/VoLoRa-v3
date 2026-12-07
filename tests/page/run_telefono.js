@@ -340,6 +340,26 @@ const MOCK = require('./mock_board.js');
     check(await p3.locator('#mapapp .mk').count() === 3, 'E_PEER: compaiono io, il mittente I0MA e il nodo N1');
     const z = await p3.evaluate(() => { const m = window.MappaApp && document.getElementById('mapapp')._leaflet_id; return m ? true : false; });
     check(z, 'la mappa Leaflet e\' creata');
+    // mappa senza Internet: pacchetto MBTiles caricato da file, tessere dal pacchetto (nessuna richiesta a OpenStreetMap)
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vl-tess-'));
+    const gen = require('child_process').spawnSync('python3', ['-c', `import sys; sys.path.insert(0, 'tests/sim'); import test_tessere as t; t.genera(${JSON.stringify(path.join(tmp, 't'))})`], { cwd: path.resolve(__dirname, '../..') });
+    const mk = require('child_process').spawnSync('python3', ['tools/tessere_zona.py', 'crea', path.join(tmp, 't'), path.join(tmp, 'z.mbtiles'), '--nome', 'Prova'], { cwd: path.resolve(__dirname, '../..') });
+    check(gen.status === 0 && mk.status === 0, 'pacchetto di prova creato');
+    const osm = []; await p3.route('https://tile.openstreetmap.org/**', r => { osm.push(r.request().url()); r.abort(); });
+    await p3.setInputFiles('#tilefile', path.join(tmp, 'z.mbtiles'));
+    await p3.waitForFunction(() => /86 tessere/.test(document.getElementById('tilestato').textContent), null, { timeout: 8000 }).catch(() => {});
+    check(/86 tessere/.test(await p3.textContent('#tilestato')), 'pacchetto letto: ' + (await p3.textContent('#tilestato')));
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp img.leaflet-tile[src^="blob:"], #mapapp img.leaflet-tile-loaded').length > 0, null, { timeout: 8000 }).catch(() => {});
+    check(await p3.evaluate(() => document.querySelectorAll('#mapapp .leaflet-tile-loaded').length) > 0, 'la mappa disegna tessere del pacchetto');
+    const osm0 = osm.length; await p3.waitForTimeout(500);
+    check(osm.length === osm0 && osm.length === 0, 'con il pacchetto nessuna richiesta a OpenStreetMap (' + osm.length + ')');
+    await p3.setInputFiles('#tilefile', { name: 'x.mbtiles', mimeType: 'application/octet-stream', buffer: Buffer.from('non e un database') });
+    await p3.waitForFunction(() => /non valido/.test(document.getElementById('tilestato').textContent), null, { timeout: 5000 }).catch(() => {});
+    check(/non valido/.test(await p3.textContent('#tilestato')), 'un file qualsiasi viene rifiutato con un messaggio');
+    await p3.evaluate(() => document.querySelectorAll('#mapasec details').forEach(d => { d.open = true; }));
+    await p3.click('#tiletogli');
+    await p3.waitForFunction(() => /Nessun pacchetto/.test(document.getElementById('tilestato').textContent), null, { timeout: 3000 }).catch(() => {});
+    check(/Nessun pacchetto/.test(await p3.textContent('#tilestato')), 'il pacchetto si toglie');
     // rubrica della zona: file caricato, nodi tratteggiati, ricordata dopo il ricaricamento
     const rub = JSON.stringify({ formato: 'vl-rubrica-1', zona: 'Prova', nodi: [{ call: 'N9', lat: 43.9, lon: 11.2 }, { call: 'N8', lat: 43.7, lon: 11.0 }] });
     await p3.setInputFiles('#rubfile', { name: 'rubrica-zona.json', mimeType: 'application/json', buffer: Buffer.from(rub) });
