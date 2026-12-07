@@ -199,6 +199,40 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  reflector-debian12:
+    # Il reflector V3 compilato su Debian 12 (stessa glibc e stessa OpenSSL del server di casa): scaricabile come artefatto "reflector-v3-debian12".
+    # Contiene solo il programma, le patch applicate alla v2 del submodule e il controllo SHA256; sul server si copia al posto di /opt/vlreflector/vlreflector.
+    name: Reflector V3 per Debian 12
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Strumenti di compilazione
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq g++ make python3 patch libssl-dev pkg-config git ca-certificates openssl
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Compila (patch sulla v2) e prove in C++
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          reflector/build.sh /tmp/refl
+          for t in test_reflector_core test_node_link test_reflector_v3; do /tmp/refl/build/$t; done
+      - name: Pacchetti di zona dal reflector compilato
+        run: python3 tests/interop/test_zone_reflector.py /tmp/refl
+      - name: Controllo del programma
+        run: |
+          /tmp/refl/build/vlreflector --tls-check
+          ldd /tmp/refl/build/vlreflector
+          objdump -T /tmp/refl/build/vlreflector | grep -o "GLIBC_[0-9.]*" | sort -Vu | tail -1
+          mkdir dist && cp /tmp/refl/build/vlreflector dist/vlreflector && (cd dist && sha256sum vlreflector > SHA256SUMS && cat SHA256SUMS)
+          git -C third_party/VoLoRa-v2 rev-parse HEAD > dist/v2-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reflector-v3-debian12
+          path: dist/*
+          if-no-files-found: error
+
   firmware:
     name: Firmware ${{ matrix.board }}
     runs-on: ubuntu-latest
