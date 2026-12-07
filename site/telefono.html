@@ -41,6 +41,7 @@
   #mapapp { height:300px; border:1px solid #ccc; border-radius:6px; background:#e8eef2; }
   #mapasec.grande #mapapp { height:55vh; }
   .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.78rem; color:#fff; background:#666; white-space:nowrap; border:2px solid #fff; }
+  .mk.rub { background:#fff; color:#555; border:2px dashed #888; }
   .mk.tx { background:#d9534f; } .mk.rx { background:#2e7d32; } .mk.hop { background:#e69500; } .mk.idle { background:#555; }
 </style>
 </head>
@@ -152,6 +153,12 @@
     <p class="stato" id="mapastato">In attesa di un invio.</p>
     <div id="mapapp"></div>
     <p><button type="button" id="mapacentra">Ricentra</button></p>
+    <details class="exp2"><summary>Rubrica della zona (per la mappa senza Internet)</summary>
+      <p class="hint">File <code>rubrica-zona.json</code> con i nodi della zona e la loro posizione (si prepara con <code>tools/rubrica_da_reflector.py</code>). Senza Internet i nodi compaiono tratteggiati e chi è in rubrica si piazza dal nominativo.</p>
+      <input type="file" id="rubfile" accept=".json,application/json">
+      <p id="rubstato" class="muted">Nessuna rubrica caricata.</p>
+      <button type="button" id="rubtogli" hidden>Togli la rubrica</button>
+    </details>
   </section>
 
   <section>
@@ -589,17 +596,31 @@ async function servi() {
 // ---------------------------------------------------------------- mappa (docs/mappa-interattiva.md §10)
 const MAPPA = { m: null };
 function mapa() { if (!MAPPA.m && window.L && window.MappaApp) MAPPA.m = MappaApp.create($('mapapp')); return MAPPA.m; }
+const RUB = { r: null };
+function rubricaCarica(txt, salva) {
+  const r = MappaCore.parseRubrica(txt);
+  if (!r) { $('rubstato').textContent = 'File non valido: serve una rubrica nel formato vl-rubrica-1.'; return false; }
+  RUB.r = r; $('rubstato').textContent = `Rubrica${r.zona ? ' «' + r.zona + '»' : ''}: ${r.nodi.length} nodi.`; $('rubtogli').hidden = false;
+  if (salva) try { localStorage.setItem('vl_rubrica', JSON.stringify({ formato: 'vl-rubrica-1', zona: r.zona, nodi: r.nodi })); } catch (e) { log('rubrica non salvata: ' + e); }
+  const m = mapa(); if (m) m.setRubrica(r.nodi);
+  return true;
+}
+$('rubfile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) rubricaCarica(await f.text(), true); });
+$('rubtogli').addEventListener('click', () => { RUB.r = null; try { localStorage.removeItem('vl_rubrica'); } catch (e) {} $('rubstato').textContent = 'Nessuna rubrica caricata.'; $('rubtogli').hidden = true; const m = mapa(); if (m) m.setRubrica([]); });
+try { const t = localStorage.getItem('vl_rubrica'); if (t) rubricaCarica(t, false); } catch (e) {}
+function mapaDaRubrica(call) { const n = MappaCore.lookupCall(RUB.r, call); return n ? { lat: n.lat, lon: n.lon, call: n.call, rubrica: true } : null; }
 function mapaMostra(grande) {
   const m = mapa(); if (!m) return null;
   $('mapasec').classList.toggle('grande', !!grande);
   m.shown();
+  if (RUB.r) m.setRubrica(RUB.r.nodi);
   if (S.pos) m.setMe(S.pos.lat !== undefined ? { lat: S.pos.lat, lon: S.pos.lon } : MappaCore.fromLocator(S.pos.loc));
   $('mapasec').scrollIntoView({ block: 'start' });
   return m;
 }
 function mapaFase(e) {
   const t = phaseText(e); const m = mapaMostra(false); if (!m) return;
-  if (m.getState() !== 'sending') { m.reset(); m.setState('sending'); }
+  if (m.getState() !== 'sending') { m.reset(); m.setState('sending'); const d = mapaDaRubrica(($('dest').value || '').trim()); if (d) m.setPeer(d); }   // finche' non risponde con la sua posizione: quella della rubrica
   $('mapastato').textContent = 'Invio: ' + (t || 'in corso');
 }
 function mapaPeer(e) {
@@ -611,6 +632,7 @@ function mapaPeer(e) {
 function mapaRicevo(e) {
   const m = mapaMostra(true); if (!m) return;
   m.setState('receiving');
+  if (!m.participants.peer) { const d = mapaDaRubrica(e.from); if (d) m.setPeer(d); }   // mittente in rubrica: si piazza subito, E_PEER la corregge
   $('mapastato').textContent = `In arrivo da ${e.from}: ${e.size} byte.`;
 }
 function mapaRadio(e) {

@@ -29,7 +29,7 @@
   function create(el, opts) {
     opts = opts || {};
     var L = root.L, map = null, layers = null;
-    var P = { me: null, peer: null, nodes: [] };
+    var P = { me: null, peer: null, nodes: [] }, rubrica = [];
     var moved = false, state = 'idle', phaseText = '';
 
     function ensure() {
@@ -49,6 +49,9 @@
     function draw() {
       if (!ensure()) return;
       layers.clearLayers();
+      var shown = {};   // la rubrica della zona: nodi tratteggiati, fuori dall'inquadratura (non spostano lo zoom)
+      [P.peer].concat(P.nodes).forEach(function (q) { if (q && q.call) shown[q.call.toUpperCase()] = 1; });
+      rubrica.forEach(function (n) { if (!shown[n.call]) marker(n, n.call, 'rub').addTo(layers); });
       var active = state === 'sending' || state === 'receiving';
       var line = [];
       if (P.me) { marker(P.me, 'io', active ? 'tx' : 'idle').addTo(layers); }
@@ -74,6 +77,7 @@
 
     return {
       participants: P,
+      setRubrica: function (list) { rubrica = list || []; draw(); },
       setState: function (s) { state = s; draw(); fit(false); },
       getState: function () { return state; },
       setMe: function (pt) { P.me = pt; draw(); fit(false); },

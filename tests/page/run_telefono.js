@@ -340,6 +340,17 @@ const MOCK = require('./mock_board.js');
     check(await p3.locator('#mapapp .mk').count() === 3, 'E_PEER: compaiono io, il mittente I0MA e il nodo N1');
     const z = await p3.evaluate(() => { const m = window.MappaApp && document.getElementById('mapapp')._leaflet_id; return m ? true : false; });
     check(z, 'la mappa Leaflet e\' creata');
+    // rubrica della zona: file caricato, nodi tratteggiati, ricordata dopo il ricaricamento
+    const rub = JSON.stringify({ formato: 'vl-rubrica-1', zona: 'Prova', nodi: [{ call: 'N9', lat: 43.9, lon: 11.2 }, { call: 'N8', lat: 43.7, lon: 11.0 }] });
+    await p3.setInputFiles('#rubfile', { name: 'rubrica-zona.json', mimeType: 'application/json', buffer: Buffer.from(rub) });
+    await p3.waitForFunction(() => /2 nodi/.test(document.getElementById('rubstato').textContent), null, { timeout: 3000 }).catch(() => {});
+    check(/2 nodi/.test(await p3.textContent('#rubstato')), 'rubrica caricata: ' + (await p3.textContent('#rubstato')));
+    check(await p3.locator('#mapapp .mk.rub').count() === 2, 'i nodi della rubrica compaiono tratteggiati');
+    await p3.reload();
+    check(/2 nodi/.test(await p3.textContent('#rubstato')), 'la rubrica si ricorda dopo il ricaricamento');
+    await p3.setInputFiles('#rubfile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
+    await p3.waitForFunction(() => /non valido/.test(document.getElementById('rubstato').textContent), null, { timeout: 3000 }).catch(() => {});
+    check(/non valido/.test(await p3.textContent('#rubstato')), 'un file sbagliato viene rifiutato con un messaggio');
     await ctx3.close();
   }
   // senza Web Bluetooth (iPhone): avviso e pulsante spento

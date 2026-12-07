@@ -100,6 +100,27 @@
     return (lat < -90 || lat > 90) ? null : { lat: lat, lon: lon, pos: 'GPS' };
   }
 
+
+  // Rubrica della zona (pacchetto di zona, docs/mappa-interattiva.md §7): { formato: 'vl-rubrica-1', zona, nodi: [{ call, label?, lat, lon }] }.
+  // Si controlla tutto: un file sbagliato non deve rompere la mappa. Ritorna { zona, nodi } con i soli elementi validi, o null.
+  function parseRubrica(txt) {
+    var j; try { j = typeof txt === 'string' ? JSON.parse(txt) : txt; } catch (e) { return null; }
+    if (!j || j.formato !== 'vl-rubrica-1' || !Array.isArray(j.nodi)) return null;
+    var nodi = [];
+    j.nodi.forEach(function (n) {
+      if (!n || typeof n.call !== 'string' || !/^[A-Za-z0-9\/-]{1,12}$/.test(n.call)) return;
+      if (typeof n.lat !== 'number' || typeof n.lon !== 'number' || !(n.lat >= -90 && n.lat <= 90 && n.lon >= -180 && n.lon <= 180)) return;
+      nodi.push({ call: n.call.toUpperCase(), label: typeof n.label === 'string' ? n.label.slice(0, 40) : '', lat: n.lat, lon: n.lon });
+    });
+    return { zona: typeof j.zona === 'string' ? j.zona.slice(0, 60) : '', nodi: nodi };
+  }
+  function lookupCall(rub, call) {
+    if (!rub || !call) return null;
+    var c = String(call).toUpperCase();
+    for (var i = 0; i < rub.nodi.length; i++) if (rub.nodi[i].call === c) return rub.nodi[i];
+    return null;
+  }
+
   // Stato della mappa: stazioni e trasmissioni attive. Il disegno e' separato (mappa.html).
   function createState() {
     return { stations: {}, active: {}, log: [], selected: null };
@@ -162,7 +183,7 @@
 
   var api = {
     REFLECTOR_ID: REFLECTOR_ID, buildLinks: buildLinks, buildRoles: buildRoles, usesInternet: usesInternet,
-    locator: locator, fromLocator: fromLocator, decodePos7: decodePos7, distKm: distKm, localReport: localReport, createState: createState, setStation: setStation,
+    locator: locator, parseRubrica: parseRubrica, lookupCall: lookupCall, fromLocator: fromLocator, decodePos7: decodePos7, distKm: distKm, localReport: localReport, createState: createState, setStation: setStation,
     startReport: startReport, endReport: endReport, roleOf: roleOf, describePath: describePath
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MappaCore = api;

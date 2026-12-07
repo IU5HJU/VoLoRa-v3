@@ -101,4 +101,8 @@ ok(lr.dst === 'M2', 'vista locale: V3 solo radio mantiene il destinatario');
   const A = require('../../site/mappa-app.js'); const bb = A.boundsFor([{ lat: 43.8, lon: 11.2 }, { lat: 43.95, lon: 11.3 }]);
   ok(bb[0][0] === 43.8 && bb[1][1] === 11.3, 'inquadratura: riquadro dei partecipanti');
   const b1 = A.boundsFor([{ lat: 43.8, lon: 11.2 }], 0.01); ok(b1[1][0] - b1[0][0] > 0.009, 'inquadratura: un solo punto ha comunque un margine'); }
+{ const rub = C.parseRubrica(JSON.stringify({ formato: 'vl-rubrica-1', zona: 'Toscana', nodi: [{ call: 'i0aaa-n1', lat: 43.78, lon: 11.25 }, { call: 'X', lat: 99, lon: 0 }, { call: '<b>', lat: 1, lon: 1 }, { lat: 1, lon: 1 }] }));
+  ok(rub && rub.nodi.length === 1 && rub.nodi[0].call === 'I0AAA-N1' && rub.zona === 'Toscana', 'rubrica: si tengono solo i nodi validi');
+  ok(C.lookupCall(rub, 'I0aaa-N1').lat === 43.78 && C.lookupCall(rub, 'ZZ') === null, 'rubrica: ricerca per nominativo');
+  ok(C.parseRubrica('non json') === null && C.parseRubrica('{"formato":"altro","nodi":[]}') === null, 'rubrica: file sbagliato rifiutato'); }
 console.log('\n' + n + ' verifiche superate');
