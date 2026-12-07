@@ -93,6 +93,12 @@ Eventi (scheda → telefono): **E_TEXT `0x8C`** `[slot, esito (1 = ok), lunghezz
 La pagina del telefono ha la sezione «2b. Testi predeterminati» (cinque campi con Salva e Invia, lettura alla connessione, ultimo testo ricevuto). **MTU:** un E_TEXT_RX può arrivare a circa 175 byte: serve un MTU di almeno 185 (come per i blocchi dell'oggetto). Provato sul PC (`tests/test_live.cpp`, `tests/page/run_telefono.js` con la scheda finta); il collegamento in `main_mobile.cpp` si compila solo in CI.
 
 
+## E_PEER (0x94): chi è dall'altra parte e dove (07/12/2026)
+
+Serve alla mappa dell'app (`docs/mappa-interattiva.md` §10). `E_PEER 0x94 [ruolo, lunghezza nominativo, nominativo ASCII, posizione 7 byte]`: ruolo 0 = mittente, 1 = destinatario, 2 = nodo; la posizione è quella del frame (byte di stato + latitudine e longitudine a 24 bit).
+
+**Realizzato (firmware, non provato su schede vere):** la scheda che **riceve** manda un E_PEER di ruolo 0 appena inizia a ricevere un oggetto la cui OFFER porta la posizione del mittente. **Non ancora:** per chi invia la scheda non conosce la posizione del destinatario (la risposta HELLO non la porta): il telefono la prende dalla rubrica o dal reflector; un E_PEER di ruolo 1 e 2 richiede una modifica del protocollo, da decidere.
+
 ## E_PHASE (0x92): le fasi dell'invio (04/12/2026)
 
 La scheda manda al telefono un evento **a ogni passo dell'invio**, così la negoziazione dei modi e il trasferimento si vedono sull'app (elenco sotto la barra di avanzamento) e nel registro della scheda. Solo osservazione: non cambia il protocollo radio.

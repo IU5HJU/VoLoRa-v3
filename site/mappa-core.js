@@ -67,6 +67,39 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
+
+  // Locatore Maidenhead (4, 6 o 8 caratteri) -> centro del quadrato; null se non valido (come position.h).
+  function fromLocator(loc) {
+    loc = String(loc || '').toUpperCase();
+    var n = loc.length;
+    if (n !== 4 && n !== 6 && n !== 8) return null;
+    var a = loc.charCodeAt(0) - 65, b = loc.charCodeAt(1) - 65;
+    if (a < 0 || a > 17 || b < 0 || b > 17 || !/^[0-9]{2}$/.test(loc.substr(2, 2))) return null;
+    var lon = a * 20 - 180 + Number(loc[2]) * 2, lat = b * 10 - 90 + Number(loc[3]), wLon = 2, wLat = 1;
+    if (n >= 6) {
+      var c = loc.charCodeAt(4) - 65, d = loc.charCodeAt(5) - 65;
+      if (c < 0 || c > 23 || d < 0 || d > 23) return null;
+      wLon = 2 / 24; wLat = 1 / 24; lon += c * wLon; lat += d * wLat;
+    }
+    if (n === 8) {
+      if (!/^[0-9]{2}$/.test(loc.substr(6, 2))) return null;
+      wLon /= 10; wLat /= 10; lon += Number(loc[6]) * wLon; lat += Number(loc[7]) * wLat;
+    }
+    return { lat: lat + wLat / 2, lon: lon + wLon / 2 };
+  }
+
+  // Blocco posizione di 7 byte (position.h): tipo 0 = locatore ASCII, tipo 1 = GPS a 24 bit. -> {lat, lon, pos:'GPS'|'QTH'} o null.
+  function decodePos7(b) {
+    if (!b || b.length < 7) return null;
+    if (b[0] === 0) {
+      var t = ''; for (var i = 1; i < 7; i++) if (b[i]) t += String.fromCharCode(b[i]);
+      var r = fromLocator(t); return r ? { lat: r.lat, lon: r.lon, pos: 'QTH' } : null;
+    }
+    var la = (b[1] << 16) | (b[2] << 8) | b[3], lo = (b[4] << 16) | (b[5] << 8) | b[6];
+    var lat = la / 16777216 * 180 - 90, lon = lo / 16777216 * 360 - 180;
+    return (lat < -90 || lat > 90) ? null : { lat: lat, lon: lon, pos: 'GPS' };
+  }
+
   // Stato della mappa: stazioni e trasmissioni attive. Il disegno e' separato (mappa.html).
   function createState() {
     return { stations: {}, active: {}, log: [], selected: null };
@@ -129,7 +162,7 @@
 
   var api = {
     REFLECTOR_ID: REFLECTOR_ID, buildLinks: buildLinks, buildRoles: buildRoles, usesInternet: usesInternet,
-    locator: locator, distKm: distKm, localReport: localReport, createState: createState, setStation: setStation,
+    locator: locator, fromLocator: fromLocator, decodePos7: decodePos7, distKm: distKm, localReport: localReport, createState: createState, setStation: setStation,
     startReport: startReport, endReport: endReport, roleOf: roleOf, describePath: describePath
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MappaCore = api;

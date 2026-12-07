@@ -365,6 +365,13 @@ static void updateDisplay(double now) {
         char nb[24]; snprintf(nb, sizeof(nb), "TESTO %.12s", t.call); setNotice(nb);
       }
     }
+    { static bool wasRx = false;                                  // E_PEER: chi mi sta inviando e dove si trova (OFFER), per la mappa dell'app
+      if (rx.receiving() && !wasRx && rx.offerHasPos()) {
+        uint8_t o[2 + 12 + 7]; size_t cl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
+        o[0] = ble::E_PEER; o[1] = 0; o[2] = static_cast<uint8_t>(cl); memcpy(o + 3, rx.peerCall(), cl); memcpy(o + 3 + cl, rx.offerPos(), 7);
+        linkEvt(o, 3 + cl + 7);
+      }
+      wasRx = rx.receiving(); }
     if (rx.doneCount() < seenDone) seenDone = 0;                 // stazione ricreata (CALL o FREQ)
     if (rx.doneCount() != seenDone) {
       seenDone = rx.doneCount();

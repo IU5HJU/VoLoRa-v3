@@ -15,7 +15,7 @@ const MOCK = require('./mock_board.js');
   const server = http.createServer((req, res) => {
     const p = path.join(site, decodeURIComponent(req.url.split('?')[0]));
     if (!p.startsWith(site) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
-    res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res);
+    res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : p.endsWith('.png') ? 'image/png' : 'text/html' }); fs.createReadStream(p).pipe(res);
   }).listen(0);
   const port = server.address().port;
   const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
@@ -330,6 +330,16 @@ const MOCK = require('./mock_board.js');
     const fasi = await p3.$$eval('#fasi li', els => els.map(e => e.textContent + (e.className ? ' [' + e.className + ']' : '')));
     check(fasi[0].startsWith('Cerco il destinatario') && fasi[2].startsWith('Passo a R0 FSK') && fasi[4].includes('8 su 8 ricevute') && fasi[4].includes('regge') && fasi[5].startsWith('Invio a R0 FSK'), 'i testi delle fasi sono giusti: ' + fasi.join(' | '));
     check(fasi[2].includes('[fsk]') && fasi[5].includes('[fsk]'), 'i passi sui gradini FSK sono evidenziati');
+    // mappa nell'app: segue le fasi e il mittente/nodi arrivano con E_PEER
+    check(/^(Invio|Consegnato)/.test(await p3.textContent('#mapastato')), 'la mappa segue l\'invio: stato "' + (await p3.textContent('#mapastato')) + '"');
+    check(await p3.locator('#mapapp .mk').count() >= 1, 'la mappa mostra la propria stazione (posizione GPS del telefono)');
+    await p3.evaluate(() => { const u = n => [(n >> 16) & 255, (n >> 8) & 255, n & 255]; const q = (v, lo, sp) => Math.round((v - lo) / sp * 16777216);
+      window.__board.ev(0x94, 0, 4, 0x49, 0x30, 0x4D, 0x41, 1, ...u(q(43.95, -90, 180)), ...u(q(11.30, -180, 360)));
+      window.__board.ev(0x94, 2, 2, 0x4E, 0x31, 1, ...u(q(43.80, -90, 180)), ...u(q(11.20, -180, 360))); });
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp .mk').length >= 3, null, { timeout: 3000 }).catch(() => {});
+    check(await p3.locator('#mapapp .mk').count() === 3, 'E_PEER: compaiono io, il mittente I0MA e il nodo N1');
+    const z = await p3.evaluate(() => { const m = window.MappaApp && document.getElementById('mapapp')._leaflet_id; return m ? true : false; });
+    check(z, 'la mappa Leaflet e\' creata');
     await ctx3.close();
   }
   // senza Web Bluetooth (iPhone): avviso e pulsante spento

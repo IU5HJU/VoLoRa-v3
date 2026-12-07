@@ -17,5 +17,7 @@ html = html.split('href="firmware-v3.html"').join('href="https://iu5hju.github.i
 fs.writeFileSync(path.join(www, 'index.html'), html);
 fs.copyFileSync(path.join(site, 'jpeg_prog.js'), path.join(www, 'jpeg_prog.js'));
 fs.copyFileSync(path.join(site, 'sysop.js'), path.join(www, 'sysop.js'));
+for (const f of ['mappa-core.js', 'mappa-app.js']) fs.copyFileSync(path.join(site, f), path.join(www, f));   // mappa nell'app (docs/mappa-interattiva.md §10)
+fs.cpSync(path.join(site, 'vendor'), path.join(www, 'vendor'), { recursive: true });
 esbuild.buildSync({ entryPoints: [path.join(root, 'src', 'entry.js')], bundle: true, format: 'iife', minify: false, outfile: path.join(www, 'shim.js'), logLevel: 'warning' });
 console.log('www pronta: ' + fs.readdirSync(www).map(f => f + ' ' + fs.statSync(path.join(www, f)).size).join(', '));

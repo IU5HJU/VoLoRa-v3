@@ -94,4 +94,11 @@ ok(lr.heard.indexOf('M1') >= 0 && lr.heard.indexOf('N1') >= 0, 'vista locale: st
 ok(C.localReport({ id: 'l2', src: 'M4', hops: ['N4'], internet: false, mode: 'voce' }, st.stations, me, 15) === null, 'vista locale: fuori portata = non si sente');
 lr = C.localReport({ id: 'l3', src: 'M1', hops: ['N1'], internet: false, dst: 'M2', mode: 'v3' }, st.stations, me, 15);
 ok(lr.dst === 'M2', 'vista locale: V3 solo radio mantiene il destinatario');
+{ const l = C.fromLocator('JN53ml'); ok(l && Math.abs(l.lat - 43.479) < 0.01 && Math.abs(l.lon - 11.04) < 0.01, 'locatore JN53ml -> coordinate');
+  ok(C.fromLocator('ZZ99') === null, 'locatore non valido -> null');
+  const g = C.decodePos7([1, 0xD4, 0xCC, 0xCD, 0x88, 0x00, 0x00]); ok(g && g.pos === 'GPS' && g.lon > 11 && g.lon < 12, 'posizione GPS a 24 bit decodificata');
+  const q = C.decodePos7([0].concat(Array.from(Buffer.from('JN53ml')))); ok(q && q.pos === 'QTH', 'posizione a locatore decodificata');
+  const A = require('../../site/mappa-app.js'); const bb = A.boundsFor([{ lat: 43.8, lon: 11.2 }, { lat: 43.95, lon: 11.3 }]);
+  ok(bb[0][0] === 43.8 && bb[1][1] === 11.3, 'inquadratura: riquadro dei partecipanti');
+  const b1 = A.boundsFor([{ lat: 43.8, lon: 11.2 }], 0.01); ok(b1[1][0] - b1[0][0] > 0.009, 'inquadratura: un solo punto ha comunque un margine'); }
 console.log('\n' + n + ' verifiche superate');

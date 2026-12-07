@@ -167,3 +167,11 @@ Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa r
 **Pagina pubblica del reflector (sola visualizzazione).** La pagina pubblica è servita dal reflector (`vlreflector_public.h`, senza librerie esterne): la mappa va **incorporata nel suo binario** (HTML, JavaScript e Leaflet inclusi, niente CDN) e letta da `/status.json` esteso con posizione e tratte (decisione 07/12/2026). Resta un'**unica pagina in sola lettura**: nessun comando, nessun invio, solo GET, 404 su tutto il resto (le regole della pagina pubblica non cambiano). Il reflector V3 compatibile è il posto della modifica (`reflector/`, patch sulla v2): **la v2 non si tocca**. Scaricamento dell'APK: collegamento dalla stessa pagina all'APK già pubblicato dal sito (`app/VoLoRa-V3.apk`).
 
 **Un solo codice.** `mappa-core.js` (tratti, ruoli, fit dei partecipanti) è lo stesso per la pagina del reflector, la mappa del telefono e il prototipo: cambia solo l'**origine dei dati** (rapporti del reflector oppure eventi BLE) e se è consentito interagire.
+
+## 11. Stato della realizzazione nell'app (07/12/2026)
+
+**Fatto (provato sul PC con la scheda finta e Playwright):** sezione «Mappa» in `site/telefono.html` (quindi anche nell'APK), logica in `site/mappa-app.js` (inquadratura dei partecipanti senza animazione, ferma dopo un gesto dell'utente, pulsante «Ricentra») e `site/mappa-core.js` (decodifica posizione a 7 byte e locatore); l'app segue le fasi `E_PHASE`, l'avanzamento e la fine dell'invio; in ricezione si apre da sola quando, dopo il riavvio della scheda, il Bluetooth si ricollega con la radio in modo Dati (`E_RADIO` 3 entro 2 minuti dalla caduta) e mostra il mittente quando arriva `E_PEER`.
+
+**Fatto nel firmware, NON provato su schede e non compilato dai test PC (`main_mobile.cpp` è solo per la scheda):** evento `E_PEER 0x94`, mandato dal ricevente quando inizia a ricevere un oggetto con posizione nell'OFFER (`docs/ble-telefono.md`).
+
+**Limite emerso:** chi invia non conosce la posizione del destinatario né dei nodi (la risposta HELLO non porta la posizione): per ora sulla mappa del mittente compare solo la propria stazione. Per completare servono o una posizione nella risposta HELLO/OFFER (modifica di protocollo, da decidere) o la rubrica del pacchetto di zona. Non fatto: pagina pubblica sul reflector, rubrica offline, E_PEER di ruolo 1 e 2.
