@@ -110,6 +110,8 @@ jobs:
         run: python3 tests/interop/test_reflector_cpp.py
       - name: Pacchetti di zona dal reflector
         run: python3 tests/interop/test_zone_reflector.py
+      - name: Aggiornamento del reflector con un solo comando (script e ritorno automatico)
+        run: python3 tests/sim/test_aggiorna_reflector.py
       - name: Ponte BLE telefono-scheda
         run: python3 tests/sim/test_ble_bridge.py
       - name: Installa Pillow e numpy (immagine a livelli)
@@ -362,7 +364,7 @@ jobs:
   pages:
     name: Pubblica su GitHub Pages
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [firmware, firmware-v3, app-android]
+    needs: [firmware, firmware-v3, app-android, reflector-debian12]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -384,6 +386,10 @@ jobs:
         with:
           name: volora3-apk
           path: dist/volora3-apk
+      - uses: actions/download-artifact@v4          # reflector V3 per Debian 12 (il server di casa lo scarica dal sito)
+        with:
+          name: reflector-v3-debian12
+          path: dist/reflector-v3-debian12
       - name: Assembla il sito
         run: |
           set -euo pipefail
