@@ -189,17 +189,22 @@ static void nodeStatus() {
   }
 }
 static bool nodeCommand(char* line) {
+  for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
   if (!strncasecmp(line, "DISPLAY ", 8)) { const bool on = line[8] != '0'; oledGate.enable(on); oled.enable(on); Serial.printf("display %s\n", on ? "acceso" : "spento"); return true; }
   static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO"};
   bool ours = false;
   for (const char* c : kCmds) if (!strncasecmp(line, c, strlen(c))) ours = true;
   if (!ours) return false;
+  Serial.printf("[nodo] > %s\n", line);                                  // l'eco di ogni comando del banco: si vede sempre che cosa e' arrivato (un monitor che unisce due righe in una si nota subito)
   if (!call[0]) { Serial.println("ERR imposta prima il nominativo: CALL IU5HJU"); return true; }
   v3::node::Shell* sh = ensureShell();
   if (!strncasecmp(line, "TESTO ", 6)) { sh->onText(line + 6, nowS()); return true; }
   if (!strncasecmp(line, "SENTITO ", 8)) { char c[13]; snprintf(c, sizeof(c), "%.12s", line + 8); for (char* q = c; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q))); sh->onHeard(c, nowS()); Serial.printf("[nodo] sentito %s\n", c); return true; }
-  if (!strncasecmp(line, "RETE ", 5)) { const bool on = !strncasecmp(line + 5, "ON", 2); benchPorts.netUp = on; if (on) sh->onNetBack(nowS()); Serial.printf("[nodo] rete %s\n", on ? "su" : "giu'"); return true; }
+  if (!strncasecmp(line, "RETE ", 5)) {
+    const bool isOn = !strcasecmp(line + 5, "ON"), isOff = !strcasecmp(line + 5, "OFF");
+    if (!isOn && !isOff) { Serial.println("ERR RETE ON|OFF: un comando per riga (se hai incollato piu' righe, il monitor le ha unite: scrivile una alla volta)"); return true; }
+    const bool on = isOn; benchPorts.netUp = on; if (on) sh->onNetBack(nowS()); Serial.printf("[nodo] rete %s\n", on ? "su" : "giu'"); return true; }
   if (!strncasecmp(line, "ESITO ", 6)) { const auto r = !strncasecmp(line + 6, "OK", 2) ? v3::node::Res::Ok : v3::node::Res::Fail; if (benchPorts.sendRes == v3::node::Res::Pending) benchPorts.sendRes = r; if (benchPorts.fwdRes == v3::node::Res::Pending) benchPorts.fwdRes = r; return true; }
   if (!strncasecmp(line, "AVVISO ", 7)) { char a[13] = "", b[13] = ""; if (sscanf(line + 7, "%12s %12s", a, b) == 2) sh->onDeliveredNotice(a, b, nowS()); return true; }
   if (!strncasecmp(line, "OGGETTO ", 8)) {
