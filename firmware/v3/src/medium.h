@@ -119,6 +119,7 @@ class Station {
     delete snd_; snd_ = nullptr;
     snd_ = new Sender(sess, call_, callLen_, sx1262_, tcxo_, obj, len, layerEnds, nl, budgetS, window_, probesR10, unsupported_, objType, khz_);
     if (pos7) snd_->setPosition(pos7);
+    viaSend_ = via && viaLen;
     if (via && viaLen) { snd_->setDest(via, viaLen); snd_->setFinal(dest, destLen); snd_->setRadioOnly(radioOnly); }      // via nodo: HELLO e OFFER al nodo (opzione 5), destinatario finale solo nell'OFFER (opzione 10)
     else snd_->setDest(dest, destLen);
     snd_->setForcedRung(forcedRung_);
@@ -140,6 +141,12 @@ class Station {
   bool negHasLevel() const { return snd_ && snd_->hasLevel(); }
   double negLevel() const { return snd_ ? snd_->levelEstimate() : 0.0; }
   uint16_t negCommonMask() const { return snd_ ? snd_->commonRungMask() : 0; }
+  void setPosition(const uint8_t* pos7) { rx_.setPosition(pos7); }                       // la mia posizione nelle risposte all'HELLO
+  bool negPeerHasPos() const { return snd_ && snd_->peerHasPos(); }
+  const uint8_t* negPeerPos() const { return snd_ ? snd_->peerPos() : nullptr; }
+  const uint8_t* negPeerCall() const { return snd_ ? snd_->peerCallBytes() : nullptr; }
+  size_t negPeerCallLen() const { return snd_ ? snd_->peerCallLen() : 0; }
+  bool sendingVia() const { return viaSend_; }                                           // l'invio in corso passa da un nodo (chi risponde all'HELLO e' il nodo)
   bool negPeerKnown() const { return snd_ && snd_->peerCapsKnown(); }
   // Blocca il mittente a un gradino (GRADINO <0-14>): -1 = negoziazione normale. Vale per gli invii che partono dopo.
   void setForcedRung(int r) { forcedRung_ = (r >= 0 && r < kRungCount) ? r : -1; if (snd_ && !snd_->finished()) snd_->setForcedRung(forcedRung_); }
@@ -644,6 +651,7 @@ class Station {
   size_t callLen_ = 0;
   Link link_;
   Receiver rx_;
+  bool viaSend_ = false;
   Sender* snd_ = nullptr;
   MemSource mem_{nullptr, 0};
   Exec ex_;

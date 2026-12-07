@@ -48,6 +48,8 @@ int main() {
     for (auto& x : obj) x = static_cast<uint8_t>(rng());
     const int np = static_cast<int>((obj.size() + kPiece - 1) / kPiece);
     uint16_t ends[1] = {static_cast<uint16_t>(np)};
+    const uint8_t posB[7] = {1, 0xD4, 0xCC, 0xCD, 0x88, 0x00, 0x00};
+    b.setPosition(posB);                                         // 07/12/2026: la risposta all'HELLO porta la posizione di chi risponde
     a.startSend(obj.data(), obj.size(), ends, 1, 600.0, 4242);
     std::set<int> phases; std::vector<PhaseView> evs;
     w.wakeHook = [](double t) { return t + 0.05; };
@@ -58,6 +60,9 @@ int main() {
       if (w.t > 3600) break;
     }
     { PhaseView ev; while (a.popPhaseEvent(&ev)) { evs.push_back(ev); phases.insert(ev.phase); } }
+    CHECK(a.negPeerHasPos() && !std::memcmp(a.negPeerPos(), posB, 7));
+    CHECK(a.negPeerCallLen() == 6 && !std::memcmp(a.negPeerCall(), cb, 6));
+    CHECK(!a.sendingVia());
     bool sawProbeResult = false, sawFskTarget = false, sawFskProbeOk = false;
     for (const auto& e : evs) {
       if (e.phase == 4 && e.probeFresh && e.probeExp > 0) sawProbeResult = true;

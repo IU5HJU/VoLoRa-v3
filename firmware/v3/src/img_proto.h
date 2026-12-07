@@ -127,6 +127,7 @@ class Receiver {
   uint32_t objSize() const { return objSize_; }
   uint32_t objCrc() const { return objCrc_; }
   bool offerHasPos() const { return offerHasPos_; }
+  void setPosition(const uint8_t* pos7) { memcpy(ownPos_, pos7, 7); ownHasPos_ = true; }     // la mia posizione, nella risposta all'HELLO (7 byte come in OFFER)
   const uint8_t* offerPos() const { return offerPos_; }
   // OFFER di un ripetitore o di S con elenco e ruoli (02/12/2026): servono ai ripetitori e a D per il ping-pong
   const char* destCall() const { return destCall_; }
@@ -197,7 +198,7 @@ class Receiver {
           }
           int rs = 0, sn = 0;
           if (hello_) { rs = s8round(rssi); sn = s8round(snr); }
-          r.len = encHello(buf_, sizeof(buf_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(kRendezvous, sx1262_)), 100, true, hello_ ? &rs : nullptr, hello_ ? &sn : nullptr, nullptr, nullptr, 0);
+          r.len = encHello(buf_, sizeof(buf_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(kRendezvous, sx1262_)), 100, true, hello_ ? &rs : nullptr, hello_ ? &sn : nullptr, ownHasPos_ ? ownPos_ : nullptr, nullptr, 0);   // la risposta porta la posizione di chi risponde (07/12/2026: serve alla mappa di chi invia)
           r.frame = buf_;
           return r;
         }
@@ -374,7 +375,8 @@ class Receiver {
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
   uint32_t maxBytes_ = 0xFFFFFFFFu, objSize_ = 0, objCrc_ = 0, doneBytes_ = 0;
-  uint8_t peerCall_[kMaxCall + 1] = {0}, objType_ = 0, offerPos_[7] = {0}, doneLayers_ = 0;
+  uint8_t peerCall_[kMaxCall + 1] = {0}, objType_ = 0, offerPos_[7] = {0}, ownPos_[7] = {0}, doneLayers_ = 0;
+  bool ownHasPos_ = false;
   size_t peerCallLen_ = 0;
   int doneCount_ = 0;
   int k_ = 1, winMax_ = -1, winLast_ = -1;
@@ -522,6 +524,11 @@ class Sender {
   double levelEstimate() const { return hasHelloMetrics_ ? helloRssi_ : rssiEst_; }
   uint16_t commonRungMask() const { return commonMask(sx1262_, mask(), peerSx1262_, caps_.rungMask); }
   bool peerCapsKnown() const { return peerKnown_; }
+  // chi ha risposto all'HELLO e dove si trova (se la risposta porta la posizione): per la mappa dell'app
+  bool peerHasPos() const { return peerKnown_ && caps_.hasPos; }
+  const uint8_t* peerPos() const { return caps_.pos; }
+  const uint8_t* peerCallBytes() const { return caps_.call; }
+  size_t peerCallLen() const { return caps_.callLen; }
   // Fase dell'invio per l'OLED e l'app (04/12/2026): cosa sta facendo il mittente e a quale gradino. Solo osservazione: non cambia il protocollo.
   enum Phase : uint8_t { PH_IDLE = 0, PH_HELLO = 1, PH_MEASURE = 2, PH_SWITCH = 3, PH_PROBE = 4, PH_TRANSFER = 5, PH_RESYNC = 6 };
   uint8_t phase() const { return phase_; }

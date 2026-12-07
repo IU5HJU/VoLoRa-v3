@@ -97,7 +97,14 @@ La pagina del telefono ha la sezione «2b. Testi predeterminati» (cinque campi 
 
 Serve alla mappa dell'app (`docs/mappa-interattiva.md` §10). `E_PEER 0x94 [ruolo, lunghezza nominativo, nominativo ASCII, posizione 7 byte]`: ruolo 0 = mittente, 1 = destinatario, 2 = nodo; la posizione è quella del frame (byte di stato + latitudine e longitudine a 24 bit).
 
-**Realizzato (firmware, non provato su schede vere):** la scheda che **riceve** manda un E_PEER di ruolo 0 appena inizia a ricevere un oggetto la cui OFFER porta la posizione del mittente. **Non ancora:** per chi invia la scheda non conosce la posizione del destinatario (la risposta HELLO non la porta): il telefono la prende dalla rubrica o dal reflector; un E_PEER di ruolo 1 e 2 richiede una modifica del protocollo, da decidere.
+**Decisione del 07/12/2026 (IU5HJU): la posizione viaggia nella risposta HELLO** (il formato la prevedeva già: flag `F_POS`, 7 byte, stesso blocco dell'OFFER). Chi risponde all'HELLO ci mette la propria posizione; chi invia la legge e la passa al telefono.
+
+**Realizzato nel firmware (non compilato dai test PC per la parte `main_mobile.cpp`, non provato su schede vere):**
+- ruolo 0: la scheda che **riceve** manda E_PEER appena inizia a ricevere, con la posizione del mittente presa dall'OFFER;
+- ruolo 1: la scheda che **invia** manda E_PEER quando la risposta all'HELLO porta la posizione del destinatario;
+- ruolo 2: come il ruolo 1, ma l'invio passa da un nodo (chi risponde è il nodo). **Il nodo non manda ancora la sua posizione**: il guscio del nodo (`main_nodo.cpp`) non ha ancora un QTH configurato che arrivi alla stazione; quando ci sarà, basta chiamare `Station::setPosition`.
+
+Provato sul PC (`tests/test_send_phase.cpp`, due stazioni simulate): la posizione e il nominativo di chi risponde arrivano al mittente. Limite: con un invio via nodo la posizione del **destinatario finale** non è nota al mittente (risponde il nodo).
 
 ## E_PHASE (0x92): le fasi dell'invio (04/12/2026)
 

@@ -655,6 +655,17 @@ static void logChanges(double now) {
       tlog.addf(now, "negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: %s", station->negLevel(), b, best >= 0 ? (String("R") + best).c_str() : "nessuno (livello basso)");
     }
   }
+  { static uint32_t lastPos = 0;                                // la mia posizione nelle risposte all'HELLO (la usa anche la mappa di chi mi invia)
+    if (millis() - lastPos >= 1000) { lastPos = millis(); uint8_t p7[7]; if (posBlock7(p7)) station->setPosition(p7); } }
+  { static bool peerSent = false;                               // E_PEER: chi ha risposto all'HELLO (destinatario, o nodo se l'invio passa da un nodo) e dove si trova
+    if (!station->sending()) peerSent = false;
+    else if (!peerSent && station->negPeerKnown() && station->negPeerHasPos()) {
+      peerSent = true;
+      uint8_t o[3 + 12 + 7]; size_t cl = station->negPeerCallLen() > 12 ? 12 : station->negPeerCallLen();
+      o[0] = ble::E_PEER; o[1] = station->sendingVia() ? 2 : 1; o[2] = static_cast<uint8_t>(cl); memcpy(o + 3, station->negPeerCall(), cl); memcpy(o + 3 + cl, station->negPeerPos(), 7);
+      linkEvt(o, 3 + cl + 7);
+    }
+  }
   { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); phaseFlush(now); }
   if (station->forcedMissed()) { Serial.printf("[invio] gradino bloccato R%d non in comune con l'altra scheda: negoziazione normale\n", forcedRung); tlog.addf(now, "invio: gradino bloccato R%d non in comune: negoziazione normale", forcedRung); station->clearForcedMiss(); }          // un passo per riga di registro, per evento all'app e per schermata dell'OLED
   if (station->setupState() != lastPpState) {               // avvio del gruppo: si vede sul registro e sulla seriale
