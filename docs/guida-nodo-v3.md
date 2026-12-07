@@ -113,3 +113,24 @@ La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nod
 
 ## 10. Memoria e partizioni: primi numeri dalla T3 (07/12/2026)
 Prima prova su una T3 V1.6.1 con SD SDHC da 8 GB (nessuna radio in uso): **avvio senza riavvii**, radio SX1278 inizializzata a R10, `PROVA` 14 controlli su 14 in circa 1,4 s e **nessuna perdita di memoria** (heap identico prima e dopo, due volte). Heap libero: 213 KB all'avvio, 185 KB dopo la SD, 166 KB dopo il Bluetooth, **116 KB con anche il Wi-Fi acceso**; minimo 108 KB durante `PROVA`; blocco massimo 102 KB (un oggetto da 64 KB non si tiene in RAM: va letto e scritto a blocchi dalla SD). Guscio 2944 byte, archivio logico 1416 byte. SD: scrittura 379 kB/s, lettura 423 kB/s a 4 MHz; l'area OTA da 4 MB si crea in circa 10 s, una volta. **Partizioni:** il nodo usa `min_spiffs.csv` (due slot da circa 1,9 MB) perché con `huge_app.csv` l'OTA a doppia partizione non è possibile; il programma è circa 1,1 MB. **Da misurare** con la voce V2 dentro (il suo stack costa RAM). Dopo il cambio di tabella si riscrive tutta la flash: riscrivere `CALL IU5HJU` (il nominativo sta nella memoria interna, non sulla SD) e **la SD non va riformattata**.
+
+## 11. L'OLED del nodo (07/12/2026)
+Il nodo ha un OLED minimo (SSD1306 128x64, a bordo della T3 V1.6.1) perché il sysop capisca che cosa sta facendo. **Stesso disegno e stessi font della mobile** (`display_model.h`, `display_draw.h`), con la lettera **N** in alto a destra. Schermate (`node_display.h`):
+| Situazione | Riga grande | Righe sotto |
+|---|---|---|
+| a riposo | `ASCOLTO` | ultimo evento per 20 s («Consegnato a IK5PWR», «Inoltro via Internet», «CQ trasmesso»), poi «oggetti in attesa» o «archivio vuoto»; «Archivio: N oggetti» |
+| dopo il SÌ o in sessione dati | `RICEVO` | `da IU5HJU`, `sessione dati` |
+| richiesta in voce alla destinataria | `AVVISO` | `a IK5PWR`, `attendo risposta` |
+| trasmissione dalla SD | `INVIO` | `a IK5PWR`, `dalla SD` |
+| inoltro | `INOLTRO` | `per IK5PWR`, `via Internet` o `via radio` |
+| CQ | `CQ` | `avviso in voce` o `trasmissione unica` |
+| radio che non parte / nominativo mancante | `ERRORE` / `SOLO RX` | `radio` / `Imposta il nominativo` |
+In alto nominativo e frequenza («IU5HJU/N 433.475MHz»); in basso a sinistra i MB liberi dell'archivio (o `NO SD`), a destra `rete su` o `rete giu`.
+
+**Quando NON si disegna** (la regola già trovata sulla mobile: con l'FSK i frame arrivano ogni 4-6 ms e il disegno costa circa 25 ms di I2C; `docs/negoziazione-fsk.md`, `docs/display-v3.md`):
+- **durante le fasi critiche**: dopo il SÌ con la radio sui dati, la sessione dati, la trasmissione dalla SD, il CQ e l'inoltro per radio, **si disegna UNA volta sola all'ingresso** (la schermata «RICEVO da …» o «INVIO a …») e poi **niente** fino alla fine, anche se qualcosa cambia; nessun accesso alla SD per aggiornare i MB liberi;
+- **a sessione finita** si aspettano **0,6 s di quiete** dall'ultimo frame radio e poi si ridisegna;
+- **a riposo** si ridisegna solo se la schermata è cambiata e **non più di due volte al secondo**; nessun aggiornamento periodico a intervalli fissi; i MB liberi si rileggono al massimo ogni 10 s;
+- il trasferimento I2C gira in un **task a parte** (3 kB di stack), così il ciclo principale non si ferma;
+- `DISPLAY 0` lo spegne, `DISPLAY 1` lo riaccende.
+**Provato sul PC** (`tests/test_node_display.cpp`, 35 controlli: schermate, righe entro 21 caratteri, regola delle fasi critiche); **mai visto su un OLED vero**. `lastRadioMs` (l'istante dell'ultimo frame radio) lo dovrà aggiornare chi riceve i frame: oggi, senza porte radio vere, vale 0 e il nodo risulta sempre «tranquillo».

@@ -118,6 +118,8 @@ class Shell {
   }
 
   Act act() const { return act_; }
+  // Il destinatario finale dell'oggetto su cui il nodo sta lavorando (per l'OLED); vuoto se non sta consegnando.
+  const char* currentFin() const { return (act_ != Act::Idle && idx_ >= 0) ? store_.entry(idx_).fin : ""; }
   nodedlg::Responder& responder() { return resp_; }
   nodestore::Store& store() { return store_; }
   bool isHeard(const char* call, double now) const { for (int i = 0; i < kHeardN; i++) if (heard_[i].call[0] && dr::sameCall(heard_[i].call, call) && now - heard_[i].t <= kHeardS) return true; return false; }

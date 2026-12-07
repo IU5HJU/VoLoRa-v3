@@ -11,6 +11,8 @@
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 
+#include "display_oled.h"
+#include "node_display.h"
 #include "node_selftest.h"
 #include "node_shell.h"
 #include "radio_board.h"
@@ -28,6 +30,13 @@ static Preferences prefs;
 static SPIClass sdSpi(HSPI);
 static char call[13] = "";
 static bool radioOk = false, sdOk = false, bleOn = false, wifiOn = false;
+// OLED del nodo (node_display.h): schermate e regola che evita di disegnare nelle fasi critiche. `lastRadioMs` va aggiornato da chi riceve i frame radio (porte vere, ancora da scrivere): con 0 il nodo e' sempre «tranquillo».
+static OledDisplay oled;
+static v3::nodeui::Gate oledGate;
+static uint32_t lastRadioMs = 0;
+static char lastEventText[22] = "";
+static uint32_t lastEventMs = 0;
+static void noteEvent(const char* t) { snprintf(lastEventText, sizeof(lastEventText), "%.21s", t); lastEventMs = millis(); }
 
 static void stage(const char* name) {
   Serial.printf("[misura] %-32s heap libero %7u  minimo %7u  blocco massimo %7u\n", name, static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
@@ -128,11 +137,11 @@ struct BenchPorts : v3::node::Ports {
   void removeObject(uint16_t id) override { char f[32]; snprintf(f, sizeof(f), "%s/%u.bin", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); if (sdOk) SD.remove(f); Serial.printf("[nodo] oggetto %u cancellato dalla SD\n", static_cast<unsigned>(id)); }
   void dataListen(const char* peer) override { Serial.printf("[nodo] radio sui DATI ad ascoltare %s (non collegata)\n", peer[0] ? peer : "un CQ"); }
   void dataStop() override { Serial.println("[nodo] radio di nuovo sulla VOCE"); }
-  void sendObject(uint16_t id, const char* to) override { sendRes = v3::node::Res::Pending; Serial.printf("[nodo] TRASMETTO l'oggetto %u a %s (non collegata alla radio: ESITO OK|FAIL)\n", static_cast<unsigned>(id), to[0] ? to : "tutti (CQ, una volta)"); }
+  void sendObject(uint16_t id, const char* to) override { noteEvent(to[0] ? "Invio alla destinataria" : "CQ trasmesso"); sendRes = v3::node::Res::Pending; Serial.printf("[nodo] TRASMETTO l'oggetto %u a %s (non collegata alla radio: ESITO OK|FAIL)\n", static_cast<unsigned>(id), to[0] ? to : "tutti (CQ, una volta)"); }
   v3::node::Res sendResult() override { return sendRes; }
-  void forward(const char* from, const char* fin, uint16_t id, uint32_t size, bool viaNet) override { fwdRes = v3::node::Res::Pending; Serial.printf("[nodo] INOLTRO %u (%u byte, da %s per %s) %s (non collegato: ESITO OK|FAIL)\n", static_cast<unsigned>(id), static_cast<unsigned>(size), from, fin, viaNet ? "al reflector" : "per radio all'altro nodo"); }
+  void forward(const char* from, const char* fin, uint16_t id, uint32_t size, bool viaNet) override { noteEvent(viaNet ? "Inoltro via Internet" : "Inoltro via radio"); fwdRes = v3::node::Res::Pending; Serial.printf("[nodo] INOLTRO %u (%u byte, da %s per %s) %s (non collegato: ESITO OK|FAIL)\n", static_cast<unsigned>(id), static_cast<unsigned>(size), from, fin, viaNet ? "al reflector" : "per radio all'altro nodo"); }
   v3::node::Res forwardResult() override { return fwdRes; }
-  void notifyDelivered(const char* from, const char* fin) override { Serial.printf("[nodo] AVVISO all'altro nodo: l'oggetto di %s e' stato consegnato a %s\n", from, fin); }
+  void notifyDelivered(const char* from, const char* fin) override { char e[24]; snprintf(e, sizeof(e), "Consegnato a %.8s", fin); noteEvent(e); Serial.printf("[nodo] AVVISO all'altro nodo: l'oggetto di %s e' stato consegnato a %s\n", from, fin); }
 };
 // ---- Autotest (comando PROVA): tutti i percorsi del guscio, a tempo virtuale, con la SD vera ----
 static void objPath(char* f, size_t n, uint16_t id) { snprintf(f, n, "%s/%u.bin", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); }
@@ -181,6 +190,7 @@ static void nodeStatus() {
 }
 static bool nodeCommand(char* line) {
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
+  if (!strncasecmp(line, "DISPLAY ", 8)) { const bool on = line[8] != '0'; oledGate.enable(on); oled.enable(on); Serial.printf("display %s\n", on ? "acceso" : "spento"); return true; }
   static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO"};
   bool ours = false;
   for (const char* c : kCmds) if (!strncasecmp(line, c, strlen(c))) ours = true;
@@ -252,7 +262,33 @@ static void handleLine(char* line) {
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
   } else if (nodeCommand(line)) {
-  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+  } else if (line[0]) Serial.println("comandi: DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+}
+
+// OLED: si costruisce la schermata a ogni giro (costa microsecondi) e la si disegna solo se la regola (node_display.h) lo permette: una volta sola all'ingresso in una fase critica, poi niente fino a 0,6 s dopo l'ultimo frame.
+static void updateOled() {
+  if (!oled.present()) return;
+  static uint32_t lastCheck = 0, lastSdMs = 0, sdMb = 0;
+  static bool sdMbOk = false;
+  const uint32_t ms = millis();
+  if (ms - lastCheck < 100) return;
+  lastCheck = ms;
+  v3::nodeui::Info in;
+  snprintf(in.call, sizeof(in.call), "%s", call);
+  in.freqMhz = radio.frequencyKhz() / 1000.0; in.radioOk = radioOk; in.sdOk = sdOk; in.net = benchPorts.netUp;
+  if (shell) {
+    in.act = shell->act(); in.phase = shell->responder().phase();
+    snprintf(in.peer, sizeof(in.peer), "%s", shell->responder().peer());
+    snprintf(in.fin, sizeof(in.fin), "%s", shell->currentFin());
+    in.objects = shell->store().count();
+  }
+  const bool crit = v3::nodeui::critical(in);
+  if (!crit && sdOk && (!sdMbOk || ms - lastSdMs > 10000)) { sdMb = static_cast<uint32_t>(sdArchiveFree() / (1024ULL * 1024ULL)); sdMbOk = true; lastSdMs = ms; }     // mai I/O sulla SD nelle fasi critiche
+  in.sdFreeMb = sdMb;
+  snprintf(in.lastEvent, sizeof(in.lastEvent), "%s", lastEventText);
+  in.lastEventAgoMs = lastEventText[0] ? ms - lastEventMs : (1u << 30);
+  v3::disp::Screen sc; v3::nodeui::build(in, &sc);
+  if (oledGate.shouldDraw(sc, crit, ms, lastRadioMs)) oled.show(sc, ms, false);
 }
 
 void setup() {
@@ -266,6 +302,7 @@ void setup() {
   radioOk = radio.begin();
   Serial.println(radioOk ? "radio pronta a R10" : "ERRORE: la radio non parte");
   stage("dopo la radio");
+  if (oled.begin()) { oled.startAsync(); v3::disp::Screen st; v3::disp::buildStartup(call, LCR_VERSION, &st); oled.showNow(st); stage("dopo l'OLED"); }      // l'I2C dell'OLED gira in un task a parte (3 kB): il ciclo principale non lo aspetta
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU, il /N si aggiunge da solo)");
   measureAll();
   autoPrepareSd();
@@ -281,5 +318,6 @@ void loop() {
     else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo dopo il primo comando del banco, con il nominativo impostato
+  updateOled();
   delay(2);
 }

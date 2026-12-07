@@ -1,0 +1,115 @@
+// OLED MINIMO del NODO (07/12/2026): il sysop vede a colpo d'occhio che cosa sta facendo il nodo. Modello delle schermate (stesso disegno e stessi font della mobile, display_model.h/display_draw.h) piu' una
+// REGOLA che evita di disegnare nelle fasi critiche, come gia' deciso per la ricezione della mobile (docs/negoziazione-fsk.md, display-v3.md): durante una sessione dati si disegna UNA volta sola all'inizio
+// (la schermata «RICEVO da ...» o «INVIO a ...») e poi NIENTE fino alla fine; a sessione finita si aspetta che la radio sia tranquilla da 0,6 s (con l'FSK i frame arrivano ogni 4-6 ms e il disegno costa
+// circa 25 ms di I2C) e si ridisegna. A riposo si ridisegna solo se la schermata e' cambiata e non piu' di due volte al secondo; mai a intervalli fissi. Logica pura, provata sul PC (tests/test_node_display.cpp).
+// STUDIO: mai visto su un OLED vero.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "display_model.h"
+#include "node_shell.h"
+
+namespace v3 {
+namespace nodeui {
+
+constexpr uint32_t kQuietMs = 600;        // dopo l'ultimo frame radio si aspetta tanto prima di ridisegnare (stessa regola della mobile in FSK)
+constexpr uint32_t kMinRedrawMs = 500;    // a riposo non piu' di due ridisegni al secondo
+constexpr uint32_t kLastEventMs = 20000;  // l'ultimo evento resta sulla riga per 20 s
+
+struct Info {
+  char call[13] = "";                 // «IU5HJU/N» (vuoto: non impostato)
+  double freqMhz = 0;
+  node::Shell::Act act = node::Shell::Act::Idle;
+  nodedlg::Phase phase = nodedlg::Phase::Voice;
+  char peer[13] = "";                 // con chi sta parlando il nodo (sessione o consegna)
+  bool toPeerKnown = false;
+  char fin[13] = "";                  // destinatario dell'oggetto in consegna o inoltro
+  int objects = 0;                    // oggetti in archivio
+  bool radioOk = true, sdOk = true, net = false;
+  uint32_t sdFreeMb = 0;
+  char lastEvent[22] = "";            // «Consegnato a IK5PWR» ...
+  uint32_t lastEventAgoMs = 1u << 30;
+};
+
+// Vero se la radio e' in una fase critica: sessione dati in corso o in attesa (ricezione), trasmissione dalla SD, inoltro per radio. Qui il disegno puo' farsi solo una volta all'inizio.
+inline bool critical(const Info& i) {
+  using A = node::Shell::Act;
+  if (i.phase != nodedlg::Phase::Voice) return true;
+  if (i.act == A::SendLocal || i.act == A::CqSend) return true;
+  if (i.act == A::Fwd && !i.net) return true;                // inoltro per radio (senza Internet)
+  return false;
+}
+
+inline void build(const Info& i, disp::Screen* s) {
+  using A = node::Shell::Act;
+  *s = disp::Screen();
+  char b[40];
+  if (i.call[0]) std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", i.call, i.freqMhz); else std::snprintf(s->head, sizeof(s->head), "NODO %.3fMHz", i.freqMhz);
+  s->badge = 'N';
+  std::snprintf(s->left, sizeof(s->left), i.sdOk ? "SD %uMB" : "NO SD", static_cast<unsigned>(i.sdFreeMb > 99999 ? 99999 : i.sdFreeMb));
+  std::snprintf(s->batt, sizeof(s->batt), "rete %s", i.net ? "su" : "giu");
+  if (!i.radioOk) { std::snprintf(s->big, sizeof(s->big), "ERRORE"); disp::put(s->l38, sizeof(s->l38), "radio"); }
+  else if (!i.call[0]) { std::snprintf(s->big, sizeof(s->big), "SOLO RX"); disp::put(s->l38, sizeof(s->l38), "Imposta il nominativo"); disp::put(s->l47, sizeof(s->l47), "CALL IU5HJU"); }
+  else if (i.phase != nodedlg::Phase::Voice) {
+    std::snprintf(s->big, sizeof(s->big), "RICEVO");
+    std::snprintf(b, sizeof(b), "da %.12s", i.peer[0] ? i.peer : "..."); disp::put(s->l38, sizeof(s->l38), b);
+    disp::put(s->l47, sizeof(s->l47), "sessione dati");
+  } else if (i.act == A::Ask) {
+    std::snprintf(s->big, sizeof(s->big), "AVVISO");
+    std::snprintf(b, sizeof(b), "a %.12s", i.fin); disp::put(s->l38, sizeof(s->l38), b);
+    disp::put(s->l47, sizeof(s->l47), "attendo risposta");
+  } else if (i.act == A::SendLocal) {
+    std::snprintf(s->big, sizeof(s->big), "INVIO");
+    std::snprintf(b, sizeof(b), "a %.12s", i.fin); disp::put(s->l38, sizeof(s->l38), b);
+    disp::put(s->l47, sizeof(s->l47), "dalla SD");
+  } else if (i.act == A::Fwd) {
+    std::snprintf(s->big, sizeof(s->big), "INOLTRO");
+    std::snprintf(b, sizeof(b), "per %.12s", i.fin); disp::put(s->l38, sizeof(s->l38), b);
+    disp::put(s->l47, sizeof(s->l47), i.net ? "via Internet" : "via radio");
+  } else if (i.act == A::CqAnn || i.act == A::CqSend) {
+    std::snprintf(s->big, sizeof(s->big), "CQ");
+    disp::put(s->l38, sizeof(s->l38), i.act == A::CqAnn ? "avviso in voce" : "trasmissione unica");
+    std::snprintf(b, sizeof(b), "%d oggetti in archivio", i.objects); disp::put(s->l47, sizeof(s->l47), b);
+  } else {
+    std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
+    if (i.lastEvent[0] && i.lastEventAgoMs < kLastEventMs) { disp::put(s->l38, sizeof(s->l38), i.lastEvent); }
+    else disp::put(s->l38, sizeof(s->l38), i.objects ? "oggetti in attesa" : "archivio vuoto");
+    std::snprintf(b, sizeof(b), "Archivio: %d oggett%s", i.objects, i.objects == 1 ? "o" : "i"); disp::put(s->l47, sizeof(s->l47), b);
+  }
+  s->bigFits = std::strlen(s->big) <= static_cast<size_t>(disp::kBigCols);
+}
+
+// Decide quando ridisegnare. Si chiama a ogni giro con la schermata voluta, se la fase e' critica, l'ora e l'istante dell'ultimo frame radio.
+class Gate {
+ public:
+  void enable(bool on) { enabled_ = on; have_ = false; critSeen_ = false; }
+  bool enabled() const { return enabled_; }
+  bool shouldDraw(const disp::Screen& s, bool isCritical, uint32_t nowMs, uint32_t lastRadioMs) {
+    if (!enabled_) return false;
+    if (isCritical) {                                          // una volta sola, all'ingresso nella fase critica; poi nulla fino alla fine
+      if (critSeen_) return false;
+      critSeen_ = true;
+      return commit(s, nowMs);
+    }
+    if (critSeen_) {                                           // la fase critica e' finita: si aspetta che la radio sia tranquilla da 0,6 s
+      if (nowMs - lastRadioMs < kQuietMs) return false;
+      critSeen_ = false;
+      return commit(s, nowMs);
+    }
+    if (have_ && s == last_) return false;                     // niente di nuovo: nessun ridisegno (e nessun ridisegno periodico)
+    if (have_ && nowMs - lastMs_ < kMinRedrawMs) return false;
+    return commit(s, nowMs);
+  }
+  uint32_t draws() const { return draws_; }
+
+ private:
+  bool commit(const disp::Screen& s, uint32_t nowMs) { last_ = s; have_ = true; lastMs_ = nowMs; draws_++; return true; }
+  bool enabled_ = true, have_ = false, critSeen_ = false;
+  uint32_t lastMs_ = 0, draws_ = 0;
+  disp::Screen last_;
+};
+
+}  // namespace nodeui
+}  // namespace v3

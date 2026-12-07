@@ -156,7 +156,8 @@ inline const char* const* glyph(char b) {
   static const char* const kB[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX..", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};
   static const char* const kD[9] = {"XXXXXXXX..", "XXXXXXXXX.", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XX.....XXX", "XXXXXXXXX.", "XXXXXXXX.."};      // D: voce diretta
   static const char* const kI[9] = {"XXXXXXXXXX", "XXXXXXXXXX", "....XX....", "....XX....", "....XX....", "....XX....", "....XX....", "XXXXXXXXXX", "XXXXXXXXXX"};
-  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : kS;
+  static const char* const kN[9] = {"XX......XX", "XXX.....XX", "XXXX....XX", "XX.XX...XX", "XX..XX..XX", "XX...XX.XX", "XX....XXXX", "XX.....XXX", "XX......XX"};     // N = NODO (06/12/2026)
+  return b == 'B' ? kB : b == 'I' ? kI : b == 'V' ? kV : b == 'D' ? kD : b == 'N' ? kN : kS;
 }
 
 inline void bottom(Screen* s, const Input& in) {
