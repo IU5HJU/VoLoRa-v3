@@ -132,5 +132,5 @@ In alto nominativo e frequenza («IU5HJU/N 433.475MHz»); in basso a sinistra i 
 - **a sessione finita** si aspettano **0,6 s di quiete** dall'ultimo frame radio e poi si ridisegna;
 - **a riposo** si ridisegna solo se la schermata è cambiata e **non più di due volte al secondo**; nessun aggiornamento periodico a intervalli fissi; i MB liberi si rileggono al massimo ogni 10 s;
 - il trasferimento I2C gira in un **task a parte** (3 kB di stack), così il ciclo principale non si ferma;
-- `DISPLAY 0` lo spegne, `DISPLAY 1` lo riaccende.
+- `DISPLAY 0` lo **spegne davvero** (schermo cancellato e pannello in `DISPLAYOFF`), `DISPLAY 1` lo riaccende e ridisegna. *Correzione del 07/12/2026: la prima versione smetteva solo di ridisegnare e l'ultima schermata restava accesa (visto sulla T3).* La stessa correzione vale anche per la mobile, che usa lo stesso pilota (`display_oled.h`): non provata.
 **Provato sul PC** (`tests/test_node_display.cpp`, 35 controlli: schermate, righe entro 21 caratteri, regola delle fasi critiche); **mai visto su un OLED vero**. `lastRadioMs` (l'istante dell'ultimo frame radio) lo dovrà aggiornare chi riceve i frame: oggi, senza porte radio vere, vale 0 e il nodo risulta sempre «tranquillo».

@@ -25,7 +25,18 @@ class OledDisplay {
     return ok_;
   }
   bool present() const { return ok_; }
-  void enable(bool on) { enabled_ = on; if (on) last_ = v3::disp::Screen(), haveLast_ = false; }
+  // DISPLAY 0/1: spegne DAVVERO il pannello (prima smetteva solo di ridisegnare e l'ultima schermata restava accesa: errore trovato sulla T3 il 07/12/2026). Spento: schermo cancellato e comando DISPLAYOFF
+  // (il pannello non consuma e non si vede nulla); acceso: comando DISPLAYON e la schermata viene ridisegnata al giro dopo.
+  void enable(bool on) {
+    enabled_ = on;
+    if (!ok_) return;
+    for (int i = 0; i < 100 && busy_; i++) delay(1);                        // il task sta ancora mandando il disegno di prima
+    if (on) { last_ = v3::disp::Screen(); haveLast_ = false; d_.ssd1306_command(SSD1306_DISPLAYON); return; }
+    d_.clearDisplay();
+    if (task_) { busy_ = true; xTaskNotifyGive(task_); for (int i = 0; i < 100 && busy_; i++) delay(1); }
+    else d_.display();
+    d_.ssd1306_command(SSD1306_DISPLAYOFF);
+  }
   bool enabled() const { return enabled_; }
 
   // Ridisegna solo se la schermata e' cambiata (o a 4 Hz con `periodic`, per i tempi e le barre) e non piu' di 10 volte al secondo.
