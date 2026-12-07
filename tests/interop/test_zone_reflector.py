@@ -77,7 +77,7 @@ try:
         return r.status, h, body
 
     st, h, b = get("/")
-    check(st == 200 and b'href="mappa"' in b, "la pagina principale ha il collegamento alla mappa")
+    check(st == 200 and b'href="mappa"' in b and b'mapbtn' in b and b'id="listenlink" href="ascolto"' in b, "la pagina principale ha i pulsanti della mappa e dell'ascolto dal web")
     st, h, b = get("/zone/indice.json")
     idx = json.loads(b)
     nomi = {f["nome"]: f["byte"] for f in idx["file"]}
