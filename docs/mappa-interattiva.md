@@ -200,6 +200,8 @@ Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa r
 
 **Fatto e provato sul PC:** `tools/tessere_zona.py` crea (`crea cartella-z-x-y zona.mbtiles --nome ...`) e controlla (`controlla zona.mbtiles`: metadati, zoom, riquadro, peso, attribuzione «© OpenStreetMap contributors» obbligatoria) un MBTiles in schema TMS; `site/mappa-tiles.js` lo legge nel telefono con sql.js 1.17 (incluso in `site/vendor/sqljs/`, licenza MIT, circa 750 kB), lo ricorda in IndexedDB e lo disegna come livello Leaflet al posto delle tessere di OpenStreetMap; la sezione «Mappa» ha il caricamento da file, il download da un indirizzo (per esempio `zone/toscana.mbtiles` sul sito), l'interruttore «Usa la mappa scaricata» e «Togli il pacchetto». Prove: `tests/sim/test_tessere.py`, `tests/page/run_telefono.js` (pacchetto di 86 tessere: disegnate dal pacchetto, **zero richieste a OpenStreetMap**, file sbagliato rifiutato).
 
+**La guida passo-passo è in [mappa-pacchetto-zona.md](mappa-pacchetto-zona.md)** (con `tools/tessere_scarica.py`, che scarica da un server di tessere locale e rifiuta i server di OpenStreetMap). Riassunto:
+
 **Come si prepara un pacchetto (sul PC dell'autore, non qui):**
 1. estratto della regione da Geofabrik (`.osm.pbf`);
 2. tessere raster z/x/y.png con un generatore a scelta (tilemaker con stile raster, mapnik, o QGIS «Genera tessere XYZ»), zoom 5-13 per una regione, 5-15 per una provincia;
