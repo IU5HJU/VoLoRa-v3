@@ -1,0 +1,203 @@
+// GUSCIO del NODO (06/12/2026, Road1/Road10/Road11/Road12 della roadmap del nodo): mette insieme il risponditore (node_responder.h), l'archivio logico con i ritentativi (node_store.h) e il dialogo in voce
+// (data_request.h) e decide che cosa fa il nodo a ogni istante. NON tocca hardware: la radio, la SD, la rete e il tempo li mette il firmware dietro l'interfaccia `Ports`; qui c'e' solo la logica,
+// provata sul PC con porte finte (tests/test_node_shell.cpp). STUDIO: nessuna parte e' stata eseguita su una scheda.
+//
+// Una cosa per volta (la radio e' una): Idle -> Ask (richiesta in voce alla destinataria a nome del mittente) -> SendLocal (l'oggetto dalla SD alla destinataria) | Fwd (all'altro nodo, via rete o radio)
+// | CqAnn -> CqSend (avviso in voce, poi un solo CQ). La voce ha sempre la precedenza: ogni testo parte solo con la voce libera. Un oggetto che arriva dalla rete (inbound) si consegna solo qui e non si
+// inoltra mai piu'; la destinataria che dice NO viene riavvisata dopo 10 minuti; a consegna avvenuta l'altro nodo lo sa («notifyDelivered») e il nodo di origine avvisa il mittente appena lo risente.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "data_request.h"
+#include "node_responder.h"
+#include "node_store.h"
+
+namespace v3 {
+namespace node {
+
+enum class Res : uint8_t { Pending, Ok, Fail };
+
+// Tutto quello che il nodo chiede al firmware. Un'operazione lunga si avvia e poi se ne chiede l'esito (Pending finche' dura).
+struct Ports {
+  virtual ~Ports() {}
+  virtual bool voiceBusy() = 0;                                   // una voce V2 e' in corso: non si trasmette
+  virtual bool sendText(const char* t) = 0;                       // testo V2 con la voce del nodo; false = non partito (canale occupato), si ritenta
+  virtual bool online() = 0;                                      // Internet e reflector raggiungibili
+  virtual uint64_t sdFree() = 0;                                  // byte liberi dell'ARCHIVIO (SD tolta l'area OTA)
+  virtual uint64_t archiveTotal() = 0;                            // capacita' dell'archivio
+  virtual void removeObject(uint16_t id) = 0;                     // cancella l'oggetto dalla SD
+  virtual void dataListen(const char* peer) = 0;                  // la radio passa ai dati ad ascoltare la sessione di `peer` ("" = un CQ)
+  virtual void dataStop() = 0;                                    // torna alla voce
+  virtual void sendObject(uint16_t id, const char* to) = 0;       // trasmette l'oggetto dalla SD ai dati: `to` = la destinataria, "" = un CQ (una sola volta)
+  virtual Res sendResult() = 0;
+  virtual void forward(const char* from, const char* fin, uint16_t id, uint32_t size, bool viaNet) = 0;   // verso l'altro nodo: reflector se viaNet, altrimenti radio (mesh, GRUPPO, 2,4 GHz)
+  virtual Res forwardResult() = 0;
+  virtual void notifyDelivered(const char* from, const char* fin) = 0;     // all'altro nodo: la destinataria ha scaricato l'oggetto di `from`
+};
+
+constexpr double kAskAgainS = 600.0;       // la destinataria ha detto NO: la si riavvisa fra 10 minuti
+constexpr double kFwdTimeoutS = 120.0;       // un inoltro che non risponde entro 2 minuti si considera fallito (il prossimo tentativo e' gia' in calendario)
+constexpr double kSendTimeoutS = 1800.0;     // una trasmissione dati dalla SD non oltre mezz'ora (64 kB al gradino piu' lento sono circa 20 minuti)
+constexpr double kHeardS = 600.0;          // una mobile si considera «sotto il nodo» per 10 minuti dall'ultimo ascolto (come la rubrica del reflector)
+
+inline size_t encodeDeliveredText(char* out, size_t cap, const char* to, const char* fin) { return static_cast<size_t>(std::snprintf(out, cap, "%s: consegnato a %s", to, fin)); }
+inline size_t encodeExpiredText(char* out, size_t cap, const char* to, const char* fin) { return static_cast<size_t>(std::snprintf(out, cap, "%s: scaduto per %s", to, fin)); }
+
+class Shell {
+ public:
+  enum class Act : uint8_t { Idle, Ask, SendLocal, Fwd, CqAnn, CqSend };
+  Shell(const char* call, Ports* p) : call_(), p_(p), resp_(call) { std::snprintf(call_, sizeof(call_), "%s", call); }
+
+  // ---- eventi dalla radio e dalla rete ----
+  // Un testo V2 sentito (anche le risposte alle nostre richieste).
+  void onText(const char* text, double now) {
+    dr::Msg m;
+    if (dr::parse(text, &m) && m.type == dr::Type::Reply && act_ == Act::Ask) { asker_.onReply(m); return; }
+    resp_.onText(text, now, caps());
+  }
+  // Una mobile e' stata sentita (qualunque frame): rubrica e tentativi sugli eventi.
+  void onHeard(const char* call, double now) {
+    int free_ = -1, same = -1;
+    for (int i = 0; i < kHeardN; i++) { if (!heard_[i].call[0]) { if (free_ < 0) free_ = i; } else if (dr::sameCall(heard_[i].call, call)) same = i; }
+    int k = same >= 0 ? same : (free_ >= 0 ? free_ : oldestHeard());
+    std::snprintf(heard_[k].call, sizeof(heard_[k].call), "%s", call); heard_[k].t = now;
+    store_.event(nodestore::Ev::HeardRecipient, call, now);
+    store_.event(nodestore::Ev::HeardSender, call, now);
+  }
+  void onNetBack(double now) { store_.event(nodestore::Ev::NetBack, "", now); }
+  // La destinataria chiede al nodo cio' che ha per lei.
+  void onRecipientAsks(const char* call, double now) { store_.event(nodestore::Ev::RecipientAsks, call, now); }
+  // Avviso dall'altro nodo: la destinataria ha scaricato.
+  void onDeliveredNotice(const char* from, const char* fin, double now) { store_.deliveredNotice(from, fin, now); }
+  // La sessione dati del risponditore e' cominciata (il mittente si e' fatto vivo), o e' finita male.
+  void onSessionStarted() { resp_.sessionStarted(); }
+  void onSessionFailed() { resp_.sessionEnded(false); }
+  // Un oggetto e' arrivato sulla SD: da una mobile (sessione dati del risponditore) o dall'altro nodo (inbound, rete o radio). `fin` e' il destinatario finale (opzione 10); vuoto o il nodo stesso = per il nodo.
+  bool onObjectReceived(const char* from, const char* fin, uint32_t size, uint8_t kind, uint16_t id, double now, bool inbound = false) {
+    if (!inbound) resp_.sessionEnded(true);
+    if (!fin[0] || dr::sameCall(fin, call_)) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }      // per il nodo stesso: nessuna consegna a un'altra stazione (i comandi passano dal Sysop)
+    while (p_->sdFree() < size) { const int v = store_.evictCandidate(); if (v < 0) break; release(v); }
+    const int i = store_.add(from, fin, size, id, now, inbound);
+    if (i < 0) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }
+    store_.setKind(i, kind);
+    return true;
+  }
+
+  // ---- il giro del nodo ----
+  void step(double now) {
+    resp_.poll(now);
+    syncListening();
+    if (resp_.hasReply() && !p_->voiceBusy() && p_->sendText(resp_.replyText())) resp_.replySent(now);
+    syncListening();
+    switch (act_) {
+      case Act::Ask: case Act::CqAnn: runAsk(now); return;
+      case Act::SendLocal: runSendLocal(now); return;
+      case Act::Fwd: runFwd(now); return;
+      case Act::CqSend: runCqSend(now); return;
+      case Act::Idle: break;
+    }
+    if (resp_.phase() != nodedlg::Phase::Voice || resp_.hasReply()) return;
+    if (resp_.idDue(now) && !p_->voiceBusy()) { char t[64]; resp_.idText(t, sizeof(t), now); p_->sendText(t); }
+    nodestore::Action a;
+    if (store_.poll(now, &a)) handle(a, now);
+  }
+
+  Act act() const { return act_; }
+  nodedlg::Responder& responder() { return resp_; }
+  nodestore::Store& store() { return store_; }
+  bool isHeard(const char* call, double now) const { for (int i = 0; i < kHeardN; i++) if (heard_[i].call[0] && dr::sameCall(heard_[i].call, call) && now - heard_[i].t <= kHeardS) return true; return false; }
+
+ private:
+  static constexpr int kHeardN = 16;
+  struct Heard { char call[13] = ""; double t = 0; };
+  nodedlg::Caps caps() { nodedlg::Caps c; c.sdFreeBytes = p_->sdFree(); c.archiveTotalBytes = p_->archiveTotal(); c.busy = act_ != Act::Idle; return c; }
+  int oldestHeard() const { int k = 0; for (int i = 1; i < kHeardN; i++) if (heard_[i].t < heard_[k].t) k = i; return k; }
+  void syncListening() {
+    if (resp_.dataOpen() && !listening_) { p_->dataListen(resp_.peer()); listening_ = true; }
+    else if (!resp_.dataOpen() && listening_) { p_->dataStop(); listening_ = false; }
+  }
+  // Libera un oggetto dall'archivio: SD e quota del mittente.
+  void release(int i) {
+    const nodestore::Entry e = store_.entry(i);
+    store_.drop(i); p_->removeObject(e.id);
+    if (!e.inbound) resp_.objectGone(e.from, e.size);
+  }
+  void handle(const nodestore::Action& a, double now) {
+    const int i = a.idx; const nodestore::Entry e = store_.entry(i);
+    switch (a.type) {
+      case nodestore::Action::TryForward:
+        if (e.inbound || isHeard(e.fin, now)) {
+          if (!isHeard(e.fin, now)) return;                            // la destinataria non e' qui adesso: si aspetta che si faccia sentire
+          asker_.begin(call_, e.fin, e.kind, e.size, now, e.from); act_ = Act::Ask; idx_ = i;
+        } else {
+          p_->forward(e.from, e.fin, e.id, e.size, p_->online()); act_ = Act::Fwd; idx_ = i; actAt_ = now;
+        }
+        break;
+      case nodestore::Action::SendCq:
+        asker_.begin(call_, "", e.kind, e.size, now); act_ = Act::CqAnn; idx_ = i;
+        break;
+      case nodestore::Action::ConfirmToSender: {
+        char t[64]; encodeDeliveredText(t, sizeof(t), e.from, e.fin);
+        if (!p_->voiceBusy() && p_->sendText(t)) release(i); else store_.reissue(i);
+        break;
+      }
+      case nodestore::Action::ExpiredToSender: {
+        if (!e.inbound) { char t[64]; encodeExpiredText(t, sizeof(t), e.from, e.fin); if (p_->voiceBusy() || !p_->sendText(t)) { store_.reissue(i); break; } }
+        release(i);
+        break;
+      }
+      default: break;
+    }
+  }
+  void runAsk(double now) {
+    if (const char* t = asker_.textToSend()) { if (!p_->voiceBusy() && p_->sendText(t)) asker_.textSent(now); }
+    const dr::Asker::St st = asker_.poll(now);
+    const int i = idx_;
+    const nodestore::Entry e = store_.entry(i);
+    if (st == dr::Asker::St::Go) {
+      if (act_ == Act::CqAnn) { p_->sendObject(e.id, ""); act_ = Act::CqSend; actAt_ = now; }
+      else { p_->sendObject(e.id, e.fin); act_ = Act::SendLocal; actAt_ = now; }
+      asker_.reset();
+    } else if (st == dr::Asker::St::Denied) { store_.deferTo(i, now + kAskAgainS); asker_.reset(); act_ = Act::Idle; }
+    else if (st == dr::Asker::St::NoAnswer) { asker_.reset(); act_ = Act::Idle; }
+  }
+  void runSendLocal(double now) {
+    Res r = p_->sendResult(); if (r == Res::Pending && now - actAt_ > kSendTimeoutS) r = Res::Fail;
+    if (r == Res::Pending) return;
+    const int i = idx_; const nodestore::Entry e = store_.entry(i);
+    act_ = Act::Idle;
+    if (r == Res::Fail) return;                                        // il prossimo tentativo e' gia' in calendario
+    store_.attemptDone(i, true);
+    if (e.inbound) { p_->notifyDelivered(e.from, e.fin); release(i); }   // l'altro nodo lo sapra' e avvisera' il mittente
+    // altrimenti: consegnato, la conferma parte quando il nodo risente il mittente
+  }
+  void runFwd(double now) {
+    Res r = p_->forwardResult(); if (r == Res::Pending && now - actAt_ > kFwdTimeoutS) r = Res::Fail;
+    if (r == Res::Pending) return;
+    act_ = Act::Idle;
+    if (r == Res::Ok) store_.forwarded(idx_);                          // niente piu' tentativi: si aspetta l'avviso di consegna fino alla scadenza
+  }
+  void runCqSend(double now) {
+    Res r = p_->sendResult(); if (r == Res::Pending && now - actAt_ > kSendTimeoutS) r = Res::Fail;
+    if (r == Res::Pending) return;
+    const nodestore::Entry e = store_.entry(idx_);
+    store_.cqDone(idx_); p_->removeObject(e.id); if (!e.inbound) resp_.objectGone(e.from, e.size);       // una sola volta, riuscito o no, poi si cancella
+    act_ = Act::Idle;
+  }
+
+  char call_[13];
+  Ports* p_;
+  nodedlg::Responder resp_;
+  nodestore::Store store_;
+  dr::Asker asker_;
+  Act act_ = Act::Idle;
+  int idx_ = -1;
+  double actAt_ = 0;
+  bool listening_ = false;
+  Heard heard_[kHeardN];
+};
+
+}  // namespace node
+}  // namespace v3

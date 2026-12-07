@@ -34,7 +34,7 @@ inline double gapAfter(int k) {
 }
 
 enum class Ev : uint8_t { NetBack, HeardRecipient, RecipientAsks, HeardSender };
-enum class St : uint8_t { Free, Stored, Delivered, CqPending };
+enum class St : uint8_t { Free, Stored, Forwarded, Delivered, CqPending };      // Forwarded: l'altro nodo ha l'oggetto, si aspetta l'avviso di consegna
 struct Action {
   enum Type : uint8_t { None, TryForward, SendCq, ConfirmToSender, ExpiredToSender } type = None;
   int idx = -1;
@@ -50,6 +50,8 @@ struct Entry {
   double arrived = 0, nextAt = 0, lastAttempt = -1e18, curGap = kFirstGapS;
   int attempts = 0;
   bool senderHeard = false;
+  uint8_t kind = 2;                     // 0 testo, 1 file, 2 immagine (serve alla richiesta in voce)
+  bool inbound = false;                 // arrivato da un altro nodo (rete o radio): si consegna solo qui, mai piu' inoltrato
   bool issued = false;                  // l'azione (avviso, CQ) e' stata consegnata al guscio: non si ripropone finche' non la richiama con reissue()
 };
 
@@ -57,7 +59,7 @@ class Store {
  public:
   static constexpr int kN = 16;
   // Un oggetto ricevuto dal nodo, con il destinatario finale. Ritorna l'indice, -1 se l'indice e' pieno.
-  int add(const char* from, const char* fin, uint32_t size, uint16_t id, double now) {
+  int add(const char* from, const char* fin, uint32_t size, uint16_t id, double now, bool inbound = false) {
     for (int i = 0; i < kN; i++) if (e_[i].st == St::Free) {
       Entry& e = e_[i];
       e = Entry();
@@ -65,7 +67,7 @@ class Store {
       std::snprintf(e.fin, sizeof(e.fin), "%.12s", fin);
       for (char* p = e.fin; *p; p++) if (*p >= 'a' && *p <= 'z') *p = static_cast<char>(*p - 32);
       e.cq = std::strcmp(e.fin, "CQ") == 0;
-      e.id = id; e.size = size; e.arrived = now; e.nextAt = now;
+      e.id = id; e.size = size; e.arrived = now; e.nextAt = now; e.inbound = inbound;
       e.st = e.cq ? St::CqPending : St::Stored;
       return i;
     }
@@ -87,6 +89,9 @@ class Store {
             return true;
           }
           break;
+        case St::Forwarded:
+          if (now - e.arrived >= kExpiryS) { if (e.issued) break; e.issued = true; *a = Action{Action::ExpiredToSender, i}; return true; }
+          break;
         case St::Delivered:
           if (e.senderHeard && !e.issued) { e.issued = true; *a = Action{Action::ConfirmToSender, i}; return true; }
           if (now - e.arrived >= kExpiryS) { e.st = St::Free; }       // il mittente non si e' piu' fatto sentire: si lascia perdere
@@ -102,10 +107,29 @@ class Store {
   }
   // Esito di un tentativo di consegna a un nominativo.
   void attemptDone(int i, bool delivered) { if (valid(i) && e_[i].st == St::Stored && delivered) e_[i].st = St::Delivered; }
+  // L'altro nodo ha preso l'oggetto: niente piu' tentativi, si aspetta l'avviso di consegna fino alla scadenza.
+  void setKind(int i, uint8_t k) { if (valid(i)) e_[i].kind = k; }
+  void forwarded(int i) { if (valid(i) && e_[i].st == St::Stored) e_[i].st = St::Forwarded; }
+  // Prossimo tentativo non prima di `t` (per esempio: la destinataria ha risposto NO, la si riavvisa fra 10 minuti).
+  void deferTo(int i, double t) { if (valid(i) && e_[i].st == St::Stored) e_[i].nextAt = t; }
+  // Arriva l'avviso «consegnato» dall'altro nodo: l'oggetto passa a consegnato, la conferma parte quando il mittente e' risentito.
+  bool deliveredNotice(const char* from, const char* fin, double now) {
+    (void)now;
+    for (int i = 0; i < kN; i++) { Entry& e = e_[i]; if ((e.st == St::Forwarded || e.st == St::Stored) && !e.inbound && dr::sameCall(e.from, from) && dr::sameCall(e.fin, fin)) { e.st = St::Delivered; return true; } }
+    return false;
+  }
+  // Il piu' vecchio che si puo' cancellare per fare posto: prima uno gia' consegnato, poi il piu' vecchio (decisione del 05/12/2026). -1 se vuoto.
+  int evictCandidate() const {
+    int best = -1;
+    for (int pass = 0; pass < 2 && best < 0; pass++)
+      for (int i = 0; i < kN; i++) if (e_[i].st != St::Free && (pass == 1 || e_[i].st == St::Delivered) && (best < 0 || e_[i].arrived < e_[best].arrived)) best = i;
+    return best;
+  }
+  void drop(int i) { if (valid(i)) e_[i].st = St::Free; }
   // L'avviso o il CQ non e' partito (radio occupata): si riproponga alla prossima poll.
   void reissue(int i) { if (valid(i)) e_[i].issued = false; }
   // L'avviso di consegna o di scadenza e' partito: la voce si libera.
-  void notified(int i) { if (valid(i) && (e_[i].st == St::Delivered || e_[i].st == St::Stored)) e_[i].st = St::Free; }
+  void notified(int i) { if (valid(i) && (e_[i].st == St::Delivered || e_[i].st == St::Stored || e_[i].st == St::Forwarded)) e_[i].st = St::Free; }
   // Il CQ e' stato trasmesso (o e' fallito): una sola volta, poi si cancella.
   void cqDone(int i) { if (valid(i) && e_[i].cq) e_[i].st = St::Free; }
   // Un evento fa ritentare subito, entro i limiti. `call` e' il destinatario sentito o il mittente risentito.

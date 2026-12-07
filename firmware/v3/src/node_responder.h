@@ -48,6 +48,7 @@ struct Caps {
   uint64_t sdFreeBytes = 0;                 // spazio libero per l'ARCHIVIO: quello della SD tolta la parte riservata all'OTA (sd_layout.h, archiveFree)
   uint64_t archiveTotalBytes = 0;           // capacita' dell'archivio (SD tolta la parte dell'OTA); 0 = la quota per mittente non si controlla
   bool allowText = true, allowFile = true, allowImage = true;
+  bool busy = false;                        // il nodo sta gia' facendo altro con la radio (consegna, inoltro, CQ proprio): richieste NO OCCUPATO, i CQ non si aprono
 };
 
 enum class Phase : uint8_t { Voice, Hold, Session };   // Voice: in ascolto sulla voce; Hold: SI dato, la radio sui dati ad aspettare il mittente; Session: la sessione dati e' in corso
@@ -116,6 +117,7 @@ class Responder {
   bool handleRequest(const dr::Msg& m, double now, const Caps& caps) {
     (void)now;
     if (dr::isVoiceKind(m.kind)) return false;                   // DIR e VOX sono fra mobili, non per il nodo
+    if (caps.busy && phase_ == Phase::Voice && !reply_[0] && !pendingYes_) return refuse(m, "OCCUPATO");
     if (phase_ != Phase::Voice || reply_[0] || pendingYes_) {     // una richiesta per volta
       if (phase_ == Phase::Hold && dr::sameCall(m.from, peer_) && !reply_[0] && !pendingYes_) {   // il mittente ripete la richiesta: il SI non gli e' arrivato, lo si rimanda (senza contare un'altra accettazione)
         dr::encodeReply(reply_, sizeof(reply_), call_, m.from, true); ++repeated_;
@@ -136,7 +138,7 @@ class Responder {
   // (curSize_ resta 0: niente da rilasciare). Si apre dopo i secondi annunciati solo se il tipo e' ammesso e il nodo e' libero.
   bool handleCq(const dr::Msg& m, double now, const Caps& caps) {
     if (dr::isVoiceKind(m.kind)) return false;
-    if (phase_ != Phase::Voice || cqAt_ >= 0 || !kindAllowed(m.kind, caps)) return false;
+    if (phase_ != Phase::Voice || cqAt_ >= 0 || caps.busy || !kindAllowed(m.kind, caps)) return false;
     std::snprintf(peer_, sizeof(peer_), "%s", m.from);
     curSize_ = 0;
     cqAt_ = now + (m.secs ? m.secs : dr::kCqAnnounceS);

@@ -1,0 +1,181 @@
+// Guscio del nodo (src/node_shell.h) con porte finte: due nodi, il reflector e due mobili. Percorso completo, con e senza Internet, destinataria che dice NO, CQ una sola volta, nodo occupato, scadenza.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "../src/node_shell.h"
+#include "testing.h"
+
+using namespace v3;
+using namespace v3::node;
+
+struct World;
+struct FakePorts : Ports {
+  std::vector<std::string> texts;                 // testi V2 trasmessi
+  std::vector<std::string> listens;
+  bool voice = false, net = true, listening = false;
+  uint64_t free_ = 100ull << 20, total = 50ull << 20;
+  std::vector<uint16_t> removed;
+  Res sendRes = Res::Pending, fwdRes = Res::Pending;
+  struct Sent { uint16_t id; std::string to; };
+  std::vector<Sent> sent;
+  struct Fwd { std::string from, fin; uint16_t id; uint32_t size; bool viaNet; };
+  std::vector<Fwd> fwds;
+  std::vector<std::pair<std::string, std::string>> delivered;
+  bool voiceBusy() override { return voice; }
+  bool sendText(const char* t) override { if (voice) return false; texts.push_back(t); return true; }
+  bool online() override { return net; }
+  uint64_t sdFree() override { return free_; }
+  uint64_t archiveTotal() override { return total; }
+  void removeObject(uint16_t id) override { removed.push_back(id); }
+  void dataListen(const char* peer) override { listening = true; listens.push_back(peer); }
+  void dataStop() override { listening = false; }
+  void sendObject(uint16_t id, const char* to) override { sent.push_back({id, to}); sendRes = Res::Pending; }
+  Res sendResult() override { return sendRes; }
+  void forward(const char* f, const char* fin, uint16_t id, uint32_t size, bool viaNet) override { fwds.push_back({f, fin, id, size, viaNet}); fwdRes = Res::Pending; }
+  Res forwardResult() override { return fwdRes; }
+  void notifyDelivered(const char* f, const char* fin) override { delivered.push_back({f, fin}); }
+  bool said(const std::string& s) const { for (auto& t : texts) if (t == s) return true; return false; }
+  bool saidPart(const std::string& s) const { for (auto& t : texts) if (t.find(s) != std::string::npos) return true; return false; }
+};
+
+static void run(Shell& s, double from, double to, double dt = 1.0) { for (double t = from; t <= to; t += dt) s.step(t); }
+
+// Percorso completo con Internet: la mobile IU5HJU manda a IK5PWR via il nodo NA; NB (sotto cui sta IK5PWR) la avvisa, lei accetta e scarica, NA avvisa il mittente.
+static void fullPath() {
+  FakePorts pa, pb; Shell na("IU5HJU/N", &pa), nb("IK5PWR/N", &pb);
+  // 1. la mobile manda a NA: dialogo in voce, SI, sessione, oggetto sulla SD
+  char t[80]; dr::encodeRequest(t, sizeof t, "IU5HJU", "IU5HJU/N", 2, 38000);
+  na.onText(t, 0.0); na.step(0.5);
+  CHECK(pa.said("V3 IU5HJU/N>IU5HJU SI") && "NA risponde SI alla richiesta della mobile");
+  na.step(1.0);
+  CHECK(pa.listening && "dopo il SI la radio del nodo e' sui dati");
+  na.onSessionStarted();
+  CHECK(na.onObjectReceived("IU5HJU", "IK5PWR", 38000, 2, 100, 5.0) && "oggetto ricevuto con destinatario finale IK5PWR");
+  na.step(5.5);
+  CHECK(!pa.listening && "sessione finita: la radio torna alla voce");
+  // 2. NA non sente IK5PWR ma e' online: inoltra al reflector
+  na.step(6.0);
+  CHECK(pa.fwds.size() == 1 && pa.fwds[0].viaNet && pa.fwds[0].fin == "IK5PWR" && "NA inoltra via reflector");
+  na.step(7.0); pa.fwdRes = Res::Ok; na.step(8.0);
+  CHECK(na.store().entry(0).st == nodestore::St::Forwarded && na.act() == Shell::Act::Idle && "il reflector ha consegnato a NB: NA aspetta l'avviso di consegna");
+  run(na, 9.0, 3600.0, 10.0);
+  CHECK(pa.fwds.size() == 1 && "nessun altro inoltro dopo la consegna a NB");
+  // 3. NB riceve dalla rete; IK5PWR e' sotto NB
+  nb.onHeard("IK5PWR", 20.0);
+  nb.onObjectReceived("IU5HJU", "IK5PWR", 38000, 2, 7, 21.0, true);
+  nb.step(22.0);
+  CHECK(nb.act() == Shell::Act::Ask && "NB avvisa la destinataria");
+  nb.step(23.0);
+  CHECK(pb.said("V3 IK5PWR/N>IK5PWR IMG 38KB IU5HJU") && "la richiesta del nodo dice da chi viene l'oggetto");
+  nb.onText("V3 IK5PWR>IK5PWR/N SI", 24.0);
+  nb.step(24.5);
+  CHECK(nb.act() == Shell::Act::SendLocal && pb.sent.size() == 1 && pb.sent[0].to == "IK5PWR" && "PTT = SI: l'oggetto parte dalla SD alla destinataria");
+  pb.sendRes = Res::Ok; nb.step(30.0);
+  CHECK(pb.delivered.size() == 1 && pb.delivered[0].second == "IK5PWR" && pb.removed.size() == 1 && nb.store().count() == 0 && "scaricato: NB lo dice a NA, cancella l'oggetto");
+  // 4. NA riceve l'avviso e, risentito il mittente, gli dice «consegnato»
+  na.onDeliveredNotice("IU5HJU", "IK5PWR", 100.0);
+  na.step(101.0);
+  CHECK(!pa.saidPart("consegnato") && "senza il mittente a portata il nodo non parla");
+  na.onHeard("IU5HJU", 200.0); na.step(201.0);
+  CHECK(pa.said("IU5HJU: consegnato a IK5PWR") && na.store().count() == 0 && "il mittente risentito: testo «consegnato a IK5PWR» e archivio libero");
+  CHECK(na.responder().senderBytes("IU5HJU") == 0 && "la quota del mittente si libera");
+}
+
+// La destinataria dice NO (volume): riavvisata dopo 10 minuti; poi accetta.
+static void recipientNo() {
+  FakePorts pb; Shell nb("IK5PWR/N", &pb);
+  nb.onHeard("IK5PWR", 0.0); nb.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 8, 0.0, true);
+  nb.step(1.0); nb.step(2.0);
+  nb.onText("V3 IK5PWR>IK5PWR/N NO", 3.0); nb.step(4.0);
+  CHECK(nb.act() == Shell::Act::Idle && pb.sent.empty() && "NO: non si manda nulla");
+  nb.onHeard("IK5PWR", 400.0); nb.step(401.0);
+  CHECK(nb.act() == Shell::Act::Idle && "ancora prima dei 10 minuti dal NO: non la riavvisa");
+  nb.onHeard("IK5PWR", 650.0); nb.step(651.0);
+  CHECK(nb.act() == Shell::Act::Ask && "dopo 10 minuti dal NO la riavvisa");
+  nb.step(652.0); nb.onText("V3 IK5PWR>IK5PWR/N SI", 653.0); nb.step(654.0);
+  CHECK(nb.act() == Shell::Act::SendLocal && "ora accetta: parte");
+}
+
+// Senza Internet e senza destinataria a portata: ritentativi a scalare, poi torna Internet.
+static void offline() {
+  FakePorts pa; pa.net = false; Shell na("IU5HJU/N", &pa);
+  na.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 9, 0.0);
+  int tries = 0;
+  for (double t = 0; t <= 7 * 86400.0 - 1; t += 30) { na.step(t); if (na.act() == Shell::Act::Fwd) { pa.fwdRes = Res::Fail; tries++; } }
+  CHECK(tries == 18 && "senza rete e senza risposta: 18 tentativi in 7 giorni, a scalare");
+  CHECK(pa.fwds.size() == 18 && !pa.fwds[0].viaNet && "senza Internet l'inoltro prova la radio");
+  FakePorts pb; Shell nb("IU5HJU/N", &pb); pb.net = false;
+  nb.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 10, 0.0);
+  for (double t = 0; t <= 720; t += 10) { nb.step(t); if (nb.act() == Shell::Act::Fwd) pb.fwdRes = Res::Fail; }
+  const size_t n0 = pb.fwds.size();
+  pb.net = true; nb.onNetBack(800.0); nb.step(801.0);
+  CHECK(pb.fwds.size() == n0 + 1 && pb.fwds.back().viaNet && "ritorno di Internet: tentativo subito via reflector");
+}
+
+// CQ via nodo: una sola trasmissione.
+static void cqOnce() {
+  FakePorts p; Shell n("IU5HJU/N", &p);
+  n.onObjectReceived("IU5HJU", "CQ", 5000, 2, 11, 0.0);
+  n.step(1.0); n.step(2.0);
+  CHECK(p.said("V3 IU5HJU/N>CQ IMG 5KB 20S") && "avviso in voce del CQ");
+  run(n, 3.0, 20.0);
+  CHECK(p.sent.empty() && "prima dei 20 secondi non trasmette l'oggetto");
+  run(n, 21.0, 30.0);
+  CHECK(p.sent.size() == 1 && p.sent[0].to.empty() && n.act() == Shell::Act::CqSend && "dopo i 20 secondi parte il CQ");
+  p.sendRes = Res::Ok; n.step(40.0);
+  CHECK(n.store().count() == 0 && p.removed.size() == 1 && n.act() == Shell::Act::Idle && "fatto: l'oggetto e' cancellato");
+  run(n, 41.0, 4000.0, 20.0);
+  CHECK(p.sent.size() == 1 && "il CQ non si ripete mai");
+}
+
+// Il nodo occupato risponde NO OCCUPATO; un CQ di un'altra stazione non lo apre.
+static void busy() {
+  FakePorts pb; Shell nb("IK5PWR/N", &pb);
+  nb.onHeard("IK5PWR", 0.0); nb.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 12, 0.0, true);
+  nb.step(1.0);
+  CHECK(nb.act() == Shell::Act::Ask && "consegna in corso");
+  char t[80]; dr::encodeRequest(t, sizeof t, "IZ5ABC", "IK5PWR/N", 2, 3000);
+  nb.onText(t, 2.0); nb.step(3.0);
+  CHECK(pb.said("V3 IK5PWR/N>IZ5ABC NO OCCUPATO") && "durante la consegna una nuova richiesta riceve NO OCCUPATO");
+}
+
+// Scadenza a 7 giorni: avviso al mittente (se non e' un oggetto arrivato dalla rete) e cancellazione.
+static void expiry() {
+  FakePorts pa; pa.net = false; Shell na("IU5HJU/N", &pa);
+  na.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 13, 0.0);
+  for (double t = 0; t <= 7 * 86400.0 + 100; t += 60) { na.step(t); if (na.act() == Shell::Act::Fwd) pa.fwdRes = Res::Fail; }
+  CHECK(pa.saidPart("scaduto per IK5PWR") && na.store().count() == 0 && "dopo 7 giorni: «scaduto» e archivio libero");
+}
+
+// Archivio pieno: si fa posto cancellando; indice pieno: l'oggetto si butta e la quota si libera.
+static void space() {
+  FakePorts p; p.free_ = 1000; Shell n("IU5HJU/N", &p);
+  CHECK(n.onObjectReceived("IU5HJU", "IK5PWR", 800, 2, 14, 0.0) && "c'e' posto");
+  p.free_ = 100;
+  CHECK(n.onObjectReceived("IU5HJU", "IK5ABC", 800, 2, 15, 1.0) && p.removed.size() == 1 && p.removed[0] == 14 && "SD piena: si cancella il piu' vecchio per fare posto");
+  FakePorts q; Shell m("IU5HJU/N", &q);
+  CHECK(!m.onObjectReceived("IU5HJU", "", 100, 2, 16, 0.0) && q.removed.size() == 1 && "senza destinatario finale l'oggetto e' per il nodo: non si inoltra");
+}
+
+// Un'operazione che non risponde non blocca il nodo: inoltro oltre 2 minuti, trasmissione oltre mezz'ora.
+static void timeouts() {
+  FakePorts p; Shell n("IU5HJU/N", &p);
+  n.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 17, 0.0);
+  n.step(1.0);
+  CHECK(n.act() == Shell::Act::Fwd && "inoltro avviato");
+  n.step(100.0); CHECK(n.act() == Shell::Act::Fwd && "dopo 100 s ancora in attesa");
+  n.step(125.0); CHECK(n.act() == Shell::Act::Idle && "oltre 2 minuti senza risposta: fallito, il nodo e' libero");
+  FakePorts q; Shell m("IK5PWR/N", &q);
+  m.onHeard("IK5PWR", 0.0); m.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 18, 0.0, true);
+  m.step(1.0); m.step(2.0); m.onText("V3 IK5PWR>IK5PWR/N SI", 3.0); m.step(4.0);
+  CHECK(m.act() == Shell::Act::SendLocal && "trasmissione avviata");
+  m.step(1000.0); CHECK(m.act() == Shell::Act::SendLocal && "dopo 1000 s ancora in corso");
+  m.step(2000.0); CHECK(m.act() == Shell::Act::Idle && "oltre mezz'ora senza esito: fallita, il nodo e' libero");
+}
+
+int main() {
+  timeouts();
+  fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
+  TEST_MAIN_END();
+}

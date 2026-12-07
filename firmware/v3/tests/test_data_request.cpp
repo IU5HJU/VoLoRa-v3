@@ -7,6 +7,16 @@ using namespace v3::dr;
 #define CHK(c, m) CHECK((c) && m)
 
 int main() {
+  {                                                                // richiesta iniziata dal nodo a nome del mittente originale (06/12/2026)
+    char t[80]; encodeRequestFrom(t, sizeof t, "IU5HJU/N", "IK5PWR", 2, 38000, "IU5HJU");
+    CHK(std::string(t) == "V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU", "testo della richiesta del nodo con il mittente originale");
+    Msg m; CHK(parse(t, &m) && m.type == Type::Request && std::string(m.from) == "IU5HJU/N" && std::string(m.to) == "IK5PWR" && std::string(m.orig) == "IU5HJU" && m.kind == 2 && m.size == 38000, "la richiesta del nodo si decodifica con il mittente originale");
+    CHK(parse("V3 IU5HJU>IK5PWR IMG 38KB", &m) && m.orig[0] == 0, "senza mittente originale il campo e' vuoto");
+    CHK(!parse("V3 IU5HJU/N>IK5PWR IMG 38KB ???", &m), "mittente originale non valido: non e' una nostra richiesta");
+    CHK(!parse("V3 IU5HJU/N>CQ IMG 38KB IU5HJU", &m), "un CQ non porta il mittente originale");
+    Asker a; a.begin("IU5HJU/N", "IK5PWR", 2, 38000, 0.0, "IU5HJU");
+    CHK(std::string(a.textToSend()) == "V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU", "l'Asker del nodo manda la richiesta con il mittente originale");
+  }
   char t[80];
   encodeRequest(t, sizeof(t), "IU5HJU", "IK5XYZ", 2, 38000);
   CHK(std::string(t) == "V3 IU5HJU>IK5XYZ IMG 38KB", "testo della richiesta");

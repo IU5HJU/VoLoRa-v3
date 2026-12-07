@@ -31,6 +31,7 @@ struct Msg {
   bool yes = false;
   char reason[12] = "";                      // risposta NO: motivo breve (PIENO, OCCUPATO, GRANDE, TIPO), vuoto se non c'e'
   uint8_t secs = 0;                          // CQ: fra quanti secondi si passa ai dati
+  char orig[13] = "";                         // richiesta iniziata da un NODO a nome di un mittente (06/12/2026): «V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU», il mittente originale; vuoto se la richiesta e' diretta
 };
 
 constexpr uint8_t kKindDirect = 3, kKindVoiceV3 = 4;            // oltre ai tipi di oggetto (0 testo, 1 file, 2 immagine): le richieste di voce diretta
@@ -56,6 +57,9 @@ inline size_t encodeRequest(char* out, size_t cap, const char* from, const char*
   if (kind == kKindDirect) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s DIR %u.%03u", from, to, static_cast<unsigned>(size / 1000), static_cast<unsigned>(size % 1000)));
   if (isVoiceKind(kind)) return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, kindName(kind)));
   char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s", from, to, kindName(kind), s)); }
+// Richiesta iniziata dal nodo a nome del mittente originale (decisione del 06/12/2026): in coda il nominativo di chi ha mandato l'oggetto.
+inline size_t encodeRequestFrom(char* out, size_t cap, const char* node, const char* to, uint8_t kind, uint32_t size, const char* orig) {
+  char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s %s", node, to, kindName(kind), s, orig)); }
 inline size_t encodeReply(char* out, size_t cap, const char* from, const char* to, bool yes) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, yes ? "SI" : "NO")); }
 // Risposta con motivo (nodo, 05/12/2026): "V3 IU5NODO>IK5XYZ NO PIENO". Il motivo e' una parola maiuscola di al massimo 10 lettere.
 inline size_t encodeReplyReason(char* out, size_t cap, const char* from, const char* to, const char* reason) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s NO %.10s", from, to, reason)); }
@@ -118,6 +122,9 @@ inline bool parse(const char* t, Msg* m) {
   if (n == 3 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && m->kind == kKindVoiceV3 && secsOf(tok[2], &m->secs)) { m->type = Type::Cq; return true; }       // VOX a tutti
   if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && m->kind == kKindDirect && freqOf(tok[2], &m->size) && secsOf(tok[3], &m->secs)) { m->type = Type::Cq; return true; }   // DIR <MHz> <s>S a tutti
   if (n == 3 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size)) { m->type = Type::Request; return std::strcmp(m->to, "CQ") != 0; }
+  if (n == 4 && std::strcmp(m->to, "CQ") != 0 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size) && validCall(tok[3])) {      // con il mittente originale (richiesta del nodo)
+    std::snprintf(m->orig, sizeof(m->orig), "%s", tok[3]); m->type = Type::Request; return true;
+  }
   if (n == 4 && std::strcmp(m->to, "CQ") == 0 && kindOf(tok[1], &m->kind) && !isVoiceKind(m->kind) && sizeOf(tok[2], &m->size)) {
     unsigned s = 0; size_t i = 0;
     for (; tok[3][i] >= '0' && tok[3][i] <= '9' && i < 3; i++) s = s * 10 + static_cast<unsigned>(tok[3][i] - '0');
@@ -140,10 +147,12 @@ class Asker {
   const char* peer() const { return to_; }
   const char* what() const { return what_; }
   // to vuoto = CQ
-  void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
+  void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now, const char* orig = nullptr) {
     st_ = St::Ask; began_ = now; retried_ = false; sentAt_ = 0; until_ = 0; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
     cq_ = to[0] == 0; kind_ = kind; size_ = size; formatWhat(what_, sizeof(what_), kind, size);
-    if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS)); else encodeRequest(text_, sizeof(text_), own, to, kind, size);
+    if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS));
+    else if (orig && orig[0]) encodeRequestFrom(text_, sizeof(text_), own, to, kind, size, orig);
+    else encodeRequest(text_, sizeof(text_), own, to, kind, size);
   }
   void reset() { st_ = St::Idle; }
   void goNow() { st_ = St::Go; }                                     // i dati partono senza dialogo (radio gia' sui dati)

@@ -10,6 +10,7 @@
 #include <WiFi.h>
 #include <esp_system.h>
 
+#include "node_shell.h"
 #include "radio_board.h"
 #include "sd_layout.h"
 
@@ -107,6 +108,84 @@ static void autoPrepareSd() {
   }
 }
 
+// ---- Il guscio del nodo (node_shell.h) con le porte del BANCO ----
+// Le porte che servono alla radio (testi V2 in voce, sessioni dati dalla SD, inoltro al reflector e all'altro nodo) NON sono ancora collegate alla radio vera: qui scrivono sulla seriale e aspettano
+// l'esito dal comando ESITO. La SD e' vera (gli oggetti sono file /oggetti/<id>.bin). Cosi' la logica del nodo si prova sulla T3 con la sola SD, a mano, prima di collegare la radio.
+//   TESTO <testo V2>   un testo V2 sentito      SENTITO <nominativo>   una mobile sentita      OGGETTO <da> <a> <byte> [rete]   un oggetto arriva (a = destinatario finale, CQ o un nominativo; rete = dall'altro nodo)
+//   RETE ON|OFF  Internet raggiungibile      ESITO OK|FAIL   l'esito dell'operazione in corso (sessione dati o inoltro)      AVVISO <da> <a>   l'altro nodo dice «consegnato»      NODO   lo stato
+static char nodeCallBuf[13] = "";
+static const char* nodeCall() {
+  snprintf(nodeCallBuf, sizeof(nodeCallBuf), "%s", call);
+  const size_t n = strlen(nodeCallBuf);
+  if (n >= 2 && nodeCallBuf[n - 2] == '/' && nodeCallBuf[n - 1] == 'N') return nodeCallBuf;
+  if (n > 6) { nodeCallBuf[6] = 0; }
+  strcat(nodeCallBuf, "/N");                                            // il nominativo del nodo nei frame V3: massimo 8 caratteri (decisione del 06/12/2026)
+  return nodeCallBuf;
+}
+static uint64_t sdArchiveFree() { if (!sdOk) return 0; return v3::sdl::archiveFree(SD.cardSize(), SD.usedBytes(), SD.exists(v3::sdl::kOtaFile) ? v3::sdl::kOtaReserveBytes : 0); }
+struct BenchPorts : v3::node::Ports {
+  bool netUp = false;
+  v3::node::Res sendRes = v3::node::Res::Fail, fwdRes = v3::node::Res::Fail;
+  bool voiceBusy() override { return false; }
+  bool sendText(const char* t) override { Serial.printf("[nodo] TESTO V2 in voce: %s\n", t); return true; }
+  bool online() override { return netUp; }
+  uint64_t sdFree() override { return sdArchiveFree(); }
+  uint64_t archiveTotal() override { return sdOk ? SD.cardSize() - v3::sdl::kOtaReserveBytes : 0; }
+  void removeObject(uint16_t id) override { char f[32]; snprintf(f, sizeof(f), "%s/%u.bin", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); if (sdOk) SD.remove(f); Serial.printf("[nodo] oggetto %u cancellato dalla SD\n", static_cast<unsigned>(id)); }
+  void dataListen(const char* peer) override { Serial.printf("[nodo] radio sui DATI ad ascoltare %s (non collegata)\n", peer[0] ? peer : "un CQ"); }
+  void dataStop() override { Serial.println("[nodo] radio di nuovo sulla VOCE"); }
+  void sendObject(uint16_t id, const char* to) override { sendRes = v3::node::Res::Pending; Serial.printf("[nodo] TRASMETTO l'oggetto %u a %s (non collegata alla radio: ESITO OK|FAIL)\n", static_cast<unsigned>(id), to[0] ? to : "tutti (CQ, una volta)"); }
+  v3::node::Res sendResult() override { return sendRes; }
+  void forward(const char* from, const char* fin, uint16_t id, uint32_t size, bool viaNet) override { fwdRes = v3::node::Res::Pending; Serial.printf("[nodo] INOLTRO %u (%u byte, da %s per %s) %s (non collegato: ESITO OK|FAIL)\n", static_cast<unsigned>(id), static_cast<unsigned>(size), from, fin, viaNet ? "al reflector" : "per radio all'altro nodo"); }
+  v3::node::Res forwardResult() override { return fwdRes; }
+  void notifyDelivered(const char* from, const char* fin) override { Serial.printf("[nodo] AVVISO all'altro nodo: l'oggetto di %s e' stato consegnato a %s\n", from, fin); }
+};
+static BenchPorts benchPorts;
+static v3::node::Shell* shell = nullptr;
+static uint16_t nextObjId = 1;
+static v3::node::Shell* ensureShell() {
+  if (!shell) shell = new v3::node::Shell(nodeCall(), &benchPorts);
+  return shell;
+}
+static double nowS() { return millis() / 1000.0; }
+static void nodeStatus() {
+  v3::node::Shell* sh = ensureShell();
+  static const char* const acts[] = {"libero", "richiesta alla destinataria", "trasmissione alla destinataria", "inoltro", "avviso CQ", "CQ"};
+  static const char* const sts[] = {"-", "in attesa", "inoltrato", "consegnato", "CQ da fare"};
+  Serial.printf("[nodo] %s, attivita': %s, risponditore: fase %d, oggetti in archivio %d, rete %s\n", nodeCall(), acts[static_cast<int>(sh->act())], static_cast<int>(sh->responder().phase()), sh->store().count(), benchPorts.netUp ? "su" : "giu'");
+  for (int i = 0; i < v3::nodestore::Store::kN; i++) {
+    const v3::nodestore::Entry& e = sh->store().entry(i);
+    if (e.st == v3::nodestore::St::Free) continue;
+    Serial.printf("  #%d id %u da %s per %s, %u byte, %s%s, tentativi %d\n", i, static_cast<unsigned>(e.id), e.from, e.fin, static_cast<unsigned>(e.size), sts[static_cast<int>(e.st)], e.inbound ? " (dalla rete)" : "", e.attempts);
+  }
+}
+static bool nodeCommand(char* line) {
+  static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO"};
+  bool ours = false;
+  for (const char* c : kCmds) if (!strncasecmp(line, c, strlen(c))) ours = true;
+  if (!ours) return false;
+  if (!call[0]) { Serial.println("ERR imposta prima il nominativo: CALL IU5HJU"); return true; }
+  v3::node::Shell* sh = ensureShell();
+  if (!strncasecmp(line, "TESTO ", 6)) { sh->onText(line + 6, nowS()); return true; }
+  if (!strncasecmp(line, "SENTITO ", 8)) { char c[13]; snprintf(c, sizeof(c), "%.12s", line + 8); for (char* q = c; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q))); sh->onHeard(c, nowS()); Serial.printf("[nodo] sentito %s\n", c); return true; }
+  if (!strncasecmp(line, "RETE ", 5)) { const bool on = !strncasecmp(line + 5, "ON", 2); benchPorts.netUp = on; if (on) sh->onNetBack(nowS()); Serial.printf("[nodo] rete %s\n", on ? "su" : "giu'"); return true; }
+  if (!strncasecmp(line, "ESITO ", 6)) { const auto r = !strncasecmp(line + 6, "OK", 2) ? v3::node::Res::Ok : v3::node::Res::Fail; if (benchPorts.sendRes == v3::node::Res::Pending) benchPorts.sendRes = r; if (benchPorts.fwdRes == v3::node::Res::Pending) benchPorts.fwdRes = r; return true; }
+  if (!strncasecmp(line, "AVVISO ", 7)) { char a[13] = "", b[13] = ""; if (sscanf(line + 7, "%12s %12s", a, b) == 2) sh->onDeliveredNotice(a, b, nowS()); return true; }
+  if (!strncasecmp(line, "OGGETTO ", 8)) {
+    char from[13] = "", fin[13] = ""; unsigned bytes = 0; char rete[8] = "";
+    if (sscanf(line + 8, "%12s %12s %u %7s", from, fin, &bytes, rete) < 3 || bytes == 0 || bytes > 65536) { Serial.println("ERR OGGETTO <da> <a> <byte> [rete]"); return true; }
+    for (char* q = from; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
+    for (char* q = fin; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
+    const uint16_t id = nextObjId++;
+    if (sdOk) { char f[32]; snprintf(f, sizeof(f), "%s/%u.bin", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); File fl = SD.open(f, FILE_WRITE); if (fl) { uint8_t b[256]; for (size_t i = 0; i < sizeof(b); i++) b[i] = static_cast<uint8_t>(i); for (unsigned w = 0; w < bytes; w += sizeof(b)) fl.write(b, bytes - w < sizeof(b) ? bytes - w : sizeof(b)); fl.close(); } }
+    const bool ok = sh->onObjectReceived(from, fin, bytes, 2, id, nowS(), rete[0] != 0);
+    Serial.printf("[nodo] oggetto %u da %s per %s, %u byte: %s\n", static_cast<unsigned>(id), from, fin, bytes, ok ? "in archivio" : "non tenuto");
+    return true;
+  }
+  if (!strcasecmp(line, "NODO")) { nodeStatus(); return true; }
+  return false;
+}
+
 static void measureAll() {
   stage("adesso");
   Serial.printf("[misura] programma %u byte, spazio per un secondo programma (OTA) %u byte: %s\n", static_cast<unsigned>(ESP.getSketchSize()), static_cast<unsigned>(ESP.getFreeSketchSpace()),
@@ -139,7 +218,8 @@ static void handleLine(char* line) {
     Serial.printf("nodo V3 (scheletro) %s, firmware %s, nominativo %s, radio %s, SD %s, %.3f MHz\n", VL3_CHIP, LCR_VERSION, call[0] ? call : "(non impostato)", radioOk ? "ok" : "ERRORE", sdOk ? "ok" : "no", radio.frequencyKhz() / 1000.0);
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
-  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO");
+  } else if (nodeCommand(line)) {
+  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
 }
 
 void setup() {
@@ -167,5 +247,6 @@ void loop() {
     if (c == '\r' || c == '\n') { line[n] = 0; n = 0; handleLine(line); }
     else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
+  if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo dopo il primo comando del banco, con il nominativo impostato
   delay(2);
 }
