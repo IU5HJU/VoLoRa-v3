@@ -111,3 +111,31 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
      else if (a == "--aprs-file") adm.aprsPath = next();
      else if (a == "--listen-file") adm.listenPath = next();
      else if (a == "--listen-history-max") listenHistoryMax = atol(next());  // per le prove: dimensione oltre la quale lo storico degli ascolti si ruota (di base 262144 byte)
+--- a/tools/vlreflector_public.h	2026-12-07 19:12:54.375201639 +0000
++++ b/tools/vlreflector_public.h	2026-12-07 19:12:54.375874313 +0000
+@@ -52,6 +52,9 @@
+   .chip .badge { margin-left:.35em; font-size:.65rem; }
+   .st.open { border-color:var(--cyan); }
+   .kind { display:inline-block; font-size:.75rem; font-weight:800; letter-spacing:.06em; color:#fff; background:var(--cyan); border-radius:7px; padding:.1em .5em; margin-left:.5em; vertical-align:middle; }
++  .mapbtn { display:block; margin-top:14px; padding:13px 16px; border-radius:12px; background:var(--cyan); color:var(--bg); font-weight:800; font-size:1.1rem; text-align:center; text-decoration:none; }
++  .mapbtn[hidden] { display:none; }
++  .mapbtn small { display:block; font-weight:600; font-size:.8rem; opacity:.85; }
+ </style>
+ </head>
+ <body>
+@@ -61,13 +64,14 @@
+     <div class="eyebrow">Reflector</div>
+     <h1>VoLoRa</h1>
+     <div class="muted small" id="info">Carico...</div>
++    <a class="mapbtn" href="mappa">Apri la mappa in diretta<small>stazioni, nodi e tratte (sola visualizzazione)</small></a>
++    <a class="mapbtn" id="listenlink" href="ascolto" hidden>Ascolta dal web<small>per radioamatori senza una radio VoLoRa (serve l'email di QRZ.com)</small></a>
+   </div>
+   <div class="card" id="now"><div class="call muted">Silenzio</div></div>
+   <h2>Stazioni collegate <span id="count"></span></h2>
+   <div id="clients"></div>
+   <h2 id="lhead" hidden>In ascolto dal web <span id="lcount"></span></h2>
+   <div id="listeners"></div>
+-  <p class="muted small" id="listenlink" hidden><a href="ascolto">Ascolta dal web</a> (per radioamatori senza una radio VoLoRa: serve l'email di QRZ.com)</p>
+   <h2>Cronologia: voce e messaggi</h2>
+   <div id="recent"></div>
+   <p class="muted small" id="legend"></p>

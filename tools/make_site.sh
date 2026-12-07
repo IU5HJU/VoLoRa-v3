@@ -75,6 +75,17 @@ elif [ -n "${REQUIRE_APK:-}" ]; then
   exit 1
 fi
 
+# Reflector V3 compilato per Debian 12 (facoltativo): reflector/{vlreflector,SHA256SUMS,v2-commit.txt,aggiorna-reflector-v3.sh}.
+# Il server di casa scarica da qui con un solo comando (reflector/aggiorna-reflector-v3.sh).
+if [ -f "$in/reflector-v3-debian12/vlreflector" ]; then
+  mkdir -p "$out/reflector"
+  cp "$in/reflector-v3-debian12/vlreflector" "$in/reflector-v3-debian12/SHA256SUMS" "$out/reflector/"
+  [ -f "$in/reflector-v3-debian12/v2-commit.txt" ] && cp "$in/reflector-v3-debian12/v2-commit.txt" "$out/reflector/"
+  cp "$(dirname "$0")/../reflector/aggiorna-reflector-v3.sh" "$out/reflector/aggiorna-reflector-v3.sh"
+  (cd "$out/reflector" && sha256sum -c SHA256SUMS >/dev/null) || { echo "reflector: SHA256SUMS non corrisponde al programma" >&2; exit 1; }
+  echo "reflector V3 incluso: $(wc -c < "$out/reflector/vlreflector") byte"
+fi
+
 cat > "$out/version.json" <<JSON
 { "version": "$version", "commit": "$commit" }
 JSON

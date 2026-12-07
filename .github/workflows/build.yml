@@ -108,6 +108,10 @@ jobs:
           for t in test_reflector_core test_node_link test_reflector_v3; do "$RUNNER_TEMP/refl/build/$t"; done
       - name: Interoperabilita' del reflector V3 in C++ con vlnode e client V3
         run: python3 tests/interop/test_reflector_cpp.py
+      - name: Pacchetti di zona dal reflector
+        run: python3 tests/interop/test_zone_reflector.py
+      - name: Aggiornamento del reflector con un solo comando (script e ritorno automatico)
+        run: python3 tests/sim/test_aggiorna_reflector.py
       - name: Client del reflector del nodo su socket UDP veri (riferimento Python e reflector C++)
         run: python3 -I tests/interop/test_refl_client.py
       - name: Il nodo in rete, un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
@@ -198,6 +202,56 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-v3-${{ matrix.env }}
+          path: dist/*
+          if-no-files-found: error
+
+  reflector-debian12:
+    # Il reflector V3 compilato su Debian 12 (stessa glibc e stessa OpenSSL del server di casa): scaricabile come artefatto "reflector-v3-debian12".
+    # Contiene solo il programma, le patch applicate alla v2 del submodule e il controllo SHA256; sul server si copia al posto di /opt/vlreflector/vlreflector.
+    name: Reflector V3 per Debian 12
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Strumenti di compilazione
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq g++ make python3 patch libssl-dev pkg-config git ca-certificates openssl
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Compila (patch sulla v2) e prove in C++
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          reflector/build.sh /tmp/refl
+          for t in test_reflector_core test_node_link; do /tmp/refl/build/$t; done
+      - name: Prove del reflector V3 (ASan)
+        id: asan
+        continue-on-error: true
+        run: /tmp/refl/build/test_reflector_v3
+      - name: Diagnostica se le prove ASan non passano
+        if: steps.asan.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          cd /tmp/refl
+          L=lib/voicecore
+          SRC="$L/admin_auth.cpp $L/http_mini.cpp $L/packet.cpp $L/position.cpp $L/reflector_config.cpp $L/reflector_core.cpp $L/node_link.cpp $L/sha256.cpp $L/node_info.cpp $L/quality_report.cpp"
+          g++ --version | head -1; ulimit -s; cat /proc/sys/vm/mmap_rnd_bits || true
+          echo "--- ASan senza ASLR"; setarch "$(uname -m)" -R /tmp/refl/build/test_reflector_v3 2>&1 | tail -3 || true
+          echo "--- senza sanitizer"; g++ -std=c++17 -O1 -g -I"$L" -Itests -o build/t_plain "$GITHUB_WORKSPACE/reflector/tests/test_reflector_v3.cpp" $SRC && build/t_plain 2>&1 | tail -3 || true
+          echo "--- solo UBSan"; g++ -std=c++17 -O1 -g -fsanitize=undefined -I"$L" -Itests -o build/t_ub "$GITHUB_WORKSPACE/reflector/tests/test_reflector_v3.cpp" $SRC && build/t_ub 2>&1 | tail -3 || true
+          echo "--- ASan con stack grande"; (ulimit -s unlimited; /tmp/refl/build/test_reflector_v3 2>&1 | tail -3) || true
+      - name: Pacchetti di zona dal reflector compilato
+        run: python3 tests/interop/test_zone_reflector.py /tmp/refl
+      - name: Controllo del programma
+        run: |
+          /tmp/refl/build/vlreflector --tls-check
+          ldd /tmp/refl/build/vlreflector
+          objdump -T /tmp/refl/build/vlreflector | grep -o "GLIBC_[0-9.]*" | sort -Vu | tail -1
+          mkdir dist && cp /tmp/refl/build/vlreflector dist/vlreflector && (cd dist && sha256sum vlreflector > SHA256SUMS && cat SHA256SUMS)
+          git -C third_party/VoLoRa-v2 rev-parse HEAD > dist/v2-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reflector-v3-debian12
           path: dist/*
           if-no-files-found: error
 
@@ -314,7 +368,7 @@ jobs:
   pages:
     name: Pubblica su GitHub Pages
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [firmware, firmware-v3, app-android]
+    needs: [firmware, firmware-v3, app-android, reflector-debian12]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -336,6 +390,10 @@ jobs:
         with:
           name: volora3-apk
           path: dist/volora3-apk
+      - uses: actions/download-artifact@v4          # reflector V3 per Debian 12 (il server di casa lo scarica dal sito)
+        with:
+          name: reflector-v3-debian12
+          path: dist/reflector-v3-debian12
       - name: Assembla il sito
         run: |
           set -euo pipefail

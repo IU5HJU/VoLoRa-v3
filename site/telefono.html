@@ -640,7 +640,7 @@ $('tilescarica').addEventListener('click', async () => {
   const u = $('tileurl').value.trim(); if (!u) return;
   $('tilestato').textContent = 'Scarico…';
   try { const r = await fetch(u); if (!r.ok) throw new Error('errore ' + r.status); await tileCarica(await r.arrayBuffer(), u.split('/').pop(), true); }
-  catch (e) { $('tilestato').textContent = 'Download non riuscito: ' + (e && e.message || e); }
+  catch (e) { $('tilestato').textContent = 'Download non riuscito: ' + (e && e.message || e) + (/^https:/i.test(u) || !/^https?:/i.test(u) ? '. Controlla che il server sia acceso e risponda in HTTPS.' : '. L\'app scarica solo da indirizzi HTTPS.'); }
 });
 $('tileusa').addEventListener('change', tileApplica);
 $('tiletogli').addEventListener('click', async () => { TILE.pack = null; await MappaTiles.remove().catch(() => {}); $('tilestato').textContent = 'Nessun pacchetto caricato: la mappa usa OpenStreetMap con Internet.'; $('tiletogli').hidden = true; tileApplica(); });

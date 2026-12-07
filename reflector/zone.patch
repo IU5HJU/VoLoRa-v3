@@ -1,0 +1,55 @@
+--- a/tools/vlreflector.cpp	2026-12-07 16:34:30.816670143 +0000
++++ b/tools/vlreflector.cpp	2026-12-07 16:34:30.818276090 +0000
+@@ -55,6 +55,9 @@
+ #include "vlreflector_page.h"
+ #include "vlreflector_listen.h"
+ #include "vlreflector_public.h"
++#include <atomic>
++#include <thread>
++#include "zone_files.h"          // pacchetti di zona scaricabili dalla porta pubblica (--zone-dir)
+ #include "vlreflector_map.h"   // pagina /mappa in sola visualizzazione (07/12/2026), generata da reflector/gen_map_header.py
+ 
+ using namespace lcr;
+@@ -782,6 +785,9 @@
+   bool shaken = false;     // l'handshake TLS e' finito
+ };
+ 
++static std::string g_zoneDir;               // --zone-dir: cartella dei pacchetti di zona (vuota = servizio spento)
++static std::atomic<int> g_zoneBusy{0};      // scaricamenti in corso (ognuno ha il suo thread: il ciclo principale non aspetta mai)
++static const int kZoneMax = 2;
+ static TlsServer g_tls;  // il certificato della pagina pubblica (se c'e')
+ 
+ static void sendAll(int fd, const std::string& data, TlsConn* tls = nullptr) {
+@@ -857,6 +863,7 @@
+     else if (a == "--set-password") setPassword = true;
+     else if (a == "--public-name") adm.publicName = next();
+     else if (a == "--public-apk") adm.apkUrl = next();
++    else if (a == "--zone-dir") g_zoneDir = next();   // /zone/indice.json e /zone/NOME.mbtiles sulla porta pubblica, per l'app
+     else if (a == "--aprs-file") adm.aprsPath = next();
+     else if (a == "--listen-file") adm.listenPath = next();
+     else if (a == "--listen-history-max") listenHistoryMax = atol(next());  // per le prove: dimensione oltre la quale lo storico degli ascolti si ruota (di base 262144 byte)
+@@ -1154,6 +1161,24 @@
+                 } else {
+                   sendAll(c.fd, errResponse, c.tls);
+                 }
++              } else if (l.pub && !g_zoneDir.empty() && req.path.compare(0, 6, "/zone/") == 0) {
++                // scaricamento di un pacchetto: thread a parte (al massimo kZoneMax insieme), il ciclo principale non si ferma
++                if (g_zoneBusy.load() >= kZoneMax) {
++                  sendAll(c.fd, zone::simple(503, "Service Unavailable", "troppi scaricamenti in corso, riprova fra poco", "Retry-After: 30\r\n"), c.tls);
++                } else {
++                  g_zoneBusy++;
++                  timeval tv = {10, 0};
++                  setsockopt(c.fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++                  fcntl(c.fd, F_SETFL, fcntl(c.fd, F_GETFL, 0) & ~O_NONBLOCK);
++                  const int zfd = c.fd;
++                  TlsConn* ztls = c.tls;
++                  std::thread([zfd, ztls, req]() {
++                    zone::serve(g_zoneDir, req, [zfd, ztls](const std::string& d) { return writeStream(zfd, ztls, d); });
++                    closeStream(zfd, ztls);
++                    g_zoneBusy--;
++                  }).detach();
++                  handedOff = true;
++                }
+               } else {
+                 sendAll(c.fd, l.pub ? adm.handlePublic(req, nowMs(), peerOf(c.fd)) : adm.handle(req, nowMs()), c.tls);
+               }

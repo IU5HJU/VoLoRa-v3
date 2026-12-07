@@ -45,5 +45,27 @@ if __name__ == "__main__":
         db.execute("UPDATE metadata SET value='altro' WHERE name='attribution'"); db.commit(); db.close()
         r = subprocess.run([sys.executable, TOOL, "controlla", out], capture_output=True, text=True)
         check(r.returncode == 1 and "attribuzione" in r.stdout, "controlla: senza attribuzione OpenStreetMap segnala il problema")
+    # strumento di scarico: rifiuta i server di OpenStreetMap, stima, scarica da un server locale e il risultato diventa un pacchetto
+    import http.server, threading, io
+    sys.path.insert(0, os.path.join(ROOT, "tools")); import tessere_scarica as ts
+    check(ts.main(["--url", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "--bbox", "10,43,11,44", "--zoom", "5-8", "--stima"]) == 2, "scarico: il server di OpenStreetMap e' rifiutato")
+    check(ts.main(["--url", "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png", "--bbox", "10,43,11,44", "--zoom", "5-8", "--stima", "--consenti-host"]) == 2, "scarico: rifiutato anche con --consenti-host")
+    check(ts.main(["--url", "https://example.org/{z}/{x}/{y}.png", "--bbox", "10,43,11,44", "--zoom", "5-8", "--stima"]) == 2, "scarico: un server non locale richiede --consenti-host")
+    check(ts.main(["--url", "http://localhost:1/{z}/{x}/{y}.png", "--bbox", "11,44,10,43", "--zoom", "5-8"]) == 2, "scarico: riquadro sbagliato rifiutato")
+    check(ts.main(["--url", "http://localhost:1/{z}/{x}/{y}.png", "--bbox", "10.6,43.2,11.8,44.4", "--zoom", "5-9", "--stima"]) == 0, "scarico: la stima non scarica nulla")
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            b = io.BytesIO(); Image.new("RGB", (256, 256), (120, 200, 120)).save(b, "PNG"); d = b.getvalue()
+            self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as d:
+        cart = os.path.join(d, "t")
+        rc = ts.main(["--url", f"http://127.0.0.1:{srv.server_address[1]}/{{z}}/{{x}}/{{y}}.png", "--bbox", "10.9,43.7,11.4,43.9", "--zoom", "6-10", "--out", cart, "--jpg", "70"])
+        check(rc == 0 and os.path.exists(os.path.join(cart, "6")), "scarico: le tessere arrivano dal server locale (in JPEG)")
+        out = os.path.join(d, "z.mbtiles")
+        r = subprocess.run([sys.executable, TOOL, "crea", cart, out, "--nome", "Locale", "--formato", "jpg"], capture_output=True, text=True)
+        check(r.returncode == 0 and "jpg" in dict(sqlite3.connect(out).execute("SELECT name, value FROM metadata"))["format"], "dalle tessere scaricate nasce il pacchetto (formato jpg)")
+    srv.shutdown()
     print(f"{fails} prove fallite" if fails else "tessere: tutte le prove passate")
     sys.exit(1 if fails else 0)
