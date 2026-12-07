@@ -47,3 +47,21 @@ python3 tools/tessere_zona.py controlla toscana.mbtiles
 - **A mano:** copia `toscana.mbtiles` sul telefono; nella sezione «Mappa» → «Mappa scaricata» scegli il file.
 - **Dal sito del progetto:** metti il file in `site/zone/` (si pubblica con il sito) e nell'app scrivi l'indirizzo, per esempio `zone/toscana.mbtiles`, poi «Scarica».
 - La **rubrica dei nodi** è un file a parte (`tools/rubrica_da_reflector.py`): il pacchetto di tessere e la rubrica si caricano separatamente.
+
+## Sul PC del reflector con poco spazio (caso PRAIM, 07/12/2026)
+
+Situazione: Linux, SSD quasi pieno, disco USB **meccanico** usato per il backup.
+
+**Produzione: non sul disco USB meccanico.** L'importazione dei dati OSM in PostgreSQL/PostGIS fa moltissimi accessi sparsi al disco: su un disco meccanico via USB sarebbe molto lenta (non l'ho misurato, ma è il collo di bottiglia noto di quel lavoro). Meglio produrre il pacchetto **su un altro PC con un SSD** (anche solo per qualche ora) e portare su PRAIM soltanto il file `.mbtiles`, che pesa qualche decina di MB. Dopo la produzione si cancellano database e immagine Docker.
+
+**Distribuzione: un server di file, non un server di mappe.** L'app scarica un file statico. Sul PC del reflector basta `tools/server_zone.py`, che serve in sola lettura i soli file `*.mbtiles` e `rubrica*.json` di una cartella (per esempio sul disco USB), con ripresa del download, un limite agli scaricamenti contemporanei e un 503 pulito se il disco è smontato:
+```
+python3 tools/server_zone.py --cartella /mnt/usb/zone --porta 8443 --cert fullchain.pem --chiave privkey.pem
+```
+Nell'app si scrive l'indirizzo, per esempio `https://nome-del-tuo-sito:8443/toscana.mbtiles`, e «Scarica». L'elenco dei file è su `https://.../indice.json`.
+
+**HTTPS obbligatorio.** L'APK è servito in HTTPS e **non ammette contenuti misti** (`allowMixedContent: false`): un indirizzo `http://` non scarica. Serve un nome di dominio con un certificato valido; se la pagina pubblica del reflector è già in HTTPS (`tools/certificato-https.sh`, anche con Let's Encrypt) si **riusano gli stessi file** del certificato. Il server manda `Access-Control-Allow-Origin: *`, che l'app richiede perché la pagina e il pacchetto hanno origini diverse.
+
+**Rischi da tenere d'occhio:** la banda in uscita di casa (100 MB per telefono: con 20 Mbit/s in uscita circa 40 secondi); il disco USB che va in sospensione al primo accesso (qualche secondo di attesa); la porta aperta sul router per il server di file, che espone solo i file ammessi ma resta un servizio in rete in più.
+
+*Provato sul PC:* `tests/sim/test_server_zone.py` (file ammessi e solo quelli, nessun accesso fuori dalla cartella, CORS, ripresa, limite, cartella assente, HTTPS con certificato di prova). *Non provato:* su PRAIM, con il disco USB vero e il certificato vero, e il download da un telefono Android.
