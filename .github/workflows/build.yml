@@ -344,6 +344,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Installa Pillow (la prova della mappa crea un pacchetto di tessere)
+        run: pip install pillow
       - name: Prova la pagina (logica; il flasher non si prova)
         env:
           PW_CHANNEL: chrome
