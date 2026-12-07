@@ -10,6 +10,7 @@
 #include <WiFi.h>
 #include <esp_system.h>
 
+#include "node_selftest.h"
 #include "node_shell.h"
 #include "radio_board.h"
 #include "sd_layout.h"
@@ -140,6 +141,32 @@ struct BenchPorts : v3::node::Ports {
   v3::node::Res forwardResult() override { return fwdRes; }
   void notifyDelivered(const char* from, const char* fin) override { Serial.printf("[nodo] AVVISO all'altro nodo: l'oggetto di %s e' stato consegnato a %s\n", from, fin); }
 };
+// ---- Autotest (comando PROVA): tutti i percorsi del guscio, a tempo virtuale, con la SD vera ----
+static void objPath(char* f, size_t n, uint16_t id) { snprintf(f, n, "%s/%u.bin", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); }
+static void stMakeObj(uint16_t id, uint32_t bytes) {
+  if (!sdOk) return;
+  char f[32]; objPath(f, sizeof(f), id);
+  File fl = SD.open(f, FILE_WRITE); if (!fl) return;
+  uint8_t b[256]; for (size_t i = 0; i < sizeof(b); i++) b[i] = static_cast<uint8_t>(i);
+  for (uint32_t w = 0; w < bytes; w += sizeof(b)) fl.write(b, bytes - w < sizeof(b) ? bytes - w : sizeof(b));
+  fl.close();
+}
+static bool stObjExists(uint16_t id) { if (!sdOk) return false; char f[32]; objPath(f, sizeof(f), id); return SD.exists(f); }
+static void stRemoveObj(uint16_t id) { if (!sdOk) return; char f[32]; objPath(f, sizeof(f), id); SD.remove(f); }
+static uint64_t stSdTotal() { return sdOk ? SD.cardSize() - v3::sdl::kOtaReserveBytes : 0; }
+static void stLog(bool ok, const char* m) { Serial.printf("[prova] %s: %s\n", ok ? "ok" : "FALLITO", m); }
+static void runSelfTestCmd() {
+  if (!startSd()) { Serial.println("[prova] serve la SD (FAT32): senza, l'autotest non ha senso"); return; }
+  SD.mkdir(v3::sdl::kObjectsDir);
+  const uint32_t free0 = ESP.getFreeHeap();
+  v3::node::SelfTestEnv env{stMakeObj, stObjExists, stRemoveObj, sdArchiveFree, stSdTotal, stLog};
+  int total = 0;
+  const uint32_t t0 = millis();
+  const int bad = v3::node::runSelfTest(env, &total);
+  Serial.printf("[prova] %d controlli, %d falliti, %u ms. Guscio: %u byte, archivio logico %u byte. Heap libero prima %u, ora %u, minimo %u, blocco massimo %u\n", total, bad, static_cast<unsigned>(millis() - t0),
+                static_cast<unsigned>(sizeof(v3::node::Shell)), static_cast<unsigned>(sizeof(v3::nodestore::Store)), static_cast<unsigned>(free0), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  Serial.println(bad == 0 ? "[prova] TUTTO OK" : "[prova] CI SONO CONTROLLI FALLITI: mandare queste righe");
+}
 static BenchPorts benchPorts;
 static v3::node::Shell* shell = nullptr;
 static uint16_t nextObjId = 1;
@@ -160,6 +187,7 @@ static void nodeStatus() {
   }
 }
 static bool nodeCommand(char* line) {
+  if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
   static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO"};
   bool ours = false;
   for (const char* c : kCmds) if (!strncasecmp(line, c, strlen(c))) ours = true;
@@ -219,7 +247,7 @@ static void handleLine(char* line) {
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
   } else if (nodeCommand(line)) {
-  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
 }
 
 void setup() {
