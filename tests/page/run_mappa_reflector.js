@@ -11,6 +11,7 @@ const status = {
   clients: [
     { call: 'N1', lat: 43.78, lon: 11.25, rx: true, tx: false }, { call: 'N2', lat: 43.88, lon: 11.10, rx: false, tx: true },
     { call: 'N3', lat: 43.72, lon: 10.95, rx: false, tx: true }, { call: 'N4<img src=x onerror=alert(1)>', lat: 44.0, lon: 11.37, rx: false, tx: false }, { call: 'SENZA', rx: false, tx: false }],
+  routes: [{ orig: 'I0MA', dest: 'I0MC', agoS: 20, esito: 0, from: 'N1', to: 'N3' }, { orig: 'I0MB', dest: 'I0XX', agoS: 30, esito: 1, from: 'N2', to: '' }],
   recent: [{ callsign: 'I0MB', agoS: 40, node: 'N2', distanceKm: 5.1 }], messages: []
 };
 (async () => {
@@ -32,7 +33,8 @@ const status = {
   await page.waitForTimeout(400);
   check(await page.locator('#map .mk').count() === 5, 'nodi con posizione (4) e stazione che trasmette (1) sulla mappa; il nodo senza posizione no');
   check((await page.textContent('#stato')) === 'IN TRASMISSIONE', 'stato: in trasmissione');
-  check(await page.locator('#map path.leaflet-interactive').count() === 3, 'tratte: stazione→nodo RX e RX→due nodi TX');
+  check(await page.locator('#map path.leaflet-interactive').count() === 4, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3');
+  check((await page.textContent('#info')).includes('I0MA → I0MC · consegnato') && (await page.textContent('#info')).includes('destinatario non trovato'), 'i percorsi V3 sono elencati con l\'esito');
   check(await page.getAttribute('#apk', 'href') === 'https://example.org/volora.apk' && await page.isVisible('#apk'), 'il link per scaricare l\'APK compare');
   check((await page.textContent('#info')).includes('INTERNET'), 'la tratta via Internet e\' segnalata');
   check(!dialog, 'un nominativo con HTML non viene eseguito');

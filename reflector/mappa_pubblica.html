@@ -72,6 +72,11 @@ function render(st) {
     if (rxNode) { pts.push(rxNode); if (stn) line(stn, rxNode, false); nodes.filter(n => n.tx).forEach(n => { line(rxNode, n, true); pts.push(n); }); }
     info.push({ t: talk.callsign + (rxNode ? ' → ' + rxNode.call : '') + (talk.distanceKm != null ? ' · ' + talk.distanceKm + ' km dal nodo' : '') + (nodes.some(n => n.tx) ? ' → altri nodi' : ''), net: nodes.some(n => n.tx) });
   } else { chip.textContent = nodes.length + ' nodi collegati'; chip.className = 'chip ok'; nodes.forEach(n => pts.push(n)); }
+  (st.routes || []).filter(r => r.agoS <= 180).slice(0, 4).forEach(r => {        // percorsi delle buste V3 (immagini, testi indirizzati): dal nodo di ingresso a quello di uscita, via Internet
+    const A = byCall[r.from], B = byCall[r.to];
+    if (A && B) { line(A, B, true); pts.push(A, B); }
+    info.push({ t: r.orig + ' → ' + r.dest + (r.esito === 0 ? ' · consegnato' : r.esito === 1 ? ' · destinatario non trovato' : ' · rifiutato') + (A && B ? ' · ' + r.from + ' → ' + r.to : '') + ' · ' + r.agoS + ' s fa', net: !!(A && B) });
+  });
   (st.recent || []).slice(0, 5).forEach(r => info.push({ cls: 'muted', t: r.callsign + ' · ' + (r.node || '') + ' · ' + r.agoS + ' s fa' + (r.distanceKm != null ? ' · ' + r.distanceKm + ' km' : '') }));
   if (!nodes.length) info.push({ cls: 'muted', t: 'Nessun nodo ha dichiarato la sua posizione (servono NODESSID e QTH sul nodo).' });
   say(info);

@@ -176,6 +176,8 @@ static void testDirectoryAndRouting() {
   CHECK(got);     // la busta arriva al gateway che sente la destinazione, con il ttl ridotto di uno
   CHECK(esito);   // il mittente sa che e' stata consegnata
   CHECK(v2.raw.empty());  // il client v2 non vede mai niente del V3
+  { const auto& rt = r.core.recentV3Routes();             // il collettore dei percorsi per la mappa (07/12/2026)
+    CHECK(rt.size() == 1 && rt[0].srcId == 5 && rt[0].dstId == 4 && rt[0].esito == kV3EsitoConsegnato && std::strlen(rt[0].orig) <= 8 && std::strlen(rt[0].dest) <= 8); }
   g2.raw.clear();
   const uint8_t nobody[6] = {0, 0, 0, 0, 0, 1};
   r.send(g2, inoltro(nobody, 3, inner));
@@ -183,6 +185,7 @@ static void testDirectoryAndRouting() {
   for (const Bytes& p : g2.raw) nf = nf || isEsito(p, nobody, kV3EsitoNonTrovato);
   CHECK(nf);
   g2.raw.clear();
+  CHECK(r.core.recentV3Routes().size() == 2 && r.core.recentV3Routes()[0].dstId == 0 && r.core.recentV3Routes()[0].esito == kV3EsitoNonTrovato && r.core.recentV3Routes()[1].dstId == 4);   // il piu' recente per primo
   r.send(g2, inoltro(kA, 0, inner));
   bool rif = false;
   for (const Bytes& p : g2.raw) rif = rif || isEsito(p, kA, kV3EsitoRifiutato);

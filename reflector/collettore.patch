@@ -1,0 +1,107 @@
+diff -u -r -x build -x vlreflector_map.h c/lib/voicecore/reflector_core.cpp d/lib/voicecore/reflector_core.cpp
+--- a/lib/voicecore/reflector_core.cpp
++++ b/lib/voicecore/reflector_core.cpp
+@@ -419,6 +419,29 @@
+   return true;
+ }
+ 
++// Nominativo compatto (6 byte = 8 caratteri da 6 bit: 0 riempimento, 1-10 cifre, 11-36 lettere, 37 '/', 38 '-') in testo.
++static void v3CallText(const uint8_t* b, char out[9]) {
++  static const char kCh[] = "\0" "0123456789" "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "/-";
++  uint64_t v = 0;
++  for (size_t i = 0; i < kV3CallBytes; i++) v = (v << 8) | b[i];
++  size_t n = 0;
++  for (int i = 0; i < 8; i++) {
++    const unsigned k = static_cast<unsigned>((v >> (6 * (7 - i))) & 63);
++    if (k == 0 || k >= sizeof(kCh)) break;
++    out[n++] = kCh[k];
++  }
++  out[n] = 0;
++}
++
++void ReflectorCore::noteRoute(const uint8_t* orig, const uint8_t* dest, uint32_t srcId, uint32_t dstId, uint8_t esito, uint32_t nowMs) {
++  V3Route r;
++  v3CallText(orig, r.orig);
++  v3CallText(dest, r.dest);
++  r.srcId = srcId; r.dstId = dstId; r.esito = esito; r.atMs = nowMs;
++  routes_.insert(routes_.begin(), r);
++  if (routes_.size() > kRecentRoutes) routes_.resize(kRecentRoutes);
++}
++
+ void ReflectorCore::onV3(Client& c, const uint8_t* d, size_t n, uint32_t nowMs) {
+   if (!c.v3 || n < 2 || d[0] != kV3FrameByte0) {  // un client v2 non puo' inserire frame V3; gli altri frame V3 non sono del reflector
+     stats_.v3Refused++;
+@@ -491,6 +514,7 @@
+       }
+     }
+     if (ttl == 0 || !best) {
++      noteRoute(d + 2 + kV3CallBytes, dest, c.id, 0, ttl == 0 ? kV3EsitoRifiutato : kV3EsitoNonTrovato, nowMs);
+       sendEsito(c, dest, ttl == 0 ? kV3EsitoRifiutato : kV3EsitoNonTrovato);
+       return;
+     }
+@@ -505,6 +529,7 @@
+     net_.send(best->endpoint, out, k);
+     best->packetsOut++;
+     stats_.v3Forwarded++;
++    noteRoute(d + 2 + kV3CallBytes, dest, c.id, best->id, kV3EsitoConsegnato, nowMs);
+     sendEsito(c, dest, kV3EsitoConsegnato);
+     return;
+   }
+diff -u -r -x build -x vlreflector_map.h c/lib/voicecore/reflector_core.h d/lib/voicecore/reflector_core.h
+--- a/lib/voicecore/reflector_core.h
++++ b/lib/voicecore/reflector_core.h
+@@ -131,6 +131,14 @@
+     uint8_t reached = 0;   // a quanti altri nodi collegati e' stato inoltrato
+   };
+   static constexpr size_t kRecentTexts = 20;
++  // Il collettore dei percorsi V3 (07/12/2026): ogni busta V3 instradata lascia una riga (mittente e destinatario, nodo da cui e' entrata e nodo a cui e' uscita), per la mappa.
++  struct V3Route {
++    char orig[9] = {0}, dest[9] = {0};   // nominativi dalla busta (8 caratteri al massimo)
++    uint32_t srcId = 0, dstId = 0;       // id dei client: il nodo da cui entra e quello a cui esce (0 = nessuno: non trovato)
++    uint32_t atMs = 0;
++    uint8_t esito = 0;                   // kV3Esito*
++  };
++  static constexpr size_t kRecentRoutes = 10;
+ 
+   struct ClientInfo {
+     uint32_t id = 0;
+@@ -187,6 +195,8 @@
+   const std::vector<Talk>& recentTalks() const { return recent_; }
+   // Gli ultimi messaggi di testo, il piu' recente per primo, al massimo kRecentTexts.
+   const std::vector<TextMsg>& recentTexts() const { return texts_; }
++  // Gli ultimi percorsi di buste V3, il piu' recente per primo, al massimo kRecentRoutes.
++  const std::vector<V3Route>& recentV3Routes() const { return routes_; }
+   // Registro (facoltativo): una riga per evento (client collegato, trasmissione iniziata e finita, ...).
+   void setLog(std::function<void(const std::string&)> f) { log_ = f; }
+   // Facoltativo: chiamato una volta per ogni trasmissione di voce che porta un nominativo (con la posizione, o con pos.valid = false se la stazione
+@@ -250,6 +260,8 @@
+   Talk cur_;
+   std::vector<Talk> recent_;
+   std::vector<TextMsg> texts_;
++  std::vector<V3Route> routes_;
++  void noteRoute(const uint8_t* orig, const uint8_t* dest, uint32_t srcId, uint32_t dstId, uint8_t esito, uint32_t nowMs);
+   std::function<void(const std::string&)> log_;
+   std::function<void(const std::string&, const Position&, uint32_t, uint32_t, uint8_t)> onPosition_;
+   std::function<void(uint32_t, const NodeInfo&, uint32_t)> onNodeInfo_;
+diff -u -r -x build -x vlreflector_map.h c/tools/vlreflector.cpp d/tools/vlreflector.cpp
+--- a/tools/vlreflector.cpp
++++ b/tools/vlreflector.cpp
+@@ -507,6 +507,18 @@
+         << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : m.client) << "\",\"nodeLabel\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].label : "") << "\"}";
+       first = false;
+     }
++    // I percorsi delle buste V3 (solo nominativi e nodi, mai il contenuto): per la mappa pubblica
++    o << "],\"routes\":[";
++    first = true;
++    n = 0;
++    for (const auto& r : core->recentV3Routes()) {
++      if (n++ >= 10) break;
++      const int si = findEntryById(entries, r.srcId), di = r.dstId ? findEntryById(entries, r.dstId) : -1;
++      o << (first ? "" : ",") << "{\"orig\":\"" << jsonEscape(r.orig) << "\",\"dest\":\"" << jsonEscape(r.dest) << "\",\"agoS\":" << (now - r.atMs) / 1000
++        << ",\"esito\":" << static_cast<int>(r.esito) << ",\"from\":\"" << jsonEscape(si >= 0 ? entries[static_cast<size_t>(si)].name : "") << "\",\"to\":\""
++        << jsonEscape(di >= 0 ? entries[static_cast<size_t>(di)].name : "") << "\"}";
++      first = false;
++    }
+     o << "]" << (listen ? listen->publicStatusPart(now) : std::string()) << "}";
+     return o.str();
+   }
