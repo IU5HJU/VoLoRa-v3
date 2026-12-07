@@ -112,6 +112,16 @@ jobs:
         run: python3 tests/interop/test_zone_reflector.py
       - name: Aggiornamento del reflector con un solo comando (script e ritorno automatico)
         run: python3 tests/sim/test_aggiorna_reflector.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Pagina pubblica del reflector su schermo da telefono (pulsanti e stazioni compatte)
+        env:
+          PW_CHANNEL: chrome
+        run: |
+          npm install --no-save playwright@1.49.1
+          test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
+          node tests/page/run_reflector_pubblica.js
       - name: Client del reflector del nodo su socket UDP veri (riferimento Python e reflector C++)
         run: python3 -I tests/interop/test_refl_client.py
       - name: Il nodo in rete, un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
