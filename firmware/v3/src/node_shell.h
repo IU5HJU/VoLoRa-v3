@@ -75,13 +75,13 @@ class Shell {
   void onSessionStarted() { resp_.sessionStarted(); }
   void onSessionFailed() { resp_.sessionEnded(false); }
   // Un oggetto e' arrivato sulla SD: da una mobile (sessione dati del risponditore) o dall'altro nodo (inbound, rete o radio). `fin` e' il destinatario finale (opzione 10); vuoto o il nodo stesso = per il nodo.
-  bool onObjectReceived(const char* from, const char* fin, uint32_t size, uint8_t kind, uint16_t id, double now, bool inbound = false) {
+  bool onObjectReceived(const char* from, const char* fin, uint32_t size, uint8_t kind, uint16_t id, double now, bool inbound = false, bool radioOnly = false) {
     if (!inbound) resp_.sessionEnded(true);
     if (!fin[0] || dr::sameCall(fin, call_)) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }      // per il nodo stesso: nessuna consegna a un'altra stazione (i comandi passano dal Sysop)
     while (p_->sdFree() < size) { const int v = store_.evictCandidate(); if (v < 0) break; release(v); }
     const int i = store_.add(from, fin, size, id, now, inbound);
     if (i < 0) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }
-    store_.setKind(i, kind);
+    store_.setKind(i, kind); store_.setRadioOnly(i, radioOnly);
     return true;
   }
 
@@ -132,7 +132,8 @@ class Shell {
           if (!isHeard(e.fin, now)) return;                            // la destinataria non e' qui adesso: si aspetta che si faccia sentire
           asker_.begin(call_, e.fin, e.kind, e.size, now, e.from); act_ = Act::Ask; idx_ = i;
         } else {
-          p_->forward(e.from, e.fin, e.id, e.size, p_->online()); act_ = Act::Fwd; idx_ = i; actAt_ = now;
+          // NET spento nell'app (opzione 11): solo radio anche se il nodo e' online
+          p_->forward(e.from, e.fin, e.id, e.size, p_->online() && !e.radioOnly); act_ = Act::Fwd; idx_ = i; actAt_ = now;
         }
         break;
       case nodestore::Action::SendCq:

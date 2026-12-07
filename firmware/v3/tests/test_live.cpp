@@ -82,7 +82,7 @@ struct Phone : LiveSink {
   void back() { connected = true; br->onConnect(); }
 };
 
-static std::vector<uint8_t> encBegin(uint16_t obj, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ", const char* name = "", const char* via = nullptr) {
+static std::vector<uint8_t> encBegin(uint16_t obj, uint8_t kind, const std::vector<uint8_t>& data, const std::vector<uint32_t>& ends, const char* dest = "IK5XYZ", const char* name = "", const char* via = nullptr, bool radioOnly = false) {
   std::vector<uint8_t> b;
   b.push_back(C_BEGIN);
   uint8_t t[4];
@@ -95,7 +95,7 @@ static std::vector<uint8_t> encBegin(uint16_t obj, uint8_t kind, const std::vect
   for (uint32_t e : ends) { bd::wr(t, e, 3); b.insert(b.end(), t, t + 3); }
   b.push_back(static_cast<uint8_t>(strlen(dest))); b.insert(b.end(), dest, dest + strlen(dest));
   b.push_back(static_cast<uint8_t>(strlen(name))); b.insert(b.end(), name, name + strlen(name));
-  if (via) { b.push_back(static_cast<uint8_t>(strlen(via))); b.insert(b.end(), via, via + strlen(via)); }      // campo VIA facoltativo (06/12/2026)
+  if (via) { b.push_back(static_cast<uint8_t>(strlen(via))); b.insert(b.end(), via, via + strlen(via)); if (radioOnly) b.push_back(1); }      // campo VIA facoltativo (06/12/2026)
   return b;
 }
 static std::vector<uint8_t> cmd3(uint8_t c, uint16_t obj) { return {c, static_cast<uint8_t>(obj >> 8), static_cast<uint8_t>(obj & 255)}; }
@@ -355,6 +355,26 @@ int main() {
     r.send(34, kKindText, obj, {400}, "IK5XYZ", "ZZ9ZZ/N");           // il nodo indicato non e' B: B tace, anche se il destinatario finale sarebbe lui
     r.runUntilDone(2 * 3600.0);
     CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "via un altro nodo: B non e' il nodo, nessuna consegna (%d, %d)", r.pA.done, r.pB.rxEvents);
+  }
+  {
+    Rig r(36, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(300, 127);
+    std::vector<uint8_t> b = encBegin(40, kKindText, obj, {300}, "CQ", "", "IK5XYZ", true);          // via nodo con NET spento: solo radio
+    r.pA.obj = obj; r.pA.objId = 40;
+    r.brA.onCommand(b.data(), b.size());
+    CHECK(r.brA.sendRadioOnly() && std::string(r.brA.sendVia()) == "IK5XYZ", "BEGIN con VIA e byte di solo radio: la scheda lo ricorda (%d)", r.brA.sendRadioOnly());
+    r.runUntilDone(2 * 3600.0); r.settleB();
+    CHECK(r.pA.done == DONE_DELIVERED, "via nodo solo radio: consegnato al nodo (%d)", r.pA.done);
+  }
+  {
+    Rig r(37, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(300, 128);
+    std::vector<uint8_t> b = encBegin(41, kKindText, obj, {300}, "CQ", "", "IK5XYZ", true);
+    b.back() = 2;                                                                                    // il byte dopo il VIA puo' essere solo 1
+    r.brA.onCommand(b.data(), b.size());
+    CHECK(!r.brA.busy(), "byte di instradamento sconosciuto: comando non valido (%d)", r.brA.busy());
   }
   {
     Rig r(17, -100.0);

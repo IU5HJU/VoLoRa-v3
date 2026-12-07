@@ -172,13 +172,13 @@ static bool nodeCommand(char* line) {
   if (!strncasecmp(line, "ESITO ", 6)) { const auto r = !strncasecmp(line + 6, "OK", 2) ? v3::node::Res::Ok : v3::node::Res::Fail; if (benchPorts.sendRes == v3::node::Res::Pending) benchPorts.sendRes = r; if (benchPorts.fwdRes == v3::node::Res::Pending) benchPorts.fwdRes = r; return true; }
   if (!strncasecmp(line, "AVVISO ", 7)) { char a[13] = "", b[13] = ""; if (sscanf(line + 7, "%12s %12s", a, b) == 2) sh->onDeliveredNotice(a, b, nowS()); return true; }
   if (!strncasecmp(line, "OGGETTO ", 8)) {
-    char from[13] = "", fin[13] = ""; unsigned bytes = 0; char rete[8] = "";
-    if (sscanf(line + 8, "%12s %12s %u %7s", from, fin, &bytes, rete) < 3 || bytes == 0 || bytes > 65536) { Serial.println("ERR OGGETTO <da> <a> <byte> [rete]"); return true; }
+    char from[13] = "", fin[13] = ""; unsigned bytes = 0; char rete[8] = "", rad[8] = "";
+    if (sscanf(line + 8, "%12s %12s %u %7s %7s", from, fin, &bytes, rete, rad) < 3 || bytes == 0 || bytes > 65536) { Serial.println("ERR OGGETTO <da> <a> <byte> [rete] [radio]"); return true; }
     for (char* q = from; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
     for (char* q = fin; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
     const uint16_t id = nextObjId++;
     if (sdOk) { char f[32]; snprintf(f, sizeof(f), "%s/%u.bin", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); File fl = SD.open(f, FILE_WRITE); if (fl) { uint8_t b[256]; for (size_t i = 0; i < sizeof(b); i++) b[i] = static_cast<uint8_t>(i); for (unsigned w = 0; w < bytes; w += sizeof(b)) fl.write(b, bytes - w < sizeof(b) ? bytes - w : sizeof(b)); fl.close(); } }
-    const bool ok = sh->onObjectReceived(from, fin, bytes, 2, id, nowS(), rete[0] != 0);
+    const bool ok = sh->onObjectReceived(from, fin, bytes, 2, id, nowS(), !strncasecmp(rete, "rete", 4) || !strncasecmp(rad, "rete", 4), !strncasecmp(rete, "radio", 5) || !strncasecmp(rad, "radio", 5));
     Serial.printf("[nodo] oggetto %u da %s per %s, %u byte: %s\n", static_cast<unsigned>(id), from, fin, bytes, ok ? "in archivio" : "non tenuto");
     return true;
   }
@@ -219,7 +219,7 @@ static void handleLine(char* line) {
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
   } else if (nodeCommand(line)) {
-  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+  } else if (line[0]) Serial.println("comandi: MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
 }
 
 void setup() {

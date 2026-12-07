@@ -174,7 +174,24 @@ static void timeouts() {
   m.step(2000.0); CHECK(m.act() == Shell::Act::Idle && "oltre mezz'ora senza esito: fallita, il nodo e' libero");
 }
 
+// NET spento nell'app: anche con il nodo online l'inoltro e' solo radio; con NET acceso va al reflector.
+static void netFlag() {
+  FakePorts p; Shell n("IU5HJU/N", &p);
+  n.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 30, 0.0, false, true);
+  n.step(1.0);
+  CHECK(p.fwds.size() == 1 && !p.fwds[0].viaNet && "NET spento: solo radio anche se il nodo e' online");
+  FakePorts q; Shell m("IU5HJU/N", &q);
+  m.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 31, 0.0, false, false);
+  m.step(1.0);
+  CHECK(q.fwds.size() == 1 && q.fwds[0].viaNet && "NET acceso (di partenza): il nodo instrada via Internet");
+  FakePorts r; r.net = false; Shell k("IU5HJU/N", &r);
+  k.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 32, 0.0, false, false);
+  k.step(1.0);
+  CHECK(r.fwds.size() == 1 && !r.fwds[0].viaNet && "NET acceso ma il nodo non e' online: radio");
+}
+
 int main() {
+  netFlag();
   timeouts();
   fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
   TEST_MAIN_END();

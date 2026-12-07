@@ -266,13 +266,17 @@ const MOCK = require('./mock_board.js');
     await page.fill('#via', 'iu5hju/n');                                  // invio via nodo (06/12/2026): il campo VIA porta il nodo; la richiesta in voce e' per il nodo
     await page.click('#invia');
     check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 2), `[${scheme}] seconda richiesta`);
-    check(await page.evaluate(() => window.__board.askReq.via === 'IU5HJU/N' && window.__board.askReq.dest === 'IK5PWR'), `[${scheme}] il BEGIN porta il destinatario e il campo VIA (nodo) in maiuscolo`);
+    check(await page.evaluate(() => window.__board.askReq.via === 'IU5HJU/N' && window.__board.askReq.dest === 'IK5PWR' && window.__board.askReq.radioOnly === false), `[${scheme}] il BEGIN porta il destinatario e il campo VIA (nodo) in maiuscolo, NET acceso: nessun byte di solo radio`);
+    check(await page.evaluate(() => !document.getElementById('netrow').hidden && document.getElementById('net').checked), `[${scheme}] con un VIA compare la casella NET, accesa di partenza`);
     check((await page.textContent('#inviomsg')).includes('IU5HJU/N'), `[${scheme}] il messaggio dice che la richiesta e' per il nodo`);
     await page.evaluate(() => { const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 13); });
     check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('non ha risposto'), `[${scheme}] nessuna risposta (ERR_ASK_TIMEOUT): messaggio comprensibile`);
     await page.evaluate(() => { window.__doneBefore = window.__board.done.length; });
+    await page.uncheck('#net');                                            // NET spento: il nodo prova solo via radio
     await page.click('#invia');
     check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 3), `[${scheme}] terza richiesta`);
+    check(await page.evaluate(() => window.__board.askReq.via === 'IU5HJU/N' && window.__board.askReq.radioOnly === true && window.__tel.tx.radioOnly === true), `[${scheme}] NET spento: il BEGIN porta il byte «solo radio» dopo il VIA`);
+    await page.check('#net');
     await page.evaluate(() => { window.__board.askMode = false; window.__board.drop(); });                 // il destinatario accetta: la scheda si riavvia in modo Dati (il Bluetooth cade) e si ricollega
     check(await wait(() => window.__tel.connected === true && window.__tel.tx.state === 'asking', 15000), `[${scheme}] il Bluetooth cade per il riavvio della scheda, la pagina si ricollega e resta in attesa della richiesta`);
     await page.evaluate(() => { window.__board.ev(0x8E, 3, 0, 0); });                                        // E_RADIO modo Dati dopo la riconnessione

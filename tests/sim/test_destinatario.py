@@ -55,6 +55,12 @@ check(N.on_frame(of, -100, 5, 0, 10, False).frame is not None and N.final_call =
 O = rx("IZ5FSN")
 check(O.on_frame(of, -100, 5, 0, 10, False).frame is None, "una mobile che non e' il nodo ignora l'OFFER via nodo")
 S1 = ip.Sender(5, "IU5HJU", "SX1278", False, bytes(2000), [2000], 300, 16, dest="IU5HJU/N", final="IK5PWR")
+ro = ip.Sender(5, "IU5HJU", "SX1278", False, bytes(2000), [2000], 300, 16, dest="IU5HJU/N", final="IK5PWR", radio_only=True)
+check(ro.offer_opts == [(5, b"IU5HJU/N"), (10, b"IK5PWR"), (11, b"\x01")] and fm.OPT_ROUTE == 11, "NET spento: l'OFFER porta anche l'opzione 11 = 1 (solo radio)")
+ro2 = sim.decode(sim.enc_offer(3, "IU5HJU", 0, 1000, 16, 63, 0, 0, [63], 0x1234, opts=[fm.opt_dest("IU5HJU/N"), fm.opt_final("CQ"), fm.opt_route(True)]))
+N2 = ip.Receiver("IU5HJU/N", "SX1278", False, 16, "hello")
+N2.on_frame(hello(3, "IU5HJU/N"), -100, 5, 0, 10, False); N2.on_frame(ro2, -100, 5, 0, 10, False)
+check(N2.radio_only is True and N.radio_only is False, "il nodo vede la richiesta di solo radio; senza opzione 11 puo' usare anche Internet")
 check(S1.offer_opts == [(5, b"IU5HJU/N"), (10, b"IK5PWR")] and S1.dest_opts == [(5, b"IU5HJU/N")], "il mittente: HELLO al nodo (opzione 5), OFFER con anche il destinatario finale (opzione 10)")
 # ---- ricevitore
 R = rx()

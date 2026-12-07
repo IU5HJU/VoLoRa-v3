@@ -114,12 +114,12 @@ class Station {
     return startSend(&mem_, len, layerEnds, nl, budgetS, sess, probesR10);
   }
   // Variante con sorgente esterna (per esempio il telefono): `src` deve restare valida fino alla fine dell'invio.
-  bool startSend(ObjectSource* obj, size_t len, const uint16_t* layerEnds, int nl, double budgetS, uint16_t sess, int probesR10 = kProbeCount, uint8_t objType = 0, const uint8_t* pos7 = nullptr, const uint8_t* dest = nullptr, size_t destLen = 0, const uint8_t* via = nullptr, size_t viaLen = 0) {
+  bool startSend(ObjectSource* obj, size_t len, const uint16_t* layerEnds, int nl, double budgetS, uint16_t sess, int probesR10 = kProbeCount, uint8_t objType = 0, const uint8_t* pos7 = nullptr, const uint8_t* dest = nullptr, size_t destLen = 0, const uint8_t* via = nullptr, size_t viaLen = 0, bool radioOnly = false) {
     if ((snd_ && !snd_->finished()) || len == 0 || len > 65536 || nl < 1 || nl > kMaxLayers) return false;
     delete snd_; snd_ = nullptr;
     snd_ = new Sender(sess, call_, callLen_, sx1262_, tcxo_, obj, len, layerEnds, nl, budgetS, window_, probesR10, unsupported_, objType, khz_);
     if (pos7) snd_->setPosition(pos7);
-    if (via && viaLen) { snd_->setDest(via, viaLen); snd_->setFinal(dest, destLen); }      // via nodo: HELLO e OFFER al nodo (opzione 5), destinatario finale solo nell'OFFER (opzione 10)
+    if (via && viaLen) { snd_->setDest(via, viaLen); snd_->setFinal(dest, destLen); snd_->setRadioOnly(radioOnly); }      // via nodo: HELLO e OFFER al nodo (opzione 5), destinatario finale solo nell'OFFER (opzione 10)
     else snd_->setDest(dest, destLen);
     snd_->setForcedRung(forcedRung_);
     ex_ = Exec();

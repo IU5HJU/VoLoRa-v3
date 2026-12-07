@@ -51,6 +51,7 @@ struct Entry {
   int attempts = 0;
   bool senderHeard = false;
   uint8_t kind = 2;                     // 0 testo, 1 file, 2 immagine (serve alla richiesta in voce)
+  bool radioOnly = false;               // l'invio via nodo e' stato fatto con NET spento: solo radio, mai Internet
   bool inbound = false;                 // arrivato da un altro nodo (rete o radio): si consegna solo qui, mai piu' inoltrato
   bool issued = false;                  // l'azione (avviso, CQ) e' stata consegnata al guscio: non si ripropone finche' non la richiama con reissue()
 };
@@ -108,6 +109,7 @@ class Store {
   // Esito di un tentativo di consegna a un nominativo.
   void attemptDone(int i, bool delivered) { if (valid(i) && e_[i].st == St::Stored && delivered) e_[i].st = St::Delivered; }
   // L'altro nodo ha preso l'oggetto: niente piu' tentativi, si aspetta l'avviso di consegna fino alla scadenza.
+  void setRadioOnly(int i, bool r) { if (valid(i)) e_[i].radioOnly = r; }
   void setKind(int i, uint8_t k) { if (valid(i)) e_[i].kind = k; }
   void forwarded(int i) { if (valid(i) && e_[i].st == St::Stored) e_[i].st = St::Forwarded; }
   // Prossimo tentativo non prima di `t` (per esempio: la destinataria ha risposto NO, la si riavvisa fra 10 minuti).

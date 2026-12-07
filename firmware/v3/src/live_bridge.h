@@ -50,6 +50,7 @@ class LiveBridge : public img::ObjectSource {
   // per il display
   uint8_t sendKind() const { return kind_; }
   uint32_t sendSize() const { return size_; }
+  bool sendRadioOnly() const { return radioOnly_; }            // invio via nodo con NET spento
   const char* sendVia() const { return via_; }                 // nodo a cui si manda ("" = nessun nodo: invio diretto)
   const char* sendDest() const { return dest_; }               // destinatario scelto per l'invio in corso ("" o "CQ": a tutti)
   // Il dialogo in voce (data_request.h) non e' andato a buon fine: l'invio non parte (E_DIAG con il motivo 102 o 103, poi E_DONE fallito)
@@ -341,7 +342,13 @@ class LiveBridge : public img::ObjectSource {
     if (n < base) return false;
     if (!detail::utf8Valid(b + p + 1, nm)) return false;
     const uint8_t* viaPtr = nullptr; size_t vl = 0;       // campo VIA facoltativo (06/12/2026): il nodo a cui si manda l'oggetto, che poi lo porta al destinatario
-    if (n != base) { vl = b[base]; if (vl == 0 || vl > 12 || n != base + 1 + vl || !detail::ascii(b + base + 1, vl)) return false; viaPtr = b + base + 1; }
+    bool radioOnly = false;                                // byte facoltativo dopo il VIA: 1 = solo radio (NET spento)
+    if (n != base) {
+      vl = b[base];
+      if (vl == 0 || vl > 12 || (n != base + 1 + vl && n != base + 2 + vl) || !detail::ascii(b + base + 1, vl)) return false;
+      if (n == base + 2 + vl) { if (b[base + 1 + vl] != 1) return false; radioOnly = true; }
+      viaPtr = b + base + 1;
+    }
     if (!objectsOn_) {
       if (!askFn_ || call_[0] == 0) { err(obj, call_[0] == 0 ? ERR_NO_CALL : ERR_MODE); return true; }
       if (kind != kKindText && kind != kKindFile && kind != kKindImage) { err(obj, ERR_BAD_KIND); return true; }
@@ -360,6 +367,7 @@ class LiveBridge : public img::ObjectSource {
     // sessione
     obj_ = obj; kind_ = kind; size_ = size; crc_ = crc;
     { const size_t cl = dl < sizeof(dest_) - 1 ? dl : sizeof(dest_) - 1; memcpy(dest_, destPtr, cl); dest_[cl] = 0; }
+    radioOnly_ = radioOnly;
     { const size_t cl = vl < sizeof(via_) - 1 ? vl : sizeof(via_) - 1; if (viaPtr) memcpy(via_, viaPtr, cl); via_[cl] = 0; }
     nl_ = nl ? nl : 1;
     const uint32_t nPieces = (size + kPiece - 1) / kPiece;
@@ -380,7 +388,7 @@ class LiveBridge : public img::ObjectSource {
     have_ = true;
     beganAt_ = now_;
     { char line[96]; snprintf(line, sizeof(line), "inizio invio obj %u: tipo %u, %u byte, %u livelli", static_cast<unsigned>(obj), kind, static_cast<unsigned>(size), nl_); sink_->log(line); }
-    if (!st_->startSend(this, size, endPieces, nl_, kLiveBudgetS, obj, img::kProbeCount, kind, pos_, destPtr, dl, viaPtr, vl)) { have_ = false; err(obj, ERR_BUSY); return true; }
+    if (!st_->startSend(this, size, endPieces, nl_, kLiveBudgetS, obj, img::kProbeCount, kind, pos_, destPtr, dl, viaPtr, vl, radioOnly)) { have_ = false; err(obj, ERR_BUSY); return true; }
     updateGate();
     const double eta = estimateSeconds(size, st_->link().rung, sx1262_);
     uint8_t o[9];
@@ -488,6 +496,7 @@ class LiveBridge : public img::ObjectSource {
   uint32_t seenText_ = 0;
   char dest_[13] = "";
   char via_[13] = "";
+  bool radioOnly_ = false;
   bool objectsOn_ = true;
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t radio_[3] = {0, 0, 0};

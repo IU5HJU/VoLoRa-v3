@@ -107,6 +107,8 @@
     <input id="dest" type="text" maxlength="12" value="CQ" autocomplete="off" spellcheck="false">
     <label for="via">Via nodo (facoltativo, per esempio IU5HJU/N)</label>
     <input id="via" type="text" maxlength="12" value="" placeholder="nessuno: invio diretto" autocomplete="off" spellcheck="false">
+    <label class="chk" id="netrow"><input id="net" type="checkbox" checked> NET: il nodo instrada anche via Internet</label>
+    <p class="hint" id="nethint">Con il nodo indicato in VIA e NET <strong>acceso</strong> (di partenza) il nodo porta l&rsquo;oggetto anche via Internet, se è collegato; con NET <strong>spento</strong> il nodo prova <strong>solo via radio</strong>. Senza VIA la casella non conta.</p>
     <p class="hint" id="viahint">Se sei sotto la copertura di un nodo, il tuo nodo di casa per esempio, scrivi qui il suo nominativo: l&rsquo;oggetto va al nodo, che lo conserva e lo porta al destinatario con le sue regole (a un nominativo: consegna con ritentativi fino a 7 giorni; a CQ: una sola trasmissione a chi &egrave; in ascolto, poi lo cancella). Lascia vuoto per l&rsquo;invio diretto.</p>
     <div class="tabs" role="tablist" style="margin-top:.8em">
       <button type="button" id="t_testo" class="on" role="tab">Testo</button>
@@ -203,9 +205,9 @@ function packPos(p) {      // 7 byte, come tools/frame_mesh.pack_pos
   return [0, ...Array.from(enc.encode(p.loc))];
 }
 function utf8Cut(s, max) { let b = enc.encode(s); if (b.length <= max) return b; while (b.length > max) { s = s.slice(0, -1); b = enc.encode(s); } return b; }
-function encBegin(obj, kind, data, dest, name, w, h, ends, via) {
+function encBegin(obj, kind, data, dest, name, w, h, ends, via, radioOnly) {
   const d = enc.encode(dest.slice(0, 12)), n = utf8Cut(name || '', 40), le = (ends || []).slice(0, 8), v = via ? enc.encode(via.slice(0, 12)) : new Uint8Array(0);
-  return new Uint8Array([C.BEGIN, ...u16(obj), kind, ...u24(data.length), ...u32(crc32(data)), ...u16(w || 0), ...u16(h || 0), le.length, ...le.flatMap(u24), d.length, ...d, n.length, ...n, ...(v.length ? [v.length, ...v] : [])]);
+  return new Uint8Array([C.BEGIN, ...u16(obj), kind, ...u24(data.length), ...u32(crc32(data)), ...u16(w || 0), ...u16(h || 0), le.length, ...le.flatMap(u24), d.length, ...d, n.length, ...n, ...(v.length ? [v.length, ...v, ...(radioOnly ? [1] : [])] : [])]);
 }
 const cmdObj = (code, obj) => new Uint8Array([code, ...u16(obj)]);
 function decEvent(b) {
@@ -769,7 +771,9 @@ $('img').addEventListener('change', aggiornaImmagine);
 $('target').addEventListener('change', aggiornaImmagine);
 
 // ---------------------------------------------------------------- invio
-try { $('via').value = localStorage.getItem('vl3via') || ''; } catch (e) {}         // il nodo di casa si ricorda fra un invio e l'altro (comodita' del solo telefono)
+try { $('via').value = localStorage.getItem('vl3via') || ''; $('net').checked = localStorage.getItem('vl3net') !== '0'; } catch (e) {}
+function netRow() { const v = $('via').value.trim() !== ''; $('netrow').hidden = !v; $('nethint').hidden = !v; }
+$('via').addEventListener('input', netRow); netRow();         // il nodo di casa si ricorda fra un invio e l'altro (comodita' del solo telefono)
 $('invia').addEventListener('click', async () => {
   const p = S.payload; if (!p) return;
   const dest = $('dest').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, '');
@@ -777,12 +781,13 @@ $('invia').addEventListener('click', async () => {
   if (!S.pos && !(S.info && S.info.posKnown)) { msg('Imposta prima la posizione (GPS o locatore): ogni collegamento la porta.', 'err'); return; }
   const obj = 1 + Math.floor(Math.random() * 65534);
   const via = $('via').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, '');
-  try { localStorage.setItem('vl3via', via); } catch (e) {}
-  const beginCmd = encBegin(obj, p.kind, p.data, dest, p.name, p.w, p.h, p.ends, via);
-  S.tx = { obj, data: p.data, state: 'begin', kind: p.kind, dest, via, beginCmd };
+  const radioOnly = !!via && !$('net').checked;                         // con VIA e NET spento: solo radio
+  try { localStorage.setItem('vl3via', via); localStorage.setItem('vl3net', $('net').checked ? '1' : '0'); } catch (e) {}
+  const beginCmd = encBegin(obj, p.kind, p.data, dest, p.name, p.w, p.h, p.ends, via, radioOnly);
+  S.tx = { obj, data: p.data, state: 'begin', kind: p.kind, dest, via, radioOnly, beginCmd };
   S.pulls.length = 0; $('barra').hidden = true; $('barra').value = 0;
   msg('Chiedo alla scheda…'); refreshButtons();
-  try { await writeCmd(beginCmd); log('BEGIN ' + obj + ' ' + p.data.length + ' byte' + (via ? ', via ' + via : '') + (p.ends && p.ends.length > 1 ? ', ' + p.ends.length + ' livelli' : '')); }
+  try { await writeCmd(beginCmd); log('BEGIN ' + obj + ' ' + p.data.length + ' byte' + (via ? ', via ' + via + (radioOnly ? ' (solo radio)' : ' (anche Internet)') : '') + (p.ends && p.ends.length > 1 ? ', ' + p.ends.length + ' livelli' : '')); }
   catch (e) { S.tx.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); }
 });
 $('annulla').addEventListener('click', async () => { if (S.tx) { try { await writeCmd(cmdObj(C.CANCEL, S.tx.obj)); } catch (e) { log(String(e)); } S.pulls.length = 0; } });

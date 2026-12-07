@@ -50,12 +50,12 @@ def enc_position(pos):
     return bytes([C_POSITION]) + fm.pack_pos(pos)
 
 
-def enc_begin(obj, kind, data, dest, name="", width=0, height=0, layer_ends=(), via=""):
+def enc_begin(obj, kind, data, dest, name="", width=0, height=0, layer_ends=(), via="", radio_only=False):
     if len(via) > 12 or len(dest) > 12 or len(name.encode()) > 40 or len(layer_ends) > 8:
         raise BadFrame("campi troppo lunghi")
     return (bytes([C_BEGIN]) + struct.pack(">HB", obj, kind) + _u24(len(data)) + struct.pack(">IHHB", zlib.crc32(data) & 0xFFFFFFFF, width, height, len(layer_ends))
             + b"".join(_u24(e) for e in layer_ends) + bytes([len(dest)]) + dest.encode() + bytes([len(name.encode())]) + name.encode()
-            + (bytes([len(via)]) + via.encode() if via else b""))
+            + (bytes([len(via)]) + via.encode() + (b"\x01" if radio_only else b"") if via else b""))
 
 
 def dec_begin(b):
@@ -73,16 +73,21 @@ def dec_begin(b):
         name = b[p + 1:p + 1 + nlen].decode()
         base = p + 1 + nlen
         via = ""
+        radio_only = False
         if len(b) != base:                                   # campo VIA facoltativo: lunghezza e nominativo del nodo
             vl = b[base]
-            if vl == 0 or vl > 12 or len(b) != base + 1 + vl:
+            if vl == 0 or vl > 12 or len(b) not in (base + 1 + vl, base + 2 + vl):
                 raise BadFrame("lunghezza del campo VIA")
             via = b[base + 1:base + 1 + vl].decode("ascii")
+            if len(b) == base + 2 + vl:                      # byte facoltativo dopo il VIA: 1 = solo radio (NET spento)
+                if b[base + 1 + vl] != 1:
+                    raise BadFrame("byte di instradamento")
+                radio_only = True
         if len(dest) != dl:
             raise BadFrame("lunghezza")
     except (IndexError, struct.error, UnicodeDecodeError) as e:
         raise BadFrame(str(e))
-    return dict(obj=obj, kind=kind, size=size, crc=crc, width=w, height=h, layer_ends=ends, dest=dest, name=name, via=via)
+    return dict(obj=obj, kind=kind, size=size, crc=crc, width=w, height=h, layer_ends=ends, dest=dest, name=name, via=via, radio_only=radio_only)
 
 
 def enc_obj_cmd(code, obj):
@@ -379,7 +384,7 @@ class BleBridge:
             status = DONE_DELIVERED if self.radio_ok else DONE_FAILED
             if self.radio_ok:
                 data = b"".join(s["sent"][k] for k in range(n))
-                self.radio_log.append(dict(obj=obj, kind=h["kind"], data=data, crc=h["crc"], dest=h["dest"], via=h.get("via", ""), name=h["name"], call=self.call, position=self.position, rung=self.rung))
+                self.radio_log.append(dict(obj=obj, kind=h["kind"], data=data, crc=h["crc"], dest=h["dest"], via=h.get("via", ""), radio_only=h.get("radio_only", False), name=h["name"], call=self.call, position=self.position, rung=self.rung))
             self.sess = None
             self._done(obj, status)
             return

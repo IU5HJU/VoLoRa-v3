@@ -14,6 +14,7 @@ namespace img {
 constexpr uint8_t kVersion = 3;
 enum Type : uint8_t { HELLO = 0, PROBE = 1, PROBE_REPORT = 2, MODE_SET = 3, MODE_ACK = 4, OFFER = 5, ACCEPT = 6, DATA = 7, STATUS = 8, PARITY = 9, DONE = 10, ABORT = 11, ID = 12, TEST = 15 };
 constexpr uint8_t kOptSlots = 6, kOptGroup = 7, kOptRole = 8, kOptPp = 9;   // opzione 9 (02/12/2026): nell'OFFER di un ripetitore a D, 3 byte = ripetitori, guardia in unita' di 10 ms, gradino   // CQ di gruppo (30/11/2026): opzione 6 = (numero di slot 1-8, giro) nell'HELLO; opzione 8 = ruolo di ogni partecipante dell'elenco (1 byte: 0 ricevitore, 1 ripetitore verso il destinatario, 01/12/2026); opzione 7 = elenco di nominativi (len + ASCII): in HELLO i gia' sentiti, in OFFER i partecipanti (la posizione e' lo slot)
+constexpr uint8_t kOptRoute = 11;   // opzione TLV (06/12/2026, invio via nodo): 1 byte, 1 = SOLO RADIO (NET spento: il nodo non usa Internet); assente = radio e rete
 constexpr uint8_t kOptFinal = 10;   // opzione TLV (06/12/2026, invio VIA NODO): destinatario FINALE dell'oggetto ("CQ" o un nominativo) nell'OFFER quando l'opzione 5 e' il nodo a cui si manda; senza, vale solo l'opzione 5
 constexpr uint8_t kOptDest = 5;      // opzione TLV: destinatario dell'oggetto (nominativo ASCII maiuscolo, 1-12 caratteri; "CQ" = tutti), in HELLO e OFFER (30/11/2026)
 constexpr uint8_t F_REPLY = 1, F_MEASURE = 2, F_POS = 16, F_OPT = 128;        // HELLO (OFFER: solo F_POS e F_OPT)

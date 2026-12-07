@@ -304,7 +304,8 @@ class Bridge {
     ns.via[0] = 0;
     if (n != base) {                                                // campo VIA facoltativo (06/12/2026)
       const size_t vl = b[base];
-      if (vl == 0 || vl > 12 || n != base + 1 + vl || !detail::ascii(b + base + 1, vl)) return false;
+      if (vl == 0 || vl > 12 || (n != base + 1 + vl && n != base + 2 + vl) || !detail::ascii(b + base + 1, vl)) return false;
+      if (n == base + 2 + vl && b[base + 1 + vl] != 1) return false;
       memcpy(ns.via, b + base + 1, vl); ns.via[vl] = 0;
     }
     const size_t dk = dl > 12 ? 12 : dl;                         // il telefono ne manda al massimo 12; di piu' si tronca

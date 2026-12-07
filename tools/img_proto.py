@@ -143,6 +143,7 @@ class Receiver:
         self.accept, self.max_bytes = accept, max_bytes        # cancello per le offerte: se non accetta, l'OFFER resta senza risposta (nel gruppo: non si risponde nel proprio slot)
         self.pp = None                                          # ping-pong: dall'OFFER di un ripetitore (opzione 9)
         self.dest_call = None                                   # destinatario dell'ultimo OFFER (opzione 5)
+        self.radio_only = False                                 # invio via nodo con NET spento (opzione 11 = 1)
         self.final_call = None                                  # destinatario finale dell'ultimo OFFER (opzione 10, invio via nodo)
         self.hello_slot = None                                  # CQ di gruppo: slot di risposta nel giro dell'HELLO (prima di entrare nel gruppo)
         self.gsess = None                                       # CQ di gruppo: sessione per cui ho risposto all'HELLO (candidato)
@@ -261,6 +262,7 @@ class Receiver:
             self.dest_call = dest.decode("ascii", "replace") if dest is not None else None
             fin = (f.get("opts") or {}).get(fm.OPT_FINAL)
             self.final_call = fin.decode("ascii", "replace") if fin is not None else None
+            self.radio_only = (f.get("opts") or {}).get(fm.OPT_ROUTE) == b"\x01"
             i0 = self.info
             if i0 is not None and self.done is None and i0["sess"] != f["sess"] and (i0["size"], i0["npieces"], tuple(i0["layer_ends"]), i0["crc"]) == (f["size"], f["npieces"], tuple(f["layer_ends"]), f["crc"]):
                 return Reply(enc_accept(self.sess, len(f["layer_ends"]), self.window, 1))     # lo stesso oggetto in un'altra sessione (un ripetitore, 01/12/2026): una mappa sola, non si ricomincia
@@ -331,7 +333,7 @@ class Receiver:
 
 # --------------------------------------------------------------------------------------------------------------------------------- il mittente
 class Sender:
-    def __init__(self, sess, call, chip, tcxo, obj, layer_ends, budget, window, ricerca="calendario", probes_r10=PROBE_COUNT, dest=None, group=None, final=None):
+    def __init__(self, sess, call, chip, tcxo, obj, layer_ends, budget, window, ricerca="calendario", probes_r10=PROBE_COUNT, dest=None, group=None, final=None, radio_only=False):
         self.sess, self.call, self.chip, self.tcxo = sess, call, chip, tcxo
         self.group = group                # CQ di gruppo (30/11/2026): numero di slot di risposta (al massimo 8); None = invio punto-punto
         self.members = []                 # CQ di gruppo: partecipanti {call, alive, silent, acked}; la posizione nell'elenco e' lo slot di risposta
@@ -342,7 +344,7 @@ class Sender:
         if group:
             dest = "CQ"
         self.dest_opts = [fm.opt_dest(dest)] if dest else None     # destinatario in HELLO e OFFER (opzione); None = come prima
-        self.offer_opts = (self.dest_opts or []) + ([fm.opt_final(final)] if final else []) or None     # via nodo (06/12/2026): nell'OFFER anche il destinatario finale (opzione 10)
+        self.offer_opts = (self.dest_opts or []) + ([fm.opt_final(final)] if final else []) + ([fm.opt_route(True)] if final and radio_only else []) or None     # via nodo (06/12/2026): nell'OFFER anche il destinatario finale (opzione 10)
         self.obj, self.layer_ends, self.budget, self.window, self.ricerca, self.probes_r10 = obj, list(layer_ends), budget, window, ricerca, probes_r10
         self.npieces = math.ceil(len(obj) / pi.PIECE)
         if self.npieces > 4096:

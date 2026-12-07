@@ -130,6 +130,7 @@ class Receiver {
   const uint8_t* offerPos() const { return offerPos_; }
   // OFFER di un ripetitore o di S con elenco e ruoli (02/12/2026): servono ai ripetitori e a D per il ping-pong
   const char* destCall() const { return destCall_; }
+  bool radioOnly() const { return radioOnly_; }              // l'ultimo OFFER chiedeva SOLO RADIO (opzione 11 = 1, NET spento)
   const char* finalCall() const { return finalCall_; }     // destinatario finale dell'ultimo OFFER (opzione 10, invio via nodo); vuoto se non c'e'
   bool relayRole() const { return relayRole_; }
   int ppRelays() const { return ppRelays_; }
@@ -232,7 +233,8 @@ class Receiver {
           const uint8_t* dv; size_t dn;
           destCall_[0] = 0;
           if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptDest, &dv, &dn) && dn <= kMaxCall) { memcpy(destCall_, dv, dn); destCall_[dn] = 0; }
-          finalCall_[0] = 0;
+          finalCall_[0] = 0; radioOnly_ = false;
+          { const uint8_t* rv; size_t rn; if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptRoute, &rv, &rn) && rn == 1 && rv[0] == 1) radioOnly_ = true; }
           if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptFinal, &dv, &dn) && dn <= kMaxCall) { memcpy(finalCall_, dv, dn); finalCall_[dn] = 0; }
           relayRole_ = isRelayFor(f);
           nGroup_ = 0;
@@ -367,6 +369,7 @@ class Receiver {
   bool relayRole_ = false;
   char destCall_[kMaxCall + 1] = {0};
   char finalCall_[kMaxCall + 1] = {0};
+  bool radioOnly_ = false;
   char groupCall_[8][kMaxCall + 1] = {};
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
@@ -488,6 +491,8 @@ class Sender {
     for (size_t i = 0; i < n; i++) finalOpt_[2 + i] = static_cast<uint8_t>(toupper(d[i]));
     finalOptLen_ = n + 2;
   }
+  // via nodo con NET spento (06/12/2026): il nodo non deve usare Internet; opzione 11 = 1 nell'OFFER, solo se c'e' un destinatario finale
+  void setRadioOnly(bool r) { radioOnly_ = r; }
   // CQ di gruppo: `nSlots` risposte al massimo (1-8); il destinatario di HELLO e OFFER e' "CQ". Da chiamare prima del primo poll.
   void setGroup(int nSlots) {
     group_ = nSlots < 1 ? 1 : (nSlots > kGroupMax ? kGroupMax : nSlots);
@@ -662,7 +667,7 @@ class Sender {
   Action mkBurst(int n) { Action a; a.kind = Action::Burst; a.count = n; return a; }
   Action mkStatus() { Action a; a.kind = Action::Status; return a; }
   Action mkOffer(uint32_t crc) {
-    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, hasPos_ ? pos_ : nullptr, offerOpts(), destOptLen_ + finalOptLen_);
+    txLen_ = encOffer(tx_, sizeof(tx_), sess_, call_, callLen_, objType_, static_cast<uint32_t>(objLen_), kPiece, static_cast<uint16_t>(nPieces_), 0, 0, layerEnds_, static_cast<size_t>(nl_), crc, hasPos_ ? pos_ : nullptr, offerOpts(), offerOptLen());
     return exchange(tx_, txLen_, ACCEPT, 2);
   }
   Action mkDone(int li, uint32_t* nbytes) {
@@ -1129,8 +1134,15 @@ class Sender {
   size_t destOptLen_ = 0;
   uint8_t finalOpt_[14] = {0};
   size_t finalOptLen_ = 0;
-  uint8_t offerOpt_[28] = {0};
-  const uint8_t* offerOpts() { if (destOptLen_ + finalOptLen_ == 0) return nullptr; memcpy(offerOpt_, destOpt_, destOptLen_); memcpy(offerOpt_ + destOptLen_, finalOpt_, finalOptLen_); return offerOpt_; }
+  bool radioOnly_ = false;
+  uint8_t offerOpt_[36] = {0};
+  size_t offerOptLen() const { return destOptLen_ + finalOptLen_ + (finalOptLen_ && radioOnly_ ? 3 : 0); }
+  const uint8_t* offerOpts() {
+    if (offerOptLen() == 0) return nullptr;
+    memcpy(offerOpt_, destOpt_, destOptLen_); memcpy(offerOpt_ + destOptLen_, finalOpt_, finalOptLen_);
+    if (finalOptLen_ && radioOnly_) { uint8_t* r = offerOpt_ + destOptLen_ + finalOptLen_; r[0] = kOptRoute; r[1] = 1; r[2] = 1; }
+    return offerOpt_;
+  }
   size_t objLen_;
   uint8_t objType_;
   uint16_t layerEnds_[kMaxLayers];
