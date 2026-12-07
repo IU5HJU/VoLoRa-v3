@@ -8,6 +8,7 @@
 #include <SD.h>
 #include <SPI.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
 #include <esp_system.h>
 
 #include "node_selftest.h"
@@ -208,8 +209,16 @@ static bool nodeCommand(char* line) {
 
 static void measureAll() {
   stage("adesso");
-  Serial.printf("[misura] programma %u byte, spazio per un secondo programma (OTA) %u byte: %s\n", static_cast<unsigned>(ESP.getSketchSize()), static_cast<unsigned>(ESP.getFreeSketchSpace()),
-                ESP.getFreeSketchSpace() >= ESP.getSketchSize() ? "BASTA per l'OTA a doppia partizione" : "NON basta: con questa tabella delle partizioni l'OTA non e' possibile (serve una tabella con ota_0 e ota_1)");
+  {
+    // L'OTA a doppia partizione c'e' solo se lo slot SUCCESSIVO e' un'altra partizione di quella in uso (con huge_app.csv c'e' un solo slot: il «successivo» e' lo stesso e la vecchia misura dava un falso BASTA).
+    const esp_partition_t* run = esp_ota_get_running_partition();
+    const esp_partition_t* nxt = esp_ota_get_next_update_partition(nullptr);
+    const bool two = run && nxt && nxt->address != run->address;
+    const unsigned prog = static_cast<unsigned>(ESP.getSketchSize());
+    Serial.printf("[misura] programma %u byte; slot in uso %s: %u byte a 0x%X\n", prog, run ? run->label : "?", run ? static_cast<unsigned>(run->size) : 0u, run ? static_cast<unsigned>(run->address) : 0u);
+    Serial.printf("[misura] slot per il nuovo programma (OTA): %s: %u byte a 0x%X -> %s\n", nxt ? nxt->label : "?", nxt ? static_cast<unsigned>(nxt->size) : 0u, nxt ? static_cast<unsigned>(nxt->address) : 0u,
+                  !two ? "NON c'e' un secondo slot: l'OTA a doppia partizione non e' possibile (serve una tabella con ota_0 e ota_1)" : (nxt->size >= prog ? "BASTA per l'OTA a doppia partizione" : "NON basta: il programma e' piu' grande dello slot"));
+  }
   if (!sdOk) { startSd(); stage("dopo la microSD"); }
   if (!bleOn) { startBle(); stage("dopo il Bluetooth"); }
   if (!wifiOn) { WiFi.mode(WIFI_STA); wifiOn = true; stage("dopo l'avvio del Wi-Fi (STA)"); }
