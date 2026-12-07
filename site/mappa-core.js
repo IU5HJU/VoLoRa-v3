@@ -1,0 +1,120 @@
+// Mappa interattiva VoLoRa: nucleo della logica (senza DOM, provabile con Node).
+// Studio: docs/mappa-interattiva.md. Prototipo fase 1: i dati arrivano da un simulatore (mappa-sim.js).
+(function (root) {
+  'use strict';
+
+  // Una stazione: { id, kind: 'mobile'|'nodo'|'reflector', name, lat, lon, pos: 'GPS'|'QTH', internet?: bool }
+  // Un rapporto (report) di trasmissione, come lo potrebbe produrre il collettore sul reflector:
+  //   { id, t0, dur, mode: 'voce'|'testo'|'v3', src, hops: [id nodo...], internet: bool,
+  //     tx_nodes: [id nodo...], dst: id|null, dst_node: id|null }
+  // hops: nodi attraversati in radio dopo la sorgente, nell'ordine; l'ultimo e' il nodo che entra in rete (RX).
+  // tx_nodes: nodi ai quali il reflector manda la voce da trasmettere in radio.
+  // dst/dst_node: destinatario V3 e nodo dal quale gli arriva (solo oggetti V3 indirizzati).
+
+  var REFLECTOR_ID = 'REFLECTOR';
+
+  // Tratti della tratta: { from, to, medium: 'radio'|'internet' }
+  function buildLinks(rep) {
+    var links = [];
+    var chain = [rep.src].concat(rep.hops || []);
+    for (var i = 0; i + 1 < chain.length; i++) links.push({ from: chain[i], to: chain[i + 1], medium: 'radio' });
+    var last = chain[chain.length - 1];
+    if (rep.internet) {
+      links.push({ from: last, to: REFLECTOR_ID, medium: 'internet' });
+      (rep.tx_nodes || []).forEach(function (n) {
+        if (n !== last) links.push({ from: REFLECTOR_ID, to: n, medium: 'internet' });
+      });
+      if (rep.dst && rep.dst_node) links.push({ from: rep.dst_node, to: rep.dst, medium: 'radio' });
+    } else if (rep.dst && rep.dst !== last) {
+      links.push({ from: last, to: rep.dst, medium: 'radio' });
+    }
+    return links;
+  }
+
+  // Ruoli per il colore: src = chi trasmette; hop = ripete in radio; rx = nodo che entra in rete (verde);
+  // out = nodi a cui arriva la voce da trasmettere (rosso). Come la pagina pubblica del reflector (RX verde, TX rosso).
+  function buildRoles(rep) {
+    var roles = {};
+    roles[rep.src] = 'tx';
+    var hops = rep.hops || [];
+    hops.forEach(function (h, i) { roles[h] = 'hop'; });
+    if (rep.internet && hops.length) roles[hops[hops.length - 1]] = 'rx';
+    if (rep.internet) {
+      roles[REFLECTOR_ID] = 'net';
+      (rep.tx_nodes || []).forEach(function (n) { if (!roles[n]) roles[n] = 'out'; });
+    }
+    return roles;
+  }
+
+  function usesInternet(rep) { return !!rep.internet; }
+
+  // Locatore Maidenhead a 6 caratteri (la posizione e' sempre dichiarata: regole-radioamatoriali.md).
+  function locator(lat, lon) {
+    var A = 'ABCDEFGHIJKLMNOPQRSTUVWX', a = 'abcdefghijklmnopqrstuvwx';
+    var lo = lon + 180, la = lat + 90;
+    var f1 = Math.floor(lo / 20), f2 = Math.floor(la / 10);
+    var s1 = Math.floor((lo % 20) / 2), s2 = Math.floor((la % 10) / 1);
+    var u1 = Math.floor(((lo % 2) / 2) * 24), u2 = Math.floor(((la % 1) / 1) * 24);
+    return A[f1] + A[f2] + s1 + s2 + a[u1] + a[u2];
+  }
+
+  // Distanza sulla sfera, km (come la distanza dal nodo mostrata dal reflector).
+  function distKm(a, b) {
+    var R = 6371, rad = Math.PI / 180;
+    var dLa = (b.lat - a.lat) * rad, dLo = (b.lon - a.lon) * rad;
+    var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  // Stato della mappa: stazioni e trasmissioni attive. Il disegno e' separato (mappa.html).
+  function createState() {
+    return { stations: {}, active: {}, log: [] };
+  }
+
+  function setStation(st, s) { st.stations[s.id] = s; }
+
+  // Avvia una trasmissione: ritorna l'evento attivo con tratte e ruoli. Riferimenti a stazioni sconosciute si scartano.
+  function startReport(st, rep) {
+    var links = buildLinks(rep).filter(function (l) { return st.stations[l.from] && st.stations[l.to]; });
+    var ev = { rep: rep, links: links, roles: buildRoles(rep), internet: usesInternet(rep), ended: false };
+    st.active[rep.id] = ev;
+    st.log.unshift(ev);
+    if (st.log.length > 50) st.log.length = 50;
+    return ev;
+  }
+
+  function endReport(st, id) {
+    var ev = st.active[id];
+    if (!ev) return null;
+    ev.ended = true;
+    delete st.active[id];
+    return ev;
+  }
+
+  // Ruolo corrente di una stazione (la trasmissione piu' recente vince).
+  function roleOf(st, id) {
+    var evs = Object.keys(st.active).map(function (k) { return st.active[k]; });
+    for (var i = evs.length - 1; i >= 0; i--) if (evs[i].roles[id]) return evs[i].roles[id];
+    return null;
+  }
+
+  function describePath(st, ev) {
+    var name = function (id) { var s = st.stations[id]; return s ? s.name : id; };
+    var seq = [ev.rep.src].concat(ev.rep.hops || []);
+    if (ev.internet) seq.push(REFLECTOR_ID);
+    var s = seq.map(name).join(' → ');
+    if (ev.internet && (ev.rep.tx_nodes || []).length) {
+      s += ' → ' + ev.rep.tx_nodes.map(name).join(', ');
+    }
+    if (ev.rep.dst) s += ' → ' + name(ev.rep.dst);
+    return s;
+  }
+
+  var api = {
+    REFLECTOR_ID: REFLECTOR_ID, buildLinks: buildLinks, buildRoles: buildRoles, usesInternet: usesInternet,
+    locator: locator, distKm: distKm, createState: createState, setStation: setStation,
+    startReport: startReport, endReport: endReport, roleOf: roleOf, describePath: describePath
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MappaCore = api;
+})(typeof window !== 'undefined' ? window : this);

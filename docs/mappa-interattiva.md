@@ -1,6 +1,6 @@
 # Mappa interattiva VoLoRa: studio (bozza)
 
-> **Stato (07/12/2026): solo studio.** Nessun codice, nessuna prova. Quello che segue si basa sulla lettura di `VoLoRa` (v2) e `VoLoRa-v3`; dove una cosa **non è documentata** è scritto "da verificare".
+> **Stato (07/12/2026): studio con prototipo della fase 1** (§8): pagina `site/mappa.html` con **dati simulati**, provata sul PC. Il resto è studio, senza codice né prove. Quello che segue si basa sulla lettura di `VoLoRa` (v2) e `VoLoRa-v3`; dove una cosa **non è documentata** è scritto "da verificare".
 > Regole di progetto rispettate: nominativo, rapporto e posizione sono elementi fissi e sempre trasmessi ([regole-radioamatoriali.md](regole-radioamatoriali.md)); l'infrastruttura v2 **non si modifica** ([compatibilita-v2.md](compatibilita-v2.md)); Internet è solo un aiuto, non il mezzo affidabile ([architettura.md](architettura.md)); in rete viaggia solo lo Standard ([standard-rete.md](https://github.com/IU5HJU/VoLoRa/blob/main/docs/standard-rete.md)).
 
 ## 1. Idea
@@ -114,6 +114,15 @@ Nel progetto c'è già un bit di capacità "annuncio della rubrica" nell'estensi
 | 3 | versione mobile dentro l'app Capacitor, GPS del telefono | uso in campo |
 | 4 | **offline**: pacchetto zona + rubrica, ricostruzione locale, flusso dei frame ascoltati dalla scheda | mappa senza Internet |
 | 5 | tratte radio V3 (salti, grafo di ascolto, qualità per tratto) | mappa completa |
+
+### Fase 1: prototipo (07/12/2026), provato sul PC, **non** su schede né con traffico reale
+
+- `site/mappa.html`: la pagina (Leaflet + OSM, **Leaflet incluso** in `site/vendor/leaflet/`, licenza BSD-2, nessuna dipendenza da CDN). Versione scelta da `?v=pc` o `?v=mobile`, altrimenti automatica (schermo stretto o tocco). Altri parametri: `seed=` (stessi dati), `speed=` (più veloce), `anim=0` (senza pulsazione).
+- `site/mappa-core.js`: logica senza DOM: dal rapporto di una trasmissione (`src`, `hops`, `internet`, `tx_nodes`, `dst`, `dst_node`) calcola **tratti** (radio/Internet) e **ruoli** (trasmette, ripete, entra in rete = verde come RX del reflector, voce in uscita = rosso come TX), locatore a 6 caratteri, distanza. Il formato del rapporto è quello che dovrà produrre il collettore sul reflector.
+- `site/mappa-sim.js`: simulatore con nominativi **finti** (I0...), 4 nodi (uno senza Internet), 5 mobili in lenta deriva, un reflector; produce voce in rete, voce solo radio, testo, V3 via nodo e V3 via Internet.
+- Cosa si vede: stazioni per tipo (cerchio mobile, quadrato nodo, rombo reflector); chi trasmette cambia colore e pulsa; tratta radio continua, **tratta Internet tratteggiata con globo**; pannello PC (legenda, filtro "solo Internet", elenco stazioni con locatore, registro) o scheda in basso sul telefono (solo ciò che serve, nominativi solo per le stazioni coinvolte).
+- Prove: `node tests/map/test_mappa_core.js` (26 verifiche sul nucleo e sul simulatore) e `node tests/page/run_mappa.js site [cartella-screenshot]` (Playwright: vista PC e mobile, colori, tratteggio Internet, filtro, nessun errore JS; i tile OSM sono bloccati nella prova).
+- **Limiti noti del prototipo:** nessun dato reale; il reflector ha una posizione inventata (nella rete vera potrebbe non averne una dichiarata: da decidere come disegnare i tratti Internet); i tile OSM si caricano dalla rete (offline = §7, non ancora fatto); non provato su un telefono vero.
 
 Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa riferito dall'operatore ([prove.md](https://github.com/IU5HJU/VoLoRa/blob/main/docs/prove.md)).
 

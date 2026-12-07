@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VoLoRa: mappa (prototipo, dati simulati)</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<style>
+  :root { --bg:#fff; --fg:#1b1f24; --mut:#5b6572; --line:#d5dbe3; --pn:#f6f8fa;
+          --rest:#5b7da8; --tx:#e8590c; --hop:#f59f00; --rx:#2f9e44; --out:#e03131; --net:#7048e8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181d; --fg:#e6e9ee; --mut:#9aa5b3; --line:#2c333b; --pn:#1b2128; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font: 15px/1.35 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  #app { display: grid; height: 100%; grid-template-columns: 1fr 360px; }
+  #map { height: 100%; background: #dfe5ea; }
+  #panel { overflow: auto; background: var(--pn); border-left: 1px solid var(--line); padding: 12px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .sim { font-size: 12px; color: var(--mut); margin-bottom: 8px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut); margin: 14px 0 6px; }
+  .row { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .row small { color: var(--mut); }
+  .badge { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 9px; color: #fff; background: var(--net); }
+  .badge.radio { background: var(--rest); }
+  .ev { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .ev .t { color: var(--mut); font-size: 12px; }
+  .ev.live { border-left: 4px solid var(--tx); padding-left: 8px; }
+  .legend span.sw { display: inline-block; width: 26px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+  .legend span.sw.net { border-top-style: dashed; border-color: var(--net); }
+  .legend span.sw.rad { border-color: var(--tx); }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
+  label.chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+
+  /* simboli delle stazioni */
+  .st { width: 22px; height: 22px; border: 3px solid #fff; background: var(--rest); box-shadow: 0 0 0 1px #0006; }
+  .st.mobile { border-radius: 50%; }
+  .st.nodo { border-radius: 4px; }
+  .st.reflector { transform: rotate(45deg) scale(.85); border-radius: 3px; background: #495057; }
+  .st.tx { background: var(--tx); animation: pulse 1s infinite; }
+  .st.hop { background: var(--hop); animation: pulse 1s infinite; }
+  .st.rx { background: var(--rx); animation: pulse 1s infinite; }
+  .st.out { background: var(--out); animation: pulse 1s infinite; }
+  .st.net { background: var(--net); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 #e8590caa} 100%{box-shadow:0 0 0 14px #e8590c00} }
+  .lab { font: 700 11px system-ui; color: #111; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; white-space: nowrap; margin-left: 20px; margin-top: -4px; }
+  .globe { font-size: 16px; line-height: 20px; text-align: center; background: #fff; border: 2px solid var(--net); border-radius: 50%; width: 24px; height: 24px; }
+  .hidelab .lab { display: none; }
+  .leaflet-container { font: inherit; }
+
+  /* versione mobile: mappa a tutto schermo e scheda in basso */
+  body.mobile #app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  body.mobile #panel { border-left: 0; border-top: 1px solid var(--line); height: 34vh; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); font-size: 16px; }
+  body.mobile .pc-only { display: none; }
+  /* sul telefono i nominativi si vedono solo per le stazioni coinvolte nella trasmissione: meno sovrapposizioni */
+  body.mobile .lab { display: none; }
+  body.mobile .st.tx + .lab, body.mobile .st.hop + .lab, body.mobile .st.rx + .lab, body.mobile .st.out + .lab { display: block; }
+  body.mobile .row, body.mobile .ev { padding: 8px 0; }
+  body:not(.mobile) .mob-only { display: none; }
+  .anim-off .st { animation: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map" role="application" aria-label="Mappa delle stazioni VoLoRa"></div>
+  <aside id="panel">
+    <h1>VoLoRa: mappa</h1>
+    <div class="sim">PROTOTIPO: dati <b>simulati</b>, nominativi finti. Le linee rette sono logiche (chi ha sentito chi), non il percorso radio.</div>
+
+    <div id="now"></div>
+
+    <div class="mob-only"><details><summary>Legenda e stazioni</summary>
+      <div id="legend2"></div></details></div>
+
+    <div class="pc-only">
+      <h2>Legenda</h2>
+      <div class="legend" id="legend"></div>
+      <h2>Filtri</h2>
+      <label class="chk"><input type="checkbox" id="fnet"> solo tratte via Internet</label>
+      <label class="chk"><input type="checkbox" id="flab" checked> mostra i nominativi</label>
+      <h2>Stazioni</h2>
+      <div id="stations"></div>
+    </div>
+    <h2>Ultime trasmissioni</h2>
+    <div id="log"></div>
+  </aside>
+</div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="mappa-core.js"></script>
+<script src="mappa-sim.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.MappaCore;
+  var q = new URLSearchParams(location.search);
+  var view = q.get('v');                      // v=pc | v=mobile ; altrimenti automatico
+  var mobile = view ? view === 'mobile' : (matchMedia('(max-width: 800px)').matches || matchMedia('(pointer: coarse)').matches);
+  document.body.classList.toggle('mobile', mobile);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || q.get('anim') === '0') document.body.classList.add('anim-off');
+
+  var sim = MappaSim.create({ seed: +(q.get('seed') || 1) });
+  var st = C.createState();
+  sim.stations.forEach(function (s) { C.setStation(st, s); });
+
+  var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([43.95, 11.2], mobile ? 8 : 9);
+  function fit() { map.invalidateSize(); map.fitBounds(sim.stations.map(function (s) { return [s.lat, s.lon]; }), { padding: [40, 40] }); }
+  var moved = false;                       // dopo un gesto dell'utente non si ricentra piu' da soli
+  map.on('dragstart zoomstart', function (e) { if (e.originalEvent || e.type === 'dragstart') moved = true; });
+  fit(); addEventListener('load', function () { if (!moved) fit(); });
+  new ResizeObserver(function () { map.invalidateSize(); if (!moved) fit(); }).observe(document.getElementById('map'));
+  var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  var STR = { voce: 'voce', testo: 'testo', v3: 'V3' };
+  var markers = {}, linkLayers = {}, linkGroup = L.layerGroup().addTo(map);
+
+  function icon(s, role) {
+    var cls = 'st ' + s.kind + (role ? ' ' + role : '');
+    return L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11],
+      html: '<div class="' + cls + '"></div><div class="lab">' + s.name + '</div>' });
+  }
+  function tip(s) {
+    return '<b>' + s.name + '</b><br>' + s.kind + ' &middot; ' + s.lat.toFixed(4) + ', ' + s.lon.toFixed(4) +
+      ' (' + s.pos + ') &middot; ' + C.locator(s.lat, s.lon);
+  }
+  Object.keys(st.stations).forEach(function (id) {
+    var s = st.stations[id];
+    markers[id] = L.marker([s.lat, s.lon], { icon: icon(s), keyboard: true, title: s.name }).addTo(map).bindPopup(tip(s));
+  });
+
+  function redrawMarkers() {
+    Object.keys(markers).forEach(function (id) {
+      var s = st.stations[id], m = markers[id];
+      m.setLatLng([s.lat, s.lon]);
+      var role = C.roleOf(st, id) || '';
+      if (m.__role !== role) { m.__role = role; m.setIcon(icon(s, role)); }   // l'icona si rifa solo se cambia il ruolo (niente scatti)
+      if (s.kind === 'mobile') m.setPopupContent(tip(s));
+    });
+  }
+
+  function drawLinks(ev) {
+    var layers = [];
+    ev.links.forEach(function (l) {
+      var a = st.stations[l.from], b = st.stations[l.to];
+      var net = l.medium === 'internet';
+      var pl = L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
+        color: net ? '#7048e8' : '#e8590c', weight: net ? 3 : 4, opacity: .9, dashArray: net ? '9 8' : null
+      }).addTo(linkGroup);
+      layers.push(pl);
+      if (net) {
+        var g = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], {
+          icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html: '<div class="globe" title="via Internet">🌐</div>' }),
+          interactive: false
+        }).addTo(linkGroup);
+        layers.push(g);
+      }
+    });
+    linkLayers[ev.rep.id] = layers;
+  }
+  function clearLinks(id) {
+    (linkLayers[id] || []).forEach(function (x) { linkGroup.removeLayer(x); });
+    delete linkLayers[id];
+  }
+
+  function hhmmss(ms) { var d = new Date(ms); return d.toTimeString().slice(0, 8); }
+  function badge(ev) { return ev.internet ? '<span class="badge">INTERNET</span>' : '<span class="badge radio">radio</span>'; }
+
+  function renderLog() {
+    var onlyNet = document.getElementById('fnet') && document.getElementById('fnet').checked;
+    var html = st.log.filter(function (e) { return !onlyNet || e.internet; }).slice(0, mobile ? 6 : 20).map(function (e) {
+      var live = !e.ended;
+      return '<div class="ev' + (live ? ' live' : '') + '"><div><b>' + st.stations[e.rep.src].name + '</b> ' + badge(e) +
+        ' <small>' + STR[e.rep.mode] + '</small></div><div class="t">' + hhmmss(e.wall) + ' &middot; ' + C.describePath(st, e) + '</div></div>';
+    }).join('');
+    document.getElementById('log').innerHTML = html || '<small>In attesa di trasmissioni&hellip;</small>';
+    var live = Object.keys(st.active).map(function (k) { return st.active[k]; });
+    document.getElementById('now').innerHTML = live.length
+      ? '<h2>In trasmissione adesso</h2>' + live.map(function (e) {
+          return '<div class="ev live"><b>' + st.stations[e.rep.src].name + '</b> ' + badge(e) +
+            '<div class="t">' + C.describePath(st, e) + '</div></div>'; }).join('')
+      : '';
+  }
+
+  function legendHtml() {
+    return '<div><span class="sw rad"></span>tratta radio</div>' +
+      '<div><span class="sw net"></span>tratta via Internet <span class="globe" style="display:inline-block;width:18px;height:18px;line-height:14px;font-size:11px">🌐</span></div>' +
+      '<div><span class="dot" style="background:var(--tx)"></span>trasmette &nbsp; <span class="dot" style="background:var(--hop)"></span>ripete</div>' +
+      '<div><span class="dot" style="background:var(--rx)"></span>entra in rete (RX) &nbsp; <span class="dot" style="background:var(--out)"></span>voce in uscita (TX)</div>' +
+      '<div><span class="dot" style="background:var(--rest)"></span>a riposo &middot; cerchio = mobile, quadrato = nodo, rombo = reflector</div>';
+  }
+  document.getElementById('legend').innerHTML = legendHtml();
+  document.getElementById('legend2').innerHTML = legendHtml();
+
+  function renderStations() {
+    var el = document.getElementById('stations');
+    el.innerHTML = Object.keys(st.stations).map(function (id) {
+      var s = st.stations[id];
+      return '<div class="row" data-id="' + id + '" style="cursor:pointer"><b>' + s.name + '</b><small>' + s.kind + ' &middot; ' + C.locator(s.lat, s.lon) + '</small></div>';
+    }).join('');
+    Array.prototype.forEach.call(el.querySelectorAll('.row'), function (r) {
+      r.onclick = function () { var s = st.stations[r.dataset.id]; map.panTo([s.lat, s.lon]); markers[r.dataset.id].openPopup(); };
+    });
+  }
+  renderStations();
+
+  document.getElementById('fnet').onchange = function () { applyFilter(); renderLog(); };
+  document.getElementById('flab').onchange = function () { document.getElementById('map').classList.toggle('hidelab', !this.checked); };
+  function applyFilter() {
+    var onlyNet = document.getElementById('fnet').checked;
+    Object.keys(linkLayers).forEach(function (id) {
+      var ev = st.active[id] || st.log.filter(function (e) { return e.rep.id === id; })[0];
+      var vis = !onlyNet || (ev && ev.internet);
+      linkLayers[id].forEach(function (x) { if (vis) linkGroup.addLayer(x); else linkGroup.removeLayer(x); });
+    });
+  }
+
+  var FADE = 1500;   // la tratta resta visibile ancora un attimo dopo la fine
+  function start(rep) {
+    var ev = C.startReport(st, rep);
+    ev.wall = Date.now();
+    if (!document.getElementById('fnet').checked || ev.internet) drawLinks(ev);
+    setTimeout(function () {
+      C.endReport(st, rep.id); redrawMarkers(); renderLog();
+      setTimeout(function () { clearLinks(rep.id); }, FADE);
+    }, rep.dur);
+    redrawMarkers(); renderLog();
+  }
+
+  var TICK = 500, speed = +(q.get('speed') || 1);
+  setInterval(function () {
+    var r = sim.step(TICK * speed);
+    r.started.forEach(function (rep) { rep.dur = rep.dur / speed; start(rep); });
+    redrawMarkers();
+  }, TICK);
+
+  window.__mappa = { state: st, map: map, view: mobile ? 'mobile' : 'pc', sim: sim, start: start };   // per le prove
+})();
+</script>
+</body>
+</html>
