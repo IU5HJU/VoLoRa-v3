@@ -54,31 +54,26 @@ Situazione: Linux, SSD quasi pieno, disco USB **meccanico** usato per il backup.
 
 **Produzione: non sul disco USB meccanico.** L'importazione dei dati OSM in PostgreSQL/PostGIS fa moltissimi accessi sparsi al disco: su un disco meccanico via USB sarebbe molto lenta (non l'ho misurato, ma è il collo di bottiglia noto di quel lavoro). Meglio produrre il pacchetto **su un altro PC con un SSD** (anche solo per qualche ora) e portare su PRAIM soltanto il file `.mbtiles`, che pesa qualche decina di MB. Dopo la produzione si cancellano database e immagine Docker.
 
-**Distribuzione: un server di file, non un server di mappe.** L'app scarica un file statico. Sul PC del reflector basta `tools/server_zone.py`, che serve in sola lettura i soli file `*.mbtiles` e `rubrica*.json` di una cartella (per esempio sul disco USB), con ripresa del download, un limite agli scaricamenti contemporanei e un 503 pulito se il disco è smontato:
+**Distribuzione: dal reflector stesso, senza porte né servizi in più (scelta del 07/12/2026).** Gli scaricamenti saranno rari (una volta scaricata, la mappa resta sul telefono), quindi il reflector serve i pacchetti **sulla sua porta pubblica già in HTTPS**, con lo stesso certificato e la stessa porta esterna 443 della pagina: niente router da toccare, niente secondo servizio, niente permessi da cambiare sulla chiave. Si attiva con un'opzione in più, `--zone-dir`, sulla riga di comando del reflector (la patch è `reflector/zone.patch`, il modulo `reflector/zone_files.h`):
 ```
-python3 tools/server_zone.py --cartella /mnt/usb/zone --porta 8443 --cert fullchain.pem --chiave privkey.pem
+vlreflector ... --public-web 8443 --public-tls-cert ... --public-tls-key ... --zone-dir /mnt/usb/zone
 ```
-Nell'app si scrive l'indirizzo, per esempio `https://nome-del-tuo-sito:8443/toscana.mbtiles`, e «Scarica». L'elenco dei file è su `https://.../indice.json`.
+- Nell'app («Mappa → pacchetto di zona → indirizzo») si scrive `https://volora.iu5hju.it/zone/toscana.mbtiles` e «Scarica». L'elenco dei file disponibili è su `https://volora.iu5hju.it/zone/indice.json`.
+- Si servono in sola lettura solo i file `*.mbtiles` e `rubrica*.json` direttamente nella cartella (nessun altro file, nessuna sottocartella, nessun `..`), con ripresa del download se si interrompe.
+- **Il reflector non si ferma durante i download:** ogni scaricamento ha un thread suo e al massimo 2 sono in corso insieme (il terzo riceve 503 «riprova fra poco»); il ciclo che gestisce voce e nodi non aspetta mai. Un client che sparisce libera il posto in al massimo 10 secondi.
+- Disco USB scollegato o in sospensione: la cartella assente dà 503 con «riprova fra 60 secondi», il reflector va avanti. Il rinnovo del certificato non richiede nulla di più: la porta è quella del reflector, già gestita da `tools/certificato-https.sh`.
+- **Il file `.mbtiles`** si copia nella cartella a mano (`scp`, chiavetta); non si deve fare nulla sul reflector oltre a riavviarlo una volta con l'opzione nuova. Non cambiano il protocollo né i nodi: la v2 non si modifica, è una patch alla sola pagina pubblica, come la mappa.
 
-**HTTPS obbligatorio.** L'APK è servito in HTTPS e **non ammette contenuti misti** (`allowMixedContent: false`): un indirizzo `http://` non scarica. Serve un nome di dominio con un certificato valido; se la pagina pubblica del reflector è già in HTTPS (`tools/certificato-https.sh`, anche con Let's Encrypt) si **riusano gli stessi file** del certificato. Il server manda `Access-Control-Allow-Origin: *`, che l'app richiede perché la pagina e il pacchetto hanno origini diverse.
-
-**Caso Prime (`volora.iu5hju.it`, reflector già in HTTPS).** Il reflector usa la porta esterna 443 (inoltrata alla 8443 interna), quindi il server di zona va su **un'altra porta esterna**, per esempio 8444 (router: 8444 → 8444 di Prime). Indirizzo nell'app: `https://volora.iu5hju.it:8444/toscana.mbtiles`. Il certificato è lo stesso del reflector (stesso nome di dominio). La chiave in `/var/lib/vlreflector/ssl/` è leggibile solo dall'utente `vlreflector`: il server di zona va quindi lanciato **con quell'utente** (non cambiare i permessi della chiave). Esempio di unità systemd (`/etc/systemd/system/vlzone.service`), **non provata su Prime**; sostituire `NOME` e i percorsi:
+**Alternativa: `tools/server_zone.py`** (un file Python, nessuna dipendenza) per chi non ha un reflector sul PC o vuole un'altra porta: stesse regole, con `--porta`, `--cert`, `--chiave`; con SIGHUP rilegge il certificato rinnovato. Su Prime **non serve**: se lo si usasse, la chiave in `/var/lib/vlreflector/ssl/` è leggibile solo dall'utente `vlreflector` (il servizio va lanciato con quell'utente) e servirebbe una seconda porta esterna. Esempio di unità systemd, non provata su Prime:
 ```
-[Unit]
-Description=VoLoRa server pacchetti di zona
-After=network-online.target
-
 [Service]
 User=vlreflector
 ExecStart=/usr/bin/python3 /percorso/volora-v3/tools/server_zone.py --cartella /mnt/usb/zone --porta 8444 --cert /var/lib/vlreflector/ssl/NOME.pem --chiave /var/lib/vlreflector/ssl/NOME.key
 ExecReload=/bin/kill -HUP $MAINPID
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
 ```
-**Rinnovo del certificato:** con il segnale SIGHUP (`systemctl reload vlzone`) il server rilegge certificato e chiave senza fermarsi; se i file sono sbagliati resta il vecchio. Va aggiunto `systemctl reload vlzone` accanto al `systemctl reload vlreflector` nello script di rinnovo (`tools/certificato-https.sh` della v2, che non si modifica: aggiungere la riga all'hook di certbot sul PC). Senza ricarica, il certificato scaduto si nota solo al download.
 
-**Rischi da tenere d'occhio:** la banda in uscita di casa (100 MB per telefono: con 20 Mbit/s in uscita circa 40 secondi); il disco USB che va in sospensione al primo accesso (qualche secondo di attesa); la porta aperta sul router per il server di file, che espone solo i file ammessi ma resta un servizio in rete in più.
+**HTTPS obbligatorio.** L'APK è servito in HTTPS e non ammette contenuti misti (`allowMixedContent: false`): un indirizzo `http://` non scarica. La pagina del reflector è già in HTTPS. Il server manda `Access-Control-Allow-Origin: *`, che l'app richiede perché la pagina e il pacchetto hanno origini diverse.
 
-*Provato sul PC:* `tests/sim/test_server_zone.py` (file ammessi e solo quelli, nessun accesso fuori dalla cartella, CORS, ripresa, limite, cartella assente, HTTPS con certificato di prova). *Non provato:* su PRAIM, con il disco USB vero e il certificato vero, e il download da un telefono Android; la ricarica del certificato è provata solo con certificati di prova.
+**Rischi da tenere d'occhio:** la banda in uscita di casa (100 MB per telefono: con 20 Mbit/s in uscita circa 40 secondi); il disco USB che va in sospensione al primo accesso (qualche secondo di attesa); con il reflector che serve i file, i download passano dalla stessa porta della pagina pubblica (solo i file ammessi, al massimo 2 insieme).
+
+*Provato sul PC:* `tests/interop/test_zone_reflector.py` (reflector vero in HTTPS con certificato di prova: elenco, file da 40 MB identico, ripresa, file non ammessi e tentativi di uscire dalla cartella, 503 oltre 2 scaricamenti, **pagina pubblica che risponde subito mentre due download sono fermi**, cartella assente, servizio spento senza `--zone-dir`) e `tests/sim/test_server_zone.py` per l'alternativa Python. *Non provato:* su Prime con il disco USB vero e il certificato vero, e il download da un telefono Android.
