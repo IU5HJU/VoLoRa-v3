@@ -130,12 +130,16 @@ La grafica è quella dei mock-up approvati (PC in diretta, PC con storico e dett
 
 Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa riferito dall'operatore ([prove.md](https://github.com/IU5HJU/VoLoRa/blob/main/docs/prove.md)).
 
-## 9. Domande aperte
+## 9. Decisioni e domande aperte
 
-1. Il collettore sta **nel reflector** (consigliato) o in un servizio separato che legge `/status.json`?
-2. La posizione del mittente va nel `/status.json` pubblico o in un endpoint a parte?
-3. Per la voce v2 (broadcast) basta l'**albero** mobile → nodo → reflector → nodi TX, o si vuole indicare un destinatario (gruppo/QSO)?
-4. I **tag dei nodi** per l'offline: rubrica scaricata con la mappa (a) o anche beacon con posizione (c)?
-5. Quali frame **ascoltati** la scheda mobile può passare al telefono (RSSI, salti, posizione)?
-6. Quali **ripetitori** compaiono: la RX e la TX come due oggetti o uno solo?
-7. Si parte con la versione PC (fase 1) o con la mobile?
+**Decisioni dell'autore (07/12/2026):**
+1. **Collettore dentro il reflector** (il reflector V3 compatibile): estende `/status.json`, nessuna modifica ai nodi né ai pacchetti v2.
+2. **Posizione del mittente nel `/status.json` pubblico** (sola lettura, come la pagina pubblica già in uso).
+3. **Ripetitore come un solo oggetto** sulla mappa: RX e TX si distinguono dal colore (verde entra in rete, rosso voce in uscita), come nella pagina del reflector.
+4. **Tag dei nodi per l'offline: rubrica nel pacchetto zona** (costo radio zero); niente posizione nel beacon.
+
+**Ancora aperte:**
+1. Per la voce v2 (broadcast) basta l'**albero** mobile → nodo → reflector → nodi TX, o si vuole indicare un destinatario (gruppo/QSO)?
+2. Quali frame **ascoltati** la scheda mobile può passare al telefono via BLE (RSSI, salti, posizione)?
+3. Il **reflector** non ha una posizione dichiarata: dove si disegna sulla mappa (posizione del server, o un simbolo fuori mappa)?
+4. Si parte con la fase 2 (collettore sul reflector) o con la versione mobile reale (fase 3)?
