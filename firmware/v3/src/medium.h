@@ -168,6 +168,8 @@ class Station {
   const Receiver& receiver() const { return rx_; }
   Receiver& receiver() { return rx_; }
   const Link& link() const { return link_; }
+  // Il nodo, finita una sessione, riporta la stazione sul gradino di incontro prima di rimettersi in ascolto dei dati (07/12/2026)
+  void toRendezvous() { setRung(kRendezvous); }
 
   // ----- eventi -----
   void onRx(const uint8_t* f, size_t n, double rssi, double snr, double now) {
