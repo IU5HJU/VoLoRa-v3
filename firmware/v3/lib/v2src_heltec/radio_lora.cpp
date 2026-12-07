@@ -53,7 +53,7 @@ bool RadioLora::initLora() {
   // La sync word e' quella del profilo (0 = LCR_SYNC_WORD): l'escursione MeshCom usa quella della rete a pacchetto (0x2B)
   // SX1262: stessa sync word logica (RadioLib 7.5.0 mappa 0x4C su 0x44C4, compatibile con l'SX1278) e TCXO sul DIO3
   int state = radio_->begin(settings_.freqMhz(), prof.bwKhz, prof.sf, prof.cr, prof.syncWord ? prof.syncWord : LCR_SYNC_WORD,
-                            static_cast<int8_t>(settings_.powerDbm), prof.preambleSymbols
+                            chipPower(settings_.powerDbm), prof.preambleSymbols
 #if defined(RADIO_SX1262)
                             , LCR_TCXO_VOLTAGE
 #endif
@@ -78,9 +78,9 @@ bool RadioLora::fskBegin(float mhz, float kbps, float devKhz, int ramp, int shap
 #if defined(RADIO_SX1262)
   // SX1262: la banda di ricezione deve essere una di quelle ammesse (117,3 e' la piu' vicina ai 125 kHz dell'SX1278) e l'ultimo parametro
   // e' la tensione del TCXO, non l'OOK come sull'SX1278
-  int state = radio_->beginFSK(mhz, kbps, devKhz, 117.3f, static_cast<int8_t>(settings_.powerDbm), 0, LCR_TCXO_VOLTAGE);
+  int state = radio_->beginFSK(mhz, kbps, devKhz, 117.3f, chipPower(settings_.powerDbm), 0, LCR_TCXO_VOLTAGE);
 #else
-  int state = radio_->beginFSK(mhz, kbps, devKhz, 125.0f, static_cast<int8_t>(settings_.powerDbm), 0, false);
+  int state = radio_->beginFSK(mhz, kbps, devKhz, 125.0f, chipPower(settings_.powerDbm), 0, false);
 #endif
 #if defined(VL3_DIO2_RF_SWITCH)  // VL3-HELTEC
   if (state == RADIOLIB_ERR_NONE) radio_->setDio2AsRfSwitch(true);  // VL3-HELTEC

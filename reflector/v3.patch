@@ -1,6 +1,6 @@
 diff -u -r a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
---- a/lib/voicecore/node_link.cpp	2026-11-26 12:55:59.928421706 +0000
-+++ b/lib/voicecore/node_link.cpp	2026-11-26 12:56:29.156092796 +0000
+--- a/lib/voicecore/node_link.cpp
++++ b/lib/voicecore/node_link.cpp
 @@ -51,11 +51,12 @@
  
  // HELLO e KEEPALIVE portano lo stato dell'autenticazione: [1 se abbiamo autenticato l'altro][il suo id di avvio che abbiamo autenticato].
@@ -17,7 +17,7 @@ diff -u -r a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
  }
  
  size_t NodeLink::makeHello(uint8_t* out, size_t cap) { return makeStatus(kNodeHello, out, cap); }
-@@ -139,6 +140,7 @@
+@@ -145,6 +146,7 @@
        peerLastCounter_ = counter;
        peerAcceptsMe_ = false;  // finche' l'altro non dice di aver autenticato noi
        peerPublic_ = 0;         // un nuovo avvio: l'indirizzo dichiarato prima non vale piu'
@@ -25,7 +25,7 @@ diff -u -r a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
        haveRx_ = true;
        lastRxMs_ = nowMs;
        stats_.authenticated++;
-@@ -179,6 +181,8 @@
+@@ -189,6 +191,8 @@
      if ((type == kNodeHello || type == kNodeKeepalive) && len >= 5) {
        peerAcceptsMe_ = (payload[0] & 1) != 0 && get32(payload + 1) == boot_;
        if (len >= 9) peerPublic_ = get32(payload + 5);  // l'indirizzo pubblico dichiarato dal nodo (le versioni vecchie mandano 5 byte)
@@ -35,9 +35,9 @@ diff -u -r a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
        if (!(payload[0] & 2) && (!haveStatusReplyMs_ || nowMs - lastStatusReplyMs_ >= kNodeChallengeGapMs)) {
          haveStatusReplyMs_ = true;
 diff -u -r a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
---- a/lib/voicecore/node_link.h	2026-11-26 12:55:59.924873943 +0000
-+++ b/lib/voicecore/node_link.h	2026-11-26 12:55:59.980781729 +0000
-@@ -36,6 +36,7 @@
+--- a/lib/voicecore/node_link.h
++++ b/lib/voicecore/node_link.h
+@@ -37,6 +37,7 @@
  constexpr size_t kNodeMaxPayload = 255;
  constexpr size_t kNodeMaxDatagram = kNodeHeaderBytes + kNodeMaxPayload + kNodeSigBytes;
  constexpr size_t kNodeNonceBytes = 8;
@@ -45,7 +45,7 @@ diff -u -r a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
  constexpr size_t kNodeKeyBytes = 16;
  
  constexpr uint32_t kNodeHelloMs = 2000;           // finche' il collegamento non e' attivo
-@@ -88,6 +89,14 @@
+@@ -96,6 +97,14 @@
    // L'indirizzo IPv4 pubblico del nodo, come lo vede Internet (a.b.c.d = a<<24|b<<16|c<<8|d; 0 = non noto): dietro un router il reflector vede solo
    // l'indirizzo che gli mette il router, quindi lo dice il nodo stesso. Viaggia nei HELLO e KEEPALIVE firmati; non e' verificato da nessuno.
    void setPublicAddress(uint32_t ipv4) { publicAddr_ = ipv4; }
@@ -60,7 +60,7 @@ diff -u -r a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
    // Quello dichiarato dall'altro nodo nell'ultimo HELLO o KEEPALIVE accettato (0 = nessuno).
    uint32_t peerPublicAddress() const { return peerPublic_; }
    size_t makeHello(uint8_t* out, size_t cap);
-@@ -122,6 +131,10 @@
+@@ -132,6 +141,10 @@
    size_t makeStatus(uint8_t type, uint8_t* out, size_t cap);
    uint32_t publicAddr_ = 0;
    uint32_t peerPublic_ = 0;
@@ -72,8 +72,8 @@ diff -u -r a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
    uint32_t peerBoot_ = 0;
    uint32_t peerLastCounter_ = 0;
 diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
---- a/lib/voicecore/reflector_core.cpp	2026-11-26 12:55:59.938327710 +0000
-+++ b/lib/voicecore/reflector_core.cpp	2026-11-26 18:52:52.531922594 +0000
+--- a/lib/voicecore/reflector_core.cpp
++++ b/lib/voicecore/reflector_core.cpp
 @@ -76,6 +76,10 @@
    memcpy(cfg.key, key, kNodeKeyBytes);
    c->link.reset(new NodeLink(cfg, boot_ + id + 0x1000, rng_));  // un collegamento nuovo: chi ha la chiave vecchia non e' piu' accettato
@@ -85,7 +85,7 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    if (c->wasUp) {
      c->wasUp = false;
      say(std::string("client ") + c->name + " scollegato (chiave cambiata)");
-@@ -151,6 +155,7 @@
+@@ -207,6 +211,7 @@
      c->haveEndpoint = true;
      c->endpoint = from;
      c->lastSeenMs = nowMs;
@@ -93,8 +93,8 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    }
    const bool up = c->link->linkUp(nowMs);
    if (up != c->wasUp) {
-@@ -160,6 +165,10 @@
- 
+@@ -231,6 +236,10 @@
+   }
    if (rx.kind != NodeLink::Kind::Packet) return;
    c->packetsIn++;
 +  if (rx.packetLen >= 1 && (rx.packet[0] >> 4) == 3) {  // frame V3: solo per i client che lo hanno dichiarato (e' prima di decodePacket, che scarta ogni versione diversa da 2)
@@ -104,7 +104,7 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    Packet p;
    if (!decodePacket(rx.packet, rx.packetLen, p)) {
      stats_.badPacket++;
-@@ -232,6 +241,151 @@
+@@ -357,6 +366,151 @@
    }
  }
  
@@ -256,19 +256,19 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
  void ReflectorCore::tick(uint32_t nowMs) {
    for (auto& c : clients_) {
      if (!c->haveEndpoint) continue;
-@@ -271,6 +425,8 @@
-     i.lastSeenMs = c->lastSeenMs;
-     i.packetsIn = c->packetsIn;
+@@ -427,6 +581,8 @@
      i.packetsOut = c->packetsOut;
+     i.lostDatagrams = c->link->stats().lost;
+     i.rxDatagrams = c->link->stats().received;
 +    i.v3 = c->v3;
 +    i.v3Caps = c->v3Caps;
      i.declaredAddr = c->link->peerPublicAddress();
      v.push_back(i);
    }
 diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
---- a/lib/voicecore/reflector_core.h	2026-11-26 12:55:59.934799003 +0000
-+++ b/lib/voicecore/reflector_core.h	2026-11-26 18:52:42.569013100 +0000
-@@ -32,6 +32,24 @@
+--- a/lib/voicecore/reflector_core.h
++++ b/lib/voicecore/reflector_core.h
+@@ -35,6 +35,24 @@
    return true;
  }
  
@@ -293,7 +293,7 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
  typedef uint64_t Endpoint;  // indirizzo e porta di un client, come li tiene chi ha il socket (per IPv4: indirizzo * 65536 + porta)
  
  class IReflectorNet {
-@@ -55,6 +73,11 @@
+@@ -59,6 +77,11 @@
      uint32_t badMode = 0;         // modo non inoltrato
      uint32_t badPacket = 0;       // non e' un pacchetto radio valido
      uint32_t talks = 0;           // trasmissioni iniziate
@@ -302,19 +302,19 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
 +    uint32_t v3Announces = 0;     // annunci della rubrica ricevuti
 +    uint32_t v3RateLimited = 0;   // frame V3 scartati per limite di velocita' o di byte
 +    uint32_t v3TooBig = 0;        // buste con un OFFER di oggetto oltre il tetto
-   };
- 
-   // Una trasmissione (finita o in corso): chi l'ha fatta arrivare e con quale nominativo.
-@@ -78,6 +101,8 @@
+     uint32_t qualityReports = 0;  // rapporti di ricezione dei nodi attaccati a una trasmissione
+     uint32_t nodeInfos = 0;       // presentazioni dei nodi (posizione, frequenza, testo) per la mappa APRS
+     uint32_t qualityOrphans = 0;  // rapporti di una trasmissione che il reflector non ha (troppo vecchia, o di un altro client)
+@@ -118,6 +141,8 @@
      uint32_t lastSeenMs = 0;
      uint32_t packetsIn = 0;
      uint32_t packetsOut = 0;
 +    bool v3 = false;             // il client ha dichiarato il V3
 +    uint8_t v3Caps = 0;
-     uint32_t declaredAddr = 0;  // l'indirizzo pubblico che il nodo dice di avere (a<<24|b<<16|c<<8|d), 0 = non lo dice; non verificato
-   };
- 
-@@ -118,7 +143,22 @@
+     uint32_t lostDatagrams = 0; // datagrammi del nodo persi per strada da quando e' collegato (buchi nel contatore)
+     uint32_t rxDatagrams = 0;   // datagrammi del nodo accettati
+     uint32_t upSinceMs = 0;     // da quando il collegamento e' attivo senza interruzioni (valido se up)
+@@ -183,9 +208,24 @@
      uint32_t lastSeenMs = 0;
      bool wasUp = false;
      uint32_t packetsIn = 0, packetsOut = 0;
@@ -329,6 +329,8 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
 +      uint32_t rateStart = 0, inoltro = 0, annuncio = 0, byteStart = 0, bytes = 0;
 +      bool started = false;
 +    } lim;
+     uint32_t upSinceMs = 0, downs = 0;
+     NodeInfo info;  // l'ultima presentazione del nodo (posizione fissa, frequenza...); valid = false se non si e' presentato
    };
 +  void learnV3(Client& c);
 +  bool v3Allow(Client& c, bool inoltro, size_t bytes, uint32_t nowMs);
@@ -338,29 +340,29 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
    const Client* find(uint32_t id) const;
    void endTalk();
 diff -u -r a/tools/vlreflector.cpp b/tools/vlreflector.cpp
---- a/tools/vlreflector.cpp	2026-11-26 13:09:55.792899543 +0000
-+++ b/tools/vlreflector.cpp	2026-11-26 18:52:52.535155333 +0000
-@@ -301,7 +301,7 @@
+--- a/tools/vlreflector.cpp
++++ b/tools/vlreflector.cpp
+@@ -428,7 +428,7 @@
        const int ei = findEntryById(entries, c.id);
        o << (first ? "" : ",") << "{\"id\":" << c.id << ",\"name\":\"" << jsonEscape(c.name) << "\",\"call\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : c.name)
          << "\",\"label\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].label : "") << "\",\"up\":" << (c.up ? "true" : "false") << ",\"seenMs\":" << seen
--        << ",\"in\":" << c.packetsIn << ",\"out\":" << c.packetsOut << ",\"endpoint\":\"" << (c.haveEndpoint ? jsonEscape(epText(c.endpoint)) : "") << "\",\"public\":\"" << (c.declaredAddr ? ipText(c.declaredAddr) : "") << "\",\"nodeIp\":\"" << jsonEscape(nodeIpText(c)) << "\"}";
-+        << ",\"in\":" << c.packetsIn << ",\"out\":" << c.packetsOut << ",\"endpoint\":\"" << (c.haveEndpoint ? jsonEscape(epText(c.endpoint)) : "") << "\",\"public\":\"" << (c.declaredAddr ? ipText(c.declaredAddr) : "") << "\",\"nodeIp\":\"" << jsonEscape(nodeIpText(c)) << "\",\"v3\":" << (c.v3 ? "true" : "false") << "}";
+-        << ",\"in\":" << c.packetsIn << ",\"out\":" << c.packetsOut << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"endpoint\":\"" << (c.haveEndpoint ? jsonEscape(epText(c.endpoint)) : "") << "\",\"public\":\"" << (c.declaredAddr ? ipText(c.declaredAddr) : "") << "\",\"nodeIp\":\"" << jsonEscape(nodeIpText(c)) << "\",\"upS\":" << (c.up ? (now - c.upSinceMs) / 1000 : 0) << ",\"downs\":" << c.downs << "}";
++        << ",\"in\":" << c.packetsIn << ",\"out\":" << c.packetsOut << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"endpoint\":\"" << (c.haveEndpoint ? jsonEscape(epText(c.endpoint)) : "") << "\",\"public\":\"" << (c.declaredAddr ? ipText(c.declaredAddr) : "") << "\",\"nodeIp\":\"" << jsonEscape(nodeIpText(c)) << "\",\"v3\":" << (c.v3 ? "true" : "false") << ",\"upS\":" << (c.up ? (now - c.upSinceMs) / 1000 : 0) << ",\"downs\":" << c.downs << "}";
        first = false;
      }
      o << "],\"recent\":[";
-@@ -313,7 +313,7 @@
+@@ -448,7 +448,7 @@
+       first = false;
      }
-     const ReflectorCore::Stats& s = core->stats();
      o << "],\"stats\":{\"datagrams\":" << s.datagrams << ",\"unknown\":" << s.unknownClient << ",\"badSignature\":" << s.badSignature << ",\"voiceBlocked\":" << s.voiceBlocked
 -      << ",\"talks\":" << s.talks << "}}";
 +      << ",\"talks\":" << s.talks << ",\"v3Announces\":" << s.v3Announces << ",\"v3Forwarded\":" << s.v3Forwarded << ",\"v3Refused\":" << s.v3Refused << ",\"v3RateLimited\":" << s.v3RateLimited << ",\"v3TooBig\":" << s.v3TooBig << "}}";
      return o.str();
    }
  
-@@ -728,8 +728,8 @@
-     }
+@@ -1163,8 +1163,8 @@
    }
+   aprsClient.stop();
    const ReflectorCore::Stats& s = core.stats();
 -  snprintf(b, sizeof(b), "fine: datagrammi %u, sconosciuti %u, firme errate %u, ripetuti %u, voce inoltrata %u, testi %u, voce bloccata %u, trasmissioni %u", s.datagrams,
 -           s.unknownClient, s.badSignature, s.replays, s.voiceForwarded, s.textForwarded, s.voiceBlocked, s.talks);
@@ -370,23 +372,23 @@ diff -u -r a/tools/vlreflector.cpp b/tools/vlreflector.cpp
    return 0;
  }
 diff -u -r a/tools/vlreflector_page.h b/tools/vlreflector_page.h
---- a/tools/vlreflector_page.h	2026-11-26 13:09:55.798127456 +0000
-+++ b/tools/vlreflector_page.h	2026-11-26 13:10:56.828528202 +0000
-@@ -69,7 +69,7 @@
+--- a/tools/vlreflector_page.h
++++ b/tools/vlreflector_page.h
+@@ -72,7 +72,7 @@
      <section>
        <h2>Collegati</h2>
        <div class="tw"><table>
--        <thead><tr><th>Nominativo</th><th>Id</th><th>Stato</th><th>Ultimo segnale</th><th>Pacchetti in/out</th><th title="L'indirizzo IP pubblico del nodo, cioe' quello da cui si collega a Internet. Lo dice il nodo stesso (non e' verificato); se il nodo ha un firmware vecchio e il server lo vede da un indirizzo pubblico si usa quello; vuoto negli altri casi">IP del Nodo</th><th></th></tr></thead>
-+        <thead><tr><th>Nominativo</th><th>Id</th><th>Stato</th><th>Ultimo segnale</th><th>Pacchetti in/out</th><th title="Il nodo ha dichiarato di capire il protocollo V3 (frame, rubrica delle stazioni sentite, inoltro delle buste)">V3</th><th title="L'indirizzo IP pubblico del nodo, cioe' quello da cui si collega a Internet. Lo dice il nodo stesso (non e' verificato); se il nodo ha un firmware vecchio e il server lo vede da un indirizzo pubblico si usa quello; vuoto negli altri casi">IP del Nodo</th><th></th></tr></thead>
+-        <thead><tr><th>Nominativo</th><th>Id</th><th>Stato</th><th>Ultimo segnale</th><th title="Datagrammi del nodo persi per strada fra il nodo e il reflector da quando e' collegato (buchi nel contatore dei datagrammi), su quelli spediti. Con una rete in ordine e' zero.">Persi in rete</th><th class="hm">Pacchetti in/out</th><th title="L'indirizzo IP pubblico del nodo, cioe' quello da cui si collega a Internet. Lo dice il nodo stesso (non e' verificato); se il nodo ha un firmware vecchio e il server lo vede da un indirizzo pubblico si usa quello; vuoto negli altri casi">IP del Nodo</th><th></th></tr></thead>
++        <thead><tr><th>Nominativo</th><th>Id</th><th>Stato</th><th>Ultimo segnale</th><th title="Datagrammi del nodo persi per strada fra il nodo e il reflector da quando e' collegato (buchi nel contatore dei datagrammi), su quelli spediti. Con una rete in ordine e' zero.">Persi in rete</th><th class="hm">Pacchetti in/out</th><th title="Il nodo ha dichiarato di capire il protocollo V3 (frame, rubrica delle stazioni sentite, inoltro delle buste)">V3</th><th title="L'indirizzo IP pubblico del nodo, cioe' quello da cui si collega a Internet. Lo dice il nodo stesso (non e' verificato); se il nodo ha un firmware vecchio e il server lo vede da un indirizzo pubblico si usa quello; vuoto negli altri casi">IP del Nodo</th><th></th></tr></thead>
          <tbody id="clients"></tbody>
        </table></div>
        <p class="muted" id="clientsEmpty" hidden>Nessun nodo in elenco.</p>
-@@ -142,7 +142,7 @@
+@@ -211,7 +211,7 @@
        const n = cell(tr, c.name); n.style.fontWeight = '600';
        cell(tr, c.id);
-       const st = document.createElement('td'); const d = document.createElement('span'); d.className = 'dot' + (c.up ? ' up' : ''); st.appendChild(d); st.appendChild(document.createTextNode(c.up ? 'collegato' : 'non collegato')); tr.appendChild(st);
--      cell(tr, fmtAgo(c.seenMs)); cell(tr, c.in + ' / ' + c.out); cell(tr, c.nodeIp || '-');
-+      cell(tr, fmtAgo(c.seenMs)); cell(tr, c.in + ' / ' + c.out); cell(tr, c.v3 ? 'sì' : '-'); cell(tr, c.nodeIp || '-');
+       const st = document.createElement('td'); const d = document.createElement('span'); d.className = 'dot' + (c.up ? ' up' : ''); st.appendChild(d); st.appendChild(document.createTextNode((c.up ? 'collegato da ' + fmtUp(c.upS) : 'non collegato') + (c.downs ? ' · ' + c.downs + (c.downs === 1 ? ' interruzione' : ' interruzioni') : ''))); tr.appendChild(st);
+-      cell(tr, fmtAgo(c.seenMs)); cell(tr, fmtLoss(c.lostDg, c.rxDg)); cellx(tr, c.in + ' / ' + c.out, 'hm'); cell(tr, c.nodeIp || '-');
++      cell(tr, fmtAgo(c.seenMs)); cell(tr, fmtLoss(c.lostDg, c.rxDg)); cellx(tr, c.in + ' / ' + c.out, 'hm'); cell(tr, c.v3 ? 'sì' : '-'); cell(tr, c.nodeIp || '-');
        const act = document.createElement('td'); const del = document.createElement('button'); del.className = 'danger'; del.textContent = 'Togli';
        del.addEventListener('click', async () => { if (!confirm('Togliere ' + c.name + ' (id ' + c.id + ')? Il nodo non potrà più collegarsi.')) return; await api('/api/remove', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'id=' + c.id }); refresh(); });
        act.appendChild(del); tr.appendChild(act);

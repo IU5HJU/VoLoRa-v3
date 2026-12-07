@@ -37,6 +37,12 @@
   body:not(.expert) .exp { display:none !important; }
   body:not(.expert) .hint:not(.st) { display:none; }
   [hidden] { display:none !important; }
+  #mapasec .stato { font-weight:600; margin:.2rem 0; }
+  #mapapp { height:300px; border:1px solid #ccc; border-radius:6px; background:#e8eef2; }
+  #mapasec.grande #mapapp { height:55vh; }
+  .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.78rem; color:#fff; background:#666; white-space:nowrap; border:2px solid #fff; }
+  .mk.rub { background:#fff; color:#555; border:2px dashed #888; }
+  .mk.tx { background:#d9534f; } .mk.rx { background:#2e7d32; } .mk.hop { background:#e69500; } .mk.idle { background:#555; }
 </style>
 </head>
 <body>
@@ -141,6 +147,28 @@
     <ol id="fasi" class="fasi" aria-live="polite" hidden></ol>
   </section>
 
+  <section id="mapasec">
+    <h2>Mappa</h2>
+    <p class="hint">Segue l'invio o la ricezione con i dati che la scheda manda già al telefono. Si inquadra da sola sulle stazioni che partecipano; se muovi la mappa si ferma finché non premi «Ricentra». Senza rete la mappa mostra solo le stazioni e il percorso, senza le strade.</p>
+    <p class="stato" id="mapastato">In attesa di un invio.</p>
+    <div id="mapapp"></div>
+    <p><button type="button" id="mapacentra">Ricentra</button></p>
+    <details class="exp2"><summary>Rubrica della zona (per la mappa senza Internet)</summary>
+      <p class="hint">File <code>rubrica-zona.json</code> con i nodi della zona e la loro posizione (si prepara con <code>tools/rubrica_da_reflector.py</code>). Senza Internet i nodi compaiono tratteggiati e chi è in rubrica si piazza dal nominativo.</p>
+      <input type="file" id="rubfile" accept=".json,application/json">
+      <p id="rubstato" class="muted">Nessuna rubrica caricata.</p>
+      <button type="button" id="rubtogli" hidden>Togli la rubrica</button>
+    </details>
+    <details class="exp2"><summary>Mappa scaricata (strade senza Internet)</summary>
+      <p class="hint">Pacchetto <code>.mbtiles</code> della tua zona (si prepara con <code>tools/tessere_zona.py</code> da un estratto OpenStreetMap; fino a circa 150 MB). Si può caricare da file o scaricare dall'indirizzo del sito del progetto. Con il pacchetto la mappa non usa più Internet.</p>
+      <input type="file" id="tilefile" accept=".mbtiles,application/octet-stream">
+      <p><input type="url" id="tileurl" placeholder="indirizzo del pacchetto, per esempio zone/toscana.mbtiles" style="width:100%"> <button type="button" id="tilescarica">Scarica</button></p>
+      <p id="tilestato" class="muted">Nessun pacchetto caricato: la mappa usa OpenStreetMap con Internet.</p>
+      <label><input type="checkbox" id="tileusa" checked> Usa la mappa scaricata</label>
+      <button type="button" id="tiletogli" hidden>Togli il pacchetto</button>
+    </details>
+  </section>
+
   <section>
     <h2>4. Ricevuti dalla radio</h2>
     <p class="hint">Quello che arriva dalla radio mentre il telefono è collegato. Senza telefono collegato la scheda non accetta oggetti: chi li manda li ripete quando il telefono c'è.</p>
@@ -174,6 +202,12 @@
     </div>
   </section>
 </main>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="mappa-core.js"></script>
+<script src="vendor/sqljs/sql-wasm.js"></script>
+<script src="mappa-tiles.js"></script>
+<script src="mappa-app.js"></script>
 <script src="sysop.js"></script>
 <script src="jpeg_prog.js"></script>
 <script>
@@ -182,7 +216,7 @@
 const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
 const CHARS = { cmd: 'c49a1434-9f1b-4af8-9826-951953e47edb', data_in: 'c49a1435-9f1b-4af8-9826-951953e47edb', evt: 'c49a1436-9f1b-4af8-9826-951953e47edb', data_out: 'c49a1437-9f1b-4af8-9826-951953e47edb' };
 const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14, LOG: 0x30, SYSOP_TX: 0x31, CMD: 0x32 };
-const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91, PHASE: 0x92, CMD: 0x93 };
+const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91, PHASE: 0x92, CMD: 0x93, PEER: 0x94 };
 // La pagina parla con la scheda solo via Bluetooth LE (Web Bluetooth, nell'app Android o in Chrome). Il Wi-Fi della scheda e la pagina per iPhone sono stati tolti dal firmware (03/12/2026).
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
@@ -230,6 +264,10 @@ function decEvent(b) {
   if (c === E.CMD) { if (b.length < 3) return null; return { c, seq: b[1], last: !!(b[2] & 1), data: b.slice(3) }; }
   if (c === E.RADIO) { if (b.length !== 4) return null; return { c, mode: b[1], sub: b[2], busy: b[3] }; }
   if (c === E.PHASE) { if (b.length !== 8) return null; return { c, phase: b[1], cur: b[2], target: b[3] === 255 ? -1 : b[3], rec: b[4], exp: b[5], level: (b[6] << 24) >> 24, fresh: !!b[7] }; }
+  if (c === E.PEER) {      // [ruolo, lunghezza nominativo, nominativo, posizione 7 byte]
+    if (b.length < 3 || b.length !== 3 + b[2] + 7) return null;
+    return { c, role: b[1], call: dec.decode(b.slice(3, 3 + b[2])), pos: Array.from(b.slice(3 + b[2])) };
+  }
   if (c === E.CLOCK) { if (b.length !== 5) return null; return { c, adopted: b[1], src: b[2], sigma: rd(b, 3, 2) }; }
   if (!need || b.length !== need) return null;
   const obj = rd(b, 1, 2);
@@ -404,7 +442,7 @@ async function connetti() {
   refreshButtons();
 }
 function onDisconnect() {
-  S.connected = false; wakeLock(false); $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
+  S.connected = false; S.lostAt = Date.now(); wakeLock(false); $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
   log('collegamento caduto');
   if (!S.wanted) { setStato('Scollegato.'); return; }
   setStato('Collegamento caduto: mi ricollego…', 'err');
@@ -459,6 +497,7 @@ function onEvt(b) {
     return;
   }
   if (ev.c === E.RADIO) {
+    mapaRadio(ev);
     const el = $('radiostato');
     if (ev.mode === 3 && S.tx && S.tx.state === 'asking') {     // il destinatario ha accettato e la scheda e' ripartita in modo Dati: l'oggetto parte da qui
       const t0 = S.tx; t0.state = 'begin'; clearTimeout(t0.askTimer);
@@ -481,13 +520,14 @@ function onEvt(b) {
     log('INFO ' + ev.chip + ' ' + ev.call);
     return;
   }
-  if (ev.c === E.RX) { riceviOfferta(ev); return; }
-  if (ev.c === E.PHASE) { showPhase(ev); return; }
+  if (ev.c === E.RX) { riceviOfferta(ev); mapaRicevo(ev); return; }
+  if (ev.c === E.PHASE) { showPhase(ev); mapaFase(ev); return; }
+  if (ev.c === E.PEER) { mapaPeer(ev); return; }
   const t = S.tx;
   if (!t || ev.obj !== t.obj) { log('evento per un oggetto che non conosco: ' + ev.obj); return; }
   if (ev.c === E.BEGIN_OK) { $('fasi').textContent = ''; $('fasi').hidden = true; wakeLock(true); t.state = 'sending'; t.eta = ev.eta; t.rung = ev.rung; msg(`Invio in corso. Tempo di radio stimato: circa ${fmtS(ev.eta)} al gradino R${ev.rung}.` + (ev.eta > 540 ? ' Attenzione: oltre il tempo massimo di 600 s la scheda si ferma al livello gia\' consegnato (una dimensione piu\' piccola o un gradino piu\' veloce).' : '')); }
   else if (ev.c === E.PULL) { if (ev.off + ev.len > t.data.length || ev.len === 0) { log('richiesta fuori dall\'oggetto scartata'); return; } S.pulls.push([ev.off, ev.len]); servi(); }
-  else if (ev.c === E.PROGRESS) { $('barra').hidden = false; $('barra').value = ev.pct; msg(`In radio: ${ev.pct}%, mancano circa ${fmtS(ev.eta)} (R${ev.rung} ${rungKind(ev.rung)}).`); }
+  else if (ev.c === E.PROGRESS) { if ($('mapastato') && MAPPA.m && MAPPA.m.getState() === 'sending') $('mapastato').textContent = `Invio in radio: ${ev.pct}% (R${ev.rung}).`; $('barra').hidden = false; $('barra').value = ev.pct; msg(`In radio: ${ev.pct}%, mancano circa ${fmtS(ev.eta)} (R${ev.rung} ${rungKind(ev.rung)}).`); }
   else if (ev.c === E.DIAG) { t.diag = ev; log(`riepilogo: ${DIAG_MOTIVI[ev.why] || 'motivo ' + ev.why}; livelli ${ev.layers}, ${ev.bytes} byte, R${ev.rung}, ${ev.pct}% confermato, ${ev.secs} s`); }
   else if (ev.c === E.ERR && ev.code === 11) {              // non e' un errore: la scheda e' in modo Voce e ha chiesto al destinatario di accettare (messaggio in voce)
     t.state = 'asking'; wakeLock(true);
@@ -496,6 +536,7 @@ function onEvt(b) {
   }
   else if (ev.c === E.ERR) { clearTimeout(t.askTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
   else if (ev.c === E.DONE) {
+    mapaFine(ev.status === 0);
     t.state = 'done'; $('barra').hidden = false; $('barra').value = ev.status === 0 ? 100 : $('barra').value;
     const why = t.diag && t.diag.why ? ' Motivo: ' + (DIAG_MOTIVI[t.diag.why] || t.diag.why) + (t.diag.layers ? ` (consegnati ${t.diag.layers} livelli, ${t.diag.bytes} byte)` : '') + '.' : '';
     msg((ev.status === 0 ? 'Consegnato in radio.' : ev.status === 2 ? 'Annullato.' : 'Trasmissione radio fallita.') + (ev.status === 0 ? '' : why), ev.status === 0 ? 'ok' : 'err');
@@ -562,6 +603,85 @@ async function servi() {
   } finally { S.serving = false; }
 }
 
+// ---------------------------------------------------------------- mappa (docs/mappa-interattiva.md §10)
+const MAPPA = { m: null };
+function mapa() { if (!MAPPA.m && window.L && window.MappaApp) MAPPA.m = MappaApp.create($('mapapp')); return MAPPA.m; }
+const RUB = { r: null };
+function rubricaCarica(txt, salva) {
+  const r = MappaCore.parseRubrica(txt);
+  if (!r) { $('rubstato').textContent = 'File non valido: serve una rubrica nel formato vl-rubrica-1.'; return false; }
+  RUB.r = r; $('rubstato').textContent = `Rubrica${r.zona ? ' «' + r.zona + '»' : ''}: ${r.nodi.length} nodi.`; $('rubtogli').hidden = false;
+  if (salva) try { localStorage.setItem('vl_rubrica', JSON.stringify({ formato: 'vl-rubrica-1', zona: r.zona, nodi: r.nodi })); } catch (e) { log('rubrica non salvata: ' + e); }
+  const m = mapa(); if (m) m.setRubrica(r.nodi);
+  return true;
+}
+$('rubfile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) rubricaCarica(await f.text(), true); });
+$('rubtogli').addEventListener('click', () => { RUB.r = null; try { localStorage.removeItem('vl_rubrica'); } catch (e) {} $('rubstato').textContent = 'Nessuna rubrica caricata.'; $('rubtogli').hidden = true; const m = mapa(); if (m) m.setRubrica([]); });
+try { const t = localStorage.getItem('vl_rubrica'); if (t) rubricaCarica(t, false); } catch (e) {}
+function mapaDaRubrica(call) { const n = MappaCore.lookupCall(RUB.r, call); return n ? { lat: n.lat, lon: n.lon, call: n.call, rubrica: true } : null; }
+// pacchetto di tessere senza Internet (MBTiles): caricato da file o dal sito, ricordato nel telefono
+const TILE = { pack: null };
+function tileApplica() {
+  const m = mapa(); if (!m) return;
+  m.setPackLayer(TILE.pack && $('tileusa').checked ? MappaTiles.layer(window.L, TILE.pack) : null);
+}
+async function tileCarica(buf, nome, salva) {
+  try {
+    const p = await MappaTiles.open(buf);
+    TILE.pack = p; $('tiletogli').hidden = false;
+    $('tilestato').textContent = `Pacchetto «${p.meta.name || nome}»: ${p.count} tessere, zoom ${p.minzoom}-${p.maxzoom}, ${(p.bytes / 1e6).toFixed(1)} MB.`;
+    if (salva) await MappaTiles.save(nome, buf).catch(e => log('pacchetto non ricordato: ' + e));
+    tileApplica(); const m = mapa(); if (m && p.bounds && !m.participants.me) m.showBounds([[p.bounds[1], p.bounds[0]], [p.bounds[3], p.bounds[2]]]);
+    return true;
+  } catch (e) { $('tilestato').textContent = 'File non valido: serve un MBTiles con le tessere (' + (e && e.message || e) + ').'; return false; }
+}
+$('tilefile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await tileCarica(await f.arrayBuffer(), f.name, true); });
+$('tilescarica').addEventListener('click', async () => {
+  const u = $('tileurl').value.trim(); if (!u) return;
+  $('tilestato').textContent = 'Scarico…';
+  try { const r = await fetch(u); if (!r.ok) throw new Error('errore ' + r.status); await tileCarica(await r.arrayBuffer(), u.split('/').pop(), true); }
+  catch (e) { $('tilestato').textContent = 'Download non riuscito: ' + (e && e.message || e); }
+});
+$('tileusa').addEventListener('change', tileApplica);
+$('tiletogli').addEventListener('click', async () => { TILE.pack = null; await MappaTiles.remove().catch(() => {}); $('tilestato').textContent = 'Nessun pacchetto caricato: la mappa usa OpenStreetMap con Internet.'; $('tiletogli').hidden = true; tileApplica(); });
+if (window.MappaTiles && window.indexedDB) MappaTiles.load().then(r => { if (r) { tileCarica(r.buf, r.name, false); if (navigator.onLine === false) $('tileusa').checked = true; } }).catch(() => {});
+function mapaMostra(grande) {
+  const m = mapa(); if (!m) return null;
+  $('mapasec').classList.toggle('grande', !!grande);
+  m.shown();
+  if (RUB.r) m.setRubrica(RUB.r.nodi);
+  if (TILE.pack && $('tileusa').checked && !m.usingPack()) tileApplica();
+  if (S.pos) m.setMe(S.pos.lat !== undefined ? { lat: S.pos.lat, lon: S.pos.lon } : MappaCore.fromLocator(S.pos.loc));
+  $('mapasec').scrollIntoView({ block: 'start' });
+  return m;
+}
+function mapaFase(e) {
+  const t = phaseText(e); const m = mapaMostra(false); if (!m) return;
+  if (m.getState() !== 'sending') { m.reset(); m.setState('sending'); const d = mapaDaRubrica(($('dest').value || '').trim()); if (d) m.setPeer(d); }   // finche' non risponde con la sua posizione: quella della rubrica
+  $('mapastato').textContent = 'Invio: ' + (t || 'in corso');
+}
+function mapaPeer(e) {
+  const m = mapaMostra(true); if (!m) return;
+  const pt = MappaCore.decodePos7(e.pos); if (!pt) return;
+  pt.call = e.call;
+  if (e.role === 2) m.addNode(pt); else m.setPeer(pt);
+}
+function mapaRicevo(e) {
+  const m = mapaMostra(true); if (!m) return;
+  m.setState('receiving');
+  if (!m.participants.peer) { const d = mapaDaRubrica(e.from); if (d) m.setPeer(d); }   // mittente in rubrica: si piazza subito, E_PEER la corregge
+  $('mapastato').textContent = `In arrivo da ${e.from}: ${e.size} byte.`;
+}
+function mapaRadio(e) {
+  // dopo il SI del destinatario la scheda si riavvia in modo Dati e il Bluetooth si ricollega: la mappa si apre da sola
+  if (e.mode === 3 && !S.tx && S.lostAt && Date.now() - S.lostAt < 120000) {
+    S.lostAt = 0; const m = mapaMostra(true); if (!m) return;
+    m.reset(); m.setState('waiting'); $('mapastato').textContent = 'Pronto a ricevere: aspetto l\'invio.';
+  }
+}
+function mapaFine(ok) { const m = MAPPA.m; if (!m) return; m.setState('idle'); $('mapastato').textContent = ok ? 'Consegnato.' : 'Invio terminato senza consegna completa.'; }
+$('mapacentra').addEventListener('click', () => { const m = mapa(); if (m) m.recenter(); });
+
 // ---------------------------------------------------------------- ricezione dalla radio
 function riceviOfferta(ev) {
   S.rx[ev.obj] = { ...ev, buf: new Uint8Array(ev.size), got: 0, el: null };
@@ -578,6 +698,7 @@ function onDataOut(b) {
 }
 function finisciRx(r) {
   const ok = crc32(r.buf) === r.crc;
+  mapaFine(ok);
   r.el.textContent = ''; const h = document.createElement('div');
   h.textContent = `Da ${r.from} (${r.size} byte): ${ok ? 'CRC giusto' : 'CRC SBAGLIATO'}`; h.className = ok ? 'ok' : 'err'; r.el.append(h);
   if (ok) {

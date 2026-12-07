@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mappa del reflector VoLoRa</title>
+<link rel="stylesheet" href="/mappa/leaflet.css">
+<style>
+  html, body { height:100%; margin:0; font:15px system-ui, sans-serif; color:#18283a; background:#f3f7fb; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; padding:.5rem .8rem; background:#fff; border-bottom:1px solid #d5dde6; }
+  header h1 { font-size:1.05rem; margin:0; }
+  .chip { padding:2px 10px; border-radius:12px; background:#8a98a8; color:#fff; font-weight:600; }
+  .chip.live { background:#c83c4d; } .chip.ok { background:#16865a; }
+  #map { flex:1; min-height:240px; }
+  #info { padding:.4rem .8rem; background:#fff; border-top:1px solid #d5dde6; max-height:30vh; overflow:auto; }
+  #info p { margin:.15rem 0; } .muted { color:#5b6f84; }
+  .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.75rem; color:#fff; background:#6b7a8c; white-space:nowrap; border:2px solid #fff; }
+  .mk.rx { background:#16865a; } .mk.tx { background:#c83c4d; } .mk.st { background:#1f5fbf; }
+  .badge { background:#7b3fc4; color:#fff; border-radius:4px; padding:0 5px; font-size:.78rem; font-weight:700; }
+  button, a.btn { font:inherit; padding:2px 10px; border:1px solid #9db2c9; border-radius:6px; background:#fff; color:inherit; text-decoration:none; cursor:pointer; }
+  .leg i { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 3px 0 8px; }
+  @media (prefers-color-scheme: dark) { html, body { background:#07111f; color:#edf5ff; } header, #info { background:#0d1a2b; border-color:#22344a; } button, a.btn { background:#0d1a2b; } .muted { color:#9db2c9; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="nome">Reflector VoLoRa</h1><span class="chip" id="stato">in attesa</span>
+  <span class="leg muted"><i style="background:#16865a"></i>riceve in radio<i style="background:#c83c4d"></i>trasmette<i style="background:#1f5fbf"></i>stazione</span>
+  <span style="flex:1"></span>
+  <button type="button" id="centra">Ricentra</button>
+  <a class="btn" href="/">Stato</a>
+  <a class="btn" id="apk" href="#" hidden>Scarica l'app (APK)</a>
+</header>
+<div id="map"></div>
+<div id="info"><p class="muted">Solo visualizzazione: nodi collegati con la loro posizione, e le trasmissioni in corso o appena finite.</p></div>
+<script src="/mappa/leaflet.js"></script>
+<script>
+'use strict';
+const map = L.map('map', { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView([42.5, 12.5], 5);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let moved = false, fitKey = '';
+['pointerdown', 'wheel', 'touchstart'].forEach(t => document.getElementById('map').addEventListener(t, () => { moved = true; }, { passive: true }));
+document.getElementById('centra').addEventListener('click', () => { moved = false; fitKey = ''; refresh(); });
+function mk(pt, text, cls) {
+  const e = document.createElement('span'); e.className = 'mk ' + cls; e.textContent = text;
+  return L.marker([pt.lat, pt.lon], { icon: L.divIcon({ className: '', html: e, iconSize: [0, 0] }) });
+}
+function has(o) { return typeof o.lat === 'number' && typeof o.lon === 'number'; }
+function line(a, b, net) {
+  L.polyline([[a.lat, a.lon], [b.lat, b.lon]], net ? { color: '#7b3fc4', weight: 4, dashArray: '8 8' } : { color: '#c83c4d', weight: 4 }).addTo(layer);
+}
+function say(parts) {
+  const box = document.getElementById('info'); box.textContent = '';
+  parts.forEach(p => { const e = document.createElement('p'); if (p.cls) e.className = p.cls; e.textContent = p.t; if (p.net) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'INTERNET'; e.append(' ', b); } box.append(e); });
+}
+function render(st) {
+  layer.clearLayers();
+  document.getElementById('nome').textContent = (st.reflector && st.reflector.name) || 'Reflector VoLoRa';
+  const apk = document.getElementById('apk');
+  if (st.reflector && st.reflector.apkUrl) { apk.href = st.reflector.apkUrl; apk.hidden = false; }
+  const nodes = (st.clients || []).filter(has), talk = st.talking, pts = [], info = [];
+  const byCall = {}; nodes.forEach(n => { byCall[n.call] = n; });
+  let rxNode = null;
+  nodes.forEach(n => { mk(n, n.call, n.rx ? 'rx' : n.tx ? 'tx' : '').addTo(layer); if (n.rx) rxNode = n; });
+  const chip = document.getElementById('stato');
+  if (talk) {
+    chip.textContent = 'IN TRASMISSIONE'; chip.className = 'chip live';
+    const stn = has(talk) ? talk : null;
+    if (stn) { mk(stn, talk.callsign, 'st').addTo(layer); pts.push(stn); }
+    if (rxNode) { pts.push(rxNode); if (stn) line(stn, rxNode, false); nodes.filter(n => n.tx).forEach(n => { line(rxNode, n, true); pts.push(n); }); }
+    info.push({ t: talk.callsign + (rxNode ? ' → ' + rxNode.call : '') + (talk.distanceKm != null ? ' · ' + talk.distanceKm + ' km dal nodo' : '') + (nodes.some(n => n.tx) ? ' → altri nodi' : ''), net: nodes.some(n => n.tx) });
+  } else { chip.textContent = nodes.length + ' nodi collegati'; chip.className = 'chip ok'; nodes.forEach(n => pts.push(n)); }
+  (st.routes || []).filter(r => r.agoS <= 180).slice(0, 4).forEach(r => {        // percorsi delle buste V3 (immagini, testi indirizzati): dal nodo di ingresso a quello di uscita, via Internet
+    const A = byCall[r.from], B = byCall[r.to];
+    if (A && B) { line(A, B, true); pts.push(A, B); }
+    info.push({ t: r.orig + ' → ' + r.dest + (r.esito === 0 ? ' · consegnato' : r.esito === 1 ? ' · destinatario non trovato' : ' · rifiutato') + (A && B ? ' · ' + r.from + ' → ' + r.to : '') + ' · ' + r.agoS + ' s fa', net: !!(A && B) });
+  });
+  (st.recent || []).slice(0, 5).forEach(r => info.push({ cls: 'muted', t: r.callsign + ' · ' + (r.node || '') + ' · ' + r.agoS + ' s fa' + (r.distanceKm != null ? ' · ' + r.distanceKm + ' km' : '') }));
+  if (!nodes.length) info.push({ cls: 'muted', t: 'Nessun nodo ha dichiarato la sua posizione (servono NODESSID e QTH sul nodo).' });
+  say(info);
+  const key = pts.map(p => p.lat.toFixed(4) + ',' + p.lon.toFixed(4)).join(';');
+  if (!moved && pts.length && key !== fitKey) {
+    fitKey = key; map.invalidateSize();
+    let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+    pts.forEach(p => { la0 = Math.min(la0, p.lat); la1 = Math.max(la1, p.lat); lo0 = Math.min(lo0, p.lon); lo1 = Math.max(lo1, p.lon); });
+    if (la1 - la0 < 0.01) { la0 -= 0.005; la1 += 0.005; } if (lo1 - lo0 < 0.01) { lo0 -= 0.005; lo1 += 0.005; }
+    map.fitBounds([[la0, lo0], [la1, lo1]], { animate: false, padding: [30, 30], maxZoom: 14 });
+  }
+}
+async function refresh() { try { const r = await fetch('/status.json', { cache: 'no-store' }); render(await r.json()); } catch (e) { document.getElementById('stato').textContent = 'senza collegamento'; document.getElementById('stato').className = 'chip'; } }
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

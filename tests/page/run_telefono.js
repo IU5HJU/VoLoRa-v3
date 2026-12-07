@@ -15,7 +15,7 @@ const MOCK = require('./mock_board.js');
   const server = http.createServer((req, res) => {
     const p = path.join(site, decodeURIComponent(req.url.split('?')[0]));
     if (!p.startsWith(site) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
-    res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res);
+    res.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : p.endsWith('.png') ? 'image/png' : 'text/html' }); fs.createReadStream(p).pipe(res);
   }).listen(0);
   const port = server.address().port;
   const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
@@ -330,6 +330,47 @@ const MOCK = require('./mock_board.js');
     const fasi = await p3.$$eval('#fasi li', els => els.map(e => e.textContent + (e.className ? ' [' + e.className + ']' : '')));
     check(fasi[0].startsWith('Cerco il destinatario') && fasi[2].startsWith('Passo a R0 FSK') && fasi[4].includes('8 su 8 ricevute') && fasi[4].includes('regge') && fasi[5].startsWith('Invio a R0 FSK'), 'i testi delle fasi sono giusti: ' + fasi.join(' | '));
     check(fasi[2].includes('[fsk]') && fasi[5].includes('[fsk]'), 'i passi sui gradini FSK sono evidenziati');
+    // mappa nell'app: segue le fasi e il mittente/nodi arrivano con E_PEER
+    check(/^(Invio|Consegnato)/.test(await p3.textContent('#mapastato')), 'la mappa segue l\'invio: stato "' + (await p3.textContent('#mapastato')) + '"');
+    check(await p3.locator('#mapapp .mk').count() >= 1, 'la mappa mostra la propria stazione (posizione GPS del telefono)');
+    await p3.evaluate(() => { const u = n => [(n >> 16) & 255, (n >> 8) & 255, n & 255]; const q = (v, lo, sp) => Math.round((v - lo) / sp * 16777216);
+      window.__board.ev(0x94, 0, 4, 0x49, 0x30, 0x4D, 0x41, 1, ...u(q(43.95, -90, 180)), ...u(q(11.30, -180, 360)));
+      window.__board.ev(0x94, 2, 2, 0x4E, 0x31, 1, ...u(q(43.80, -90, 180)), ...u(q(11.20, -180, 360))); });
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp .mk').length >= 3, null, { timeout: 3000 }).catch(() => {});
+    check(await p3.locator('#mapapp .mk').count() === 3, 'E_PEER: compaiono io, il mittente I0MA e il nodo N1');
+    const z = await p3.evaluate(() => { const m = window.MappaApp && document.getElementById('mapapp')._leaflet_id; return m ? true : false; });
+    check(z, 'la mappa Leaflet e\' creata');
+    // mappa senza Internet: pacchetto MBTiles caricato da file, tessere dal pacchetto (nessuna richiesta a OpenStreetMap)
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vl-tess-'));
+    const gen = require('child_process').spawnSync('python3', ['-c', `import sys; sys.path.insert(0, 'tests/sim'); import test_tessere as t; t.genera(${JSON.stringify(path.join(tmp, 't'))})`], { cwd: path.resolve(__dirname, '../..') });
+    const mk = require('child_process').spawnSync('python3', ['tools/tessere_zona.py', 'crea', path.join(tmp, 't'), path.join(tmp, 'z.mbtiles'), '--nome', 'Prova'], { cwd: path.resolve(__dirname, '../..') });
+    check(gen.status === 0 && mk.status === 0, 'pacchetto di prova creato');
+    const osm = []; await p3.route('https://tile.openstreetmap.org/**', r => { osm.push(r.request().url()); r.abort(); });
+    await p3.setInputFiles('#tilefile', path.join(tmp, 'z.mbtiles'));
+    await p3.waitForFunction(() => /86 tessere/.test(document.getElementById('tilestato').textContent), null, { timeout: 8000 }).catch(() => {});
+    check(/86 tessere/.test(await p3.textContent('#tilestato')), 'pacchetto letto: ' + (await p3.textContent('#tilestato')));
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp img.leaflet-tile[src^="blob:"], #mapapp img.leaflet-tile-loaded').length > 0, null, { timeout: 8000 }).catch(() => {});
+    check(await p3.evaluate(() => document.querySelectorAll('#mapapp .leaflet-tile-loaded').length) > 0, 'la mappa disegna tessere del pacchetto');
+    const osm0 = osm.length; await p3.waitForTimeout(500);
+    check(osm.length === osm0 && osm.length === 0, 'con il pacchetto nessuna richiesta a OpenStreetMap (' + osm.length + ')');
+    await p3.setInputFiles('#tilefile', { name: 'x.mbtiles', mimeType: 'application/octet-stream', buffer: Buffer.from('non e un database') });
+    await p3.waitForFunction(() => /non valido/.test(document.getElementById('tilestato').textContent), null, { timeout: 5000 }).catch(() => {});
+    check(/non valido/.test(await p3.textContent('#tilestato')), 'un file qualsiasi viene rifiutato con un messaggio');
+    await p3.evaluate(() => document.querySelectorAll('#mapasec details').forEach(d => { d.open = true; }));
+    await p3.click('#tiletogli');
+    await p3.waitForFunction(() => /Nessun pacchetto/.test(document.getElementById('tilestato').textContent), null, { timeout: 3000 }).catch(() => {});
+    check(/Nessun pacchetto/.test(await p3.textContent('#tilestato')), 'il pacchetto si toglie');
+    // rubrica della zona: file caricato, nodi tratteggiati, ricordata dopo il ricaricamento
+    const rub = JSON.stringify({ formato: 'vl-rubrica-1', zona: 'Prova', nodi: [{ call: 'N9', lat: 43.9, lon: 11.2 }, { call: 'N8', lat: 43.7, lon: 11.0 }] });
+    await p3.setInputFiles('#rubfile', { name: 'rubrica-zona.json', mimeType: 'application/json', buffer: Buffer.from(rub) });
+    await p3.waitForFunction(() => /2 nodi/.test(document.getElementById('rubstato').textContent), null, { timeout: 3000 }).catch(() => {});
+    check(/2 nodi/.test(await p3.textContent('#rubstato')), 'rubrica caricata: ' + (await p3.textContent('#rubstato')));
+    check(await p3.locator('#mapapp .mk.rub').count() === 2, 'i nodi della rubrica compaiono tratteggiati');
+    await p3.reload();
+    check(/2 nodi/.test(await p3.textContent('#rubstato')), 'la rubrica si ricorda dopo il ricaricamento');
+    await p3.setInputFiles('#rubfile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
+    await p3.waitForFunction(() => /non valido/.test(document.getElementById('rubstato').textContent), null, { timeout: 3000 }).catch(() => {});
+    check(/non valido/.test(await p3.textContent('#rubstato')), 'un file sbagliato viene rifiutato con un messaggio');
     await ctx3.close();
   }
   // senza Web Bluetooth (iPhone): avviso e pulsante spento

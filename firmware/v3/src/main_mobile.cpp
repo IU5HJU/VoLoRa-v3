@@ -365,6 +365,13 @@ static void updateDisplay(double now) {
         char nb[24]; snprintf(nb, sizeof(nb), "TESTO %.12s", t.call); setNotice(nb);
       }
     }
+    { static bool wasRx = false;                                  // E_PEER: chi mi sta inviando e dove si trova (OFFER), per la mappa dell'app
+      if (rx.receiving() && !wasRx && rx.offerHasPos()) {
+        uint8_t o[2 + 12 + 7]; size_t cl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
+        o[0] = ble::E_PEER; o[1] = 0; o[2] = static_cast<uint8_t>(cl); memcpy(o + 3, rx.peerCall(), cl); memcpy(o + 3 + cl, rx.offerPos(), 7);
+        linkEvt(o, 3 + cl + 7);
+      }
+      wasRx = rx.receiving(); }
     if (rx.doneCount() < seenDone) seenDone = 0;                 // stazione ricreata (CALL o FREQ)
     if (rx.doneCount() != seenDone) {
       seenDone = rx.doneCount();
@@ -646,6 +653,17 @@ static void logChanges(double now) {
       for (int r = 0; r < kRungCount && n + 5 < sizeof(b); r++) if (m >> r & 1) n += snprintf(b + n, sizeof(b) - n, "R%d ", r);
       int best = -1; for (int r = 0; r < kRungCount; r++) if ((m >> r & 1) && station->negLevel() - sensitivityDbm(r) >= kMarginUpDb) { best = r; break; }
       tlog.addf(now, "negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: %s", station->negLevel(), b, best >= 0 ? (String("R") + best).c_str() : "nessuno (livello basso)");
+    }
+  }
+  { static uint32_t lastPos = 0;                                // la mia posizione nelle risposte all'HELLO (la usa anche la mappa di chi mi invia)
+    if (millis() - lastPos >= 1000) { lastPos = millis(); uint8_t p7[7]; if (posBlock7(p7)) station->setPosition(p7); } }
+  { static bool peerSent = false;                               // E_PEER: chi ha risposto all'HELLO (destinatario, o nodo se l'invio passa da un nodo) e dove si trova
+    if (!station->sending()) peerSent = false;
+    else if (!peerSent && station->negPeerKnown() && station->negPeerHasPos()) {
+      peerSent = true;
+      uint8_t o[3 + 12 + 7]; size_t cl = station->negPeerCallLen() > 12 ? 12 : station->negPeerCallLen();
+      o[0] = ble::E_PEER; o[1] = station->sendingVia() ? 2 : 1; o[2] = static_cast<uint8_t>(cl); memcpy(o + 3, station->negPeerCall(), cl); memcpy(o + 3 + cl, station->negPeerPos(), 7);
+      linkEvt(o, 3 + cl + 7);
     }
   }
   { PhaseView pv; while (station->popPhaseEvent(&pv)) phasePush(pv, now); phaseFlush(now); }

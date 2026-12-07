@@ -1,0 +1,47 @@
+// Prova della pagina pubblica /mappa del reflector (reflector/mappa_pubblica.html) con un /status.json finto: sola visualizzazione, nodi, trasmissione, Internet.
+//   node tests/page/run_mappa_reflector.js
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const root = path.resolve(__dirname, '../..');
+let fails = 0;
+const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
+const status = {
+  reflector: { name: 'prova', mode: 'standard', uptimeS: 5, apkUrl: 'https://example.org/volora.apk' },
+  talking: { callsign: 'I0MA', durationS: 3, distanceKm: 12.3, lat: 43.95, lon: 11.3, node: 'N1', nodeLabel: 'Firenze' },
+  clients: [
+    { call: 'N1', lat: 43.78, lon: 11.25, rx: true, tx: false }, { call: 'N2', lat: 43.88, lon: 11.10, rx: false, tx: true },
+    { call: 'N3', lat: 43.72, lon: 10.95, rx: false, tx: true }, { call: 'N4<img src=x onerror=alert(1)>', lat: 44.0, lon: 11.37, rx: false, tx: false }, { call: 'SENZA', rx: false, tx: false }],
+  routes: [{ orig: 'I0MA', dest: 'I0MC', agoS: 20, esito: 0, from: 'N1', to: 'N3' }, { orig: 'I0MB', dest: 'I0XX', agoS: 30, esito: 1, from: 'N2', to: '' }],
+  recent: [{ callsign: 'I0MB', agoS: 40, node: 'N2', distanceKm: 5.1 }], messages: []
+};
+(async () => {
+  const srv = http.createServer((req, res) => {
+    const u = req.url.split('?')[0];
+    const f = { '/mappa/leaflet.js': ['site/vendor/leaflet/leaflet.js', 'text/javascript'], '/mappa/leaflet.css': ['site/vendor/leaflet/leaflet.css', 'text/css'], '/mappa': ['reflector/mappa_pubblica.html', 'text/html'] }[u];
+    if (u === '/status.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status)); return; }
+    if (!f) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': f[1] }); fs.createReadStream(path.join(root, f[0])).pipe(res);
+  }).listen(0);
+  const port = srv.address().port;
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  const errors = []; let dialog = false;
+  page.on('pageerror', e => errors.push(String(e))); page.on('dialog', d => { dialog = true; d.dismiss(); });
+  await page.route('https://tile.openstreetmap.org/**', r => r.abort());
+  await page.goto(`http://127.0.0.1:${port}/mappa`);
+  await page.waitForSelector('#map .mk', { timeout: 5000 });
+  await page.waitForTimeout(400);
+  check(await page.locator('#map .mk').count() === 5, 'nodi con posizione (4) e stazione che trasmette (1) sulla mappa; il nodo senza posizione no');
+  check((await page.textContent('#stato')) === 'IN TRASMISSIONE', 'stato: in trasmissione');
+  check(await page.locator('#map path.leaflet-interactive').count() === 4, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3');
+  check((await page.textContent('#info')).includes('I0MA → I0MC · consegnato') && (await page.textContent('#info')).includes('destinatario non trovato'), 'i percorsi V3 sono elencati con l\'esito');
+  check(await page.getAttribute('#apk', 'href') === 'https://example.org/volora.apk' && await page.isVisible('#apk'), 'il link per scaricare l\'APK compare');
+  check((await page.textContent('#info')).includes('INTERNET'), 'la tratta via Internet e\' segnalata');
+  check(!dialog, 'un nominativo con HTML non viene eseguito');
+  const z = await page.evaluate(() => map.getZoom());
+  check(z >= 8 && z <= 14, 'zoom adattato ai partecipanti: ' + z);
+  check(errors.length === 0, 'nessun errore JS ' + errors.join('|'));
+  await browser.close(); srv.close();
+  console.log(fails ? fails + ' prove fallite' : 'mappa pubblica del reflector: tutte le prove passate');
+  process.exit(fails ? 1 : 0);
+})();

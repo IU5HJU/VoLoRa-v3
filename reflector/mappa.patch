@@ -1,0 +1,113 @@
+diff -u -r a/lib/voicecore/reflector_core.cpp c/lib/voicecore/reflector_core.cpp
+--- a/lib/voicecore/reflector_core.cpp
++++ b/lib/voicecore/reflector_core.cpp
+@@ -584,6 +584,7 @@
+     i.v3 = c->v3;
+     i.v3Caps = c->v3Caps;
+     i.declaredAddr = c->link->peerPublicAddress();
++    if (c->info.valid && isValidCoordinate(c->info.latE7, c->info.lonE7)) { i.posValid = true; i.latE7 = c->info.latE7; i.lonE7 = c->info.lonE7; }
+     v.push_back(i);
+   }
+   return v;
+diff -u -r a/lib/voicecore/reflector_core.h c/lib/voicecore/reflector_core.h
+--- a/lib/voicecore/reflector_core.h
++++ b/lib/voicecore/reflector_core.h
+@@ -147,6 +147,8 @@
+     uint32_t rxDatagrams = 0;   // datagrammi del nodo accettati
+     uint32_t upSinceMs = 0;     // da quando il collegamento e' attivo senza interruzioni (valido se up)
+     uint32_t downs = 0;         // quante volte il collegamento e' caduto da quando il reflector e' acceso (nodo che non risponde piu' o collegamento non piu' attivo)
++    bool posValid = false;      // il nodo ha dichiarato la sua posizione (NODESSID e QTH): per la mappa pubblica (07/12/2026)
++    int32_t latE7 = 0, lonE7 = 0;
+     uint32_t declaredAddr = 0;  // l'indirizzo pubblico che il nodo dice di avere (a<<24|b<<16|c<<8|d), 0 = non lo dice; non verificato
+   };
+ 
+diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
+--- a/tools/vlreflector.cpp
++++ b/tools/vlreflector.cpp
+@@ -55,6 +55,7 @@
+ #include "vlreflector_page.h"
+ #include "vlreflector_listen.h"
+ #include "vlreflector_public.h"
++#include "vlreflector_map.h"   // pagina /mappa in sola visualizzazione (07/12/2026), generata da reflector/gen_map_header.py
+ 
+ using namespace lcr;
+ 
+@@ -261,7 +262,7 @@
+ 
+ // Lo stato della pagina di amministrazione: i client in elenco (che rispecchiano il file) e cosa si puo' fare.
+ struct Admin {
+-  std::string configPath, publicName;
++  std::string configPath, publicName, apkUrl;   // apkUrl: dove scaricare l'app (--public-apk), mostrato sulla mappa pubblica
+   AdminAuth auth;  // password (o vecchio token) della pagina di amministrazione
+   uint32_t reflectorId = 1000;
+   int voiceMode = 4, port = 5400;
+@@ -392,6 +393,19 @@
+   }
+ 
+   // La distanza fra la stazione e il nodo da cui passa, come pezzo di JSON: ,"distanceKm":12.3 (un decimale) oppure null se non si puo' dire.
++  // posizione della stazione (dal pacchetto di inizio) e del nodo (QTH dichiarato) per la mappa pubblica: ,"lat":44.12340,"lon":11.23450 (vuoto se non c'e')
++  static std::string stationPosJson(const ReflectorCore::Talk& t) {
++    if (!t.haveStationPos || !isValidCoordinate(t.stationLatE7, t.stationLonE7)) return std::string();
++    char b[64];
++    snprintf(b, sizeof(b), ",\"lat\":%.5f,\"lon\":%.5f", t.stationLatE7 / 1e7, t.stationLonE7 / 1e7);
++    return b;
++  }
++  static std::string nodePosJson(const ReflectorCore::ClientInfo& c) {
++    if (!c.posValid) return std::string();
++    char b[64];
++    snprintf(b, sizeof(b), ",\"lat\":%.5f,\"lon\":%.5f", c.latE7 / 1e7, c.lonE7 / 1e7);
++    return b;
++  }
+   std::string distanceJson(const ReflectorCore::Talk& t) const {
+     double km = 0;
+     const ReflectorCore::DistanceStatus ds = core->distanceStatus(t, km);
+@@ -456,10 +470,10 @@
+   std::string publicStatusJson(uint32_t now) const {
+     std::ostringstream o;
+     o << "{\"reflector\":{\"name\":\"" << jsonEscape(publicName) << "\",\"mode\":\"" << (voiceMode == 4 ? "standard" : "range") << "\",\"uptimeS\":" << (now - startMs) / 1000
+-      << "},";
++      << (apkUrl.empty() ? std::string() : ",\"apkUrl\":\"" + jsonEscape(apkUrl) + "\"") << "},";
+     const ReflectorCore::Talk t = core->currentTalk(now);
+     const bool talk = t.active && core->talker(now) != 0;
+-    if (talk) o << "\"talking\":{\"callsign\":\"" << jsonEscape(t.callsign) << "\",\"durationS\":" << (t.lastMs - t.startMs) / 1000 << distanceJson(t) << nodeJson(t) << "},";
++    if (talk) o << "\"talking\":{\"callsign\":\"" << jsonEscape(t.callsign) << "\",\"durationS\":" << (t.lastMs - t.startMs) / 1000 << distanceJson(t) << stationPosJson(t) << nodeJson(t) << "},";
+     else o << "\"talking\":null,";
+     o << "\"clients\":[";
+     bool first = true;
+@@ -468,7 +482,7 @@
+       const int ei = findEntryById(entries, c.id);
+       o << (first ? "" : ",") << "{\"call\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : c.name) << "\",\"label\":\""
+         << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].label : "") << "\",\"seenS\":" << (now - c.lastSeenMs) / 1000 << ",\"upS\":" << (now - c.upSinceMs) / 1000
+-        << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"downs\":" << c.downs
++        << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"downs\":" << c.downs << nodePosJson(c)
+         // durante una trasmissione: RX = il nodo da cui la voce entra in rete (riceve il segnale radio), TX = gli altri nodi collegati, a cui il reflector manda la voce da trasmettere
+         << ",\"rx\":" << (talk && c.id == t.clientId ? "true" : "false") << ",\"tx\":" << (talk && c.id != t.clientId ? "true" : "false") << "}";
+       first = false;
+@@ -479,7 +493,7 @@
+     for (const auto& r : core->recentTalks()) {
+       if (n++ >= 10) break;
+       o << (first ? "" : ",") << "{\"callsign\":\"" << jsonEscape(r.callsign) << "\",\"agoS\":" << (now - r.lastMs) / 1000 << ",\"durationS\":" << (r.lastMs - r.startMs) / 1000
+-        << distanceJson(r) << nodeJson(r) << publicQualityJson(r) << "}";
++        << distanceJson(r) << stationPosJson(r) << nodeJson(r) << publicQualityJson(r) << "}";
+       first = false;
+     }
+     // I messaggi di testo: chi li ha mandati e da quale nodo, MAI il contenuto
+@@ -534,6 +548,10 @@
+     const char* csp = "Content-Security-Policy: default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'\r\nCache-Control: no-store\r\n";
+     if (req.path == "/" || req.path == "/index.html") return httpResponse(200, "text/html; charset=utf-8", kPublicPage, csp);
+     if (req.path == "/status.json") return httpResponse(200, "application/json; charset=utf-8", publicStatusJson(now), "Cache-Control: no-store\r\n");
++    // La mappa pubblica: sola visualizzazione (solo GET), Leaflet incluso nel programma, tessere dal server OpenStreetMap
++    if (req.path == "/mappa" || req.path == "/mappa/") return httpResponse(200, "text/html; charset=utf-8", kMapPage, kMapCsp);
++    if (req.path == "/mappa/leaflet.js") return httpResponse(200, "text/javascript; charset=utf-8", kLeafletJs, "Cache-Control: max-age=86400\r\n");
++    if (req.path == "/mappa/leaflet.css") return httpResponse(200, "text/css; charset=utf-8", kLeafletCss, "Cache-Control: max-age=86400\r\n");
+     return fail(404, "non trovato");
+   }
+ 
+@@ -826,6 +844,7 @@
+     else if (a == "--admin-token-file") tokenFile = next();
+     else if (a == "--set-password") setPassword = true;
+     else if (a == "--public-name") adm.publicName = next();
++    else if (a == "--public-apk") adm.apkUrl = next();
+     else if (a == "--aprs-file") adm.aprsPath = next();
+     else if (a == "--listen-file") adm.listenPath = next();
+     else if (a == "--listen-history-max") listenHistoryMax = atol(next());  // per le prove: dimensione oltre la quale lo storico degli ascolti si ruota (di base 262144 byte)
