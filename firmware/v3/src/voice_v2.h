@@ -198,6 +198,16 @@ class Host {
     }
     Serial.printf("[voce] heap libero dopo l'audio: %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     free(codecHold); codecHold = nullptr;
+    {                                                                         // 07/12/2026: Codec2 costa circa 41 kB (misurato) e dentro la sua libreria un'allocazione fallita e' un assert (aborto, e riavvii a ogni accensione: visto sulla T3 e sul T-Beam di IU5SEK).
+      // La RAM a 8 bit davvero libera (ESP.getFreeHeap() conta anche memoria usabile solo a 32 bit) deve bastare per Codec2 e per le allocazioni che seguono; se no la voce non parte e restano i dati V3.
+      const size_t free8 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      const size_t need = 41200 + sizeof(RadioLora) + sizeof(Notifier) + sizeof(TapRadio) + 4096;
+      Serial.printf("[voce] RAM a 8 bit libera prima di Codec2: %u byte (blocco massimo %u), servono almeno %u\n", static_cast<unsigned>(free8), static_cast<unsigned>(big), static_cast<unsigned>(need));
+      if (free8 < need) {
+        Serial.println("[voce] MEMORIA INSUFFICIENTE per Codec2: la voce V2 non parte (solo dati V3)");
+        failWhy = "memoria insufficiente"; free(nodeMem_); nodeMem_ = nullptr; return false;                 // il task del microfono gira gia': l'oggetto audio resta dov'e' (come per l'errore di Codec2)
+      }
+    }
     Serial.printf("[voce] blocco per Codec2 liberato: heap libero %u byte, blocco massimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
     heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char* fn) { ets_printf("[voce] ALLOCAZIONE FALLITA: %u byte, caps 0x%x, in %s\n", static_cast<unsigned>(size), static_cast<unsigned>(caps), fn ? fn : "?"); });   // diagnosi: Codec2 asserisce se un'allocazione fallisce
     codec_ = new Codec2Adapter();
@@ -205,6 +215,16 @@ class Host {
       Serial.println("ERRORE Codec2 non parte"); failWhy = "Codec2"; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false;
     }
     Serial.printf("[voce] heap libero dopo Codec2: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
+    {                                                                         // 07/12/2026: controllo PRIMA delle ultime allocazioni (radio della voce, notificatore, tap): ESP.getFreeHeap() conta anche memoria che non si puo' usare per i dati
+      // (solo a 32 bit); se la RAM vera non basta, la voce non parte e la scheda resta con i dati V3, invece di abortire e riavviarsi a ogni accensione («ALLOCAZIONE FALLITA», visto sulla T3).
+      const size_t free8 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      const size_t need = sizeof(RadioLora) + sizeof(Notifier) + sizeof(TapRadio) + 4096;
+      Serial.printf("[voce] RAM a 8 bit libera dopo Codec2: %u byte (blocco massimo %u), servono almeno %u\n", static_cast<unsigned>(free8), static_cast<unsigned>(big), static_cast<unsigned>(need));
+      if (free8 < need || big < 2048) {
+        Serial.println("[voce] MEMORIA INSUFFICIENTE per concludere l'avvio: la voce V2 non parte (solo dati V3)");
+        failWhy = "memoria insufficiente"; delete codec_; codec_ = nullptr; free(nodeMem_); nodeMem_ = nullptr; return false;
+      }
+    }
     audio_->setVolumeStep(settings_.volume);
     audio_->setMicFloor(settings_.micFloorDb);
     vradio_ = new RadioLora();
