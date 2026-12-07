@@ -64,6 +64,16 @@ with tempfile.TemporaryDirectory() as d:
         s2 = sz.crea(zona, 0, cert, key, bind="127.0.0.1"); threading.Thread(target=s2.serve_forever, daemon=True).start()
         st, h, b = req(s2.server_address[1], "GET", "/toscana.mbtiles", tls=True)
         check(st == 200 and b == dati, "HTTPS: il pacchetto arriva intero")
+        # rinnovo del certificato: nuovi file al posto dei vecchi, ricarica, il collegamento successivo vede quello nuovo; una coppia sbagliata non rompe nulla
+        def impronta(): return ssl.get_server_certificate(("127.0.0.1", s2.server_address[1]))
+        pem1 = impronta()
+        cert2, key2 = os.path.join(d, "c2.pem"), os.path.join(d, "k2.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key2, "-out", cert2, "-days", "1", "-subj", "/CN=rinnovato"], capture_output=True, check=True)
+        shutil.copy(cert2, cert); shutil.copy(key2, key)
+        check(sz.ricarica_certificato(s2) and impronta() != pem1, "rinnovo: dopo la ricarica i collegamenti nuovi usano il certificato nuovo")
+        shutil.copy(cert, os.path.join(d, "buono.pem")); open(key, "w").write("rotta")
+        pem2 = impronta()
+        check(not sz.ricarica_certificato(s2) and impronta() == pem2 and req(s2.server_address[1], "GET", "/toscana.mbtiles", tls=True)[0] == 200, "una chiave rotta non ferma il server: resta il certificato di prima")
         s2.shutdown()
     else:
         print("salto: manca openssl per la prova HTTPS")

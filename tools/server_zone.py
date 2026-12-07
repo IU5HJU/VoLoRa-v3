@@ -6,7 +6,7 @@
 
 Serve soltanto file *.mbtiles, rubrica*.json e l'elenco /indice.json, in sola lettura (GET e HEAD); niente sottocartelle, niente elenco della cartella.
 L'APK e' servito in HTTPS e non ammette contenuti misti: per il download dall'app il server DEVE avere un certificato valido (si puo' riusare quello
-della pagina pubblica del reflector) e manda `Access-Control-Allow-Origin: *`. Supporta la ripresa del download (Range). Se la cartella manca
+della pagina pubblica del reflector) e manda `Access-Control-Allow-Origin: *`. Supporta la ripresa del download (Range) e, con un segnale SIGHUP (`systemctl reload`), ricarica il certificato rinnovato senza fermarsi. Se la cartella manca
 (disco USB smontato) risponde 503 senza fermarsi. Non e' fatto per reggere molti telefoni insieme: al massimo --max-scarichi trasferimenti
 contemporanei (di base 3), gli altri ricevono 503 e Retry-After."""
 import argparse, json, os, re, socketserver, ssl, sys, threading
@@ -126,10 +126,24 @@ class Srv(ThreadingHTTPServer):
 def crea(cartella, porta, cert=None, chiave=None, max_scarichi=3, bind="0.0.0.0", verbose=False):
     s = Srv((bind, porta), H)
     s.cartella = os.path.abspath(cartella); s.slots = threading.Semaphore(max_scarichi); s.verbose = verbose
+    s.ctx = None; s.cert, s.chiave = cert, chiave
     if cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(cert, chiave)
-        s.socket = ctx.wrap_socket(s.socket, server_side=True)
+        s.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); s.ctx.load_cert_chain(cert, chiave)
+        s.socket = s.ctx.wrap_socket(s.socket, server_side=True)
     return s
+
+
+def ricarica_certificato(s):
+    """Rilegge certificato e chiave (dopo il rinnovo di Let's Encrypt): vale per i collegamenti nuovi. Se i file non sono leggibili o non sono una coppia, resta il vecchio."""
+    if not s.ctx:
+        return False
+    try:
+        nuovo = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); nuovo.load_cert_chain(s.cert, s.chiave)
+        s.ctx.load_cert_chain(s.cert, s.chiave)
+        return True
+    except (OSError, ssl.SSLError) as e:
+        print("certificato non ricaricato (resta il vecchio): %s" % e, file=sys.stderr)
+        return False
 
 
 def main(argv=None):
@@ -144,6 +158,9 @@ def main(argv=None):
         print("ATTENZIONE: senza TLS l'APK non scarichera' (contenuti misti bloccati): solo per prove locali", file=sys.stderr)
     s = crea(a.cartella, a.porta, a.cert, a.chiave, a.max_scarichi, a.bind, a.verbose)
     print("pacchetti di zona da %s su %s:%d (%s)" % (s.cartella, a.bind, a.porta, "HTTPS" if a.cert else "HTTP"), flush=True)
+    if a.cert:
+        import signal
+        signal.signal(signal.SIGHUP, lambda *_: print("certificato ricaricato" if ricarica_certificato(s) else "certificato NON ricaricato", flush=True))
     try:
         s.serve_forever()
     except KeyboardInterrupt:
