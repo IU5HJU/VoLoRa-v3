@@ -112,6 +112,16 @@ jobs:
         run: python3 tests/interop/test_zone_reflector.py
       - name: Aggiornamento del reflector con un solo comando (script e ritorno automatico)
         run: python3 tests/sim/test_aggiorna_reflector.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Pagina pubblica del reflector su schermo da telefono (pulsanti e stazioni compatte)
+        env:
+          PW_CHANNEL: chrome
+        run: |
+          npm install --no-save playwright@1.49.1
+          test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
+          node tests/page/run_reflector_pubblica.js
       - name: Client del reflector del nodo su socket UDP veri (riferimento Python e reflector C++)
         run: python3 -I tests/interop/test_refl_client.py
       - name: Il nodo in rete, un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
@@ -219,27 +229,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Compila (patch sulla v2) e prove in C++
+      - name: Compila il reflector con le patch sulla v2
+        # Le prove con ASan/UBSan stanno nel job "Prove sul PC" (Ubuntu): nel contenitore Debian 12 ASan va in crash a intermittenza
+        # (GCC 12 con le impostazioni di memoria dei server di GitHub), non per il codice. Qui si compila e si prova il programma vero.
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           reflector/build.sh /tmp/refl
-          for t in test_reflector_core test_node_link; do /tmp/refl/build/$t; done
-      - name: Prove del reflector V3 (ASan)
-        id: asan
-        continue-on-error: true
-        run: /tmp/refl/build/test_reflector_v3
-      - name: Diagnostica se le prove ASan non passano
-        if: steps.asan.outcome == 'failure'
-        continue-on-error: true
-        run: |
-          cd /tmp/refl
-          L=lib/voicecore
-          SRC="$L/admin_auth.cpp $L/http_mini.cpp $L/packet.cpp $L/position.cpp $L/reflector_config.cpp $L/reflector_core.cpp $L/node_link.cpp $L/sha256.cpp $L/node_info.cpp $L/quality_report.cpp"
-          g++ --version | head -1; ulimit -s; cat /proc/sys/vm/mmap_rnd_bits || true
-          echo "--- ASan senza ASLR"; setarch "$(uname -m)" -R /tmp/refl/build/test_reflector_v3 2>&1 | tail -3 || true
-          echo "--- senza sanitizer"; g++ -std=c++17 -O1 -g -I"$L" -Itests -o build/t_plain "$GITHUB_WORKSPACE/reflector/tests/test_reflector_v3.cpp" $SRC && build/t_plain 2>&1 | tail -3 || true
-          echo "--- solo UBSan"; g++ -std=c++17 -O1 -g -fsanitize=undefined -I"$L" -Itests -o build/t_ub "$GITHUB_WORKSPACE/reflector/tests/test_reflector_v3.cpp" $SRC && build/t_ub 2>&1 | tail -3 || true
-          echo "--- ASan con stack grande"; (ulimit -s unlimited; /tmp/refl/build/test_reflector_v3 2>&1 | tail -3) || true
       - name: Pacchetti di zona dal reflector compilato
         run: python3 tests/interop/test_zone_reflector.py /tmp/refl
       - name: Controllo del programma

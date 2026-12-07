@@ -111,24 +111,61 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
      else if (a == "--aprs-file") adm.aprsPath = next();
      else if (a == "--listen-file") adm.listenPath = next();
      else if (a == "--listen-history-max") listenHistoryMax = atol(next());  // per le prove: dimensione oltre la quale lo storico degli ascolti si ruota (di base 262144 byte)
---- a/tools/vlreflector_public.h	2026-12-07 19:12:54.375201639 +0000
-+++ b/tools/vlreflector_public.h	2026-12-07 19:12:54.375874313 +0000
-@@ -52,6 +52,9 @@
+--- a/tools/vlreflector_public.h	2026-12-07 20:32:44.830806016 +0000
++++ b/tools/vlreflector_public.h	2026-12-07 20:33:15.980143251 +0000
+@@ -17,12 +17,12 @@
+   :root[data-theme="dark"] { --bg:#07111f; --card:#0d1a2b; --fg:#edf5ff; --muted:#9db2c9; --line:rgba(116,151,190,.22); --ok:#4de39a; --bad:#ff5f6d; --warn:#ffb24d; --cyan:#35c8ff; --live:#ff5f6d; color-scheme:dark; }
+   .theme { float:right; background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:4px 12px; font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }
+   * { box-sizing:border-box; }
+-  body { margin:0; background:var(--bg); color:var(--fg); font:18px/1.4 system-ui, sans-serif; }
+-  main { max-width:720px; margin:0 auto; padding:10px; }
+-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:0 0 10px; }
++  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.35 system-ui, sans-serif; }
++  main { max-width:720px; margin:0 auto; padding:8px; }
++  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 14px; margin:0 0 8px; }
+   .eyebrow { color:var(--cyan); font-size:.8rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
+-  h1 { font-size:1.8rem; line-height:1.1; margin:.1em 0 .3em; }
+-  h2 { font-size:1rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:14px 4px 8px; }
++  h1 { font-size:1.5rem; line-height:1.1; margin:.05em 0 .2em; }
++  h2 { font-size:1rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:10px 4px 6px; }
+   .muted { color:var(--muted); }
+   .small { font-size:.95rem; }
+   .call { font-size:2rem; font-weight:900; line-height:1.1; letter-spacing:.03em; }
+@@ -32,6 +32,8 @@
+   .badge.tx { background:var(--live); }
+   .dot { display:inline-block; width:.65em; height:.65em; border-radius:50%; background:var(--ok); margin-right:.45em; }
+   #now { text-align:center; padding:18px 12px; }
++  #now:not(.live) { padding:6px 12px; }
++  #now:not(.live) .call { font-size:1.3rem; }
+   #now .call { font-size:2.6rem; }
+   #now.live { border-color:var(--live); }
+   #now.live .call { color:var(--live); }
+@@ -44,7 +46,7 @@
+   .dt { font-size:1rem; margin-top:2px; }
+   /* stazioni collegate: a mano a mano che aumentano la scheda si restringe (riga, poi solo pallino e nominativo); un tocco sul nominativo la riapre */
+   .st { cursor:pointer; }
+-  .st.line { display:flex; flex-wrap:wrap; align-items:center; gap:.2em .6em; padding:8px 14px; margin-bottom:6px; }
++  .st.line { display:flex; flex-wrap:wrap; align-items:center; gap:.2em .6em; padding:6px 12px; margin-bottom:5px; }
+   .st.line .call { font-size:1.25rem; }
+   .st.line .lbl { color:var(--muted); font-size:.9rem; }
+   .chips { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+@@ -52,6 +54,11 @@
    .chip .badge { margin-left:.35em; font-size:.65rem; }
    .st.open { border-color:var(--cyan); }
    .kind { display:inline-block; font-size:.75rem; font-weight:800; letter-spacing:.06em; color:#fff; background:var(--cyan); border-radius:7px; padding:.1em .5em; margin-left:.5em; vertical-align:middle; }
-+  .mapbtn { display:block; margin-top:14px; padding:13px 16px; border-radius:12px; background:var(--cyan); color:var(--bg); font-weight:800; font-size:1.1rem; text-align:center; text-decoration:none; }
++  .eyebrow, h1 { display:inline; }
++  #info { font-size:.85rem; margin-top:2px; }
++  .btns { display:flex; gap:8px; margin-top:8px; }
++  .mapbtn { flex:1; display:block; padding:8px 10px; border-radius:10px; background:var(--cyan); color:var(--bg); font-weight:800; font-size:.95rem; text-align:center; text-decoration:none; white-space:nowrap; }
 +  .mapbtn[hidden] { display:none; }
-+  .mapbtn small { display:block; font-weight:600; font-size:.8rem; opacity:.85; }
  </style>
  </head>
  <body>
-@@ -61,13 +64,14 @@
+@@ -61,13 +68,13 @@
      <div class="eyebrow">Reflector</div>
      <h1>VoLoRa</h1>
      <div class="muted small" id="info">Carico...</div>
-+    <a class="mapbtn" href="mappa">Apri la mappa in diretta<small>stazioni, nodi e tratte (sola visualizzazione)</small></a>
-+    <a class="mapbtn" id="listenlink" href="ascolto" hidden>Ascolta dal web<small>per radioamatori senza una radio VoLoRa (serve l'email di QRZ.com)</small></a>
++    <div class="btns"><a class="mapbtn" href="mappa">Mappa in diretta</a><a class="mapbtn" id="listenlink" href="ascolto" title="per radioamatori senza una radio VoLoRa: serve l'email di QRZ.com" hidden>Ascolta dal web</a></div>
    </div>
    <div class="card" id="now"><div class="call muted">Silenzio</div></div>
    <h2>Stazioni collegate <span id="count"></span></h2>
@@ -139,3 +176,14 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
    <h2>Cronologia: voce e messaggi</h2>
    <div id="recent"></div>
    <p class="muted small" id="legend"></p>
+@@ -99,8 +106,8 @@
+     $("count").textContent = "(" + d.clients.length + ")";
+     var c = $("clients"); c.textContent = "";
+     if (!d.clients.length) c.appendChild(el("p", "Nessuna stazione collegata.", "muted"));
+-    // Poche stazioni: schede complete. Da 4: una riga ciascuna. Da 9: solo pallino, nominativo e RX/TX. Un tocco sul nominativo apre la scheda completa (resta aperta).
+-    var n = d.clients.length, level = n <= 3 ? 0 : n <= 8 ? 1 : 2, chips = null;
++    // Di base una riga per stazione (anche se e' una sola: sul telefono lo spazio serve). Da 9: solo pallino, nominativo e RX/TX. Un tocco apre la scheda completa (resta aperta).
++    var n = d.clients.length, level = n <= 8 ? 1 : 2, chips = null;
+     d.clients.forEach(function (x) {
+       var open = level === 0 || opened[x.call];
+       var toggle = function () { if (level === 0) return; if (opened[x.call]) delete opened[x.call]; else opened[x.call] = true; show(last); };
