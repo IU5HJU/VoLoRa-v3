@@ -110,7 +110,7 @@ jobs:
         run: python3 tests/interop/test_reflector_cpp.py
       - name: Client del reflector del nodo su socket UDP veri (riferimento Python e reflector C++)
         run: python3 -I tests/interop/test_refl_client.py
-      - name: Il nodo in rete: un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
+      - name: Il nodo in rete, un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
         run: python3 -I tests/interop/test_node_net.py
       - name: Ponte BLE telefono-scheda
         run: python3 tests/sim/test_ble_bridge.py
