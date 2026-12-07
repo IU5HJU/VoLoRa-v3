@@ -67,4 +67,31 @@ const known = new Set(S.stations().map(x => x.id));
 ok(a.every(x => C.buildLinks(x).every(t => known.has(t.from) && known.has(t.to))), 'ogni tratto del simulatore usa stazioni note');
 ok(a.some(x => x.internet) && a.some(x => !x.internet) && a.some(x => x.mode === 'v3' && x.internet), 'mix di tratte radio, Internet e V3 via Internet');
 ok(a.every(x => !x.internet || x.hops.length), 'ogni tratta Internet ha un nodo che entra in rete');
+
+// qualita' per tratto: il simulatore la fornisce e il nucleo la attacca ai tratti
+const withQ = a.find(x => x.internet);
+const evq = C.startReport(st, withQ);
+ok(evq.links.every(x => x.q), 'ogni tratto ha la sua qualita\' (radio: RSSI/SNR, Internet: persi/totale)');
+ok(evq.links.filter(x => x.medium === 'radio').every(x => typeof x.q.rssi === 'number' && x.q.rssi < -60 && typeof x.q.snr === 'number'), 'tratti radio: RSSI e SNR');
+ok(evq.links.filter(x => x.medium === 'internet').every(x => x.q.lost >= 0 && x.q.total > 0 && x.q.lost <= x.q.total), 'tratti Internet: persi <= totale');
+C.endReport(st, withQ.id);
+
+// replay: con una trasmissione scelta contano solo i suoi ruoli
+const e1 = C.startReport(st, { id: 'r1', src: 'M1', hops: ['N1'], internet: true, tx_nodes: ['N2'], mode: 'voce' });
+const e2 = C.startReport(st, { id: 'r2', src: 'M2', hops: ['N4'], internet: false, mode: 'voce' });
+st.selected = e2;
+ok(C.roleOf(st, 'M2') === 'tx' && C.roleOf(st, 'M1') === null, 'replay: ruoli solo della trasmissione scelta');
+st.selected = null;
+ok(C.roleOf(st, 'M1') === 'tx', 'fine replay: tornano i ruoli in diretta');
+C.endReport(st, 'r1'); C.endReport(st, 'r2');
+
+// vista locale di un telefono senza Internet
+const me = { lat: 43.76, lon: 11.12 };
+let lr = C.localReport({ id: 'l1', src: 'M1', hops: ['N1'], internet: true, tx_nodes: ['N2', 'N3'], dst: 'M3', dst_node: 'N3', mode: 'v3' }, st.stations, me, 15);
+ok(lr && !lr.internet && lr.tx_nodes.length === 0 && lr.dst === null, 'vista locale: niente Internet, nodi in uscita ne\' destinatario via rete');
+ok(C.buildLinks(lr).length === 1 && C.buildLinks(lr)[0].medium === 'radio', 'vista locale: solo il tratto radio');
+ok(lr.heard.indexOf('M1') >= 0 && lr.heard.indexOf('N1') >= 0, 'vista locale: stazioni sentite');
+ok(C.localReport({ id: 'l2', src: 'M4', hops: ['N4'], internet: false, mode: 'voce' }, st.stations, me, 15) === null, 'vista locale: fuori portata = non si sente');
+lr = C.localReport({ id: 'l3', src: 'M1', hops: ['N1'], internet: false, dst: 'M2', mode: 'v3' }, st.stations, me, 15);
+ok(lr.dst === 'M2', 'vista locale: V3 solo radio mantiene il destinatario');
 console.log('\n' + n + ' verifiche superate');

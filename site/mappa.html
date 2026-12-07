@@ -6,80 +6,145 @@
 <title>VoLoRa: mappa (prototipo, dati simulati)</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <style>
-  :root { --bg:#fff; --fg:#1b1f24; --mut:#5b6572; --line:#d5dbe3; --pn:#f6f8fa;
-          --rest:#5b7da8; --tx:#e8590c; --hop:#f59f00; --rx:#2f9e44; --out:#e03131; --net:#7048e8; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#14181d; --fg:#e6e9ee; --mut:#9aa5b3; --line:#2c333b; --pn:#1b2128; } }
+  :root { --bg:#fff; --fg:#1b1f24; --mut:#5b6572; --line:#d5dbe3; --pn:#f6f8fa; --card:#fff;
+          --rest:#5b7da8; --tx:#e8590c; --hop:#f59f00; --rx:#2f9e44; --out:#e03131; --net:#7048e8; --radio:#3f5f8a; --me:#1565c0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181d; --fg:#e6e9ee; --mut:#9aa5b3; --line:#2c333b; --pn:#1b2128; --card:#14181d; --radio:#6f93c4; } }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; font: 15px/1.35 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; font: 15px/1.35 Inter, system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  button { font: inherit; color: inherit; cursor: pointer; }
   #app { display: grid; height: 100%; grid-template-columns: 1fr 360px; }
-  #map { height: 100%; background: #dfe5ea; }
-  #panel { overflow: auto; background: var(--pn); border-left: 1px solid var(--line); padding: 12px; }
-  h1 { font-size: 16px; margin: 0 0 4px; }
-  .sim { font-size: 12px; color: var(--mut); margin-bottom: 8px; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut); margin: 14px 0 6px; }
-  .row { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
-  .row small { color: var(--mut); }
-  .badge { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 9px; color: #fff; background: var(--net); }
-  .badge.radio { background: var(--rest); }
-  .ev { padding: 6px 0; border-bottom: 1px solid var(--line); }
-  .ev .t { color: var(--mut); font-size: 12px; }
-  .ev.live { border-left: 4px solid var(--tx); padding-left: 8px; }
-  .legend span.sw { display: inline-block; width: 26px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
-  .legend span.sw.net { border-top-style: dashed; border-color: var(--net); }
-  .legend span.sw.rad { border-color: var(--tx); }
+  #mapwrap { position: relative; min-height: 0; }
+  #map { position: absolute; inset: 0; background: #dfe5ea; }
+  #panel { overflow: auto; background: var(--pn); border-left: 1px solid var(--line); padding: 16px 18px; }
+  #panel header { display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 18px; margin: 0; }
+  .sim { font-size: 12px; color: var(--mut); margin-top: 2px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--mut); margin: 16px 0 6px; }
+  .status { font-size: 11px; font-weight: 700; border: 1px solid; border-radius: 9px; padding: 0 8px; line-height: 18px; background: transparent; }
+  .status.on { color: #1d6b32; border-color: var(--rx); } .status.off { color: var(--mut); border-color: #9aa5b3; }
+  @media (prefers-color-scheme: dark) { .status.on { color: #6fd08a; } }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 7px; border-radius: 9px; color: #fff; background: var(--net); }
+  .badge.radio { background: #3f5f8a; }
+  .ev { padding: 6px 0 6px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .ev.live { border-left: 4px solid var(--tx); padding-left: 10px; }
+  .ev.sel { background: rgba(232,89,12,.10); }
+  .ev b { font-size: 15px; } .ev .m { font-weight: 400; color: var(--mut); font-size: 12px; }
+  .ev .t { color: var(--mut); font-size: 12px; line-height: 1.35; }
+  .ev .q { color: var(--mut); font-size: 12px; margin-top: 3px; }
+  .legend { display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+  .sw { display: inline-block; width: 28px; border-top: 4px solid var(--tx); vertical-align: middle; margin-right: 6px; }
+  .sw.net { border-top: 3px dashed var(--net); }
   .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
-  label.chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  label.chk { display: flex; gap: 8px; align-items: center; margin: 4px 0; font-size: 14px; min-height: 28px; }
+  label.chk input { width: 18px; height: 18px; margin: 0; }
+  .seg { display: grid; grid-template-columns: 1fr 70px; gap: 4px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .seg .s { font-size: 12px; color: var(--mut); } .seg .k { text-align: right; font-weight: 700; font-size: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; border-bottom: 1px solid var(--line); font-size: 14px; cursor: pointer; }
+  .row small { color: var(--mut); }
+  .note { font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 10px 0; line-height: 1.4; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font-size: 12px; font-weight: 700; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 0 10px; line-height: 30px; white-space: nowrap; }
+  .chip.ok { color: #1d6b32; } @media (prefers-color-scheme: dark) { .chip.ok { color: #6fd08a; } }
+  .pills { display: flex; gap: 8px; margin: 12px 0 8px; }
+  .pill { flex: 1; font-size: 14px; font-weight: 700; min-height: 44px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); }
+  .pill[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 
-  /* simboli delle stazioni */
+  /* mappa: simboli */
   .st { width: 22px; height: 22px; border: 3px solid #fff; background: var(--rest); box-shadow: 0 0 0 1px #0006; }
-  .st.mobile { border-radius: 50%; }
-  .st.nodo { border-radius: 4px; }
+  .st.mobile { border-radius: 50%; } .st.nodo { border-radius: 4px; }
   .st.reflector { transform: rotate(45deg) scale(.85); border-radius: 3px; background: #495057; }
-  .st.tx { background: var(--tx); animation: pulse 1s infinite; }
-  .st.hop { background: var(--hop); animation: pulse 1s infinite; }
-  .st.rx { background: var(--rx); animation: pulse 1s infinite; }
-  .st.out { background: var(--out); animation: pulse 1s infinite; }
+  .st.nodo.rubrica { background: #fff; border: 3px dashed var(--rest); }
+  .st.tx { background: var(--tx); animation: pulse 1s infinite; } .st.hop { background: var(--hop); animation: pulse 1s infinite; }
+  .st.rx { background: var(--rx); animation: pulse 1s infinite; } .st.out { background: var(--out); animation: pulse 1s infinite; }
   .st.net { background: var(--net); animation: pulse 1s infinite; }
   @keyframes pulse { 0%{box-shadow:0 0 0 0 #e8590caa} 100%{box-shadow:0 0 0 14px #e8590c00} }
-  .lab { font: 700 11px system-ui; color: #111; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; white-space: nowrap; margin-left: 20px; margin-top: -4px; }
-  .globe { font-size: 16px; line-height: 20px; text-align: center; background: #fff; border: 2px solid var(--net); border-radius: 50%; width: 24px; height: 24px; }
+  .anim-off .st { animation: none !important; }
+  .lab { font: 700 11px/16px Inter, system-ui, sans-serif; color: #111; background: rgba(255,255,255,.88); padding: 0 5px; border-radius: 4px; white-space: nowrap; margin-left: 20px; margin-top: -4px; width: max-content; }
+  .globe { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 2px solid var(--net); display: flex; align-items: center; justify-content: center; }
+  .me-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--me); border: 3px solid #fff; box-shadow: 0 0 0 1px #0006; position: relative; }
+  .me-dot::before { content: ""; position: absolute; left: -17px; top: -17px; width: 46px; height: 46px; border-radius: 50%; background: rgba(21,101,192,.18); }
   .hidelab .lab { display: none; }
   .leaflet-container { font: inherit; }
 
+  /* banner offline e catene sulla mappa */
+  #banner { position: absolute; left: 0; right: 0; top: 0; z-index: 500; background: #1b1f24; color: #fff; padding: 8px 14px 8px 64px; font-size: 13px; line-height: 1.3; display: none; align-items: center; gap: 10px; }
+  body.offline #banner { display: flex; }
+  #banner button { margin-left: auto; background: transparent; color: #fff; border: 1px solid #fff8; border-radius: 14px; padding: 0 10px; line-height: 26px; }
+  #chips { position: absolute; left: 10px; right: 10px; top: 10px; z-index: 500; display: none; gap: 8px; align-items: center; pointer-events: none; }
+  #chips .chip { box-shadow: 0 1px 4px #0004; pointer-events: auto; color: #1b1f24; background: rgba(255,255,255,.94); }
+  #chips .chip.ok { color: #1d6b32; } #chips .sp { flex: 1; }
+  body.mobile:not(.offline) #chips { display: flex; }
+  body.mobile #banner { padding-left: 14px; }
+  body.mobile .leaflet-control-zoom { display: none; }   /* sul telefono si usa il pizzico */
+
+  /* barra dello storico (solo PC) */
+  #tl { position: absolute; left: 16px; right: 16px; bottom: 34px; z-index: 500; background: rgba(255,255,255,.96); color: #1b1f24; border-radius: 10px; box-shadow: 0 1px 6px #0004; padding: 8px 14px; }
+  #tl .top { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+  #tl button { min-width: 44px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  #tl .live { margin-left: auto; font-weight: 700; }
+  #track { position: relative; height: 34px; margin-top: 2px; background: linear-gradient(#d5dbe3,#d5dbe3) center/100% 2px no-repeat; }
+  #track .tk { position: absolute; top: 8px; width: 7px; height: 18px; margin-left: -3px; border-radius: 3px; border: 0; padding: 0; min-width: 0; }
+  #track .tk.sel { top: 2px; height: 30px; background: var(--tx) !important; }
+  body.mobile #tl { display: none; }
+
   /* versione mobile: mappa a tutto schermo e scheda in basso */
   body.mobile #app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
-  body.mobile #panel { border-left: 0; border-top: 1px solid var(--line); height: 34vh; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); font-size: 16px; }
-  body.mobile .pc-only { display: none; }
-  /* sul telefono i nominativi si vedono solo per le stazioni coinvolte nella trasmissione: meno sovrapposizioni */
-  body.mobile .lab { display: none; }
-  body.mobile .st.tx + .lab, body.mobile .st.hop + .lab, body.mobile .st.rx + .lab, body.mobile .st.out + .lab { display: block; }
-  body.mobile .row, body.mobile .ev { padding: 8px 0; }
+  body.mobile #panel { border-left: 0; border-top: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -2px 10px #0004; margin-top: -16px; position: relative; z-index: 600;
+                       height: 34vh; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); font-size: 16px; }
+  body.mobile.open #panel { height: 78vh; }
+  body.mobile #panel header, body.mobile .pc-only { display: none; }
+  .grab { display: none; width: 40px; height: 5px; border-radius: 3px; background: #c3cad3; margin: 0 auto 8px; }
+  body.mobile .grab { display: block; }
   body:not(.mobile) .mob-only { display: none; }
-  .anim-off .st { animation: none !important; }
+  body.mobile:not(.open) .xtra { display: none; }
+  body.mobile .row { min-height: 44px; }
+  body.mobile .lab { display: none; }
+  body.mobile .st.tx + .lab, body.mobile .st.hop + .lab, body.mobile .st.rx + .lab, body.mobile .st.out + .lab, body.mobile .st.net + .lab,
+  body.mobile.labels-all .lab { display: block; }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="map" role="application" aria-label="Mappa delle stazioni VoLoRa"></div>
+  <div id="mapwrap">
+    <div id="map" role="application" aria-label="Mappa delle stazioni VoLoRa"></div>
+    <div id="banner"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 4-2.5M22 8.8a15 15 0 0 0-9-3.7M5 12.9a10 10 0 0 1 3.5-2M19 12.9a10 10 0 0 0-3-2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M2 2l20 20"/></svg>
+      <span><b>OFFLINE · vista locale</b><br>mappa zona Firenze–Prato (simulata)</span><button id="goon">Torna online</button></div>
+    <div id="chips"><button class="chip ok" id="chipon" aria-label="Passa a offline">● ONLINE</button><span class="chip">Internet: sì</span><span class="chip">SIM</span><span class="sp"></span><span class="chip">◎ GPS</span></div>
+    <div id="tl" class="pc-only"><div class="top"><button id="play" aria-label="Riproduci la trasmissione scelta">▶</button><b id="tlt">In diretta</b><span id="tls" style="color:#5b6572"></span><button class="live" id="golive" aria-label="Torna in diretta">● Diretta</button></div><div id="track"></div></div>
+  </div>
   <aside id="panel">
-    <h1>VoLoRa: mappa</h1>
-    <div class="sim">PROTOTIPO: dati <b>simulati</b>, nominativi finti. Le linee rette sono logiche (chi ha sentito chi), non il percorso radio.</div>
+    <div class="grab"></div>
+    <header><h1>VoLoRa: mappa</h1><button class="status on" id="stat" aria-label="Passa online/offline">● ONLINE</button></header>
+    <div class="sim pc-only">PROTOTIPO: dati <b>simulati</b>, nominativi finti. Le linee rette sono logiche (chi ha sentito chi), non il percorso radio.</div>
 
+    <h2 id="nowh">In trasmissione adesso</h2>
     <div id="now"></div>
 
-    <div class="mob-only"><details><summary>Legenda e stazioni</summary>
-      <div id="legend2"></div></details></div>
+    <div class="mob-only">
+      <div class="pills" id="pills"><button class="pill" id="p-all" aria-pressed="true">Tutte</button><button class="pill" id="p-net" aria-pressed="false">Solo Internet</button><button class="pill" id="p-leg" aria-pressed="false">Legenda ▴</button></div>
+    </div>
 
-    <div class="pc-only">
+    <div id="offnote" class="note" hidden>Vedi solo ciò che senti. I nodi tratteggiati vengono dalla rubrica della zona. Il reflector non è raggiungibile.</div>
+    <div id="offchips" class="chips" hidden><span class="chip ok">BLE: scheda (sim.)</span><span class="chip ok">GPS: fix</span><span class="chip">Mappa: offline</span></div>
+
+    <div id="detailbox" class="pc-only" hidden><h2>Dettaglio trasmissione</h2><div id="detail"></div></div>
+
+    <div class="xtra">
       <h2>Legenda</h2>
       <div class="legend" id="legend"></div>
-      <h2>Filtri</h2>
-      <label class="chk"><input type="checkbox" id="fnet"> solo tratte via Internet</label>
-      <label class="chk"><input type="checkbox" id="flab" checked> mostra i nominativi</label>
-      <h2>Stazioni</h2>
+      <div class="pc-only"><h2>Filtri</h2>
+        <label class="chk"><input type="checkbox" id="fnet"> solo tratte via Internet</label>
+        <label class="chk"><input type="checkbox" id="flab" checked> mostra i nominativi</label></div>
+      <div class="mob-only"><h2>Opzioni</h2>
+        <label class="chk"><input type="checkbox" id="mlab" style="width:24px;height:24px"> Mostra tutti i nominativi</label>
+        <label class="chk"><input type="checkbox" id="manim" style="width:24px;height:24px"> Meno animazioni (risparmio batteria)</label>
+        <button class="pill" id="p-close" style="width:100%;margin-top:8px">Chiudi ▾</button></div>
+      <h2 id="sth">Stazioni</h2>
       <div id="stations"></div>
     </div>
-    <h2>Ultime trasmissioni</h2>
+
+    <h2 id="logh">Ultime trasmissioni</h2>
     <div id="log"></div>
   </aside>
 </div>
@@ -94,6 +159,7 @@
   var q = new URLSearchParams(location.search);
   var view = q.get('v');                      // v=pc | v=mobile ; altrimenti automatico
   var mobile = view ? view === 'mobile' : (matchMedia('(max-width: 800px)').matches || matchMedia('(pointer: coarse)').matches);
+  var $ = function (id) { return document.getElementById(id); };
   document.body.classList.toggle('mobile', mobile);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || q.get('anim') === '0') document.body.classList.add('anim-off');
 
@@ -101,139 +167,261 @@
   var st = C.createState();
   sim.stations.forEach(function (s) { C.setStation(st, s); });
 
-  var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([43.95, 11.2], mobile ? 8 : 9);
-  function fit() { map.invalidateSize(); map.fitBounds(sim.stations.map(function (s) { return [s.lat, s.lon]; }), { padding: [40, 40] }); }
+  // "Io": il telefono, per la vista offline (posizione GPS simulata) e raggio di ascolto in km
+  var me = { lat: 43.76, lon: 11.12 }, RADIUS = +(q.get('r') || 15);
+  var offline = false;
+
+  var map = L.map('map', { zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView([43.95, 11.2], 9);
   var moved = false;                       // dopo un gesto dell'utente non si ricentra piu' da soli
-  map.on('dragstart zoomstart', function (e) { if (e.originalEvent || e.type === 'dragstart') moved = true; });
+  function fit() {
+    map.invalidateSize();
+    // online: tutte le stazioni; offline: l'area che il telefono puo' sentire intorno a lui
+    var b = offline ? L.latLng(me.lat, me.lon).toBounds(RADIUS * 2150) : L.latLngBounds(sim.stations.map(function (s) { return [s.lat, s.lon]; }));
+    map.fitBounds(b, { animate: false, paddingTopLeft: [mobile ? 30 : 60, mobile ? 70 : 60], paddingBottomRight: [mobile ? 30 : 60, mobile ? 40 : 140] });   // sul PC lascia posto alla barra dello storico
+  }
+  // un gesto dell'utente sulla mappa (trascinare, pizzicare, rotellina) ferma il ricentramento automatico
+  ['pointerdown', 'wheel', 'touchstart'].forEach(function (t) { $('map').addEventListener(t, function () { moved = true; }, { passive: true }); });
   fit(); addEventListener('load', function () { if (!moved) fit(); });
-  new ResizeObserver(function () { map.invalidateSize(); if (!moved) fit(); }).observe(document.getElementById('map'));
-  var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  var lastW = 0, lastH = 0;
+  function checkSize() {                   // se lo spazio della mappa e' cambiato (scheda aperta/chiusa, rotazione) ricalcola la vista
+    var el = $('map');
+    if (el.clientWidth !== lastW || el.clientHeight !== lastH) { lastW = el.clientWidth; lastH = el.clientHeight; if (!moved) fit(); else map.invalidateSize(); }
+  }
+  new ResizeObserver(checkSize).observe($('map'));
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
 
   var STR = { voce: 'voce', testo: 'testo', v3: 'V3' };
-  var markers = {}, linkLayers = {}, linkGroup = L.layerGroup().addTo(map);
+  var GLOBE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7048e8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>';
+  var markers = {}, linkGroup = L.layerGroup().addTo(map), selGroup = L.layerGroup().addTo(map), linkLayers = {};
+  var meMarker = L.marker([me.lat, me.lon], { icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="me-dot"></div><div class="lab" style="margin-left:14px;margin-top:-14px">Tu</div>' }), interactive: false, zIndexOffset: 900 });
 
+  function shortName(s) { return mobile ? s.name.replace(/^I0\w+-/, '') : s.name; }
   function icon(s, role) {
-    var cls = 'st ' + s.kind + (role ? ' ' + role : '');
-    return L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11],
-      html: '<div class="' + cls + '"></div><div class="lab">' + s.name + '</div>' });
+    var cls = 'st ' + s.kind + (role ? ' ' + role : '') + (offline && s.kind === 'nodo' && !s.heard ? ' rubrica' : '');
+    return L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: '<div class="' + cls + '"></div><div class="lab">' + shortName(s) + '</div>' });
   }
+  function hhmmss(ms) { return new Date(ms).toTimeString().slice(0, 8); }
   function tip(s) {
-    return '<b>' + s.name + '</b><br>' + s.kind + ' &middot; ' + s.lat.toFixed(4) + ', ' + s.lon.toFixed(4) +
-      ' (' + s.pos + ') &middot; ' + C.locator(s.lat, s.lon);
+    var net = s.kind === 'nodo' ? '<br>Reflector: ' + (s.internet ? 'collegato' : 'non collegato') : '';
+    return '<b>' + s.name + '</b><br>' + (s.kind === 'nodo' ? 'nodo' : s.kind) + ' &middot; posizione ' + (s.pos === 'GPS' ? 'GPS' : 'fissa (QTH)') + '<br>' +
+      C.locator(s.lat, s.lon) + ' &middot; ' + Math.abs(s.lat).toFixed(4) + ' N ' + Math.abs(s.lon).toFixed(4) + ' E' + net +
+      '<br>Ultimo ascolto: ' + (s.last ? hhmmss(s.last) : (offline && s.kind === 'nodo' ? 'mai (da rubrica)' : '&mdash;'));
   }
   Object.keys(st.stations).forEach(function (id) {
     var s = st.stations[id];
     markers[id] = L.marker([s.lat, s.lon], { icon: icon(s), keyboard: true, title: s.name }).addTo(map).bindPopup(tip(s));
   });
 
-  function redrawMarkers() {
+  function visibleStation(s) {
+    if (!offline) return true;
+    if (s.kind === 'reflector') return false;
+    if (s.kind === 'mobile') return !!s.heard;     // un mobile si conosce solo dopo averlo sentito
+    return true;                                   // i nodi vengono dalla rubrica della zona
+  }
+  function redrawMarkers(force) {
     Object.keys(markers).forEach(function (id) {
-      var s = st.stations[id], m = markers[id];
+      var s = st.stations[id], m = markers[id], vis = visibleStation(s);
+      if (vis && !map.hasLayer(m)) m.addTo(map);
+      if (!vis && map.hasLayer(m)) map.removeLayer(m);
+      if (!vis) return;
       m.setLatLng([s.lat, s.lon]);
-      var role = C.roleOf(st, id) || '';
-      if (m.__role !== role) { m.__role = role; m.setIcon(icon(s, role)); }   // l'icona si rifa solo se cambia il ruolo (niente scatti)
-      if (s.kind === 'mobile') m.setPopupContent(tip(s));
+      var r = C.roleOf(st, id) || '', key = r + (offline && s.kind === 'nodo' && !s.heard ? ' R' : '');
+      if (force || m.__role !== key) { m.__role = key; m.setIcon(icon(s, r)); }   // l'icona si rifa solo se cambia (niente scatti)
+      m.setPopupContent(tip(s));
     });
   }
 
-  function drawLinks(ev) {
+  function drawLinks(ev, group, upTo) {
     var layers = [];
-    ev.links.forEach(function (l) {
-      var a = st.stations[l.from], b = st.stations[l.to];
-      var net = l.medium === 'internet';
-      var pl = L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
-        color: net ? '#7048e8' : '#e8590c', weight: net ? 3 : 4, opacity: .9, dashArray: net ? '9 8' : null
-      }).addTo(linkGroup);
-      layers.push(pl);
-      if (net) {
-        var g = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], {
-          icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html: '<div class="globe" title="via Internet">🌐</div>' }),
-          interactive: false
-        }).addTo(linkGroup);
-        layers.push(g);
-      }
+    ev.links.forEach(function (l, i) {
+      if (upTo != null && i >= upTo) return;
+      var a = st.stations[l.from], b = st.stations[l.to], net = l.medium === 'internet';
+      layers.push(L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: net ? '#7048e8' : '#e8590c', weight: net ? 3 : 4, opacity: .9, dashArray: net ? '9 8' : null, lineCap: 'round' }).addTo(group));
+      if (net) layers.push(L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], {
+        icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<div class="globe" title="via Internet">' + GLOBE + '</div>' }), interactive: false }).addTo(group));
     });
-    linkLayers[ev.rep.id] = layers;
+    return layers;
   }
-  function clearLinks(id) {
-    (linkLayers[id] || []).forEach(function (x) { linkGroup.removeLayer(x); });
-    delete linkLayers[id];
-  }
+  function clearLinks(id) { (linkLayers[id] || []).forEach(function (x) { linkGroup.removeLayer(x); }); delete linkLayers[id]; }
 
-  function hhmmss(ms) { var d = new Date(ms); return d.toTimeString().slice(0, 8); }
+  // ---- testi del pannello
   function badge(ev) { return ev.internet ? '<span class="badge">INTERNET</span>' : '<span class="badge radio">radio</span>'; }
-
+  function nm(id) { return st.stations[id].name; }
+  function myRssi(ev) {          // livello con cui "io" sento la stazione piu' vicina della tratta (simulato dalla distanza)
+    var ids = ev.rep.heard || [ev.rep.src], best = Math.min.apply(null, ids.map(function (id) { return C.distKm(st.stations[id], me); }));
+    return Math.round(-70 - best * 1.6);
+  }
+  function qualityLine(ev) {
+    var r = ev.links.filter(function (l) { return l.medium === 'radio' && l.q; })[0];
+    var n = ev.links.filter(function (l) { return l.medium === 'internet' && l.q; })[0];
+    var p = [];
+    if (offline) p.push('RSSI ' + myRssi(ev) + ' dBm');
+    else {
+      if (r) p.push('Al nodo: SNR ' + (r.q.snr > 0 ? '+' : '') + r.q.snr + ' dB');
+      if (n) p.push('persi in rete ' + n.q.lost + ' su ' + n.q.total);
+    }
+    return p.join(' &middot; ');
+  }
+  function evHtml(e, live) {
+    return '<div class="ev' + (live ? ' live' : '') + (st.selected === e ? ' sel' : '') + '" data-id="' + e.rep.id + '" tabindex="0" role="button"><div><b>' + nm(e.rep.src) + '</b> ' + badge(e) + ' <span class="m">' + STR[e.rep.mode] + '</span></div>' +
+      '<div class="t">' + (live ? '' : hhmmss(e.wall) + ' &middot; ') + C.describePath(st, e) + '</div>' + (live ? '<div class="q">' + qualityLine(e) + '</div>' : '') + '</div>';
+  }
   function renderLog() {
-    var onlyNet = document.getElementById('fnet') && document.getElementById('fnet').checked;
-    var html = st.log.filter(function (e) { return !onlyNet || e.internet; }).slice(0, mobile ? 6 : 20).map(function (e) {
-      var live = !e.ended;
-      return '<div class="ev' + (live ? ' live' : '') + '"><div><b>' + st.stations[e.rep.src].name + '</b> ' + badge(e) +
-        ' <small>' + STR[e.rep.mode] + '</small></div><div class="t">' + hhmmss(e.wall) + ' &middot; ' + C.describePath(st, e) + '</div></div>';
-    }).join('');
-    document.getElementById('log').innerHTML = html || '<small>In attesa di trasmissioni&hellip;</small>';
+    var onlyNet = $('fnet').checked;
+    var list = st.log.filter(function (e) { return !st.active[e.rep.id] && (!onlyNet || e.internet); }).slice(0, mobile ? 3 : 12);
+    $('log').innerHTML = list.map(function (e) { return evHtml(e, false); }).join('') || '<small style="color:var(--mut)">In attesa di trasmissioni&hellip;</small>';
     var live = Object.keys(st.active).map(function (k) { return st.active[k]; });
-    document.getElementById('now').innerHTML = live.length
-      ? '<h2>In trasmissione adesso</h2>' + live.map(function (e) {
-          return '<div class="ev live"><b>' + st.stations[e.rep.src].name + '</b> ' + badge(e) +
-            '<div class="t">' + C.describePath(st, e) + '</div></div>'; }).join('')
-      : '';
+    $('now').innerHTML = live.map(function (e) { return evHtml(e, true); }).join('') || '<small style="color:var(--mut)">Nessuna trasmissione</small>';
+    $('nowh').textContent = offline ? 'Ascoltato adesso' : 'In trasmissione adesso';
+    $('logh').textContent = offline ? 'Ultimo ascolto' : 'Ultime trasmissioni';
+    Array.prototype.forEach.call(document.querySelectorAll('.ev'), function (el) {
+      var pick = function () { select(st.log.filter(function (e) { return e.rep.id === el.dataset.id; })[0]); };
+      el.onclick = pick; el.onkeydown = function (k) { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); pick(); } };
+    });
   }
-
-  function legendHtml() {
-    return '<div><span class="sw rad"></span>tratta radio</div>' +
-      '<div><span class="sw net"></span>tratta via Internet <span class="globe" style="display:inline-block;width:18px;height:18px;line-height:14px;font-size:11px">🌐</span></div>' +
-      '<div><span class="dot" style="background:var(--tx)"></span>trasmette &nbsp; <span class="dot" style="background:var(--hop)"></span>ripete</div>' +
-      '<div><span class="dot" style="background:var(--rx)"></span>entra in rete (RX) &nbsp; <span class="dot" style="background:var(--out)"></span>voce in uscita (TX)</div>' +
-      '<div><span class="dot" style="background:var(--rest)"></span>a riposo &middot; cerchio = mobile, quadrato = nodo, rombo = reflector</div>';
+  function renderDetail() {
+    var e = st.selected;
+    $('detailbox').hidden = !e || mobile;
+    if (!e) return;
+    $('detail').innerHTML = '<div style="font-size:15px;font-weight:700">' + nm(e.rep.src) + (e.rep.dst ? ' → ' + nm(e.rep.dst) : '') + ' ' + badge(e) + ' <span style="font-weight:400;color:var(--mut);font-size:12px">' + STR[e.rep.mode] + '</span></div>' +
+      '<div class="sim">' + hhmmss(e.wall) + ' &middot; durata ' + (e.rep.dur / 1000).toFixed(1) + ' s &middot; oggetto ' + e.rep.id + '</div><div style="margin-top:6px">' +
+      e.links.map(function (l) {
+        var net = l.medium === 'internet', q2 = l.q ? (net ? 'persi in rete ' + l.q.lost + ' su ' + l.q.total + ' (' + Math.round(100 * l.q.lost / l.q.total) + '%)' : 'RSSI ' + l.q.rssi + ' dBm · SNR ' + (l.q.snr > 0 ? '+' : '') + l.q.snr + ' dB') : '';
+        return '<div class="seg"><div><b>' + nm(l.from) + '</b> → <b>' + nm(l.to) + '</b><div class="s">' + q2 + '</div></div><div class="k" style="color:' + (net ? 'var(--net)' : 'var(--radio)') + '">' + (net ? 'Internet' : 'radio') + '</div></div>';
+      }).join('') + '</div>';
   }
-  document.getElementById('legend').innerHTML = legendHtml();
-  document.getElementById('legend2').innerHTML = legendHtml();
-
+  $('legend').innerHTML = '<div><span class="sw"></span>tratta radio</div><div><span class="sw net"></span>tratta via Internet (con globo)</div>' +
+    '<div><span class="dot" style="background:var(--tx)"></span>trasmette &nbsp;<span class="dot" style="background:var(--hop)"></span>ripete &nbsp;<span class="dot" style="background:var(--rx)"></span>entra in rete &nbsp;<span class="dot" style="background:var(--out)"></span>voce in uscita</div>' +
+    '<div><span class="dot" style="background:var(--rest)"></span>a riposo &middot; cerchio mobile, quadrato nodo, rombo reflector</div>';
   function renderStations() {
-    var el = document.getElementById('stations');
-    el.innerHTML = Object.keys(st.stations).map(function (id) {
+    var ids = Object.keys(st.stations).filter(function (id) { return visibleStation(st.stations[id]); });
+    $('sth').textContent = 'Stazioni (' + ids.length + ')';
+    $('stations').innerHTML = ids.map(function (id) {
       var s = st.stations[id];
-      return '<div class="row" data-id="' + id + '" style="cursor:pointer"><b>' + s.name + '</b><small>' + s.kind + ' &middot; ' + C.locator(s.lat, s.lon) + '</small></div>';
+      return '<div class="row" data-id="' + id + '" tabindex="0" role="button"><b>' + s.name + '</b><small>' + s.kind + ' &middot; ' + C.locator(s.lat, s.lon) + '</small></div>';
     }).join('');
-    Array.prototype.forEach.call(el.querySelectorAll('.row'), function (r) {
-      r.onclick = function () { var s = st.stations[r.dataset.id]; map.panTo([s.lat, s.lon]); markers[r.dataset.id].openPopup(); };
+    Array.prototype.forEach.call($('stations').querySelectorAll('.row'), function (r) {
+      var go = function () { var s = st.stations[r.dataset.id]; map.panTo([s.lat, s.lon]); markers[r.dataset.id].openPopup(); };
+      r.onclick = go; r.onkeydown = function (k) { if (k.key === 'Enter') go(); };
     });
   }
-  renderStations();
 
-  document.getElementById('fnet').onchange = function () { applyFilter(); renderLog(); };
-  document.getElementById('flab').onchange = function () { document.getElementById('map').classList.toggle('hidelab', !this.checked); };
-  function applyFilter() {
-    var onlyNet = document.getElementById('fnet').checked;
+  // ---- storico: barra del tempo (PC) e replay di una trasmissione
+  var WINDOW = 10 * 60 * 1000, playTimer = null;
+  function renderTimeline() {
+    if (mobile) return;
+    var now = Date.now(), w = $('track').clientWidth || 800, h = '';
+    st.log.forEach(function (e, i) {
+      var age = now - e.wall; if (age > WINDOW) return;
+      if ($('fnet').checked && !e.internet) return;
+      var x = Math.round(w - 8 - (age / WINDOW) * (w - 16));
+      h += '<button class="tk' + (st.selected === e ? ' sel' : '') + '" style="left:' + x + 'px;background:' + (e.internet ? 'var(--net)' : '#3f5f8a') + '" data-i="' + i + '" aria-label="' + nm(e.rep.src) + ' ' + hhmmss(e.wall) + '"></button>';
+    });
+    $('track').innerHTML = h;
+    Array.prototype.forEach.call($('track').querySelectorAll('.tk'), function (b) { b.onclick = function () { select(st.log[+b.dataset.i]); }; });
+    $('tlt').textContent = st.selected ? 'Replay · ' + hhmmss(st.selected.wall) : 'In diretta';
+    $('tls').textContent = 'ultimi 10 minuti';
+    $('golive').style.display = st.selected ? '' : 'none';
+    $('play').style.display = st.selected ? '' : 'none';
+  }
+  function select(e) {
+    if (!e) return;
+    stopPlay();
+    st.selected = e;
+    selGroup.clearLayers();
+    map.removeLayer(linkGroup);
+    drawLinks(e, selGroup);
+    setStatus(); redrawMarkers(); renderLog(); renderDetail(); renderTimeline();
+  }
+  function goLive() {
+    stopPlay();
+    st.selected = null; selGroup.clearLayers();
+    if (!map.hasLayer(linkGroup)) linkGroup.addTo(map);
+    setStatus(); redrawMarkers(); renderLog(); renderDetail(); renderTimeline();
+  }
+  function stopPlay() { if (playTimer) { clearInterval(playTimer); playTimer = null; } }
+  function play() {            // riproduce la trasmissione scelta: i tratti compaiono uno dopo l'altro
+    var e = st.selected; if (!e) return;
+    stopPlay(); var n = 0; selGroup.clearLayers();
+    playTimer = setInterval(function () {
+      n++; selGroup.clearLayers(); drawLinks(e, selGroup, n);
+      if (n >= e.links.length) stopPlay();
+    }, 700);
+  }
+  $('play').onclick = play; $('golive').onclick = goLive;
+
+  // ---- stato online/offline
+  function setStatus() {
+    var s = $('stat');
+    if (st.selected) { s.className = 'status off'; s.textContent = '⏸ REPLAY'; }
+    else if (offline) { s.className = 'status off'; s.textContent = '○ OFFLINE'; }
+    else { s.className = 'status on'; s.textContent = '● ONLINE'; }
+  }
+  function setOffline(v) {
+    offline = v; document.body.classList.toggle('offline', v);
+    Object.keys(st.active).forEach(function (id) { C.endReport(st, id); });
+    Object.keys(linkLayers).forEach(clearLinks);   // anche le tratte in dissolvenza: cambiando modo non deve restare nulla del precedente
+    Object.keys(st.stations).forEach(function (id) { st.stations[id].heard = false; });
+    goLive();
+    $('offnote').hidden = !v; $('offchips').hidden = !v;
+    $('p-net').style.display = v ? 'none' : ''; $('fnet').parentNode.style.display = v ? 'none' : '';
+    if (v) meMarker.addTo(map); else map.removeLayer(meMarker);
+    setStatus(); redrawMarkers(true); renderStations(); renderLog();
+    moved = false; fit();
+  }
+  $('stat').onclick = function () { setOffline(!offline); };
+  $('chipon').onclick = function () { setOffline(true); };
+  $('goon').onclick = function () { setOffline(false); };
+
+  // ---- filtri
+  function setNet(on) {
+    $('fnet').checked = on; $('p-net').setAttribute('aria-pressed', on); $('p-all').setAttribute('aria-pressed', !on);
     Object.keys(linkLayers).forEach(function (id) {
-      var ev = st.active[id] || st.log.filter(function (e) { return e.rep.id === id; })[0];
-      var vis = !onlyNet || (ev && ev.internet);
-      linkLayers[id].forEach(function (x) { if (vis) linkGroup.addLayer(x); else linkGroup.removeLayer(x); });
+      var ev = st.log.filter(function (e) { return e.rep.id === id; })[0];
+      linkLayers[id].forEach(function (x) { if (!on || (ev && ev.internet)) linkGroup.addLayer(x); else linkGroup.removeLayer(x); });
     });
+    renderLog(); renderTimeline();
   }
+  $('fnet').onchange = function () { setNet(this.checked); };
+  $('p-all').onclick = function () { setNet(false); }; $('p-net').onclick = function () { setNet(true); };
+  $('flab').onchange = function () { $('map').classList.toggle('hidelab', !this.checked); };
+  function setOpen(o) { moved = false; document.body.classList.toggle('open', o); $('p-leg').setAttribute('aria-pressed', o); $('p-leg').textContent = o ? 'Legenda ▾' : 'Legenda ▴'; }
+  $('p-leg').onclick = function () { setOpen(!document.body.classList.contains('open')); };
+  $('p-close').onclick = function () { setOpen(false); };
+  $('mlab').onchange = function () { document.body.classList.toggle('labels-all', this.checked); };
+  $('manim').onchange = function () { document.body.classList.toggle('anim-off', this.checked); };
 
-  var FADE = 1500;   // la tratta resta visibile ancora un attimo dopo la fine
-  function start(rep) {
+  // ---- una nuova trasmissione dal simulatore
+  var FADE = 1500;
+  function start(rep0) {
+    var rep = rep0;
+    if (offline) { rep = C.localReport(rep0, st.stations, me, RADIUS); if (!rep) return; }
+    var now = Date.now();
     var ev = C.startReport(st, rep);
-    ev.wall = Date.now();
-    if (!document.getElementById('fnet').checked || ev.internet) drawLinks(ev);
+    ev.wall = now;
+    Object.keys(ev.roles).forEach(function (id) { var s = st.stations[id]; s.last = now; if (offline) s.heard = true; });   // dal pacchetto sentito si conosce la posizione di chi trasmette e di chi ripete
+    if (offline) { var r2 = {}; Object.keys(ev.roles).forEach(function (k) { if (k !== 'net' && k !== 'out') r2[k] = ev.roles[k] === 'rx' ? 'hop' : ev.roles[k]; }); ev.roles = r2; }
+    if (!$('fnet').checked || ev.internet) linkLayers[rep.id] = drawLinks(ev, linkGroup);
     setTimeout(function () {
-      C.endReport(st, rep.id); redrawMarkers(); renderLog();
+      C.endReport(st, rep.id); redrawMarkers(); renderLog(); renderTimeline();
       setTimeout(function () { clearLinks(rep.id); }, FADE);
     }, rep.dur);
-    redrawMarkers(); renderLog();
+    redrawMarkers(); renderLog(); renderTimeline(); if (offline) renderStations();
   }
 
   var TICK = 500, speed = +(q.get('speed') || 1);
   setInterval(function () {
     var r = sim.step(TICK * speed);
+    if (offline) { me.lat += (Math.random() - 0.5) * 0.0006; me.lon += (Math.random() - 0.5) * 0.0008; meMarker.setLatLng([me.lat, me.lon]); }
     r.started.forEach(function (rep) { rep.dur = rep.dur / speed; start(rep); });
-    redrawMarkers();
+    redrawMarkers(); checkSize();
   }, TICK);
 
-  window.__mappa = { state: st, map: map, view: mobile ? 'mobile' : 'pc', sim: sim, start: start };   // per le prove
+  renderStations(); renderLog(); renderTimeline(); setStatus();
+  if (q.get('offline') === '1') setOffline(true);
+  window.__mappa = { moved: function () { return moved; }, state: st, map: map, view: mobile ? 'mobile' : 'pc', sim: sim, start: start, select: select, goLive: goLive, setOffline: setOffline, isOffline: function () { return offline; } };   // per le prove
 })();
 </script>
 </body>

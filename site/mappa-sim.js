@@ -4,6 +4,8 @@
 (function (root) {
   'use strict';
 
+  var Core = root.MappaCore || (typeof require !== 'undefined' ? require('./mappa-core.js') : null);
+
   // generatore pseudo-casuale con seme (prove ripetibili)
   function rng(seed) {
     var s = seed >>> 0;
@@ -19,7 +21,7 @@
   // Nominativi finti (I0 non e' assegnato): nessun riferimento a persone reali.
   function stations() {
     return [
-      { id: 'REFLECTOR', kind: 'reflector', name: 'Reflector (SIM)', lat: 44.49, lon: 11.34, pos: 'QTH' },
+      { id: 'REFLECTOR', kind: 'reflector', name: 'Reflector (SIM)', lat: 44.22, lon: 11.45, pos: 'QTH' },
       { id: 'N1', kind: 'nodo', name: 'I0AAA-N1 Firenze', lat: 43.78, lon: 11.25, pos: 'QTH', internet: true },
       { id: 'N2', kind: 'nodo', name: 'I0BBB-N2 Prato', lat: 43.88, lon: 11.10, pos: 'QTH', internet: true },
       { id: 'N3', kind: 'nodo', name: 'I0CCC-N3 Empoli', lat: 43.72, lon: 10.95, pos: 'QTH', internet: true },
@@ -74,6 +76,19 @@
         rep.tx_nodes = [tx3.id]; rep.dst_node = tx3.id;
         if (tx3.id === rx3.id) { rep.internet = false; rep.tx_nodes = []; rep.dst_node = null; }
       }
+      // qualita' inventata per tratto: radio = RSSI/SNR dalla distanza; Internet = datagrammi persi
+      rep.q = {};
+      Core.buildLinks(rep).forEach(function (l) {
+        var a = byId[l.from], b = byId[l.to];
+        if (!a || !b) return;
+        if (l.medium === 'radio') {
+          var d = Core.distKm(a, b);
+          rep.q[l.from + '>' + l.to] = { rssi: Math.round(-72 - d * 1.3 - rand() * 6), snr: Math.round(9 - d * 0.25 + (rand() - 0.5) * 4) };
+        } else {
+          var total = 60 + Math.floor(rand() * 60);
+          rep.q[l.from + '>' + l.to] = { lost: rand() < 0.7 ? 0 : 1 + Math.floor(rand() * 3), total: total };
+        }
+      });
       return rep;
     }
 

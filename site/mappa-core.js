@@ -69,7 +69,7 @@
 
   // Stato della mappa: stazioni e trasmissioni attive. Il disegno e' separato (mappa.html).
   function createState() {
-    return { stations: {}, active: {}, log: [] };
+    return { stations: {}, active: {}, log: [], selected: null };
   }
 
   function setStation(st, s) { st.stations[s.id] = s; }
@@ -77,10 +77,11 @@
   // Avvia una trasmissione: ritorna l'evento attivo con tratte e ruoli. Riferimenti a stazioni sconosciute si scartano.
   function startReport(st, rep) {
     var links = buildLinks(rep).filter(function (l) { return st.stations[l.from] && st.stations[l.to]; });
+    links.forEach(function (l) { l.q = (rep.q && rep.q[l.from + '>' + l.to]) || null; });
     var ev = { rep: rep, links: links, roles: buildRoles(rep), internet: usesInternet(rep), ended: false };
     st.active[rep.id] = ev;
     st.log.unshift(ev);
-    if (st.log.length > 50) st.log.length = 50;
+    if (st.log.length > 300) st.log.length = 300;
     return ev;
   }
 
@@ -94,9 +95,24 @@
 
   // Ruolo corrente di una stazione (la trasmissione piu' recente vince).
   function roleOf(st, id) {
+    if (st.selected) return st.selected.roles[id] || null;   // replay: contano solo i ruoli dell'evento scelto
     var evs = Object.keys(st.active).map(function (k) { return st.active[k]; });
     for (var i = evs.length - 1; i >= 0; i--) if (evs[i].roles[id]) return evs[i].roles[id];
     return null;
+  }
+
+  // Vista di un telefono SENZA Internet: sente solo la radio entro radiusKm. Ritorna il rapporto come lo vede,
+  // senza tratti Internet, reflector, nodi in uscita ne' destinatario raggiunto via rete; null se non sente nulla.
+  function localReport(rep, stations, me, radiusKm) {
+    var chain = [rep.src].concat(rep.hops || []);
+    var heard = chain.filter(function (id) { return stations[id] && distKm(stations[id], me) <= radiusKm; });
+    if (!heard.length) return null;
+    var out = {};
+    Object.keys(rep).forEach(function (k) { out[k] = rep[k]; });
+    out.internet = false; out.tx_nodes = []; out.dst_node = null;
+    if (rep.internet) out.dst = null;
+    out.heard = heard;
+    return out;
   }
 
   function describePath(st, ev) {
@@ -113,7 +129,7 @@
 
   var api = {
     REFLECTOR_ID: REFLECTOR_ID, buildLinks: buildLinks, buildRoles: buildRoles, usesInternet: usesInternet,
-    locator: locator, distKm: distKm, createState: createState, setStation: setStation,
+    locator: locator, distKm: distKm, localReport: localReport, createState: createState, setStation: setStation,
     startReport: startReport, endReport: endReport, roleOf: roleOf, describePath: describePath
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MappaCore = api;
