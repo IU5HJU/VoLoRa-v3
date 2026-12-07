@@ -1,0 +1,157 @@
+// Le sessioni DATI del nodo (07/12/2026, porte radio): riceve un oggetto dalla radio e lo scrive sulla SD, trasmette un oggetto dalla SD a una mobile o a tutti (CQ). Usa il mezzo (medium.h, Station)
+// gia' provato sul PC e sulle schede mobili; qui ci sono solo il collegamento ai file (`Fs`: la SD sul nodo, la memoria sul PC) e le regole del nodo:
+//   * il nodo NON accetta offerte di dati quando non e' in attesa (`listen`/`stop`: dopo il SI del dialogo in voce si apre l'ascolto, a fine sessione o dopo i 2 minuti si chiude);
+//   * ogni oggetto ricevuto va in un file con un identificativo suo; se la sessione non finisce bene il file si cancella;
+//   * un oggetto trasmesso si legge dal file a richiesta (nessuna copia in RAM, 64 kB non entrano: il blocco massimo dell'heap e' circa 90 kB con Wi-Fi e Bluetooth accesi).
+// Semplificazione dichiarata: l'oggetto si ritrasmette a un solo livello (la divisione in livelli di qualita' dell'immagine non si conserva sulla SD). Il CQ e' un invio a «CQ» del mezzo (gruppo a slot non ancora
+// collegato al mezzo, nemmeno sulla mobile). STUDIO: provato sul PC con due stazioni (tests/test_node_data.cpp), mai su una scheda.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "medium.h"
+#include "node_shell.h"
+
+namespace v3 {
+namespace node {
+
+// I file dell'archivio, uno per oggetto. Sul nodo: la microSD (/oggetti/<id>.bin); sul PC: la memoria.
+struct Fs {
+  virtual ~Fs() {}
+  virtual bool create(uint16_t id) = 0;                                        // crea o svuota il file
+  virtual bool write(uint16_t id, size_t off, const uint8_t* d, size_t n) = 0;  // scrive a quel punto (anche oltre la fine: i pezzi possono arrivare in disordine)
+  virtual bool read(uint16_t id, size_t off, size_t n, uint8_t* out) = 0;
+  virtual size_t size(uint16_t id) = 0;
+  virtual void remove(uint16_t id) = 0;
+  virtual bool exists(uint16_t id) = 0;
+  virtual void flush() {}                                                      // chiude i file aperti in scrittura (la SD tiene il file aperto durante una sessione: scrivere un pezzo da 16 byte aprendo e chiudendo ogni volta sarebbe lentissimo)
+};
+
+// Dove il ricevitore del mezzo mette i pezzi: nel file dell'oggetto in arrivo.
+class FsStore : public img::Store {
+ public:
+  explicit FsStore(Fs* fs) : fs_(fs) {}
+  void target(uint16_t id) { id_ = id; }
+  void reset(uint16_t) override { fs_->create(id_); }
+  void put(uint16_t piece, const uint8_t* d, size_t n) override { fs_->write(id_, static_cast<size_t>(piece) * kPiece, d, n); }
+  size_t get(uint16_t piece, uint8_t* out) override {
+    const size_t off = static_cast<size_t>(piece) * kPiece, sz = fs_->size(id_);
+    if (off >= sz) return 0;
+    const size_t m = sz - off < kPiece ? sz - off : kPiece;
+    return fs_->read(id_, off, m, out) ? m : 0;
+  }
+ private:
+  Fs* fs_;
+  uint16_t id_ = 0;
+};
+
+// Da dove il mittente del mezzo legge l'oggetto da trasmettere: il file, a blocchi.
+class FsSource : public img::ObjectSource {
+ public:
+  FsSource(Fs* fs, uint16_t id, size_t size) : fs_(fs), id_(id), size_(size) {
+    uint32_t c = 0; uint8_t b[64];
+    for (size_t off = 0; off < size_; off += sizeof(b)) { const size_t m = size_ - off < sizeof(b) ? size_ - off : sizeof(b); if (!fs_->read(id_, off, m, b)) { ok_ = false; break; } c = img::crc32(b, m, c); }
+    crc_ = c;
+  }
+  bool ok() const { return ok_; }
+  bool read(size_t off, size_t n, uint8_t* out) override { if (off + n > size_) return false; return fs_->read(id_, off, n, out); }
+  uint32_t crcAll() override { return crc_; }
+  bool crcPrefix(size_t n, uint32_t* crc) override {
+    if (n >= size_) { *crc = crc_; return true; }
+    uint32_t c = 0; uint8_t b[64];
+    for (size_t off = 0; off < n; off += sizeof(b)) { const size_t m = n - off < sizeof(b) ? n - off : sizeof(b); if (!fs_->read(id_, off, m, b)) return false; c = img::crc32(b, m, c); }
+    *crc = c; return true;
+  }
+ private:
+  Fs* fs_;
+  uint16_t id_;
+  size_t size_;
+  uint32_t crc_ = 0;
+  bool ok_ = true;
+};
+
+class NodeData {
+ public:
+  struct Rx { char from[13]; char fin[13]; uint32_t size; uint8_t kind; uint16_t id; bool radioOnly; };
+  static constexpr uint32_t kMaxObject = 65536;
+
+  NodeData(img::Station* st, Fs* fs, FsStore* store) : st_(st), fs_(fs), store_(store) { st_->receiver().setAccepting(false, kMaxObject); }
+  ~NodeData() { delete src_; }
+  NodeData(const NodeData&) = delete;
+  NodeData& operator=(const NodeData&) = delete;
+  // La posizione del nodo (7 byte, position.h) va nell'OFFER di ogni invio (regola fissa del progetto); senza, l'OFFER parte senza.
+  void setPosition(const uint8_t* pos7) { std::memcpy(pos_, pos7, 7); havePos_ = true; }
+  uint16_t nextId() { while (fs_->exists(++idCounter_) || idCounter_ == 0) {} return idCounter_; }
+
+  // ----- ricezione -----
+  // La radio e' sui dati e si aspetta l'offerta di `peer`: da qui il ricevitore accetta. L'oggetto arrivera' nel file con questo identificativo.
+  void listen(const char* peer) {
+    (void)peer;
+    if (listening_) return;
+    id_ = nextId(); store_->target(id_);
+    seenDone_ = st_->receiver().doneCount();
+    st_->receiver().setAccepting(true, kMaxObject);
+    listening_ = true;
+  }
+  void stop() {
+    if (!listening_) return;
+    st_->receiver().setAccepting(false, kMaxObject);
+    if (!got_) fs_->remove(id_);                                   // sessione non finita: niente file a meta'
+    else fs_->flush();
+    listening_ = false; got_ = false;
+  }
+  bool listeningNow() const { return listening_; }
+  bool receiving() const { return listening_ && st_->receiver().receiving(); }      // la sessione e' cominciata (offerta accettata, DONE non ancora arrivato)
+  // A ogni giro: true quando un oggetto e' arrivato intero. Dopo averlo preso la sessione e' finita: ascolto chiuso (stop() lo cancellerebbe: got_).
+  bool poll(Rx* out) {
+    if (!listening_) return false;
+    img::Receiver& rx = st_->receiver();
+    if (rx.doneCount() == seenDone_) return false;
+    seenDone_ = rx.doneCount();
+    if (!rx.doneOk()) { fs_->create(id_); return false; }          // fallita: si riparte con lo stesso file, se il mittente ritenta
+    const size_t fl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
+    std::memcpy(out->from, rx.peerCall(), fl); out->from[fl] = 0;
+    std::snprintf(out->fin, sizeof(out->fin), "%.12s", rx.finalCall());
+    out->size = rx.doneBytes(); out->kind = rx.objType(); out->id = id_; out->radioOnly = rx.radioOnly();
+    got_ = true;
+    fs_->flush();
+    return true;
+  }
+  // L'ultimo oggetto ricevuto e' stato preso in carico dall'archivio: la sessione e' chiusa e il file resta.
+  void taken() { listening_ = false; got_ = false; st_->receiver().setAccepting(false, kMaxObject); }
+
+  // ----- invio -----
+  // Trasmette il file `id` (di `size` byte) a `to` ("" = CQ). false se la stazione e' occupata o il file non si legge.
+  bool send(uint16_t id, uint32_t size, uint8_t kind, const char* to, uint16_t sess) {
+    if (st_->sending()) return false;
+    delete src_; src_ = new FsSource(fs_, id, size);
+    if (!src_->ok()) { delete src_; src_ = nullptr; return false; }
+    const uint16_t ends[1] = {static_cast<uint16_t>((size + kPiece - 1) / kPiece)};
+    const char* dest = (to && to[0]) ? to : "CQ";
+    if (!st_->startSend(src_, size, ends, 1, kSendBudgetS, sess, img::kProbeCount, kind, havePos_ ? pos_ : nullptr, reinterpret_cast<const uint8_t*>(dest), std::strlen(dest))) return false;
+    sending_ = true;
+    return true;
+  }
+  Res result() {
+    if (!sending_) return Res::Fail;
+    if (st_->sending()) return Res::Pending;
+    sending_ = false;
+    return st_->sendOk() ? Res::Ok : Res::Fail;
+  }
+  void abortSend() { if (sending_) { st_->cancelSend(); sending_ = false; } }
+  static constexpr double kSendBudgetS = 1500.0;
+
+ private:
+  img::Station* st_;
+  Fs* fs_;
+  FsStore* store_;
+  FsSource* src_ = nullptr;
+  uint16_t id_ = 0, idCounter_ = 0;
+  int seenDone_ = 0;
+  bool listening_ = false, got_ = false, sending_ = false, havePos_ = false;
+  uint8_t pos_[7] = {0};
+};
+
+}  // namespace node
+}  // namespace v3

@@ -48,7 +48,7 @@ class BoardRadio : public Radio {
     return true;
   }
   double frequencyKhz() const { return freqKhz_; }
-  void setRung(int r) override { rung_ = r; ok_ = setRungImpl(r); }
+  void setRung(int r) override { rung_ = r; if (v2_) return; ok_ = setRungImpl(r); }      // in modo V2 il gradino si ricorda ma la radio non si tocca (setV3() lo applica)
   bool transmit(const uint8_t* f, size_t n) override {
     if (!ok_) return false;
     const int st = vl3Radio.startTransmit(f, n);
@@ -106,7 +106,7 @@ class BoardRadio : public Radio {
   int rung() const { return rung_; }
   // da chiamare spesso nel loop: gestisce l'interrupt della radio (fine trasmissione o pacchetto ricevuto)
   void service(Station& st, double now) {
-    if (!vl3Irq) return;
+    if (v2_ || !vl3Irq) return;                                     // in modo V2 se ne occupa serviceV2()
     vl3Irq = false;
     if (txBusy_) {
       txBusy_ = false;
@@ -141,6 +141,52 @@ class BoardRadio : public Radio {
     vl3Radio.startReceive();
     if (s == RADIOLIB_ERR_NONE) st.onRx(buf, n, rssi, snr, now);
     else rxErrors_++;
+  }
+  // ----- Modo VOCE V2 del NODO (07/12/2026): la stessa radio, con i parametri della voce Standard della v2, per sentire e mandare i testi V2 (node_v2text.h) -----
+  // Cambia solo la modulazione LoRa (banda, SF, CR, sync word, preambolo, intestazione esplicita, CRC); la frequenza e' quella del canale. setV3() riporta la radio sull'ultimo gradino dei dati.
+  bool setV2(float bwKhz, uint8_t sf, uint8_t cr, uint16_t preamble, uint8_t sync) {
+    v2_ = true;
+    int st;
+#if defined(RADIO_SX1262)
+    st = vl3Radio.begin(freqMhz(), bwKhz, sf, cr, sync, boost_.power(), preamble, MISURA_TCXO_V);
+#else
+    st = vl3Radio.begin(freqMhz(), bwKhz, sf, cr, sync, boost_.power(), preamble);
+#endif
+    if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setCRC(true);
+    if (st == RADIOLIB_ERR_NONE) st = vl3Radio.explicitHeader();
+#if defined(RADIO_SX1262) && defined(VL3_DIO2_RF_SWITCH)
+    if (st == RADIOLIB_ERR_NONE) st = vl3Radio.setDio2AsRfSwitch(true);
+#endif
+    if (st != RADIOLIB_ERR_NONE) { Serial.printf("[radio] configurazione V2 errore %d\n", st); ok_ = false; return false; }
+    limitCurrent();
+    vl3Radio.setPacketSentAction(vl3OnIrq);
+    vl3Radio.setPacketReceivedAction(vl3OnIrq);
+    txBusy_ = false; vl3Irq = false;
+    ok_ = vl3Radio.startReceive() == RADIOLIB_ERR_NONE;
+    return ok_;
+  }
+  bool setV3() { v2_ = false; ok_ = setRungImpl(rung_); return ok_; }
+  bool inV2() const { return v2_; }
+  // CAD come la v2 (radio_lora.cpp, channelBusy): un pacchetto appena arrivato o un preambolo in corso = canale occupato. Lascia la radio in ascolto.
+  bool channelBusyV2() {
+    if (vl3Irq) return true;
+    const int r = vl3Radio.scanChannel();
+    const bool busy = (r == RADIOLIB_PREAMBLE_DETECTED) || (r == RADIOLIB_LORA_DETECTED);
+    vl3Radio.startReceive();
+    return busy;
+  }
+  // Giro in modo V2: fine trasmissione o frame ricevuto (rssi e snr del pacchetto). I due puntatori sono funzioni del guscio.
+  void serviceV2(void (*onRx)(const uint8_t*, size_t, double, double), void (*onTxDone)()) {
+    if (!vl3Irq) return;
+    vl3Irq = false;
+    if (txBusy_) { txBusy_ = false; vl3Radio.finishTransmit(); vl3Radio.startReceive(); onTxDone(); return; }
+    const size_t n = vl3Radio.getPacketLength();
+    uint8_t buf[256];
+    if (n == 0 || n > sizeof(buf)) { vl3Radio.startReceive(); return; }
+    const int s = vl3Radio.readData(buf, n);
+    const double rssi = vl3Radio.getRSSI(), snr = vl3Radio.getSNR();
+    vl3Radio.startReceive();
+    if (s == RADIOLIB_ERR_NONE) onRx(buf, n, rssi, snr); else rxErrors_++;
   }
   // ----- Banco di prova della radio, senza protocollo (FSKRX / FSKTX, 04/12/2026) -----
   bool benchSetRung(int r) { rung_ = r; ok_ = setRungImpl(r); return ok_; }
@@ -265,7 +311,7 @@ class BoardRadio : public Radio {
   float freqMhz() const { return static_cast<float>(freqKhz_ / 1000.0); }
   double freqKhz_ = kFreqMhz * 1000.0;
   int rung_ = kRendezvous;
-  bool ok_ = false, txBusy_ = false;
+  bool ok_ = false, txBusy_ = false, v2_ = false;
   uint32_t rxErrors_ = 0;
 #if !defined(RADIO_SX1262)
   uint8_t fskTrig_ = RADIOLIB_SX127X_RX_TRIGGER_PREAMBLE_DETECT;   // SX1278: evento che fa partire AGC e AFC in FSK (FSKAGC)

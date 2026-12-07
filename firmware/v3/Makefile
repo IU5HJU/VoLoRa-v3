@@ -1,6 +1,6 @@
 # Prove del nucleo del firmware V3 sul PC (serve solo g++ con C++17). I vettori vengono dal riferimento Python (tools/gen_vettori_firmware.py).
 CXX ?= g++
-test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_pingpong_setup build/test_voice_msg build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_send_phase build/test_menu build/test_menu_v3 build/test_handoff build/test_voice_direct build/test_node_window build/test_node_responder build/test_node_store build/test_node_shell build/test_node_selftest build/test_node_display build/test_node_sysop build/test_radio_arb build/test_data_request build/test_radio_arb
+test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_pingpong_setup build/test_voice_msg build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_send_phase build/test_menu build/test_menu_v3 build/test_handoff build/test_voice_direct build/test_node_window build/test_node_responder build/test_node_store build/test_node_shell build/test_node_selftest build/test_node_v2text build/test_node_data build/test_node_radio build/test_node_display build/test_node_sysop build/test_radio_arb build/test_data_request build/test_radio_arb
 	./build/test_conformance tests/vettori
 	./build/test_frames tests/vettori
 	./build/test_limits tests/vettori
@@ -42,6 +42,9 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_node_store
 	./build/test_node_shell
 	./build/test_node_selftest
+	./build/test_node_v2text
+	./build/test_node_data
+	./build/test_node_radio
 	./build/test_node_display
 	./build/test_node_sysop
 	./build/test_radio_arb
@@ -160,6 +163,15 @@ build/test_node_shell: tests/test_node_shell.cpp src/node_shell.h src/node_store
 build/test_node_selftest: tests/test_node_selftest.cpp src/node_selftest.h src/node_shell.h src/node_store.h src/node_responder.h src/data_request.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_selftest.cpp
+build/test_node_v2text: tests/test_node_v2text.cpp src/node_v2text.h src/data_request.h tests/testing.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_v2text.cpp
+build/test_node_data: tests/test_node_data.cpp src/node_data.h src/node_shell.h src/medium.h tests/sim_world.h tests/testing.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_data.cpp
+build/test_node_radio: tests/test_node_radio.cpp src/node_radio.h src/node_data.h src/node_shell.h src/node_v2text.h src/medium.h tests/sim_world.h tests/testing.h
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_radio.cpp
 build/test_node_display: tests/test_node_display.cpp src/node_display.h src/display_model.h src/node_shell.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_display.cpp

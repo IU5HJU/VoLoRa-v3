@@ -1,0 +1,119 @@
+// Le porte radio del nodo (src/node_radio.h) con il guscio vero, il mezzo vero e il canale simulato: dal testo V2 della mobile alla consegna.
+#include <cstdio>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../lib/voicecore/packet.cpp"
+#include "../lib/voicecore/position.cpp"
+#include "../lib/voicecore/profile.cpp"
+#include "../src/node_radio.h"
+#include "sim_world.h"
+#include "testing.h"
+
+using namespace v3::node;
+
+struct MemFs : Fs {
+  std::map<uint16_t, std::vector<uint8_t>> f;
+  bool create(uint16_t id) override { f[id].clear(); return true; }
+  bool write(uint16_t id, size_t off, const uint8_t* d, size_t n) override { auto& v = f[id]; if (v.size() < off + n) v.resize(off + n, 0); std::memcpy(v.data() + off, d, n); return true; }
+  bool read(uint16_t id, size_t off, size_t n, uint8_t* out) override { auto it = f.find(id); if (it == f.end() || off + n > it->second.size()) return false; std::memcpy(out, it->second.data() + off, n); return true; }
+  size_t size(uint16_t id) override { auto it = f.find(id); return it == f.end() ? 0 : it->second.size(); }
+  void remove(uint16_t id) override { f.erase(id); }
+  bool exists(uint16_t id) override { return f.count(id) != 0; }
+};
+struct FakeMode : RadioMode { int voice = 0, data = 0; bool busy = false; void toVoice() override { voice++; } void toData() override { data++; } bool voiceBusy() override { return busy; } };
+struct FakeEnv : NodeEnv { MemFs* fs; uint64_t sdFree() override { return 100ull << 20; } uint64_t archiveTotal() override { return 50ull << 20; } void removeObject(uint16_t id) override { fs->remove(id); } };
+struct FakeNet : NetLink {
+  bool up = true; Res res = Res::Ok; int fwds = 0; std::string lastFin; std::vector<std::string> delivered;
+  bool online() override { return up; }
+  void forward(const char*, const char* fin, uint16_t, uint32_t) override { fwds++; lastFin = fin; }
+  Res forwardResult() override { return res; }
+  void notifyDelivered(const char* f, const char* fin) override { delivered.push_back(std::string(f) + ">" + fin); }
+};
+
+struct Rig {
+  World w; MemStore storeM; MemFs fs; FsStore fsStore; FakeMode mode; FakeEnv env; FakeNet net;
+  uint8_t cM[6], cN[8];
+  Station mob, node; NodeData nd; std::unique_ptr<NodeRadio> nr; std::unique_ptr<Shell> shell;
+  std::vector<std::string> sent;                      // testi V2 trasmessi dal nodo (una volta per testo)
+  struct Tx : V2Tx { Rig* r; bool transmit(const uint8_t* f, size_t n) override {
+      v3::v2text::Rx rx; if (v3::v2text::decode(f, n, &rx)) { if (r->sent.empty() || r->sent.back() != rx.text || r->lastSession != rx.session) r->sent.push_back(rx.text); r->lastSession = rx.session; }
+      r->w.schedule(0.15, [r = r] { r->nr->txDone(r->w.t); }); return true; } } tx;
+  uint16_t lastSession = 0;
+  Rig(uint64_t seed, const char* mobCall, const char* nodeCall)
+      : w(seed, ChannelParams{-100.0, 0, 0, 1, "costante"}), fsStore(&fs),
+        mob(mk(cM, mobCall), strlen(mobCall), false, false, &w.radio[0], &storeM),
+        node(mk(cN, nodeCall), strlen(nodeCall), false, false, &w.radio[1], &fsStore), nd(&node, &fs, &fsStore) {
+    env.fs = &fs; tx.r = this;
+    w.st[0] = &mob; w.st[1] = &node;
+    nr.reset(new NodeRadio(nodeCall, &mode, &tx, &nd, &fs, &env, &net));
+    shell.reset(new Shell(nodeCall, nr.get()));
+    nr->bind(shell.get());
+    w.tickHook = [this](double t) { nr->service(t); shell->step(t); };
+  }
+  static const uint8_t* mk(uint8_t* b, const char* c) { memcpy(b, c, strlen(c)); return b; }
+  void text(const char* from, const char* t, double delay = 0.0) {            // un testo V2 sentito dalla radio del nodo
+    w.schedule(delay, [this, from = std::string(from), t = std::string(t)] { uint8_t f[128]; const size_t n = v3::v2text::encode(from.c_str(), t.c_str(), static_cast<uint16_t>(w.t * 1000 + 7), f, sizeof f); nr->onV2Frame(f, n, w.t); });
+  }
+  bool saw(const char* t) const { for (auto& s : sent) if (s == t) return true; return false; }
+};
+static bool never(World&) { return false; }
+static bool g_stop = false;
+static bool stopFlag(World&) { return g_stop; }
+
+static void receiveAndForward() {
+  Rig r(5, "IU5HJU", "IU5HJU/N");
+  r.text("IU5HJU", "V3 IU5HJU>IU5HJU/N IMG 3KB", 0.5);
+  g_stop = false; r.w.run(6.0, stopFlag);
+  CHECK(r.saw("V3 IU5HJU/N>IU5HJU SI") && "il nodo risponde SI in voce alla richiesta della mobile");
+  CHECK(r.nr->inDataMode() && r.mode.data == 1 && "dopo il SI (e la seconda copia del testo) la radio passa ai dati");
+  // la mobile manda l'oggetto via nodo
+  std::vector<uint8_t> obj(3000); std::mt19937 rg(7); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+  const uint16_t ends[1] = {static_cast<uint16_t>(3000 / 16 + 1)};
+  MemSource src(obj.data(), obj.size());
+  const uint8_t dest[] = {'I', 'K', '5', 'P', 'W', 'R'}, via[] = {'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
+  r.mob.startSend(&src, obj.size(), ends, 1, 600.0, 0x4321, img::kProbeCount, 2, nullptr, dest, 6, via, 8, false);
+  g_stop = false;
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (r.shell->store().count() >= 1 && r.net.fwds >= 1) g_stop = true; };
+  r.w.run(900.0, stopFlag);
+  CHECK(r.shell->store().count() == 1 && std::string(r.shell->store().entry(0).fin) == "IK5PWR" && r.shell->store().entry(0).size == 3000 && "l'oggetto e' nell'archivio con il destinatario finale");
+  CHECK(r.net.fwds >= 1 && r.net.lastFin == "IK5PWR" && "e il nodo, online, lo inoltra al reflector");
+  const uint16_t id = r.shell->store().entry(0).id;
+  CHECK(r.fs.exists(id) && r.fs.f[id] == obj && "sulla SD c'e' l'oggetto identico");
+  g_stop = false; r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); }; r.w.run(r.w.t + 5.0, never);
+  CHECK(!r.nr->inDataMode() && r.mode.voice >= 1 && "a sessione finita la radio torna alla voce");
+}
+
+static void deliver() {
+  Rig r(8, "IK5PWR", "IK5PWR/N");                       // qui la «mobile» e' la destinataria
+  std::vector<uint8_t> obj(2200); std::mt19937 rg(3); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+  r.fs.f[40] = obj;
+  r.text("IK5PWR", "ciao a tutti", 1.0);                 // la destinataria si fa sentire (qualunque pacchetto con il nominativo)
+  r.w.schedule(2.0, [&] { r.shell->onObjectReceived("IU5HJU", "IK5PWR", 2200, 2, 40, r.w.t, true); });
+  r.w.run(8.0, never);
+  CHECK(r.saw("V3 IK5PWR/N>IK5PWR IMG 3KB IU5HJU") && "il nodo avvisa la destinataria in voce, con il mittente originale");
+  r.text("IK5PWR", "V3 IK5PWR>IK5PWR/N SI", 0.2);        // PTT = SI
+  g_stop = false;
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (!r.fs.exists(40) && r.net.delivered.size() >= 1) g_stop = true; };
+  r.w.run(900.0, stopFlag);
+  CHECK(r.storeM.joined(obj.size()) == obj && "la destinataria riceve l'oggetto identico dalla SD del nodo");
+  CHECK(r.net.delivered.size() == 1 && r.net.delivered[0] == "IU5HJU>IK5PWR" && "il nodo avvisa l'altro nodo che e' consegnato");
+  CHECK(!r.fs.exists(40) && r.shell->store().count() == 0 && "e cancella l'oggetto dalla SD");
+}
+
+static void busyVoice() {
+  Rig r(9, "IU5HJU", "IU5HJU/N");
+  r.mode.busy = true;                                   // una voce V2 in corso
+  r.text("IU5HJU", "V3 IU5HJU>IU5HJU/N IMG 3KB", 0.5);
+  r.w.run(6.0, never);
+  CHECK(r.sent.empty() && "voce in corso: il nodo non trasmette");
+  r.mode.busy = false;
+  r.w.run(r.w.t + 6.0, never);
+  CHECK(r.saw("V3 IU5HJU/N>IU5HJU SI") && "finita la voce, la risposta parte");
+}
+
+int main() {
+  receiveAndForward(); deliver(); busyVoice();
+  TEST_MAIN_END();
+}
