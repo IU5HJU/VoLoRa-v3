@@ -28,7 +28,7 @@ struct V2Tx { virtual ~V2Tx() {} virtual bool transmit(const uint8_t* f, size_t 
 struct NetLink {
   virtual ~NetLink() {}
   virtual bool online() = 0;
-  virtual void forward(const char* from, const char* fin, uint16_t id, uint32_t size) = 0;      // al reflector (REFL_INOLTRO); l'esito si legge con forwardResult()
+  virtual void forward(const char* from, const char* fin, uint16_t id, uint32_t size, uint8_t kind) = 0;      // all'altro nodo via reflector; l'esito si legge con forwardResult()
   virtual Res forwardResult() = 0;
   virtual void notifyDelivered(const char* from, const char* fin) = 0;
 };
@@ -121,7 +121,9 @@ class NodeRadio : public Ports {
     fwd_ = Res::Pending;
     if (onEvent) onEvent(viaNet ? "Inoltro via Internet" : "Inoltro via radio");
     if (!viaNet || !net_ || !net_->online()) { fwd_ = Res::Fail; return; }  // l'inoltro per radio fra nodi non c'e' ancora: fallisce, il tentativo e' in calendario
-    net_->forward(from, fin, id, size);
+    uint8_t kind = 2;
+    for (int i = 0; i < kKinds; i++) if (kind_[i].used && kind_[i].id == id) kind = kind_[i].kind;
+    net_->forward(from, fin, id, size, kind);
   }
   Res forwardResult() override { if (fwd_ == Res::Pending && net_) { const Res r = net_->forwardResult(); if (r != Res::Pending) fwd_ = r; } return fwd_; }
   void notifyDelivered(const char* from, const char* fin) override { if (onEvent) { char e[24]; std::snprintf(e, sizeof(e), "Consegnato a %.8s", fin); onEvent(e); } if (net_) net_->notifyDelivered(from, fin); }

@@ -1,0 +1,163 @@
+// CLIENT DEL REFLECTOR V3 per il nodo (07/12/2026). Il collegamento e' quello della v2, NON modificato: `lcr::NodeLink` (lib/voicecore/node_link.*: HELLO, sfida, risposta, keepalive, datagrammi firmati con
+// HMAC-SHA256 e contatore), lo stesso che usano i nodi Internet della v2. Qui si aggiunge solo l'estensione V3 (docs/reflector-v3.md): nei HELLO e KEEPALIVE, dopo i 9 byte di stato, 'V' '3', revisione e capacita'
+// (bit 0 vuole i frame V3, bit 1 manda l'annuncio della rubrica); e i tre frame: REFL_ANNUNCIO (80, il nodo dice quali stazioni sente), REFL_INOLTRO (81, busta con un frame dentro) e REFL_ESITO (82).
+// Senza socket ne' orologio: il firmware passa i datagrammi (UDP del Wi-Fi) e l'ora. Provato sul PC (tests/test_refl_client.cpp) e contro il VERO reflector C++ della v2 con la patch V3 su socket UDP
+// (tests/interop/test_refl_client.py). STUDIO: mai su una scheda.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include "../lib/voicecore/node_link.h"
+#include "../lib/voicecore/sha256.h"
+#include "mesh_group.h"
+
+namespace v3 {
+namespace refl {
+
+constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82;
+constexpr uint8_t kEsitoConsegnato = 0, kEsitoNonTrovato = 1, kEsitoRifiutato = 2;
+constexpr uint8_t kRevision = 1, kCapFrames = 1, kCapDirectory = 2;
+constexpr size_t kMaxInner = 235;                     // un frame V3 dentro la busta (un datagramma)
+constexpr int kMaxAnnounce = 20;                      // voci di un annuncio
+
+struct AnnEntry { char call[9]; uint16_t ageS; };     // una stazione sentita e da quanti secondi
+
+// ---- frame (stesso formato di tools/frame_mesh.py: byte 0 = versione 3 e tipo 14, byte 1 = sottotipo) ----
+inline size_t encAnnuncio(uint8_t* out, size_t cap, const AnnEntry* e, int n) {
+  if (n > kMaxAnnounce) n = kMaxAnnounce;
+  if (n < 0 || cap < 3 + 8 * static_cast<size_t>(n)) return 0;
+  out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubAnnuncio; out[2] = static_cast<uint8_t>(n);
+  size_t p = 3;
+  for (int i = 0; i < n; i++) {
+    if (!mesh::packCall(e[i].call, out + p)) return 0;
+    out[p + 6] = static_cast<uint8_t>(e[i].ageS >> 8); out[p + 7] = static_cast<uint8_t>(e[i].ageS);
+    p += 8;
+  }
+  return p;
+}
+inline size_t encInoltro(uint8_t* out, size_t cap, const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t innerLen) {
+  if (innerLen > kMaxInner || cap < 15 + innerLen) return 0;
+  out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubInoltro;
+  if (!mesh::packCall(dest, out + 2) || !mesh::packCall(src, out + 8)) return 0;
+  out[14] = ttl;
+  if (innerLen) std::memcpy(out + 15, inner, innerLen);
+  return 15 + innerLen;
+}
+inline size_t encEsito(uint8_t* out, size_t cap, const char* dest, uint8_t code) {
+  if (cap < 9) return 0;
+  out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubEsito;
+  if (!mesh::packCall(dest, out + 2)) return 0;
+  out[8] = code;
+  return 9;
+}
+struct Inoltro { char dest[9]; char src[9]; uint8_t ttl; const uint8_t* inner; size_t innerLen; };
+inline bool decInoltro(const uint8_t* f, size_t n, Inoltro* o) {
+  if (n < 15 || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubInoltro) return false;
+  if (!mesh::unpackCall(f + 2, o->dest) || !mesh::unpackCall(f + 8, o->src)) return false;
+  o->ttl = f[14]; o->inner = f + 15; o->innerLen = n - 15;
+  return true;
+}
+inline bool decEsito(const uint8_t* f, size_t n, char dest[9], uint8_t* code) {
+  if (n != 9 || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubEsito) return false;
+  if (!mesh::unpackCall(f + 2, dest)) return false;
+  *code = f[8];
+  return true;
+}
+inline bool decAnnuncio(const uint8_t* f, size_t n, AnnEntry* e, int cap, int* count) {      // serve ai test (il nodo non riceve annunci dal reflector)
+  if (n < 3 || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubAnnuncio) return false;
+  const int c = f[2];
+  if (n < 3 + 8 * static_cast<size_t>(c) || c > cap) return false;
+  for (int i = 0; i < c; i++) { if (!mesh::unpackCall(f + 3 + 8 * i, e[i].call)) return false; e[i].ageS = static_cast<uint16_t>((f[9 + 8 * i] << 8) | f[10 + 8 * i]); }
+  *count = c;
+  return true;
+}
+
+// ---- il client ----
+class ReflClient {
+ public:
+  struct Config { uint32_t nodeId = 0, reflectorId = 0; uint8_t key[lcr::kNodeKeyBytes] = {0}; };
+  struct Event {
+    enum Type : uint8_t { None, GotInoltro, GotEsito } type = None;
+    Inoltro inoltro{};                                // valido finche' il buffer del datagramma ricevuto resta (copiare prima di tornare)
+    char dest[9] = ""; uint8_t code = 0;              // GotEsito
+  };
+
+  ReflClient(const Config& cfg, uint32_t bootId, uint32_t (*rng)()) : cfg_(cfg), link_(toLink(cfg), bootId, rng) {}
+
+  // ----- cosa spedire: da chiamare finche' ritorna > 0 e mandare i byte al reflector (UDP) -----
+  size_t nextDatagram(uint8_t* out, size_t cap, uint32_t nowMs) {
+    if (qn_ > 0) { const size_t n = q_[qh_].len; if (n > cap) return 0; std::memcpy(out, q_[qh_].d, n); qh_ = (qh_ + 1) % kQ; qn_--; return n; }
+    uint8_t tmp[lcr::kNodeMaxDatagram];
+    size_t n = link_.maintenance(nowMs, tmp, sizeof(tmp));       // HELLO ogni 2 s a collegamento giu', KEEPALIVE ogni 20 s a collegamento su
+    if (!n) return 0;
+    n = finalize(tmp, n);
+    if (n > cap) return 0;
+    std::memcpy(out, tmp, n);
+    return n;
+  }
+  // ----- i frame da mandare -----
+  bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }
+  bool sendInoltro(const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t len) { uint8_t f[15 + kMaxInner]; const size_t k = encInoltro(f, sizeof(f), dest, src, ttl, inner, len); return k && queuePacket(f, k); }
+
+  // ----- un datagramma arrivato dal reflector -----
+  Event onDatagram(const uint8_t* d, size_t n, uint32_t nowMs) {
+    Event ev;
+    lcr::NodeLink::Rx& rx = link_.onDatagram(d, n, nowMs);
+    for (size_t i = 0; i < rx.nReplies; i++) queue(rx.replies[i].data, rx.replies[i].len);
+    if (rx.kind == lcr::NodeLink::Kind::Control && n >= lcr::kNodeHeaderBytes + 4 + lcr::kNodeSigBytes && (d[3] == lcr::kNodeHello || d[3] == lcr::kNodeKeepalive)) {
+      const size_t len = d[17];
+      if (len >= 13 && d[18 + 9] == 'V' && d[18 + 10] == '3') { peerV3_ = true; peerRev_ = d[18 + 11]; peerCaps_ = d[18 + 12]; }       // il reflector V3 si dichiara nei suoi keepalive
+    }
+    if (rx.kind != lcr::NodeLink::Kind::Packet || !rx.packet || rx.packetLen < 2) return ev;
+    if (decInoltro(rx.packet, rx.packetLen, &ev.inoltro)) { ev.type = Event::GotInoltro; return ev; }
+    if (decEsito(rx.packet, rx.packetLen, ev.dest, &ev.code)) { ev.type = Event::GotEsito; return ev; }
+    return ev;
+  }
+
+  bool linkUp(uint32_t nowMs) const { return link_.linkUp(nowMs); }
+  bool reflectorIsV3() const { return peerV3_; }
+  uint8_t reflectorCaps() const { return peerCaps_; }
+  const lcr::NodeLink::Stats& stats() const { return link_.stats(); }
+  uint32_t dropped() const { return dropped_; }
+
+ private:
+  static lcr::NodeLink::Config toLink(const Config& c) { lcr::NodeLink::Config l; l.nodeId = c.nodeId; l.peerId = c.reflectorId; std::memcpy(l.key, c.key, sizeof(l.key)); l.channel = 0; return l; }
+  // Un HELLO o KEEPALIVE esce con l'estensione V3 dopo i 9 byte di stato (a zero l'indirizzo pubblico se non c'e'): si riscrive la lunghezza e si rifirma (stessa chiave, stesso contatore).
+  size_t finalize(uint8_t* d, size_t n) {
+    if (n < lcr::kNodeHeaderBytes + lcr::kNodeSigBytes || (d[3] != lcr::kNodeHello && d[3] != lcr::kNodeKeepalive)) return n;
+    size_t len = d[17];
+    if (len < 5 || len > 9) return n;
+    while (len < 9) d[lcr::kNodeHeaderBytes + len++] = 0;
+    d[27] = 'V'; d[28] = '3'; d[29] = kRevision; d[30] = static_cast<uint8_t>(kCapFrames | kCapDirectory);
+    len = 13; d[17] = static_cast<uint8_t>(len);
+    uint8_t mac[lcr::kSha256Bytes];
+    lcr::hmacSha256(cfg_.key, lcr::kNodeKeyBytes, d, lcr::kNodeHeaderBytes + len, mac);
+    std::memcpy(d + lcr::kNodeHeaderBytes + len, mac, lcr::kNodeSigBytes);
+    return lcr::kNodeHeaderBytes + len + lcr::kNodeSigBytes;
+  }
+  bool queuePacket(const uint8_t* wire, size_t len) {
+    uint8_t d[lcr::kNodeMaxDatagram];
+    const size_t n = link_.makePacket(wire, len, d, sizeof(d));
+    return n && queue(d, n);
+  }
+  bool queue(const uint8_t* d, size_t n) {
+    uint8_t tmp[lcr::kNodeMaxDatagram];
+    if (n > sizeof(tmp)) return false;
+    std::memcpy(tmp, d, n);
+    n = finalize(tmp, n);
+    if (qn_ >= kQ) { dropped_++; return false; }
+    Slot& s = q_[(qh_ + qn_) % kQ]; std::memcpy(s.d, tmp, n); s.len = n; qn_++;
+    return true;
+  }
+  static constexpr int kQ = 10;
+  struct Slot { uint8_t d[lcr::kNodeMaxDatagram]; size_t len = 0; };
+  Config cfg_;
+  lcr::NodeLink link_;
+  Slot q_[kQ]; int qh_ = 0, qn_ = 0;
+  bool peerV3_ = false; uint8_t peerRev_ = 0, peerCaps_ = 0;
+  uint32_t dropped_ = 0;
+};
+
+}  // namespace refl
+}  // namespace v3

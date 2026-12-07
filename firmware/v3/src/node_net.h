@@ -1,0 +1,231 @@
+// IL NODO IN RETE (07/12/2026): porta gli OGGETTI da un nodo all'altro attraverso il reflector V3, con il client di refl_client.h. Implementa `NetLink` del guscio (node_radio.h).
+// Come viaggia un oggetto (protocollo «NOBJ», nostro, dentro la busta REFL_INOLTRO: il reflector non guarda il contenuto e non va modificato):
+//   NA (nodo del mittente)  --INOLTRO(dest = destinatario finale, src = NA, frame NOBJ)-->  reflector  -->  NB (il nodo che ha sentito il destinatario, dal suo ANNUNCIO)
+//   NB risponde con INOLTRO(dest = NA, ...): il reflector trova NA perche' ogni nodo mette ANCHE se stesso nell'annuncio.
+//   frame NOBJ (14/90): START (sessione, dimensione, CRC32, tipo, mittente, destinatario, NET), START_ACK, DATA (sessione, posizione, fino a 200 byte), ACK (cumulativo; 1 = completo e CRC giusto, 2 = fallito),
+//   DELIVERED (la destinataria ha scaricato: lo manda NB a NA, fino a tre volte) e DELIVERED_ACK.
+//   Finestra di 4 frame, ritrasmissione dal primo non confermato dopo 3 s, tempo massimo senza progressi 30 s. Un oggetto per volta in invio e uno in ricezione.
+// Il reflector manda un ESITO a ogni busta: CONSEGNATO si ignora, NON TROVATO o RIFIUTATO per la destinazione dell'invio in corso lo fa fallire subito (il guscio ritentera' a scalare).
+// STUDIO: provato sul PC contro il VERO reflector C++ su socket UDP (tests/interop/test_node_net.py); mai su una scheda.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "img_proto.h"
+#include "node_data.h"
+#include "node_radio.h"
+#include "refl_client.h"
+
+namespace v3 {
+namespace node {
+
+constexpr uint8_t kSubNobj = 90;
+enum NobjOp : uint8_t { kNobjStart = 1, kNobjStartAck = 2, kNobjData = 3, kNobjAck = 4, kNobjDelivered = 6, kNobjDeliveredAck = 7 };
+constexpr size_t kNobjChunk = 200;
+constexpr int kNobjWindow = 4;
+constexpr double kNobjRetryS = 3.0, kNobjTimeoutS = 30.0, kNobjRxIdleS = 60.0, kAnnounceS = 30.0, kDeliveredRetryS = 5.0;
+constexpr uint8_t kNobjTtl = 3;
+
+struct Udp {
+  virtual ~Udp() {}
+  virtual void send(const uint8_t* d, size_t n) = 0;
+  virtual int recv(uint8_t* buf, size_t cap) = 0;          // byte ricevuti, 0 se non c'e' niente
+};
+
+class NodeNet : public NetLink {
+ private:
+  struct Tx { bool active = false, started = false; Res res = Res::Fail; uint16_t sess = 0, id = 0; uint32_t size = 0, crc = 0, acked = 0, sent = 0; uint8_t kind = 2; char from[13] = "", fin[13] = ""; double lastProgress = 0, lastSend = 0; };
+  struct Rx { bool active = false; uint16_t sess = 0, id = 0; uint32_t size = 0, crc = 0, next = 0, runCrc = 0; uint8_t kind = 2; bool radioOnly = false; int chunks = 0; char from[9] = "", fin[9] = "", origin[9] = ""; double lastAct = 0, lastAck = -1e9; };
+  struct Origin { bool used = false; uint16_t sess = 0; char from[9] = "", fin[9] = "", origin[9] = ""; };
+  struct Dl { bool used = false; uint16_t sess = 0; char origin[9] = "", from[13] = "", fin[13] = ""; int tries = 0; double last = -1e9; uint32_t next = 0; };
+  static constexpr int kOrigins = 8, kDl = 4;
+ public:
+  NodeNet(const char* nodeCall, const refl::ReflClient::Config& cfg, uint32_t boot, uint32_t (*rng)(), Udp* udp, Fs* fs, NodeEnv* env)
+      : udp_(udp), fs_(fs), env_(env), rng_(rng), client_(cfg, boot, rng) { std::snprintf(call_, sizeof(call_), "%.8s", nodeCall); }
+  void bind(Shell* sh) { shell_ = sh; }
+
+  // ----- il giro: da chiamare spesso -----
+  void service(double now) {
+    ms_ = static_cast<uint32_t>(now * 1000.0);
+    uint8_t buf[lcr::kNodeMaxDatagram];
+    int n;
+    while ((n = udp_->recv(buf, sizeof(buf))) > 0) onDatagram(buf, static_cast<size_t>(n), now);
+    announce(now);
+    txPump(now);
+    rxTimeout(now);
+    deliveredPump(now);
+    uint8_t out[lcr::kNodeMaxDatagram];
+    size_t k;
+    while ((k = client_.nextDatagram(out, sizeof(out), ms_)) > 0) udp_->send(out, k);
+  }
+
+  // ----- NetLink (il guscio) -----
+  bool online() override { return client_.linkUp(ms_); }
+  void forward(const char* from, const char* fin, uint16_t id, uint32_t size, uint8_t kind) override {
+    tx_ = Tx(); tx_.res = Res::Pending;
+    if (!online() || size == 0 || size > NodeData::kMaxObject) { tx_.res = Res::Fail; return; }
+    tx_.active = true; tx_.id = id; tx_.size = size; tx_.kind = kind;
+    std::snprintf(tx_.from, sizeof(tx_.from), "%.12s", from); std::snprintf(tx_.fin, sizeof(tx_.fin), "%.12s", fin);
+    tx_.sess = static_cast<uint16_t>(rng_() & 0xFFFF); if (!tx_.sess) tx_.sess = 1;
+    uint32_t c = 0; uint8_t b[64];
+    for (uint32_t off = 0; off < size; off += sizeof(b)) { const size_t m = size - off < sizeof(b) ? size - off : sizeof(b); if (!fs_->read(id, off, m, b)) { tx_.res = Res::Fail; tx_.active = false; return; } c = img::crc32(b, m, c); }
+    tx_.crc = c; tx_.lastProgress = tx_.lastSend = nowS_(); sendStart();
+  }
+  Res forwardResult() override { const Res r = tx_.res; if (r != Res::Pending) tx_ = Tx(); return r == Res::Pending ? Res::Pending : r; }
+  void notifyDelivered(const char* from, const char* fin) override {
+    for (int i = 0; i < kOrigins; i++) {
+      Origin& o = origins_[i];
+      if (!o.used || std::strcmp(o.from, from) || std::strcmp(o.fin, fin)) continue;
+      for (int k = 0; k < kDl; k++) if (!dl_[k].used) { dl_[k] = Dl(); dl_[k].used = true; dl_[k].sess = o.sess; std::snprintf(dl_[k].origin, sizeof(dl_[k].origin), "%s", o.origin); std::snprintf(dl_[k].from, sizeof(dl_[k].from), "%s", from); std::snprintf(dl_[k].fin, sizeof(dl_[k].fin), "%s", fin); dl_[k].next = 0; break; }
+      o.used = false;
+      return;
+    }
+  }
+  bool reflectorV3() const { return client_.reflectorIsV3(); }
+  const refl::ReflClient& client() const { return client_; }
+
+ private:
+  // ---- datagrammi ricevuti ----
+  void onDatagram(const uint8_t* d, size_t n, double now) {
+    const refl::ReflClient::Event ev = client_.onDatagram(d, n, ms_);
+    if (ev.type == refl::ReflClient::Event::GotEsito) {
+      if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; }
+      return;
+    }
+    if (ev.type != refl::ReflClient::Event::GotInoltro) return;
+    const uint8_t* in = ev.inoltro.inner; const size_t len = ev.inoltro.innerLen;
+    if (len < 3 || in[0] != static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh) || in[1] != kSubNobj) return;
+    char src[9]; std::snprintf(src, sizeof(src), "%s", ev.inoltro.src);
+    const uint16_t sess = len >= 5 ? static_cast<uint16_t>((in[3] << 8) | in[4]) : 0;
+    switch (in[2]) {
+      case kNobjStart: onStart(src, in, len, now); break;
+      case kNobjStartAck: if (tx_.active && sess == tx_.sess && len >= 6) { if (in[5] == 0) { tx_.started = true; tx_.lastProgress = now; } else { tx_.res = Res::Fail; tx_.active = false; } } break;
+      case kNobjData: onData(src, in, len, now); break;
+      case kNobjAck: if (tx_.active && sess == tx_.sess && len >= 9) {
+          const uint32_t next = (static_cast<uint32_t>(in[5]) << 16) | (in[6] << 8) | in[7]; const uint8_t st = in[8];
+          if (st == 1) { tx_.res = Res::Ok; tx_.active = false; }
+          else if (st == 2) { tx_.res = Res::Fail; tx_.active = false; }
+          else if (next > tx_.acked) { tx_.acked = next; tx_.lastProgress = now; }
+        } break;
+      case kNobjDelivered: if (len >= 17) {
+          char f[9], g[9]; if (mesh::unpackCall(in + 5, f) && mesh::unpackCall(in + 11, g) && shell_) shell_->onDeliveredNotice(f, g, now);
+          uint8_t a[5] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjDeliveredAck, in[3], in[4]};
+          client_.sendInoltro(src, call_, kNobjTtl, a, sizeof(a));
+        } break;
+      case kNobjDeliveredAck: for (int k = 0; k < kDl; k++) if (dl_[k].used && dl_[k].sess == sess) dl_[k].used = false; break;
+      default: break;
+    }
+  }
+
+  // ---- ricezione di un oggetto da un altro nodo ----
+  void onStart(const char* origin, const uint8_t* in, size_t len, double now) {
+    if (len < 26) return;
+    const uint16_t sess = static_cast<uint16_t>((in[3] << 8) | in[4]);
+    const uint32_t size = (static_cast<uint32_t>(in[5]) << 16) | (in[6] << 8) | in[7];
+    const uint32_t crc = (static_cast<uint32_t>(in[8]) << 24) | (static_cast<uint32_t>(in[9]) << 16) | (in[10] << 8) | in[11];
+    if (rx_.active && rx_.sess == sess) { sendStartAck(origin, sess, 0); return; }       // lo START si e' ripetuto: la conferma non e' arrivata
+    if (sess == lastDoneSess_) { sendAck(origin, sess, size, 1); return; }
+    if (rx_.active || size == 0 || size > NodeData::kMaxObject || env_->sdFree() < size + (1ull << 20) || !shell_) { sendStartAck(origin, sess, 1); return; }
+    Rx r; r.active = true; r.sess = sess; r.size = size; r.crc = crc; r.kind = in[12]; r.radioOnly = (in[25] & 1) != 0; r.lastAct = now;
+    if (!mesh::unpackCall(in + 13, r.from) || !mesh::unpackCall(in + 19, r.fin)) { sendStartAck(origin, sess, 1); return; }
+    std::snprintf(r.origin, sizeof(r.origin), "%s", origin);
+    uint16_t id = static_cast<uint16_t>(rng_() & 0xFFFF); while (!id || fs_->exists(id)) id++;
+    r.id = id;
+    if (!fs_->create(id)) { sendStartAck(origin, sess, 1); return; }
+    rx_ = r;
+    sendStartAck(origin, sess, 0);
+  }
+  void onData(const char* origin, const uint8_t* in, size_t len, double now) {
+    if (len < 8) return;
+    const uint16_t sess = static_cast<uint16_t>((in[3] << 8) | in[4]);
+    const uint32_t off = (static_cast<uint32_t>(in[5]) << 16) | (in[6] << 8) | in[7];
+    if (!rx_.active || rx_.sess != sess) { if (sess == lastDoneSess_) sendAck(origin, sess, lastDoneSize_, 1); return; }
+    rx_.lastAct = now;
+    const size_t n = len - 8;
+    if (off == rx_.next && n > 0 && rx_.next + n <= rx_.size) {
+      if (!fs_->write(rx_.id, off, in + 8, n)) { fail(origin); return; }
+      rx_.runCrc = img::crc32(in + 8, n, rx_.runCrc); rx_.next += static_cast<uint32_t>(n); rx_.chunks++;
+      if (rx_.next == rx_.size) {
+        fs_->flush();
+        if (rx_.runCrc == rx_.crc) {
+          const Rx r = rx_; rx_ = Rx(); lastDoneSess_ = r.sess; lastDoneSize_ = r.size;
+          sendAck(origin, r.sess, r.size, 1);
+          rememberOrigin(r);
+          shell_->onObjectReceived(r.from, r.fin, r.size, r.kind, r.id, now, true, r.radioOnly);
+        } else fail(origin);
+        return;
+      }
+      if (rx_.chunks % 2 == 0) { sendAck(origin, rx_.sess, rx_.next, 0); rx_.lastAck = now; }
+    } else if (now - rx_.lastAck >= 0.5) { sendAck(origin, rx_.sess, rx_.next, 0); rx_.lastAck = now; }       // fuori ordine o doppione: si dice dove siamo
+  }
+  void fail(const char* origin) { sendAck(origin, rx_.sess, rx_.next, 2); fs_->remove(rx_.id); rx_ = Rx(); }
+  void rxTimeout(double now) { if (rx_.active && now - rx_.lastAct > kNobjRxIdleS) { fs_->remove(rx_.id); rx_ = Rx(); } }
+  void sendStartAck(const char* to, uint16_t sess, uint8_t st) { uint8_t a[6] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjStartAck, static_cast<uint8_t>(sess >> 8), static_cast<uint8_t>(sess), st}; client_.sendInoltro(to, call_, kNobjTtl, a, sizeof(a)); }
+  void sendAck(const char* to, uint16_t sess, uint32_t next, uint8_t st) { uint8_t a[9] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjAck, static_cast<uint8_t>(sess >> 8), static_cast<uint8_t>(sess), static_cast<uint8_t>(next >> 16), static_cast<uint8_t>(next >> 8), static_cast<uint8_t>(next), st}; client_.sendInoltro(to, call_, kNobjTtl, a, sizeof(a)); }
+
+  // ---- invio ----
+  void sendStart() {
+    uint8_t s[26] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjStart, static_cast<uint8_t>(tx_.sess >> 8), static_cast<uint8_t>(tx_.sess), static_cast<uint8_t>(tx_.size >> 16), static_cast<uint8_t>(tx_.size >> 8), static_cast<uint8_t>(tx_.size),
+                     static_cast<uint8_t>(tx_.crc >> 24), static_cast<uint8_t>(tx_.crc >> 16), static_cast<uint8_t>(tx_.crc >> 8), static_cast<uint8_t>(tx_.crc), tx_.kind};
+    if (!mesh::packCall(tx_.from, s + 13) || !mesh::packCall(tx_.fin, s + 19)) { tx_.res = Res::Fail; tx_.active = false; return; }
+    s[25] = 0;
+    client_.sendInoltro(tx_.fin, call_, kNobjTtl, s, sizeof(s));
+  }
+  void txPump(double now) {
+    if (!tx_.active || tx_.res != Res::Pending) return;
+    if (now - tx_.lastProgress > kNobjTimeoutS) { tx_.res = Res::Fail; tx_.active = false; return; }
+    if (!tx_.started) { if (now - tx_.lastSend >= kNobjRetryS) { tx_.lastSend = now; sendStart(); } return; }
+    if (tx_.sent < tx_.acked) tx_.sent = tx_.acked;
+    if (now - tx_.lastSend >= kNobjRetryS && tx_.acked < tx_.size && tx_.sent > tx_.acked) { tx_.sent = tx_.acked; }       // niente conferme da 3 s: si riparte dal primo non confermato
+    while (tx_.sent < tx_.size && tx_.sent < tx_.acked + kNobjWindow * kNobjChunk) {
+      const size_t n = tx_.size - tx_.sent < kNobjChunk ? tx_.size - tx_.sent : kNobjChunk;
+      uint8_t f[8 + kNobjChunk] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjData, static_cast<uint8_t>(tx_.sess >> 8), static_cast<uint8_t>(tx_.sess), static_cast<uint8_t>(tx_.sent >> 16), static_cast<uint8_t>(tx_.sent >> 8), static_cast<uint8_t>(tx_.sent)};
+      if (!fs_->read(tx_.id, tx_.sent, n, f + 8)) { tx_.res = Res::Fail; tx_.active = false; return; }
+      if (!client_.sendInoltro(tx_.fin, call_, kNobjTtl, f, 8 + n)) break;           // coda piena: al prossimo giro
+      tx_.sent += static_cast<uint32_t>(n); tx_.lastSend = now;
+    }
+  }
+  void deliveredPump(double now) {
+    for (int k = 0; k < kDl; k++) {
+      Dl& d = dl_[k];
+      if (!d.used || now - d.last < kDeliveredRetryS) continue;
+      if (d.tries >= 3) { d.used = false; continue; }
+      uint8_t f[17] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjDelivered, static_cast<uint8_t>(d.sess >> 8), static_cast<uint8_t>(d.sess)};
+      if (!mesh::packCall(d.from, f + 5) || !mesh::packCall(d.fin, f + 11)) { d.used = false; continue; }
+      client_.sendInoltro(d.origin, call_, kNobjTtl, f, sizeof(f));
+      d.tries++; d.last = now;
+    }
+  }
+  void rememberOrigin(const Rx& r) {
+    Origin& o = origins_[originNext_ % kOrigins]; originNext_++;
+    o = Origin(); o.used = true; o.sess = r.sess; std::snprintf(o.from, sizeof(o.from), "%s", r.from); std::snprintf(o.fin, sizeof(o.fin), "%s", r.fin); std::snprintf(o.origin, sizeof(o.origin), "%s", r.origin);
+  }
+  // ---- annuncio: il nodo dice al reflector quali stazioni sente, e se stesso ----
+  void announce(double now) {
+    if (!client_.linkUp(ms_) || !shell_) return;
+    if (annAt_ > 0 && now - annAt_ < kAnnounceS) return;
+    annAt_ = now > 0 ? now : 0.001;
+    refl::AnnEntry e[refl::kMaxAnnounce]; int n = 0;
+    std::snprintf(e[n].call, sizeof(e[n].call), "%s", call_); e[n].ageS = 0; n++;
+    char calls[refl::kMaxAnnounce][13]; uint32_t ages[refl::kMaxAnnounce];
+    const int h = shell_->heardList(calls, ages, refl::kMaxAnnounce - 1, now);
+    for (int i = 0; i < h && n < refl::kMaxAnnounce; i++) { std::snprintf(e[n].call, sizeof(e[n].call), "%.8s", calls[i]); e[n].ageS = static_cast<uint16_t>(ages[i] > 65535 ? 65535 : ages[i]); n++; }
+    client_.sendAnnuncio(e, n);
+  }
+  double nowS_() const { return ms_ / 1000.0; }
+
+  Udp* udp_; Fs* fs_; NodeEnv* env_; uint32_t (*rng_)();
+  refl::ReflClient client_;
+  Shell* shell_ = nullptr;
+  char call_[13];
+  uint32_t ms_ = 0;
+  double annAt_ = 0;
+  Tx tx_; Rx rx_;
+  uint16_t lastDoneSess_ = 0; uint32_t lastDoneSize_ = 0;
+  Origin origins_[kOrigins]; int originNext_ = 0;
+  Dl dl_[kDl];
+};
+
+}  // namespace node
+}  // namespace v3

@@ -112,6 +112,10 @@ jobs:
         run: python3 tests/interop/test_zone_reflector.py
       - name: Aggiornamento del reflector con un solo comando (script e ritorno automatico)
         run: python3 tests/sim/test_aggiorna_reflector.py
+      - name: Client del reflector del nodo su socket UDP veri (riferimento Python e reflector C++)
+        run: python3 -I tests/interop/test_refl_client.py
+      - name: Il nodo in rete, un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
+        run: python3 -I tests/interop/test_node_net.py
       - name: Ponte BLE telefono-scheda
         run: python3 tests/sim/test_ble_bridge.py
       - name: Installa Pillow e numpy (immagine a livelli)
@@ -398,6 +402,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Installa Pillow (la prova della mappa crea un pacchetto di tessere)
+        run: pip install pillow
       - name: Prova la pagina (logica; il flasher non si prova)
         env:
           PW_CHANNEL: chrome
