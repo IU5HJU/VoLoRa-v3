@@ -6,7 +6,7 @@
 - Un **firmware a parte** (`nodo_t3`, `firmware/v3/src/main_nodo.cpp`) per la **T3 V1.6.1** con microSD. Il nucleo C++ è condiviso con la mobile (header-only, `firmware/v3/src/`).
 - **L'infrastruttura v2 non si modifica** ([compatibilita-v2.md](compatibilita-v2.md)). Il nodo V3 **parla V2 per la voce in tempo reale a 3200** e V3 solo per messaggio vocale, testo e oggetti (immagini, dati). Una stazione v2 non vede differenze.
 - Il nodo **conserva gli oggetti** (store-and-forward) perché la mobile non ha memoria: il buffer della mobile è il telefono.
-- **Nome nel V3: suffisso «/N»** (`IU5HJU/N`): il nominativo compatto dei frame è di 8 caratteri al massimo, «IU5HJU-ND» non entra. Nominativo, rapporto e posizione si trasmettono sempre (regola ferma del progetto).
+- **Nome nel V3: suffisso «/N», sempre e in automatico** (`IU5HJU/N`): il nominativo compatto dei frame è di 8 caratteri al massimo, «IU5HJU-ND» non entra. Chi configura il nodo scrive solo il proprio nominativo (`CALL IU5HJU`) e il firmware aggiunge «/N»; se lo scrive già (`CALL IU5HJU/N`) non si raddoppia; il nodo non può chiamarsi in nessun altro modo. La base ha da 3 a 6 lettere o cifre: un nominativo di 7 caratteri o con un altro suffisso (`/P`) viene rifiutato con un messaggio, perché con «/N» supererebbe gli 8 caratteri dei frame (`makeNodeCall` in `node_shell.h`, provata sul PC). Un valore salvato da una versione precedente viene riportato alla forma «…/N» all'avvio. Nominativo, rapporto e posizione si trasmettono sempre (regola ferma del progetto).
 
 ## 2. La microSD: preparazione e gestione
 **Risposta breve: la scheda va formattata FAT32 prima, su un PC; tutto il resto lo prepara il firmware.**

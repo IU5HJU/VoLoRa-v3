@@ -114,15 +114,7 @@ static void autoPrepareSd() {
 // l'esito dal comando ESITO. La SD e' vera (gli oggetti sono file /oggetti/<id>.bin). Cosi' la logica del nodo si prova sulla T3 con la sola SD, a mano, prima di collegare la radio.
 //   TESTO <testo V2>   un testo V2 sentito      SENTITO <nominativo>   una mobile sentita      OGGETTO <da> <a> <byte> [rete]   un oggetto arriva (a = destinatario finale, CQ o un nominativo; rete = dall'altro nodo)
 //   RETE ON|OFF  Internet raggiungibile      ESITO OK|FAIL   l'esito dell'operazione in corso (sessione dati o inoltro)      AVVISO <da> <a>   l'altro nodo dice «consegnato»      NODO   lo stato
-static char nodeCallBuf[13] = "";
-static const char* nodeCall() {
-  snprintf(nodeCallBuf, sizeof(nodeCallBuf), "%s", call);
-  const size_t n = strlen(nodeCallBuf);
-  if (n >= 2 && nodeCallBuf[n - 2] == '/' && nodeCallBuf[n - 1] == 'N') return nodeCallBuf;
-  if (n > 6) { nodeCallBuf[6] = 0; }
-  strcat(nodeCallBuf, "/N");                                            // il nominativo del nodo nei frame V3: massimo 8 caratteri (decisione del 06/12/2026)
-  return nodeCallBuf;
-}
+static const char* nodeCall() { return call; }                         // il nominativo salvato e' gia' «<nominativo>/N» (makeNodeCall, decisione del 06/12/2026)
 static uint64_t sdArchiveFree() { if (!sdOk) return 0; return v3::sdl::archiveFree(SD.cardSize(), SD.usedBytes(), SD.exists(v3::sdl::kOtaFile) ? v3::sdl::kOtaReserveBytes : 0); }
 struct BenchPorts : v3::node::Ports {
   bool netUp = false;
@@ -237,10 +229,14 @@ static void handleLine(char* line) {
     else Serial.println("[wifi] NON collegato in 15 s");
     stage("dopo il collegamento Wi-Fi");
   } else if (!strncasecmp(line, "CALL ", 5)) {
-    snprintf(call, sizeof(call), "%.8s", line + 5);
-    for (char* p = call; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
-    prefs.putString("call", call);
-    Serial.printf("OK nominativo %s (salvato)\n", call);
+    char nc[13];
+    if (!v3::node::makeNodeCall(line + 5, nc, sizeof(nc))) Serial.println("ERR nominativo non valido: servono 3-6 lettere o cifre (il nodo diventa <nominativo>/N, al massimo 8 caratteri)");
+    else {
+      snprintf(call, sizeof(call), "%s", nc);
+      prefs.putString("call", call);
+      if (shell) { delete shell; shell = nullptr; }                   // il guscio riparte con il nuovo nominativo
+      Serial.printf("OK nominativo del nodo %s (il /N si aggiunge da solo; salvato)\n", call);
+    }
   } else if (!strcasecmp(line, "OTAPREPARA")) { otaPrepare();
   } else if (!strcasecmp(line, "STATO")) {
     Serial.printf("nodo V3 (scheletro) %s, firmware %s, nominativo %s, radio %s, SD %s, %.3f MHz\n", VL3_CHIP, LCR_VERSION, call[0] ? call : "(non impostato)", radioOk ? "ok" : "ERRORE", sdOk ? "ok" : "no", radio.frequencyKhz() / 1000.0);
@@ -256,12 +252,12 @@ void setup() {
   Serial.printf("\nVoLoRa V3 NODO (scheletro e misure, STUDIO) %s, firmware %s\n", VL3_CHIP, LCR_VERSION);
   stage("avvio");
   prefs.begin("vl3nodo", false);
-  { const String c = prefs.getString("call", ""); snprintf(call, sizeof(call), "%.8s", c.c_str()); }
+  { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
   radioOk = radio.begin();
   Serial.println(radioOk ? "radio pronta a R10" : "ERRORE: la radio non parte");
   stage("dopo la radio");
-  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU)");
+  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU, il /N si aggiunge da solo)");
   measureAll();
   autoPrepareSd();
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO");

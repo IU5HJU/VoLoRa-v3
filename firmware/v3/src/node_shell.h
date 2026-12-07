@@ -45,6 +45,19 @@ constexpr double kHeardS = 600.0;          // una mobile si considera «sotto il
 inline size_t encodeDeliveredText(char* out, size_t cap, const char* to, const char* fin) { return static_cast<size_t>(std::snprintf(out, cap, "%s: consegnato a %s", to, fin)); }
 inline size_t encodeExpiredText(char* out, size_t cap, const char* to, const char* fin) { return static_cast<size_t>(std::snprintf(out, cap, "%s: scaduto per %s", to, fin)); }
 
+// Il nominativo del nodo e' SEMPRE «<nominativo>/N» (decisione del 06/12/2026): se chi configura scrive solo IU5HJU il «/N» si aggiunge da solo; se lo scrive gia' non si raddoppia. Il nominativo compatto dei frame V3
+// e' di 8 caratteri al massimo: restano 6 per la base (lettere e cifre, almeno 3). Ritorna false se non ci sta (per esempio un nominativo di 7 caratteri o con un suffisso come /P).
+inline bool makeNodeCall(const char* in, char* out, size_t cap) {
+  char b[16]; size_t n = 0;
+  for (const char* p = in; *p && n < sizeof(b) - 1; p++) { if (*p == ' ') continue; b[n++] = static_cast<char>((*p >= 'a' && *p <= 'z') ? *p - 32 : *p); }
+  b[n] = 0;
+  if (n >= 2 && b[n - 2] == '/' && b[n - 1] == 'N') { n -= 2; b[n] = 0; }
+  if (n < 3 || n > 6 || cap < n + 3) return false;
+  for (size_t i = 0; i < n; i++) if (!((b[i] >= 'A' && b[i] <= 'Z') || (b[i] >= '0' && b[i] <= '9'))) return false;
+  std::snprintf(out, cap, "%s/N", b);
+  return true;
+}
+
 class Shell {
  public:
   enum class Act : uint8_t { Idle, Ask, SendLocal, Fwd, CqAnn, CqSend };

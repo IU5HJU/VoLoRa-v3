@@ -190,7 +190,21 @@ static void netFlag() {
   CHECK(r.fwds.size() == 1 && !r.fwds[0].viaNet && "NET acceso ma il nodo non e' online: radio");
 }
 
+// Il nominativo del nodo e' sempre «<nominativo>/N»: aggiunto da solo, mai raddoppiato.
+static void nodeCallsign() {
+  char o[13];
+  CHECK(makeNodeCall("IU5HJU", o, sizeof o) && std::string(o) == "IU5HJU/N" && "senza /N: aggiunto in automatico");
+  CHECK(makeNodeCall("iu5hju/n", o, sizeof o) && std::string(o) == "IU5HJU/N" && "con /N (anche minuscolo): non si raddoppia");
+  CHECK(makeNodeCall("  IK5PWR ", o, sizeof o) && std::string(o) == "IK5PWR/N" && "spazi ignorati");
+  CHECK(makeNodeCall("IZ1AB", o, sizeof o) && std::string(o) == "IZ1AB/N" && "nominativo corto");
+  CHECK(!makeNodeCall("VK2ABCD", o, sizeof o) && "7 caratteri: non entra nei frame (8 al massimo con /N)");
+  CHECK(!makeNodeCall("IU5HJU/P", o, sizeof o) && "un altro suffisso non e' ammesso: il nodo e' /N");
+  CHECK(!makeNodeCall("AB", o, sizeof o) && !makeNodeCall("", o, sizeof o) && "troppo corto o vuoto");
+  CHECK(makeNodeCall("IU5HJU", o, sizeof o) && v3::dr::validCall(o) && "il risultato e' un nominativo valido per i testi V2 e i frame");
+}
+
 int main() {
+  nodeCallsign();
   netFlag();
   timeouts();
   fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
