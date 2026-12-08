@@ -42,7 +42,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   check(calls.some(c => c[0] === 'requestDevice' && c[1].services.length === 1 && c[1].services[0] === 'c49a1433-9f1b-4af8-9826-951953e47edb'), 'il selettore cerca il servizio VoLoRa V3');
   check(calls.some(c => c[0] === 'createBond'), 'l\'accoppiamento (codice a 6 cifre) si chiede subito dopo il collegamento');
   check(calls.filter(c => c[0] === 'isBonded').length >= 6 && calls.findIndex(c => c[0] === 'isBonded' && false) < 0 && calls.findIndex(c => c[0] === 'getMtu') > calls.map(c => c[0]).lastIndexOf('createBond'), 'si aspetta che la scheda risulti abbinata prima di andare avanti');
-  check(calls.filter(c => c[0] === 'writeFail').length === 2, 'le due scritture fallite per l\'autenticazione (status 201) si ritentano da sole e la pagina si collega lo stesso')
+
   await page.waitForFunction(() => !document.getElementById('info').hidden);
   check((await page.textContent('#info')).includes('IU5HJU'), 'INFO dalla scheda: nominativo (notifiche arrivano alla pagina)');
   await page.fill('#loc', 'JN53ab'); await page.click('#usaloc');
@@ -52,6 +52,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   await page.waitForFunction(() => window.__board.done.length === 1, null, { timeout: 15000 });
   const d = await page.evaluate(() => { const x = window.__board.done[0]; return { text: new TextDecoder().decode(new Uint8Array(x.data)), crcOk: x.crcOk }; });
   check(d.text === 'Prova dall\'app' && d.crcOk, 'testo identico e CRC giusto attraverso lo strato');
+  check(await page.evaluate(() => window.__board.bleCalls.filter(c => c[0] === 'writeFail').length) === 2, 'le due scritture fallite per l\'autenticazione (status 201) si sono ritentate da sole: il testo e\' arrivato lo stesso');
   await page.click('#t_file');
   const big = Buffer.alloc(3500); for (let i = 0; i < big.length; i++) big[i] = (i * 5 + 1) & 255;
   await page.setInputFiles('#file', { name: 'dati.bin', mimeType: 'application/octet-stream', buffer: big });
