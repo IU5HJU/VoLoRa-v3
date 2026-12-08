@@ -27,6 +27,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   // niente navigator.bluetooth di Chrome: lo mette lo strato, come nel WebView di Android
   await page.addInitScript("Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true });");
   await page.addInitScript(shim);
+  await page.addInitScript("window.__shimFast = true; window.__board.bondAfter = 6; window.__board.failWrites = 2;");      // primo collegamento: l'abbinamento si completa dopo qualche domanda e le prime due scritture falliscono (status 201)
   await page.addInitScript("window.__permessi = async () => { window.__board.bleCalls.push(['permessi']); };");   // il plugin nativo dei permessi (GpsTime.richiediPermessi), qui finto
   await page.addInitScript('window.VolShim.installShim(window.__board.makeBleClient(), window); window.__keepAwakeCalls = []; window.__keepAwake = async on => window.__keepAwakeCalls.push(on);');
   await page.goto(`http://127.0.0.1:${port}/telefono.html?modo=ble`);
@@ -40,6 +41,8 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   check(calls.some(c => c[0] === 'initialize' && c[1].androidNeverForLocation === true), 'il plugin e\' inizializzato (Bluetooth senza chiedere la posizione)');
   check(calls.some(c => c[0] === 'requestDevice' && c[1].services.length === 1 && c[1].services[0] === 'c49a1433-9f1b-4af8-9826-951953e47edb'), 'il selettore cerca il servizio VoLoRa V3');
   check(calls.some(c => c[0] === 'createBond'), 'l\'accoppiamento (codice a 6 cifre) si chiede subito dopo il collegamento');
+  check(calls.filter(c => c[0] === 'isBonded').length >= 6 && calls.findIndex(c => c[0] === 'isBonded' && false) < 0 && calls.findIndex(c => c[0] === 'getMtu') > calls.map(c => c[0]).lastIndexOf('createBond'), 'si aspetta che la scheda risulti abbinata prima di andare avanti');
+  check(calls.filter(c => c[0] === 'writeFail').length === 2, 'le due scritture fallite per l\'autenticazione (status 201) si ritentano da sole e la pagina si collega lo stesso')
   await page.waitForFunction(() => !document.getElementById('info').hidden);
   check((await page.textContent('#info')).includes('IU5HJU'), 'INFO dalla scheda: nominativo (notifiche arrivano alla pagina)');
   await page.fill('#loc', 'JN53ab'); await page.click('#usaloc');

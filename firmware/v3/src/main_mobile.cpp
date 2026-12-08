@@ -84,6 +84,11 @@ static bool pop(Frame* out) {
 static NimBLECharacteristic* chEvt = nullptr;
 static NimBLECharacteristic* chDataOut = nullptr;
 static uint32_t passkey = 0;
+// Il riavvio chiesto da un comando (CALL cambiato, MODO da e verso i Dati, BTCODICE NUOVO) parte DOPO che la risposta e' uscita: prima la scheda si riavviava dentro il comando e l'app via Bluetooth non
+// riceveva nessuna risposta («nessuna risposta dalla scheda»). Dalla seriale e' lo stesso: mezzo secondo dopo il messaggio.
+static bool restartPending = false;
+static uint32_t restartReqMs = 0;
+static void requestRestart() { restartPending = true; restartReqMs = millis(); }
 static bool bleLink = false;                             // un telefono e' collegato via Bluetooth
 static bool bleConnected = false;                        // (nome storico) un telefono e' collegato, in uno dei due modi
 
@@ -495,8 +500,7 @@ static void switchMode(int mode) {
   char nb[24]; snprintf(nb, sizeof(nb), "RIAVVIO: %s", nm); setNotice(nb);
   updateDisplay(nowS());                                  // l'avviso va sul display prima del riavvio (prima il riavvio lo precedeva e non si vedeva)
   Serial.flush();
-  delay(900);
-  ESP.restart();
+  requestRestart();                                       // la risposta al comando esce prima; il riavvio parte dal ciclo principale (loop)
 }
 #endif
 #if defined(VL3_VOICE_V2)
@@ -854,7 +858,7 @@ static void handleLine(char* line) {
       prefs.putUInt("btkey", nk);
       NimBLEDevice::deleteAllBonds();
       Serial.printf("OK nuovo codice di abbinamento %06u, abbinamenti cancellati: rimuovi la scheda dal Bluetooth del telefono e riabbinala. Riavvio...\n", static_cast<unsigned>(nk));
-      Serial.flush(); delay(300); ESP.restart();
+      requestRestart();
     } else Serial.println("ERR BTCODICE | BTCODICE NUOVO");
   } else if (!strncasecmp(line, "CALL ", 5)) {
     char c2[13];
@@ -867,7 +871,7 @@ static void handleLine(char* line) {
     strncpy(call, c2, sizeof(call) - 1);
     rebuild();
     Serial.printf("OK nominativo %s\n", call);
-    if (changed) { Serial.printf("riavvio per annunciare il nome Bluetooth \"%s\"...\n", bleName().c_str()); Serial.flush(); delay(300); ESP.restart(); }
+    if (changed) { Serial.printf("riavvio per annunciare il nome Bluetooth \"%s\"...\n", bleName().c_str()); requestRestart(); }
   } else if (const FreqParse fp = parseFreq(line, kBoardSx1262); fp.cmd != FreqCmd::NotFreq) {
     if (fp.cmd == FreqCmd::Show) Serial.printf("frequenza %.3f MHz (campo del chip %s)\n", radio.frequencyKhz() / 1000.0, kBoardSx1262 ? "150-960 MHz" : "137-175 e 410-525 MHz");
     else if (fp.cmd == FreqCmd::Invalid) Serial.printf("ERR FREQ %s\n", fp.why);
@@ -1147,6 +1151,8 @@ void loop() {
   handleSerial();
   pumpLogSend(millis());
   pumpCmdSend(millis());
+  if (restartPending && cmdActive) restartReqMs = millis();                                                       // la risposta e' ancora in invio: il conto riparte
+  if (restartPending && !cmdActive && millis() - restartReqMs >= 600) { Serial.flush(); delay(200); ESP.restart(); }       // risposta uscita (o comando da seriale): ora si riavvia
   checkButtons(millis());
 #if defined(VL3_VOICE_V2)
   if (curMode != 0) {                                         // modi Voce (standard e diretta): l'audio, i turni e la sessione; niente Station ne' immagini

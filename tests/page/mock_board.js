@@ -138,10 +138,10 @@ module.exports = `
       disconnect: async () => { board.connected = false; },
       getMtu: async () => { calls.push(['getMtu']); return board.mtu || 185; },
       requestConnectionPriority: async (id, p) => { calls.push(['priority', p]); },
-      isBonded: async () => false,
-      createBond: async id => { calls.push(['createBond', id]); },
+      isBonded: async () => { calls.push(['isBonded']); if (board.bonded) return true; if (board.bondAfter !== undefined && --board.bondAfter < 0) { board.bonded = true; return true; } return false; },      // bondAfter: dopo quante domande la scheda risulta abbinata (l'utente scrive il codice)
+      createBond: async id => { calls.push(['createBond', id]); if (board.bondAfter === undefined) board.bonded = true; },
       startNotifications: async (id, svc, ch, cb) => { if (svc !== SERVICE) throw new Error('servizio'); map[ch]._l.push(e => cb(e.target.value)); },
-      write: async (id, svc, ch, view) => map[ch].writeValue(bad(view)),
+      write: async (id, svc, ch, view) => { if (board.failWrites > 0) { board.failWrites--; calls.push(['writeFail']); throw new Error('Writing characteristic failed with status code 201.'); } return map[ch].writeValue(bad(view)); },
       writeWithoutResponse: async (id, svc, ch, view) => map[ch].writeValueWithoutResponse(bad(view))
     };
   };
