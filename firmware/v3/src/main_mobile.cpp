@@ -352,6 +352,7 @@ static void updateDisplay(double now) {
 #if defined(VL3_VOICE_V2)
   in.modeDati = curMode == 0;                                // firmware con la voce V2 in modo Dati: lo schermo lo dice
 #endif
+  in.voiceDirect = curMode == kVoiceDirect;                  // la sigla in alto: DAT, S o DIR
   if (station && bridge) {
     Receiver& rx = station->receiver();
     {                                                              // testo breve arrivato dalla radio (frame TESTO): anche senza telefono si legge sulla seriale, nel registro e sul display

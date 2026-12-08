@@ -52,7 +52,8 @@ inline void drawScreen(Adafruit_GFX& d, const Screen& s) {
   }
   d.setCursor(0, 0);
   d.print(s.head);
-  if (s.badge) drawBadge(d, s.badge);                      // variante C: nessuna lettera in condizioni normali
+  if (s.tag[0]) { d.setCursor(128 - 6 * static_cast<int>(std::strlen(s.tag)), 0); d.print(s.tag); }          // sigla del modo: DAT, S o DIR
+  else if (s.badge) drawBadge(d, s.badge);                      // variante C: nessuna lettera in condizioni normali
   d.drawFastHLine(0, 10, 128, kOn);
   if (s.kind == Kind::Menu || s.kind == Kind::Info) {      // menu (come la v2: voce scelta in negativo) e informazioni
     d.setTextSize(1);

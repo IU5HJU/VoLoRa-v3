@@ -90,6 +90,7 @@ struct Input {
   int volume = -1;                        // 1-10; -1 = segnaposto fisso (la voce V2 e le sue schermate sono state tolte il 08/12/2026)
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
   const char* notice = "";
+  bool voiceDirect = false;               // modo Voce diretta (per la sigla DIR in alto anche nei menu e nelle informazioni)
   bool modeDati = false;                  // firmware con la voce V2 in modo Dati (voce spenta): la schermata a riposo lo dice
   float batteryV = -1.0f;
 };
@@ -98,6 +99,7 @@ struct Screen {
   Kind kind = Kind::Normal;
   char head[24] = "";            // riga 1: nominativo e frequenza
   char badge = 'V';              // lettera in alto a destra
+  char tag[4] = "";              // sigla del modo in alto a destra (DAT, S, DIR): se c'e', si disegna al posto della lettera
   char big[24] = "";             // riga grande (a y=16)
   bool bigFits = true;           // false: va a testo piccolo
   char l38[24] = "", l47[24] = "";
@@ -119,6 +121,11 @@ inline const char* kindName(uint8_t k) { return k == 0 ? "testo" : k == 1 ? "fil
 
 // Lettera in alto a destra (08/12/2026): D nel modo Dati e nella voce diretta, S nella voce standard; (scelta B del 27/11/2026: quella della v2, S = Standard, in condizioni normali; con BOOST o IOF MODE la lettera cambia (B, I) per far vedere il livello a rischio,
 // come la v2 cambia la lettera in T durante l'escursione MeshCom. Nel V3 mobile non ci sono profili: la S e' fissa.
+// Sigla del modo in alto a destra (08/12/2026): DAT nei Dati, S nella voce standard, DIR nella voce diretta; col BOOST/IOF resta la lettera B/I.
+inline void setTag(Screen* s, const Input& in) {
+  if (s->badge == 'B' || s->badge == 'I') return;
+  std::snprintf(s->tag, sizeof(s->tag), "%s", in.voiceStd ? "S" : in.voiceDirect ? "DIR" : "DAT");
+}
 inline char badgeFor(Power p, Layout l = Layout::B) { return p == Power::Iof ? 'I' : p == Power::Boost ? 'B' : l == Layout::A ? 'V' : l == Layout::C ? '\0' : 'D'; }
 // modi 0 = 3200 a R5 (S, la V2), 1 = 1200, 2 = 700C, 3 e 4 = G.711 a 64 kbit/s (R1 e R0, alta qualita')
 inline const char* voiceModeName(int m) { return m == 0 ? "3200" : m == 1 ? "1200" : m == 2 ? "700C" : "G711"; }
@@ -154,6 +161,7 @@ inline void bottom(Screen* s, const Input& in) {
 inline void buildVoice(const Input& in, Screen* s) {
   char b[40], bars[5];
   s->badge = in.voiceStd ? 'S' : 'D';
+  setTag(s, in);
   // La riga in alto e' sempre quella dei Dati, "CALL 433.475MHz", con la lettera del modo: D nei Dati e nella voce diretta, S nella voce standard (richiesta dell'autore, 08/12/2026).
   char title[24];
   std::snprintf(title, sizeof(title), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
@@ -213,6 +221,7 @@ inline void build(const Input& in, Screen* s) {
   *s = Screen();
   std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
+  if (in.layout == Layout::B) setTag(s, in);
   bottom(s, in);
   char b[40];
   if (!in.radioOk) {                                        // errore all'avvio: come la v2, "ERRORE" e il nome del blocco
@@ -297,6 +306,7 @@ inline void buildMenu(const Input& in, const char* const* labels, const bool* en
   s->kind = Kind::Menu;
   std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
+  if (in.layout == Layout::B) setTag(s, in);
   constexpr size_t kRows = 5;
   const size_t first = selected >= kRows ? selected - (kRows - 1) : 0;
   for (size_t i = first; i < count && i < first + kRows; i++) {
@@ -329,6 +339,7 @@ inline void buildInfo(const Input& in, const char* l1, const char* l2, const cha
   s->kind = Kind::Info;
   std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
+  if (in.layout == Layout::B) setTag(s, in);
   const char* l[5] = {l1, l2, l3, l4, l5};
   for (int i = 0; i < 5; i++) put(s->rows[i], sizeof(s->rows[0]), l[i] ? l[i] : "");
 }

@@ -14,7 +14,7 @@ static int g_fails = 0, g_checks = 0;
 static void dump(const char* title, const Screen& s) {
   std::printf("--- %s\n", title);
   if (s.kind == Kind::Message) { std::printf("| %-21s |\n| %-21s | (grande)\n| %-21s |\n", s.head, s.big, s.footer); return; }
-  std::printf("| %-21s |%c\n", s.head, s.badge);
+  std::printf("| %-21s |%c %s\n", s.head, s.badge, s.tag);
   if (s.kind == Kind::Pairing) { std::printf("| %-21s |\n| [%s] (doppio)      |\n| %-21s |\n| %-9s %12s |\n", s.l38, s.code, s.name, s.left, s.batt); return; }
   std::printf("| %-21s |%s\n| %-21s |\n| %-21s |", s.big, s.bigFits ? " (grande)" : " (piccolo)", s.l38, s.bar >= 0 ? "[barra]" : s.l47);
   if (s.bar >= 0) std::printf(" %d%%", s.bar);
@@ -52,6 +52,10 @@ int main() {
     CHECK(sb.kind == Kind::Menu && sb.badge == 'B' && std::strcmp(sb.head, "IU5HJU 433.475MHz") == 0, "avviso BOOST: intestazione e lettera B");
     CHECK(std::strstr(sb.rows[0], "BOOST") && std::strcmp(sb.rows[3], "  No, resto a 17 dBm") == 0 && std::strcmp(sb.rows[4], "> SI, attiva BOOST") == 0 && sb.rowSel == 4, "avviso BOOST: due scelte, > sulla selezionata");
     CHECK(fits(sb), "avviso BOOST: sta nello schermo"); }
+  { Screen t; Input d = in; build(d, &t); CHECK(std::strcmp(t.tag, "DAT") == 0, "riga in alto, Dati: sigla DAT");
+    d.voiceStd = true; Screen u; buildVoice(d, &u); CHECK(std::strcmp(u.tag, "S") == 0, "riga in alto, voce standard: sigla S");
+    d.voiceStd = false; d.voiceDirect = true; buildVoice(d, &u); CHECK(std::strcmp(u.tag, "DIR") == 0, "riga in alto, voce diretta: sigla DIR");
+    build(d, &t); CHECK(std::strcmp(t.tag, "DIR") == 0 && std::strlen(t.head) + std::strlen(t.tag) <= 21, "sigla DIR anche a riposo/menu, entra nella riga"); }
   CHECK(std::strcmp(s.left, "Vol 7/10") == 0 && std::strcmp(s.batt, "(Batt=4.12V)") == 0 && !s.lowBatt, "ultima riga come la v2: Vol 7/10 e batteria nel formato di Guzman");
   CHECK(std::strcmp(s.l47, "R10 17dBm  Pos JN53ab") == 0 && fits(s), "riga libera a riposo: gradino, potenza e posizione (scelta B)");
   CHECK(fits(s), "a riposo sta nello schermo");
