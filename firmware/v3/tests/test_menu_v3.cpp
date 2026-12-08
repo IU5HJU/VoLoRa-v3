@@ -135,11 +135,19 @@ static void testBusyAndEdges() {
   CHECK(labels(r.m) == "Potenza 17 dBm|GPS spento|Informazioni");
 }
 
+static void testVolume() {                                       // il tasto volume a menu chiuso fa salire il livello; a menu aperto conferma e basta
+  Pad p; p.m.configure(caps(kModeStd, true, false));
+  Effect e = p.ok();
+  CHECK(e.volumeUp && e.act == Act::None && !p.m.anyOpen() && "volume breve a menu chiuso: un livello in piu'");
+  p.open(); e = p.ok(); CHECK(!e.volumeUp && "volume breve a menu aperto: conferma la voce, non cambia il volume");
+}
+
 int main() {
   testVoices();
   testData();
   testPower();
   testSwitch();
   testBusyAndEdges();
+  testVolume();
   TEST_MAIN_END();
 }

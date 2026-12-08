@@ -94,6 +94,7 @@ class Board {
   }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
+  int volume() const { return audio_ ? audio_->volumeStep() : -1; }
   void setMicFloor(int db) { if (audio_) audio_->setMicFloor(db); }
 
   // Un giro del ciclo principale. pttDown: il tasto PTT e' premuto.

@@ -51,6 +51,7 @@ struct Effect {
   Act act = Act::None;
   int toMode = kModeData;      // con SwitchMode e SwitchVoice: il modo di arrivo
   int power = 17;              // con SetPower: la potenza scelta (dBm)
+  bool volumeUp = false;       // menu chiuso: pressione breve del tasto volume (sale di un livello)
   bool redraw = false;
   MenuBeep beep = MenuBeep::None;
 };
@@ -126,6 +127,7 @@ class MenuSystem {
     }
     const auto a = mainFlow_.update(ptt, vol, nodeIdle, 255, nowMs);
     copy(e, a);
+    e.volumeUp = a.volumeUp;
     if (a.outcome.kind == Menu::Outcome::Kind::Closed && a.outcome.id == kMenuPowerId) { power_.open(powerId(caps_.powerDbm), nowMs); e.redraw = true; }     // tornati con Indietro sulla voce Potenza: si riapre
     if (a.outcome.kind == Menu::Outcome::Kind::Selected) {
       switch (a.outcome.id) {

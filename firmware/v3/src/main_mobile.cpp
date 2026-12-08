@@ -179,6 +179,7 @@ static char lastPeer[10] = "";                        // l'ultima stazione con c
 static v3::vdb::Board* hub = nullptr;                  // la voce V3 del mobile: standard (sessione bloccata a 3200 su R5) e diretta, con un solo audio e un solo Codec2 (voice_direct_board.h)
 static char stdPeer[10] = "";                         // l'ultima stazione sentita parlare in voce standard (per lo schermo)
 static v3::KeyBeeper keyBeeper;                       // suono dei tasti nel modo Dati (key_beep.h)
+static int audioVolume() { return curMode != 0 && hub && hub->ok() ? hub->volume() : keyBeeper.volume(); }     // il livello dell'audio in uso: altoparlante nei modi Voce, suono dei tasti nel modo Dati
 #endif
 static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
 static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
@@ -324,6 +325,9 @@ static void updateDisplay(double now) {
   in.layout = v3::disp::Layout::VL3_DISPLAY_LAYOUT;
   in.noCall = !call[0];
   in.freqMhz = radio.frequencyKhz() / 1000.0;
+#if defined(VL3_VOICE_V2)
+  in.volume = audioVolume();                                // il livello vero dell'audio (non il segnaposto 7)
+#endif
   in.batteryV = battery.volts();
   in.bleConnected = bleConnected;
   static String top, bottom;
@@ -535,6 +539,17 @@ static void menuAct(v3::menu::Act act, int toMode, int power) {
   }
 }
 
+#if defined(VL3_VOICE_V2)
+// Tasto volume, pressione breve a menu chiuso (come la v2): un livello in piu' da 1 a 10, poi si riparte da 1; si salva e si sente un tono. Nei modi Voce e' il volume dell'altoparlante, nel modo Dati
+// quello del suono dei tasti. (Dal 08/12/2026 non andava: il gestore stava nella voce V2 che e' stata tolta.)
+static void volumeStepUp() {
+  const int next = audioVolume() >= 10 || audioVolume() < 1 ? 1 : audioVolume() + 1;
+  prefs.putInt("vvol", next);
+  if (curMode != 0 && hub && hub->ok()) { hub->setVolume(next); if (hub->audio()) hub->audio()->beep(600, 40); }
+  else { keyBeeper.setVolume(next); keyBeeper.beep(600, 40); }
+  Serial.printf("[audio] volume %d/10\n", next);
+}
+#endif
 static void checkButtons(uint32_t ms) {
   const bool pttRaw = digitalRead(pins::kPtt) == LOW;
   if (!pttRaw) pttArmed = true;
@@ -568,6 +583,9 @@ static void checkButtons(uint32_t ms) {
       else if (curMode == 0) keyBeeper.beep(hz, dur);
     }
   }
+#endif
+#if defined(VL3_VOICE_V2)
+  if (act.volumeUp) volumeStepUp();
 #endif
   if (act.act != v3::menu::Act::None) menuAct(act.act, act.toMode, act.power);
 }

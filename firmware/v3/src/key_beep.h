@@ -55,6 +55,7 @@ class KeyBeeper {
     return true;
   }
   void setVolume(int v) { vol_ = v < 0 ? 0 : v > 10 ? 10 : v; }
+  int volume() const { return vol_; }
   // non bloccante: se un tono e' gia' in corso, questo si scarta
   void beep(float hz, uint32_t ms) {
     if (!ok_ || vol_ == 0 || busy_) return;

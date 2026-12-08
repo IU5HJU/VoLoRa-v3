@@ -247,6 +247,8 @@ int main() {
   {
     Screen sc;
     Input w; w.call = "IU5HJU"; build(w, &sc); CHECK(std::string(sc.left) == "Vol 7/10", "senza voce il volume e' ancora il segnaposto");
+    w.volume = 3; build(w, &sc); CHECK(std::string(sc.left) == "Vol 3/10", "il livello vero dell'audio");
+    w.volume = 0; build(w, &sc); CHECK(std::string(sc.left) == "Vol 0/10", "muto: Vol 0/10 (non il segnaposto)");
   }
   std::printf("firmware/v3 display: %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;

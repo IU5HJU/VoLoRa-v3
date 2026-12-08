@@ -142,7 +142,7 @@ inline const char* const* glyph(char b) {
 }
 
 inline void bottom(Screen* s, const Input& in) {
-  if (in.layout == Layout::B) std::snprintf(s->left, sizeof(s->left), "Vol %d/10", in.volume >= 1 ? in.volume : kVolumePlaceholder);          // come la v2 (8 caratteri: la batteria occupa gli altri 12)
+  if (in.layout == Layout::B) std::snprintf(s->left, sizeof(s->left), "Vol %d/10", in.volume >= 0 ? in.volume : kVolumePlaceholder);          // come la v2 (8 caratteri: la batteria occupa gli altri 12)
   else std::snprintf(s->left, sizeof(s->left), "R%d %ddBm", in.rung, in.powerDbm);                                  // A e C: gradino e potenza al posto di Vol (9 caratteri: la riga e' piena)
   formatBatteryText(s->batt, sizeof(s->batt), in.batteryV);
   s->lowBatt = isLowBattery(in.batteryV);
