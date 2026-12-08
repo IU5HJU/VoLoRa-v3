@@ -33,6 +33,10 @@ const status = {
   await page.waitForTimeout(400);
   check(await page.locator('#map .mk').count() === 5, 'nodi con posizione (4) e stazione che trasmette (1) sulla mappa; il nodo senza posizione no');
   check((await page.textContent('#stato')) === 'IN TRASMISSIONE', 'stato: in trasmissione');
+  const mks = await page.locator('#map .mk').allTextContents();
+  check(mks.includes('N1/N') && mks.includes('N2/N') && mks.includes('I0MA') && !mks.includes('N1') && !mks.includes('I0MA/N'), 'i nodi sono scritti CALL/N, la stazione mobile resta senza /N');
+  check(await page.evaluate(() => nn('IU5HJU/N') + '|' + nn('iu5hju/n') + '|' + nn('IU5HJU') + '|' + nn('')) === 'IU5HJU/N|iu5hju/n|IU5HJU/N|', '/N non si raddoppia');
+  check((await page.textContent('#info')).includes('I0MA → N1/N') && (await page.textContent('#info')).includes('N1/N → N3/N') && (await page.textContent('#info')).includes('I0MB · N2/N'), 'anche l\'elenco sotto la mappa scrive i nodi CALL/N');
   check(await page.locator('#map path.leaflet-interactive').count() === 4, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3');
   check((await page.textContent('#info')).includes('I0MA → I0MC · consegnato') && (await page.textContent('#info')).includes('destinatario non trovato'), 'i percorsi V3 sono elencati con l\'esito');
   check(await page.getAttribute('#apk', 'href') === 'https://example.org/volora.apk' && await page.isVisible('#apk'), 'il link per scaricare l\'APK compare');
