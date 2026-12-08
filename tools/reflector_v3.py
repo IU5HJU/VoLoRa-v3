@@ -9,6 +9,7 @@ Estensione V3, solo per i client che la dichiarano nei loro HELLO e KEEPALIVE (d
   - REFL_INOLTRO: busta per far arrivare un frame V3 a una stazione attraverso il gateway che la sente; il reflector risponde REFL_ESITO.
 Provato in tests/sim/test_reflector_v3.py e contro il vero vlnode della v2 in tests/interop/test_reflector_vs_vlnode.py."""
 import os
+import random
 import socket
 import sys
 import time
@@ -16,6 +17,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import frame_mesh as fm  # noqa: E402
 import nodelink as nl  # noqa: E402
+import voce_ponte as vp  # noqa: E402
+import voce_standard as vs  # noqa: E402
 
 V2_VERSION, V3_VERSION = 2, 3
 MODE_TEXT = 7
@@ -23,7 +26,7 @@ FLAG_START, FLAG_END, FLAG_PARITY, FLAG_CALLSIGN, FLAG_POSITION, FLAG_TOTAL, FLA
 TALK_HANG_MS = 3000
 V3_MAGIC = b"V3"
 REVISION = 1
-CAP_FRAMES, CAP_DIRECTORY = 1, 2           # il client vuole i frame V3; il client manda gli annunci
+CAP_FRAMES, CAP_DIRECTORY, CAP_VOICE = 1, 2, 4   # il client vuole i frame V3; il client manda gli annunci; il client scambia la VOCE con il ponte (09/12/2026, docs/reflector-v3.md punto 12)
 DIR_LIFE_S = 600
 # Limiti per client V3 (deciso il 26/11/2026; valori di PARTENZA da fissare con le prove): stessi della patch C++ (reflector/v3.patch)
 RATE_WINDOW_MS, MAX_INOLTRO_PER_WINDOW, MAX_ANNUNCIO_PER_WINDOW = 60000, 1200, 12
@@ -75,15 +78,17 @@ class Client:
 
 
 class ReflectorCore:
-    def __init__(self, reflector_id, voice_mode, boot, rng, log=None):
+    def __init__(self, reflector_id, voice_mode, boot, rng, log=None, bridge=True):
         self.id, self.voice_mode, self.boot, self.rng, self.log = reflector_id, voice_mode, boot, rng, log or (lambda s: None)
         self.clients = {}
+        self.bridge = bridge and voice_mode == 4         # il ponte della voce vale solo per il modo 4 (Codec2 3200): il V3 ha lo stesso audio
+        self.to_v3, self.to_v2 = vp.V2ToV3(), vp.V3ToV2(random.Random(boot))
         self.talking = False
         self.talker = 0
         self.talk_session = 0
         self.talk_last = 0
         self.stats = dict(datagrams=0, unknown_client=0, bad_signature=0, replays=0, voice_forwarded=0, text_forwarded=0, voice_blocked=0, bad_mode=0, bad_packet=0, talks=0,
-                          v3_forwarded=0, v3_refused=0, v3_announces=0, v3_rate_limited=0, v3_too_big=0)
+                          v3_forwarded=0, v3_refused=0, v3_announces=0, v3_rate_limited=0, v3_too_big=0, bridge_v2_to_v3=0, bridge_v3_to_v2=0, bridge_v3_to_v3=0)
 
     # --- client
     def add_client(self, cid, key, name="", callsign=""):
@@ -147,7 +152,7 @@ class ReflectorCore:
             if not c.v3:
                 self.log(f"client {c.name} dichiara il V3 (revisione {e[2]}, capacita' {e[3]})")
             c.v3, c.caps = True, e[3]
-            c.link.ext = V3_MAGIC + bytes([REVISION, CAP_FRAMES | CAP_DIRECTORY])
+            c.link.ext = V3_MAGIC + bytes([REVISION, CAP_FRAMES | CAP_DIRECTORY | (CAP_VOICE if self.bridge and e[3] & CAP_VOICE else 0)])
         else:
             c.v3, c.caps = False, 0
             c.link.ext = b""
@@ -177,6 +182,8 @@ class ReflectorCore:
         wire = bytearray(pkt)
         wire[4] |= FLAG_RELAYED
         out = self._forward(c, bytes(wire), now, voice)
+        if voice and self.bridge and not p["parity"]:
+            out += self._to_v3_clients(c, self.to_v3.feed(pkt), now, "bridge_v2_to_v3")
         if voice and (p["flags"] & FLAG_END) and not p["parity"]:
             self.talking = False
             self.log(f"fine trasmissione di {c.name}")
@@ -187,9 +194,54 @@ class ReflectorCore:
         for o in self.clients.values():
             if o.id == frm.id or o.endpoint is None or not o.link.link_up(now):
                 continue
+            if voice and self._voice_bridged(o):
+                continue                                  # questo client riceve la voce come frame V3, non come pacchetti v2
             out.append((o.endpoint, o.link.make_packet(wire)))
             o.packets_out += 1
             self.stats["voice_forwarded" if voice else "text_forwarded"] += 1
+        return out
+
+    def _voice_bridged(self, c):
+        return self.bridge and c.v3 and bool(c.caps & CAP_VOICE)
+
+    def _to_v3_clients(self, frm, frames, now, stat):
+        out = []
+        for o in self.clients.values():
+            if o.id == frm.id or o.endpoint is None or not o.link.link_up(now) or not self._voice_bridged(o):
+                continue
+            for f in frames:
+                out.append((o.endpoint, o.link.make_packet(f)))
+                o.packets_out += 1
+                self.stats[stat] += 1
+        return out
+
+    def _on_v3_voice(self, c, pkt, now):
+        """Un frame VOCE della voce standard V3 da un nodo V3 col ponte: un solo canale per tutti (v2 e V3), poi agli altri V3 col ponte e, tradotto, ai nodi v2."""
+        d = vs.dec(pkt)
+        if d is None or d["relayed"]:
+            self.stats["v3_refused"] += 1                 # voce di altro modo, o una copia gia' ripetuta: non si inoltra
+            return []
+        hanging = self.talking and now - self.talk_last <= TALK_HANG_MS
+        if hanging and self.talker != c.id:
+            self.stats["voice_blocked"] += 1
+            return []
+        if not hanging or self.talker != c.id:
+            self.stats["talks"] += 1
+            self.log(f"parla {d.get('call') or '-'} ({c.name}), voce V3")
+        self.talking, self.talker, self.talk_last = True, c.id, now
+        out = self._to_v3_clients(c, [vs.relay_copy(pkt)], now, "bridge_v3_to_v3")
+        for q in self.to_v2.feed(pkt):
+            wire = bytearray(q)
+            wire[4] |= FLAG_RELAYED
+            for o in self.clients.values():
+                if o.id == c.id or o.endpoint is None or not o.link.link_up(now) or self._voice_bridged(o):
+                    continue
+                out.append((o.endpoint, o.link.make_packet(bytes(wire))))
+                o.packets_out += 1
+                self.stats["bridge_v3_to_v2"] += 1
+        if d["last"]:
+            self.talking = False
+            self.log(f"fine trasmissione di {c.name}")
         return out
 
     # --- V3
@@ -227,6 +279,8 @@ class ReflectorCore:
         if not c.v3:
             self.stats["v3_refused"] += 1            # un client v2 non puo' inserire frame V3
             return []
+        if self.bridge and c.caps & CAP_VOICE and len(pkt) > 1 and pkt[1] == fm.SUB["VOCE"]:
+            return self._on_v3_voice(c, pkt, now)
         d = fm.decode(pkt)
         if d is None or d["nome"] not in ("REFL_ANNUNCIO", "REFL_INOLTRO"):
             self.stats["v3_refused"] += 1
@@ -283,6 +337,7 @@ class ReflectorCore:
                 self.log(f"client {c.name} " + ("collegato" if up else "non piu' collegato"))
         if self.talking and now - self.talk_last > TALK_HANG_MS:
             self.talking = False
+            self.to_v3, self.to_v2 = vp.V2ToV3(), vp.V3ToV2(self.to_v2.rng)
             self.log("trasmissione finita (nessun pacchetto)")
         return out
 

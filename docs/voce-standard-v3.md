@@ -40,7 +40,7 @@ Frame da 196 byte (214 con START), in aria 0,16 s, **occupazione 33 %**. Da fiss
 
 ## 5. Il nodo
 1. **Ripetitore:** riceve un turno, lo ritrasmette sulla stessa frequenza a pacchetti, con le regole del gruppo di ripetitori ([simulatore-mesh.md](simulatore-mesh.md)); marca RELAYED; un solo ripetitore per turno (elezione/voting via radio, [voting-isofrequenza.md](voting-isofrequenza.md)).
-2. **Ponte reflector V3:** un turno è un oggetto a flusso (non un NOBJ): da definire come busta (sottotipo nuovo accanto a REFL_INOLTRO 81), con limiti del reflector (~1200 buste/min: a 0,48 s per pacchetto un turno da 30 s sono ~63 buste) e **deduplica** radio/Internet.
+2. **Ponte reflector V3 (09/12/2026: traduzione v2 <-> V3 nel reflector scritta e provata sul PC, [reflector-v3.md](reflector-v3.md) punto 12; il lato nodo resta da fare):** un turno è un oggetto a flusso (non un NOBJ): da definire come busta (sottotipo nuovo accanto a REFL_INOLTRO 81), con limiti del reflector (~1200 buste/min: a 0,48 s per pacchetto un turno da 30 s sono ~63 buste) e **deduplica** radio/Internet.
 3. **Arbitro radio:** voce in precedenza assoluta sui dati (già deciso).
 4. **RAM:** un solo percorso voce V3 (`voice_direct_board.h`: AudioIo + Codec2, senza VoiceNode); la V2 esce dall'ambiente nodo.
 
