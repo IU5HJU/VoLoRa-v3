@@ -93,7 +93,7 @@ Eventi (scheda → telefono): **E_TEXT `0x8C`** `[slot, esito (1 = ok), lunghezz
 
 **Dialogo in voce (03/12/2026):** con i firmware con la voce l'invio a un nominativo parte dopo la richiesta in voce ([voce-v2-nel-v3.md](voce-v2-nel-v3.md) §3c). Se il destinatario risponde NO o non risponde in 20 s l'invio non parte: **E_DIAG** con motivo **102** (NO) o **103** (nessuna risposta), poi E_DONE fallito. Il telefono non deve fare nulla di nuovo.
 
-La pagina del telefono ha la sezione «2b. Testi predeterminati» (cinque campi con Salva e Invia, lettura alla connessione, ultimo testo ricevuto). **MTU:** un E_TEXT_RX può arrivare a circa 175 byte: serve un MTU di almeno 185 (come per i blocchi dell'oggetto). Provato sul PC (`tests/test_live.cpp`, `tests/page/run_telefono.js` con la scheda finta); il collegamento in `main_mobile.cpp` si compila solo in CI.
+La pagina del telefono ha la sezione «2b. Testi predeterminati» (cinque campi con Salva e Invia, lettura alla connessione, ultimo testo ricevuto). **Dal 08/12/2026 la sezione è stata tolta dalla pagina e dall'app** (restano i comandi BLE e il ponte; un testo ricevuto dalla radio compare nel registro della pagina). **MTU:** un E_TEXT_RX può arrivare a circa 175 byte: serve un MTU di almeno 185 (come per i blocchi dell'oggetto). Provato sul PC (`tests/test_live.cpp`, `tests/page/run_telefono.js` con la scheda finta); il collegamento in `main_mobile.cpp` si compila solo in CI.
 
 
 ## E_PEER (0x94): chi è dall'altra parte e dove (07/12/2026)

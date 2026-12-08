@@ -47,22 +47,10 @@ const MOCK = require('./mock_board.js');
     check(tc.length === 10 && tc[0] === 3 && tc[7] === 1 && tc[8] === 0 && tc[9] === 0 && Math.abs(tms - Date.now()) < 60000, `[${scheme}] C_TIME: 10 byte, millisecondi Unix a 48 bit vicini a ora, sorgente 1 (sistema), incertezza 0 (valore di partenza)`);
     check(await wait(() => document.getElementById('log') && /orologio della scheda: ora aggiornata, sorgente ora di sistema del telefono, incertezza 100 ms/.test(document.body.innerText)), `[${scheme}] la pagina mostra nel registro la risposta della scheda sull'orologio`);
 
-    // testi predeterminati (03/12/2026): stanno nel telefono; Salva (localStorage), Invia (C_TEXT_SEND con il testo), testo non valido, testo ricevuto dalla radio
-    check(await page.locator('#presets input').count() === 5, `[${scheme}] cinque campi per i testi predeterminati`);
-    await page.fill('#tx2', 'Arrivo tra 10 minuti');
-    await page.click('#sv2');
-    check(await wait(() => JSON.parse(localStorage.getItem('vl3.testi') || '[]')[1] === 'Arrivo tra 10 minuti'), `[${scheme}] Salva: il testo 2 sta nel telefono (localStorage), non nella scheda`);
-    check(await wait(() => /Testo 2 salvato nel telefono/.test(document.getElementById('textstat').textContent)), `[${scheme}] la pagina conferma il salvataggio`);
-    await page.fill('#tx3', 'a{b');
-    await page.click('#sv3');
-    check(/non valido/.test(await page.textContent('#textstat')) && (await page.evaluate(() => JSON.parse(localStorage.getItem('vl3.testi') || '[]')[2] || '')) === '', `[${scheme}] un testo con graffe non si salva (controllo nella pagina)`);
-    await page.click('#sn3');
-    check((await page.evaluate(() => (window.__board.sentTexts || []).length)) === 0, `[${scheme}] un testo non valido non parte`);
-    await page.click('#sn2');
-    check(await wait(() => (window.__board.sentTexts || []).includes('Arrivo tra 10 minuti')), `[${scheme}] Invia: la scheda riceve il testo (C_TEXT_SEND [lunghezza, testo])`);
-    check(await wait(() => /Testo inviato/.test(document.getElementById('textstat').textContent)), `[${scheme}] E_TEXT esito 1: la pagina dice che il testo e' partito`);
+    // testi predeterminati: tolti dall'app (08/12/2026); un testo arrivato dalla radio resta nel registro
+    check(await page.locator('#presets').count() === 0, `[${scheme}] la sezione dei testi predeterminati non c'e' piu'`);
     await page.evaluate(() => { const t = new TextEncoder(); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono arrivato')), pos = [0, ...Array.from(t.encode('JN53ab'))]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
-    check(await wait(() => /Testo da IK5XYZ \(JN53ab\), RSSI -76 dBm, SNR 7 dB: Sono arrivato/.test(document.getElementById('lasttext').textContent)), `[${scheme}] un testo arrivato dalla radio compare con nominativo, posizione, RSSI e SNR`);
+    check(await wait(() => /testo da IK5XYZ \(JN53ab\), RSSI -76 dBm, SNR 7 dB: Sono arrivato/.test(document.getElementById('log').textContent)), `[${scheme}] un testo arrivato dalla radio compare nel registro con nominativo, posizione, RSSI e SNR`);
     // Sysop nell'app (03/12/2026): il telefono firma il comando V2 (site/sysop.js), la scheda lo trasmette (C_SYSOP_TX), la risposta firmata si verifica nel telefono (E_SYSOP_RX)
     {
       const Sysop = require('../../site/sysop.js');

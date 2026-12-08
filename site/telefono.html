@@ -104,14 +104,6 @@
 
 
   <section>
-    <h2>2b. Testi predeterminati</h2>
-    <p class="hint">Cinque testi liberi (1-150 caratteri ASCII, senza { e }) che si mandano con un tocco. <strong>Si salvano nel telefono (nell'app)</strong>, non nella scheda: la scheda manda il testo che le dai. Ogni invio porta nominativo e posizione della scheda e parte due volte.</p>
-    <div id="presets"></div>
-    <p id="textstat" class="muted"></p>
-    <p id="lasttext" class="muted">Nessun testo ricevuto.</p>
-  </section>
-
-  <section>
     <h2>3. Invia</h2>
     <label for="dest">Destinatario (nominativo, al massimo 12 caratteri; CQ per tutti)</label>
     <input id="dest" type="text" maxlength="12" value="CQ" autocomplete="off" spellcheck="false">
@@ -502,14 +494,11 @@ function onEvt(b) {
   try { ev = decEvent(b); } catch (e) { ev = null; }
   if (!ev) { log('evento non valido scartato'); return; }
   if (ev.c === E.TEXT) {
-    $('textstat').textContent = ev.ok ? 'Testo inviato (due copie).' : "La scheda non ha mandato il testo (non valido, posizione mancante o invio gia' in corso).";
-    $('textstat').className = ev.ok ? 'ok' : 'err';
+    log(ev.ok ? 'testo inviato (due copie)' : "la scheda non ha mandato il testo (non valido, posizione mancante o invio gia' in corso)");
     return;
   }
   if (ev.c === E.TEXT_RX) {
-    $('lasttext').textContent = `Testo da ${ev.from} (${ev.pos}), RSSI ${ev.rssi} dBm, SNR ${ev.snr} dB: ${ev.text}`;
-    $('lasttext').className = 'ok';
-    log(`testo ricevuto da ${ev.from}`);
+    log(`testo da ${ev.from} (${ev.pos}), RSSI ${ev.rssi} dBm, SNR ${ev.snr} dB: ${ev.text}`);
     return;
   }
   if (ev.c === E.SYSOP || ev.c === E.SYSOP_RX) { sysopEvent(ev); return; }
@@ -756,34 +745,6 @@ async function sendTime() {
     }).catch(e => log('ora del GPS del telefono non disponibile: ' + (e && e.message || e))).finally(() => { S.gpsTimeBusy = false; });
   }
 }
-// Testi predeterminati (03/12/2026): cinque righe con Salva (nel telefono: localStorage dell'app) e Invia (C_TEXT_SEND [lunghezza, testo]: la scheda manda il testo che riceve)
-const TEXT_OK = t => /^[\x20-\x7E]{1,150}$/.test(t) && !/[{}]/.test(t);
-const TEXT_KEY = 'vl3.testi';
-function loadTexts() { try { const a = JSON.parse(localStorage.getItem(TEXT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-function saveTexts(a) { try { localStorage.setItem(TEXT_KEY, JSON.stringify(a)); return true; } catch (e) { return false; } }
-(function buildPresets() {
-  let h = '';
-  for (let i = 1; i <= 5; i++) h += `<div class="row"><label for="tx${i}">Testo ${i}</label><input id="tx${i}" type="text" maxlength="150" autocomplete="off" spellcheck="false"><button type="button" class="sec" id="sv${i}">Salva</button><button type="button" id="sn${i}">Invia</button></div>`;
-  $('presets').innerHTML = h;
-  const saved = loadTexts();
-  for (let i = 1; i <= 5; i++) {
-    if (saved[i - 1]) $('tx' + i).value = saved[i - 1];
-    $('sv' + i).addEventListener('click', () => {
-      const t = $('tx' + i).value;
-      if (t !== '' && !TEXT_OK(t)) { $('textstat').textContent = 'Testo non valido: 1-150 caratteri ASCII stampabili, senza { e }.'; $('textstat').className = 'err'; return; }
-      const a = loadTexts(); while (a.length < 5) a.push(''); a[i - 1] = t;
-      $('textstat').textContent = saveTexts(a) ? `Testo ${i} salvato nel telefono.` : 'Non riesco a salvare nel telefono.';
-      $('textstat').className = 'ok';
-    });
-    $('sn' + i).addEventListener('click', async () => {
-      const t = $('tx' + i).value;
-      if (!TEXT_OK(t)) { $('textstat').textContent = 'Testo non valido o vuoto: 1-150 caratteri ASCII stampabili, senza { e }.'; $('textstat').className = 'err'; return; }
-      if (!S.connected) { $('textstat').textContent = 'Collega prima la scheda.'; $('textstat').className = 'err'; return; }
-      const b = enc.encode(t);
-      await writeCmd(new Uint8Array([C.TEXT_SEND, b.length, ...b]));
-    });
-  }
-})();
 // ---- Sysop (03/12/2026): comandi V2 firmati dal telefono (site/sysop.js), trasmessi dalla scheda in voce V2 ----
 const SYS = { key: 'vl3.sysop.chiave', call: 'vl3.sysop.nominativo', counter: 'vl3.sysop.contatore' };
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
