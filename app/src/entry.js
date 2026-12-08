@@ -11,3 +11,5 @@ window.__keepAwake = async on => { try { if (on) await KeepAwake.keepAwake(); el
 // La pagina la usa come sorgente "GPS del telefono" dell'orologio della scheda. Se il plugin non c'e' o il GPS non ha un fix la chiamata fallisce e la pagina manda l'ora di sistema.
 const GpsTime = registerPlugin('GpsTime');
 window.__gpsTime = () => GpsTime.get();
+// Tutti i permessi insieme alla prima ricerca della scheda (Bluetooth e posizione): una sola serie di richieste invece di due momenti diversi.
+window.__permessi = () => GpsTime.richiediPermessi();

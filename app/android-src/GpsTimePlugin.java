@@ -1,7 +1,7 @@
 // Plugin Capacitor "GpsTime" (30/11/2026): l'ora UTC del fix GPS del telefono con la sua ETA' misurata sul tempo monotono di Android, cosi' l'ora attuale e'
 //   utc_ora = utcMs + ageMs
 // senza dipendere dall'orologio di sistema del telefono (che potrebbe essere sbagliato). La pagina la manda alla scheda con C_TIME (sorgente 2).
-// Il permesso di posizione lo ha gia' chiesto la pagina (pulsante GPS); qui si controlla soltanto. STUDIO: mai provato su un telefono.
+// Il permesso di posizione si chiede in anticipo con richiediPermessi (insieme al Bluetooth); qui si controlla soltanto. STUDIO: mai provato su un telefono.
 package it.iu5hju.volora3;
 
 import android.Manifest;
@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,16 +18,49 @@ import android.os.SystemClock;
 
 import androidx.core.content.ContextCompat;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "GpsTime")
+// I permessi dell'app si chiedono TUTTI INSIEME alla prima ricerca della scheda (richiediPermessi, chiamata da ble-shim.js): Bluetooth (cercare e collegarsi, Android 12 e successivi) e posizione (il GPS del
+// telefono per la posizione e l'ora). Prima Android li chiedeva in momenti diversi: la posizione al collegamento Bluetooth e di nuovo al pulsante GPS. Con la posizione gia' concessa il WebView non
+// chiede piu' nulla alla pagina (Capacitor risponde da solo a onGeolocationPermissionsShowPrompt).
+@CapacitorPlugin(name = "GpsTime", permissions = {
+    @Permission(alias = "posizione", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
+    @Permission(alias = "bluetooth", strings = { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" })
+})
 public class GpsTimePlugin extends Plugin {
     private static final long MAX_AGE_MS = 2000;        // un fix piu' vecchio di 2 s non si usa
     private static final long TIMEOUT_MS = 10000;       // attesa massima di un fix nuovo
+
+    @PluginMethod
+    public void richiediPermessi(final PluginCall call) {
+        final List<String> da = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31 && getPermissionState("bluetooth") != PermissionState.GRANTED) da.add("bluetooth");     // prima di Android 12 il Bluetooth non ha permessi a parte (serve la posizione)
+        if (getPermissionState("posizione") != PermissionState.GRANTED) da.add("posizione");
+        if (da.isEmpty()) { risposta(call); return; }
+        requestPermissionForAliases(da.toArray(new String[0]), call, "permessiConcessi");
+    }
+
+    @PermissionCallback
+    private void permessiConcessi(PluginCall call) {
+        risposta(call);
+    }
+
+    private void risposta(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("bluetooth", Build.VERSION.SDK_INT < 31 || getPermissionState("bluetooth") == PermissionState.GRANTED);
+        o.put("posizione", getPermissionState("posizione") == PermissionState.GRANTED);
+        call.resolve(o);
+    }
 
     @PluginMethod
     public void get(final PluginCall call) {

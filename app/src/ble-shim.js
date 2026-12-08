@@ -15,6 +15,8 @@
     let initialized = false;
     const init = async () => {
       if (initialized) return;
+      // un'unica richiesta di permessi per tutto (Bluetooth e posizione): app/android-src/GpsTimePlugin.java, richiediPermessi. Senza il plugin (prove sul PC) si va avanti.
+      if (typeof win.__permessi === 'function') { try { await win.__permessi(); } catch (e) { /* si prova lo stesso: il plugin Bluetooth chiede quello che manca */ } }
       await BleClient.initialize({ androidNeverForLocation: true });
       initialized = true;
     };

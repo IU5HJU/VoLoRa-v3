@@ -845,7 +845,10 @@ static void handleLine(char* line) {
     Serial.printf("OK BEACON %s (uno ogni 30 s, con l'ora se l'orologio e' buono)\n", beaconOn ? "acceso" : "spento");
   } else if (!strncasecmp(line, "BTCODICE", 8)) {                  // BTCODICE: mostra il codice di abbinamento; BTCODICE NUOVO: ne crea un altro, cancella gli abbinamenti e riavvia
     const char* a = line + 8; while (*a == ' ') a++;
-    if (!*a) Serial.printf("codice di abbinamento Bluetooth: %06u (fisso: resta lo stesso a ogni avvio; BTCODICE NUOVO lo cambia e cancella gli abbinamenti)\n", static_cast<unsigned>(passkey));
+    if (!*a) {
+      Serial.printf("codice di abbinamento Bluetooth: %06u (fisso: resta lo stesso a ogni avvio; BTCODICE NUOVO lo cambia e cancella gli abbinamenti)\n", static_cast<unsigned>(passkey));
+      Serial.printf("CFG BT codice=%06u nome=%s\n", static_cast<unsigned>(passkey), bleName().c_str());           // la riga per le pagine di configurazione (scheda.html)
+    }
     else if (!strcasecmp(a, "NUOVO")) {
       const uint32_t nk = 100000 + (esp_random() % 900000);
       prefs.putUInt("btkey", nk);

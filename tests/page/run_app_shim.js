@@ -27,6 +27,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   // niente navigator.bluetooth di Chrome: lo mette lo strato, come nel WebView di Android
   await page.addInitScript("Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true });");
   await page.addInitScript(shim);
+  await page.addInitScript("window.__permessi = async () => { window.__board.bleCalls.push(['permessi']); };");   // il plugin nativo dei permessi (GpsTime.richiediPermessi), qui finto
   await page.addInitScript('window.VolShim.installShim(window.__board.makeBleClient(), window); window.__keepAwakeCalls = []; window.__keepAwake = async on => window.__keepAwakeCalls.push(on);');
   await page.goto(`http://127.0.0.1:${port}/telefono.html?modo=ble`);
   check(await page.evaluate(() => !!navigator.bluetooth && typeof navigator.bluetooth.requestDevice === 'function'), 'lo strato mette navigator.bluetooth nella pagina');
@@ -35,6 +36,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   await page.click('#connetti');
   await page.waitForFunction(() => window.__tel.connected);
   const calls = await page.evaluate(() => window.__board.bleCalls);
+  check(calls.filter(c => c[0] === 'permessi').length === 1 && calls.findIndex(c => c[0] === 'permessi') < calls.findIndex(c => c[0] === 'initialize'), 'i permessi (Bluetooth e posizione) si chiedono tutti insieme, una volta, prima di cercare la scheda');
   check(calls.some(c => c[0] === 'initialize' && c[1].androidNeverForLocation === true), 'il plugin e\' inizializzato (Bluetooth senza chiedere la posizione)');
   check(calls.some(c => c[0] === 'requestDevice' && c[1].services.length === 1 && c[1].services[0] === 'c49a1433-9f1b-4af8-9826-951953e47edb'), 'il selettore cerca il servizio VoLoRa V3');
   check(calls.some(c => c[0] === 'createBond'), 'l\'accoppiamento (codice a 6 cifre) si chiede subito dopo il collegamento');
