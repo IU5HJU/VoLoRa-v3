@@ -58,11 +58,11 @@ module.exports = `
       else if (cmd === 'CALL') { cf.call = arg.toUpperCase(); out = 'OK nominativo ' + cf.call + '\\n'; }
       else if (cmd === 'POWER') { const v = parseInt(arg, 10); if (v >= cf.pmin && v <= cf.pmax) { cf.power = v; out = 'potenza normale ' + v + ' dBm\\n'; } else out = 'ERR POWER da ' + cf.pmin + ' a ' + cf.pmax + ' dBm\\n'; }
       else if (cmd === 'FREQ') { cf.freq = arg; out = 'OK frequenza ' + arg + ' MHz\\n'; }
-      else if (cmd === 'MODO') { cf.mode = { DATI: 0, VOCE: 1, VOCE3: 2 }[arg.toUpperCase()]; out = '[modo] riavvio\\n'; }
+      else if (cmd === 'MODO') { cf.mode = { DATI: 0, VSTD: 1, VDIR: 2 }[arg.toUpperCase()]; out = '[modo] riavvio\\n'; }
       else if (cmd === 'GPS') { cf.gps = /ON/i.test(arg) ? 1 : 0; out = 'OK GPS\\n'; }
       else if (cmd === 'BEACON') { cf.beacon = /ON/i.test(arg) ? 1 : 0; out = 'OK beacon\\n'; }
       else if (cmd === 'TCXO') { cf.tcxo = /ON/i.test(arg) ? 1 : 0; out = 'OK tcxo\\n'; }
-      else if (['VFREQ', 'VFREQD', 'VSHIFT', 'LOC', 'GAP'].includes(cmd)) { cf[cmd.toLowerCase()] = arg; out = 'OK ' + cmd + ' ' + arg + '\\n'; }
+      else if (['LOC', 'GAP'].includes(cmd)) { cf[cmd.toLowerCase()] = arg; out = 'OK ' + cmd + ' ' + arg + '\\n'; }
       else if (cmd === 'VOL') { cf.vvol = arg; out = 'OK volume\\n'; }
       else if (cmd === 'VMIC') { cf.vmic = arg; out = 'OK microfono\\n'; }
       else if (cmd === '?') out = 'comandi: CALL <nominativo> | POWER <dBm> | ...\\n';

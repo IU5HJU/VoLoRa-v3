@@ -1,5 +1,8 @@
 # Il band plan ARI e il progetto (70 cm, 13 cm, 23 cm)
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** 433,475 MHz resta la frequenza di partenza e il canale di incontro, ma non ospita più la voce V2: ci stanno la voce standard V3 e i dati V3, che si distinguono per i parametri radio (sync V3 0x5D, non 0x4C della v2). Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 > **Fonte:** schermate della pagina ari.it/bandplan.html inviate dall'autore il 26/11/2026 (piano attuale, parziale). Per il 13 cm vedi anche [modulo-2g4-uart.md](modulo-2g4-uart.md), punto 9. Il documento ARI Milano del 2004 è superato dove differisce.
 >
 > **Regola del progetto (21/11/2026, precisata il 23/11/2026):** il band plan **non è un vincolo dello studio**: le modalità si scelgono per prestazioni e robustezza. Questa pagina serve a **scegliere i canali nello spirito radioamatoriale**, cioè dove si disturba meno. Nessun avviso di potenza ([regole-radioamatoriali.md](regole-radioamatoriali.md)).

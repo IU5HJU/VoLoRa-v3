@@ -140,7 +140,7 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__board.cmds.includes('FREQ 433.600')), `[${scheme}] frequenza (la virgola diventa punto)`);
     page.once('dialog', d => d.accept());
     await page.click('#s_m1');
-    check(await wait(() => window.__board.cmds.includes('MODO VOCE')), `[${scheme}] cambio di modo: chiede conferma e manda MODO VOCE`);
+    check(await wait(() => window.__board.cmds.includes('MODO VSTD')), `[${scheme}] cambio di modo: chiede conferma e manda MODO VSTD (voce standard)`);
     await page.evaluate(() => window.loadCfg());                       // la scheda si riavvia: al ricollegamento la pagina rilegge le impostazioni
     check(await wait(() => document.getElementById('s_m1').classList.contains('on')), `[${scheme}] il modo in uso e' evidenziato`);
     page.once('dialog', d => d.dismiss());
@@ -151,8 +151,8 @@ const MOCK = require('./mock_board.js');
     await page.click('#m_exp');
     check(await page.isVisible('#s_exp') && await page.isVisible('#sysopsec') && await page.evaluate(() => document.body.classList.contains('expert')), `[${scheme}] modo esperto: impostazioni da esperto e Sysop visibili`);
     check(await page.evaluate(() => localStorage.getItem('vl3.expert')) === '1', `[${scheme}] il modo dell'app si ricorda`);
-    await page.fill('#x_VFREQD', '433.600'); await page.click('button[data-x="VFREQD"]');
-    check(await wait(() => window.__board.cmds.includes('VFREQD 433.600')), `[${scheme}] esperto: VFREQD dal campo`);
+    await page.fill('#x_VOL', '7'); await page.click('button[data-x="VOL"]');
+    check(await wait(() => window.__board.cmds.includes('VOL 7')), `[${scheme}] esperto: VOL dal campo`);
     await page.click('#s_beacon');
     check(await wait(() => window.__board.cmds.includes('BEACON ON')), `[${scheme}] esperto: BEACON ON`);
     await page.fill('#s_line', 'STATO'); await page.click('#s_send');
@@ -160,7 +160,7 @@ const MOCK = require('./mock_board.js');
     await page.click('button[data-c="?"]');
     check(await wait(() => /comandi:/.test(document.getElementById('s_out').textContent)), `[${scheme}] «Elenco dei comandi»`);
 
-    // stato della radio (E_RADIO, 03/12/2026): voce V2 / dati V3 dai firmware con la voce
+    // stato della radio (E_RADIO, 03/12/2026): voce / dati V3 dai firmware con la voce
     check(await page.isHidden('#radiostato'), `[${scheme}] senza E_RADIO (firmware senza voce) la riga della radio non compare`);
     await page.evaluate(() => window.__board.ev(0x8E, 1, 0, 0));
     check(await wait(() => /modo VOCE \(Modo Standard\)/.test(document.getElementById('radiostato').textContent) && /immagini non disponibili/.test(document.getElementById('radiostato').textContent)), `[${scheme}] E_RADIO voce: la pagina dice che e' in modo Voce e che le immagini non ci sono`);

@@ -1,5 +1,8 @@
 # Prove su schede: CQ di immagini con un nodo e più mobili in copertura
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** L'avviso in voce V2 della prova Q2 e il comportamento «Mobile in Voce V2 / Voce V3» della Q15 vanno rifatti con i testi V3 (TESTO 14/12) e con il passaggio a caldo fra le due voci. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 *06/12/2026. Studio: **nessuno di questi casi è stato provato su schede**; i numeri di riferimento vengono dal simulatore (modello semplice, livelli fissi, nessun terminale nascosto) e sono da confermare o smentire in aria. Complementa P3/P3b di [piano-prove-schede-v3.md](piano-prove-schede-v3.md).*
 
 ## Principio deciso dall'autore (06/12/2026)

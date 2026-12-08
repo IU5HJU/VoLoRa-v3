@@ -1,5 +1,8 @@
 # Voce diretta fra due mobili: quanta portata si guadagna cambiando modo
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il «Modo Standard» di questo studio (la voce V2 a 3200 con lo shift dei ripetitori) non c'è più: la **voce standard V3** è la stessa sessione della voce diretta **bloccata** a 3200 su R5 (nessuna negoziazione), e fra le due voci il mobile passa subito, senza riavvio. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 **Stato (03/12/2026):** **idea e simulazione**, nessun codice nel firmware. Il simulatore (`tools/sim_voce_portata.py`, prova `tests/sim/test_voce_portata.py`) usa il modello di canale del progetto con una perdita di percorso: i **rapporti** fra modi sono informativi, le **distanze assolute no** (nessuna misura su schede, calibrazione assunta). La qualità del parlato dei modi lenti **non è simulata**.
 
 ## 1. Il perimetro deciso (03/12/2026)

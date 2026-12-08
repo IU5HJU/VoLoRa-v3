@@ -35,7 +35,7 @@
 <main>
   <p class="eyebrow">IU5HJU</p>
   <h1>VoLoRa V3: firmware V3 (studio)</h1>
-  <p class="muted">Pagina di installazione dell'<strong>unico firmware V3 in sviluppo</strong>: scheda mobile con la <strong>voce V2</strong> (la stessa della v2, 3200) e i <strong>dati V3</strong> (immagini e testi dal telefono) via Bluetooth. Due modi, Voce e Dati, con riavvio per passare dall'uno all'altro (dal menu della scheda o quando un destinatario accetta una richiesta di dati in voce). <strong>È uno studio</strong>: la voce V2 e il LoRa fino a R9-R11 sono stati provati dall'autore su schede vere, il resto (FSK, G.711, richiesta di dati in voce con riavvio) solo sul PC. Può avere errori. Il firmware di misura è <a href="index.html">qui</a>.</p>
+  <p class="muted">Pagina di installazione dell'<strong>unico firmware V3 in sviluppo</strong>: scheda mobile con tre modi: <strong>Voce standard</strong> (V3 bloccata a Codec2 3200, a turni con il PTT), <strong>Voce diretta</strong> (Codec2 da 3200 a 700C fra due mobili) e <strong>Dati V3</strong> (immagini e testi dal telefono) via Bluetooth. Fra le due voci si passa subito dal menu della scheda; da e verso i Dati la scheda si riavvia. La voce V2 non c'è più (tolta il 08/12/2026). <strong>È uno studio</strong>: il LoRa fino a R9-R11 è stato provato dall'autore su schede vere, il resto (voce standard e diretta, FSK, G.711) solo sul PC e compilato in CI. Può avere errori. Il firmware di misura è <a href="index.html">qui</a>.</p>
 
   <div class="warn" id="warn">
     <strong>Prima di cominciare</strong>
@@ -51,11 +51,11 @@
     <h2>1. Scegli e installa</h2>
     <label for="board">Firmware</label>
     <select id="board">
-      <optgroup label="Scheda mobile: voce V2 + dati V3 (Android con l'app VoLoRa-V3, Bluetooth)">
-        <option value="mobile_voce_t3">T3 V1.6.1 (SX1278): voce V2 + dati V3</option>
-        <option value="mobile_voce_tbeam1262">T-Beam V1.2 (SX1262): voce V2 + dati V3</option>
-        <option value="mobile_voce_tbeam1278">T-Beam V1.2 (SX1278): voce V2 + dati V3</option>
-        <option value="mobile_voce_heltec_v3">Heltec WiFi LoRa 32 V3 (SX1262, 433 MHz): voce V2 + dati V3 (MAI PROVATO: cercasi volontari)</option>
+      <optgroup label="Scheda mobile: voce V3 + dati V3 (Android con l'app VoLoRa-V3, Bluetooth)">
+        <option value="mobile_voce_t3">T3 V1.6.1 (SX1278): voce V3 + dati V3</option>
+        <option value="mobile_voce_tbeam1262">T-Beam V1.2 (SX1262): voce V3 + dati V3</option>
+        <option value="mobile_voce_tbeam1278">T-Beam V1.2 (SX1278): voce V3 + dati V3</option>
+        <option value="mobile_voce_heltec_v3">Heltec WiFi LoRa 32 V3 (SX1262, 433 MHz): voce V3 + dati V3 (MAI PROVATO: cercasi volontari)</option>
       </optgroup>
       <optgroup label="NODO V3 (scheletro e misure, non ancora un nodo)">
         <option value="nodo_t3">T3 V1.6.1 (SX1278): nodo, scheletro e misure</option>

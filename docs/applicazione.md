@@ -1,5 +1,8 @@
 # Applicazione di prova (misure e, più avanti, immagini)
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il banco radio V3 si prova con due schede con il firmware «mobile» (modo Dati); la voce V2 non c'è più. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 Programma con interfaccia grafica per fare le prove con meno fatica: **due monitor seriali** (scheda A e scheda B), **tasti rapidi**, una **tabella dei risultati**, la preparazione di **immagini fittizie** e l'**invio dei risultati su GitHub**. Funziona con il [firmware di misura](firmware-misura.md). Sta in [`app/`](../app).
 
 > **Stato (21/11/2026): scritta e provata con schede finte, non ancora con schede vere.** La logica ha prove sul PC (`python3 tests/app/test_core.py`), l'interfaccia è provata con uno schermo virtuale e con schede finte che rispondono come il firmware (`tests/app/test_gui.py`). **Non sono provati**: il collegamento con la seriale vera, la comunicazione con GitHub (provata solo con una rete finta) e Windows/Mac (provata solo su Linux).

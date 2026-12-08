@@ -1,5 +1,8 @@
 # App Android di VoLoRa V3 (Bluetooth LE)
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** I firmware «con la voce» (`mobile_voce_*`) hanno ora tre modi: Voce standard, Voce diretta e Dati; le immagini si mandano in modo Dati; il Sysop che trasmette dalla scheda non c'è più. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 > **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
 
 **Stato (27/11/2026): scritta e compilata dalla CI; mai installata né provata su un telefono.** È uno studio.

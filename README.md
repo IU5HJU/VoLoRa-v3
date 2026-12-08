@@ -44,7 +44,8 @@ Studio del **protocollo VoLoRa V3**: firmware **specializzati per ruolo** (ogni 
 - [docs/allineamento-mesh.md](docs/allineamento-mesh.md): Mesh, GRUPPO, ping-pong a orologio e porting in C++.
 - [docs/piano-prove-schede-v3.md](docs/piano-prove-schede-v3.md): piano di prova su schede vere (P0-P25).
 - [docs/snellimento-firmware.md](docs/snellimento-firmware.md): **Wi-Fi e pagina per iPhone tolti, Sysop e testi predeterminati nell'app**, misure della RAM.
-- [docs/voce-v2-nel-v3.md](docs/voce-v2-nel-v3.md): **firmware V3 con la voce V2** (ambienti `mobile_voce_*`): radio unica voce/dati, schermate, piano di prova (compila in CI, mai provato su schede).
+- [docs/voce-standard-v3.md](docs/voce-standard-v3.md): **la voce del V3 (08/12/2026, la voce V2 è abbandonata)**: voce standard (Codec2 3200 bloccato), voce diretta (3200-700C) e Dati sul mobile, ripetitore del nodo, ISO frequenza (compila in CI, mai provato su schede).
+- [docs/voce-v2-nel-v3.md](docs/voce-v2-nel-v3.md): STORICO: la voce V2 nel firmware V3 (tolta il 08/12/2026).
 - [docs/voce-diretta-portata.md](docs/voce-diretta-portata.md): voce diretta fra due mobili con modi lenti: simulazione della portata (idea, nessun codice).
 - [docs/punti-aperti.md](docs/punti-aperti.md): decisioni ancora da prendere.
 

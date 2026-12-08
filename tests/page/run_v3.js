@@ -40,7 +40,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     await page.goto(`http://127.0.0.1:${port}/firmware-v3.html`);
     await page.waitForFunction(() => !document.getElementById('ver').textContent.includes('…'));
     check(/Versione: .* \(commit [0-9a-f]{7}\)/.test(await page.textContent('#ver')), `[${scheme}] versione mostrata`);
-    check(await page.getAttribute('#installer', 'manifest') === 'firmware-v3/mobile_voce_t3/manifest.json', `[${scheme}] manifest iniziale: voce V2 + dati V3 su T3`);
+    check(await page.getAttribute('#installer', 'manifest') === 'firmware-v3/mobile_voce_t3/manifest.json', `[${scheme}] manifest iniziale: voce V3 + dati V3 su T3`);
     for (const e of ENVS) {
       await page.selectOption('#board', e);
       check(await page.getAttribute('#installer', 'manifest') === `firmware-v3/${e}/manifest.json` && (await page.textContent('#desc')).length > 20, `[${scheme}] ${e}: manifest e descrizione`);

@@ -52,7 +52,7 @@
   <p class="muted">Collega la scheda, scrivi il nominativo e manda testi, file e immagini.</p>
   <p class="muted exp">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il Bluetooth LE (app Android o Chrome). <strong>Studio: il firmware della scheda con il servizio BLE c'è (<a href="firmware-v3.html">si installa da qui</a>) ma non è mai stato eseguito su una scheda</strong>; questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a> ed è provata solo con una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
 
-  <p class="hint"><strong>Firmware sperimentali con la voce V2</strong> (<code>mobile_voce_*</code>): la scheda ascolta e parla in voce e usa la radio per i dati solo a comando. <strong>Un invio a un nominativo comincia con una richiesta in voce</strong> (un testo V2: «V3 IU5HJU&gt;IK5XYZ IMG 38KB»): il destinatario risponde con i tasti, <strong>PTT = SI, volume = NO</strong>, e solo con il SI si passa ai dati; con il NO o senza risposta in 20 s l&rsquo;invio non parte. Un invio a tutti (CQ) manda un avviso e passa ai dati dopo 20 s. Con la radio già sui dati non c&rsquo;è dialogo. In alternativa si sceglie <strong>&laquo;Dati V3 (ascolto)&raquo;</strong> dal menu della scheda (due minuti). Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
+  <p class="hint"><strong>Firmware sperimentali con la voce</strong> (<code>mobile_voce_*</code>): la scheda ha tre modi, <strong>Voce standard</strong>, <strong>Voce diretta</strong> e <strong>Dati</strong>. Le <strong>immagini si mandano e si ricevono in modo Dati</strong> (la RAM serve alle immagini): passa ai Dati dal menu della scheda o da qui (riavvio). I testi e le impostazioni funzionano in ogni modo. La richiesta in voce prima dell&rsquo;invio (il dialogo V2 con PTT = SI) <strong>non c&rsquo;è più</strong>: la voce V2 è stata tolta il 08/12/2026 e il dialogo sarà rifatto con i testi V3. Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
   <section>
     <h2>1. Collegamento e posizione</h2>
@@ -78,8 +78,8 @@
     <label for="s_call">Nominativo</label>
     <div class="row2"><input id="s_call" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="IU5HJU"><button type="button" id="s_callb">Imposta</button></div>
     <label>Modo della scheda</label>
-    <div class="seg" id="s_modi"><button type="button" id="s_m0" data-m="DATI">Dati</button><button type="button" id="s_m1" data-m="VOCE">Voce</button><button type="button" id="s_m2" data-m="VOCE3">Voce V3</button></div>
-    <p class="hint">Dati: immagini e testi. Voce: la voce V2 di sempre. Voce V3: voce diretta fra due mobili a lunga portata. Il cambio di modo riavvia la scheda e il collegamento si rifà da solo.</p>
+    <div class="seg" id="s_modi"><button type="button" id="s_m0" data-m="DATI">Dati</button><button type="button" id="s_m1" data-m="VSTD">Voce standard</button><button type="button" id="s_m2" data-m="VDIR">Voce diretta</button></div>
+    <p class="hint">Dati: immagini e testi. Voce standard: V3 bloccata a Codec2 3200, a turni con il PTT, la sentono tutti (e il nodo la ripete). Voce diretta: due mobili a lunga portata con Codec2 da 3200 a 700C. Fra le due voci la scheda passa subito; da e verso i Dati si riavvia e il collegamento si rifà da solo.</p>
     <label for="s_pow">Potenza</label>
     <div class="row2"><select id="s_pow"></select><button type="button" id="s_powb">Imposta</button></div>
     <label for="s_freq">Frequenza dei dati (MHz)</label>
@@ -177,7 +177,7 @@
 
   <section id="sysopsec" class="exp">
     <h2>Sysop</h2>
-    <p class="hint">Comanda un ripetitore o un nodo V2 (modo 5, codici 1-7). <strong>Il telefono genera e firma il comando</strong> (HMAC-SHA256 con la chiave a 32 caratteri esadecimali) e la scheda lo trasmette tale e quale in voce V2: serve un firmware con la voce. La chiave sta solo nel telefono; metti la stessa sul ripetitore (<code>CFG SET SYSOPKEY</code> della v2).</p>
+    <p class="hint">Comanda un ripetitore o un nodo V2 (modo 5, codici 1-7). <strong>Il telefono genera e firma il comando</strong> (HMAC-SHA256 con la chiave a 32 caratteri esadecimali) e la scheda lo trasmetteva tale e quale in voce V2: <strong>dal 08/12/2026 la voce V2 non c&rsquo;è più, quindi la scheda non può più trasmettere comandi ai ripetitori v2</strong> (resta il comando firmato, per una scheda futura). La chiave sta solo nel telefono; metti la stessa sul ripetitore (<code>CFG SET SYSOPKEY</code> della v2).</p>
     <div class="row"><label for="syskey">Chiave</label><input id="syskey" type="password" maxlength="32" autocomplete="off" spellcheck="false" placeholder="32 caratteri esadecimali"><button type="button" class="sec" id="syskeynew">Nuova</button><button type="button" class="sec" id="syskeyshow">Mostra</button><button type="button" class="sec" id="syskeysave">Salva</button></div>
     <div class="row"><label for="syscall">Il tuo nominativo</label><input id="syscall" type="text" maxlength="8" autocomplete="off" spellcheck="false"></div>
     <div class="row"><label for="syscmd">Comando</label>
@@ -221,7 +221,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve alla voce V2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato (ha premuto NO)', 13: 'il destinatario non ha risposto in tempo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato (ha premuto NO)', 13: 'il destinatario non ha risposto in tempo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -286,8 +286,7 @@ function log(m) { const l = $('log'); l.textContent = (new Date().toLocaleTimeSt
 function setStato(t, cls) { const e = $('stato'); e.textContent = t; e.className = cls || 'muted'; }
 // ---------------------------------------------------------------- impostazioni della scheda (C_CMD / E_CMD, 05/12/2026): gli stessi comandi della seriale, con le stesse risposte
 const EXPERT = [
-  { cmd: 'VFREQ', cfg: 'vfreq', label: 'Frequenza voce V2 (MHz)' }, { cmd: 'VFREQD', cfg: 'vfreqd', label: 'Frequenza diretta standard (MHz)' },
-  { cmd: 'VSHIFT', cfg: 'vshift', label: 'Shift voce (kHz, 0 = simplex)' }, { cmd: 'VOL', cfg: 'vvol', label: 'Volume (0-10)' },
+  { cmd: 'VOL', cfg: 'vvol', label: 'Volume (0-10)' },
   { cmd: 'VMIC', cfg: 'vmic', label: 'Soglia microfono (dB)' }, { cmd: 'LOC', cfg: 'loc', label: 'Locatore fisso della scheda' },
   { cmd: 'GAP', cfg: 'gap', label: 'Pausa fra i frame (ms)' }, { cmd: 'GRADINO', cfg: null, label: 'Gradino bloccato (0-14 o AUTO)' },
   { cmd: 'FSKTUNE', cfg: null, label: 'FSKTUNE filtro gauss preambolo' }, { cmd: 'FSKAGC', cfg: null, label: 'FSKAGC trigger afc' },
@@ -506,7 +505,7 @@ function onEvt(b) {
     }
     const voce = ev.sub ? 'diretta standard' : 'Modo Standard';
     el.hidden = false;
-    if (ev.mode === 3) { el.textContent = 'Scheda in modo DATI: la voce V2 è spenta (la RAM serve alle immagini). Per parlare in voce passa al modo Voce dal menu della scheda (riavvio).'; el.className = 'ok'; }
+    if (ev.mode === 3) { el.textContent = 'Scheda in modo DATI: la voce è spenta (la RAM serve alle immagini). Per parlare in voce passa al modo Voce dal menu della scheda (riavvio).'; el.className = 'ok'; }
     else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili qui, testi e Sysop sì. Se premi Invia con un'immagine la scheda lo chiede al destinatario in voce e, se accetta, passa ai Dati (riavvio) e l'invio parte da solo.`; el.className = 'muted'; }
     else { el.textContent = 'Scheda in modo VOCE: la radio è sul canale dati per un testo; torna da sola alla voce 20 s dopo.'; el.className = 'ok'; }
     { const rb = $('radiobase'); rb.hidden = false; rb.textContent = ev.mode === 3 ? 'Scheda in modo Dati.' : ev.mode === 1 ? (ev.busy ? 'Scheda in modo Voce: voce in uso.' : 'Scheda in modo Voce.') : 'Scheda in modo Voce (radio sui dati).'; }

@@ -1,5 +1,8 @@
 # Configurazione di un nodo (scelta del sysop)
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il ruolo del nodo ha ora anche il **ripetitore della voce standard V3** (comandi `RIPETITORE ON|OFF|STATO`): niente Codec2 né audio, ISO frequenza fra nodi distanti e frequenze diverse per nodi che si ascoltano. L'attesa «dopo la voce v2» di questo documento non vale più per la voce V2. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 > **Principio (26/11/2026).** Un nodo V3 si può usare **come un nodo v2, con le solite funzioni**; in più ha una **capacità maggiore di relazionarsi con gli altri nodi e con le radio mobili** grazie alle caratteristiche del protocollo V3 (beacon, polling, ripetizione a gruppo, voto, immagini, cambio di banda).
 
 > **Stato (26/11/2026): schema e regole scritti e provati sul PC** ([`tools/config_nodo.py`](../tools/config_nodo.py), `tests/sim/test_config_nodo.py`). **Non c'è ancora un firmware V3 né una pagina di configurazione**: la scelta si farà con le spunte del firmware (e della pagina di installazione). Nessuna parte è provata su schede.

@@ -1,5 +1,8 @@
 # Invio senza GPS, senza NTP, senza telefono
 
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** I testi V3 (TESTO 14/12, senza GPS, NTP o telefono) sono il **solo** testo del V3: la voce V2 e il testo V2 (modo 7) non sono più nel firmware V3 (nel nodo restano solo con il ripetitore spento). Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+
+
 > **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.
 
 **Stato (02/12/2026):** frame, comandi, ricezione e scarto della seconda copia sono **scritti e provati sul PC** (Python, C++ con vettori, Station vere, pagina del telefono con la scheda finta). Il collegamento in `main_mobile.cpp` si compila solo in CI. **Nessuna prova su schede.**
