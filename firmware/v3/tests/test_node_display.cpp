@@ -18,7 +18,7 @@ static bool fits(const disp::Screen& s) {
 static void screens() {
   disp::Screen s; Info i = base();
   build(i, &s);
-  CHECK(std::string(s.head) == "IU5HJU/N 433.475MHz" && s.badge == 'N' && std::string(s.big) == "ASCOLTO" && "a riposo: nominativo, frequenza, lettera N e ASCOLTO");
+  CHECK(std::string(s.head) == "IU5HJU/N 433.475" && s.badge == 'N' && std::string(s.big) == "ASCOLTO" && "a riposo: nominativo, frequenza, lettera N e ASCOLTO");
   CHECK(std::string(s.l47) == "Archivio: 2 oggetti" && std::string(s.left) == "SD 7399MB" && std::string(s.batt) == "rete giu" && "archivio, SD e rete");
   i.lastEventAgoMs = 5000; std::snprintf(i.lastEvent, sizeof(i.lastEvent), "Consegnato a IK5PWR"); build(i, &s);
   CHECK(std::string(s.l38) == "Consegnato a IK5PWR" && "l'ultimo evento resta sulla riga per 20 s");

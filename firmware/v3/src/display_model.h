@@ -164,7 +164,7 @@ inline void buildVoice(const Input& in, Screen* s) {
   setTag(s, in);
   // La riga in alto e' sempre quella dei Dati, "CALL 433.475MHz", con la lettera del modo: D nei Dati e nella voce diretta, S nella voce standard (richiesta dell'autore, 08/12/2026).
   char title[24];
-  std::snprintf(title, sizeof(title), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  std::snprintf(title, sizeof(title), "%.9s %.3f", in.call[0] ? in.call : "-", in.freqMhz);
   signalBars(in.voiceMarginDb, bars);
   const char* peer = in.voicePeer[0] ? in.voicePeer : "-";
   if (in.voice == Voice::Calling) {
@@ -219,7 +219,7 @@ inline void buildVoice(const Input& in, Screen* s) {
 
 inline void build(const Input& in, Screen* s) {
   *s = Screen();
-  std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  std::snprintf(s->head, sizeof(s->head), "%.9s %.3f", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
   if (in.layout == Layout::B) setTag(s, in);
   bottom(s, in);
@@ -304,7 +304,7 @@ inline void buildStartup(const char* call, const char* version, Screen* s) {
 inline void buildMenu(const Input& in, const char* const* labels, const bool* enabled, const uint8_t* ids, size_t count, size_t selected, uint8_t currentId, Screen* s) {
   *s = Screen();
   s->kind = Kind::Menu;
-  std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  std::snprintf(s->head, sizeof(s->head), "%.9s %.3f", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
   if (in.layout == Layout::B) setTag(s, in);
   constexpr size_t kRows = 5;
@@ -322,7 +322,7 @@ inline void buildMenu(const Input& in, const char* const* labels, const bool* en
 inline void buildBoostWarn(const Input& in, const char* noLabel, const char* goLabel, size_t selected, Screen* s) {
   *s = Screen();
   s->kind = Kind::Menu;
-  std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  std::snprintf(s->head, sizeof(s->head), "%.9s %.3f", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = 'B';                                                // la lettera B: il livello a rischio
   put(s->rows[0], sizeof(s->rows[0]), "BOOST 20dBm: ESTREMO");
   put(s->rows[1], sizeof(s->rows[0]), "Rischio radio/scheda");
@@ -337,7 +337,7 @@ inline void buildBoostWarn(const Input& in, const char* noLabel, const char* goL
 inline void buildInfo(const Input& in, const char* l1, const char* l2, const char* l3, const char* l4, const char* l5, Screen* s) {
   *s = Screen();
   s->kind = Kind::Info;
-  std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  std::snprintf(s->head, sizeof(s->head), "%.9s %.3f", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
   if (in.layout == Layout::B) setTag(s, in);
   const char* l[5] = {l1, l2, l3, l4, l5};

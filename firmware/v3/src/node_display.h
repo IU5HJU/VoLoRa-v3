@@ -46,7 +46,7 @@ inline void build(const Info& i, disp::Screen* s) {
   using A = node::Shell::Act;
   *s = disp::Screen();
   char b[40];
-  if (i.call[0]) std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", i.call, i.freqMhz); else std::snprintf(s->head, sizeof(s->head), "NODO %.3fMHz", i.freqMhz);
+  if (i.call[0]) std::snprintf(s->head, sizeof(s->head), "%.9s %.3f", i.call, i.freqMhz); else std::snprintf(s->head, sizeof(s->head), "NODO %.3f", i.freqMhz);
   s->badge = 'N';
   std::snprintf(s->left, sizeof(s->left), i.sdOk ? "SD %uMB" : "NO SD", static_cast<unsigned>(i.sdFreeMb > 99999 ? 99999 : i.sdFreeMb));
   std::snprintf(s->batt, sizeof(s->batt), "rete %s", i.net ? "su" : "giu");
