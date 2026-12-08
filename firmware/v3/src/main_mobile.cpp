@@ -29,6 +29,7 @@
 #include "pmu.h"
 #include "radio_board.h"
 #include "voice_direct_board.h"                   // voce diretta V3: terzo modo (solo con -DVL3_VOICE_V2)
+#include "voice_std_board.h"                      // voce standard V3 (Codec2 3200 bloccato): guscio del mobile, compilato ma non ancora nel menu (solo con -DVL3_VOICE_V2)
 #include "testlog.h"
 #include "voice_v2.h"                             // voce V2 (solo con -DVL3_VOICE_V2, ambienti mobile_voce_*)
 #include "key_beep.h"                              // suono dei tasti nel modo Dati

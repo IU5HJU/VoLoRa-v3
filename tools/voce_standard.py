@@ -159,20 +159,23 @@ def ritardo_elezione(margine_db):
 
 
 class Identificazione:
-    """Quando il nodo si identifica col proprio /N: ogni 10 minuti di attivita' e a fine conversazione (30 s senza turni), mai se non ha ripetuto nulla dall'ultima volta."""
+    """Quando il nodo si identifica col proprio /N: ogni 10 minuti dall'inizio dell'attivita' (o dall'ultima identificazione) e a fine conversazione (30 s senza turni), mai se non ha ripetuto nulla."""
 
     def __init__(self):
         self.last_id = -1e9
+        self.inizio = 0.0
         self.last_turn_end = None
         self.attivo = False
 
     def turno_finito(self, t):
+        if not self.attivo:
+            self.inizio = t
         self.last_turn_end = t; self.attivo = True
 
     def da_fare(self, now):
         if not self.attivo:
             return False
-        if now - self.last_id >= ID_EVERY_S:
+        if now - max(self.last_id, self.inizio) >= ID_EVERY_S:
             return True
         return self.last_turn_end is not None and now - self.last_turn_end >= ID_END_QSO_S and self.last_id < self.last_turn_end
 

@@ -121,18 +121,18 @@ inline int conflicts(long myFreqHz, const NodoSeen* seen, int n, double now, cha
   }
   return k;
 }
-// quando il nodo si identifica col proprio /N: ogni 10 minuti di attivita' e a fine conversazione (30 s senza turni)
+// quando il nodo si identifica col proprio /N: ogni 10 minuti dall'inizio dell'attivita' (o dall'ultima identificazione) e a fine conversazione (30 s senza turni)
 class Identification {
  public:
-  void turnEnded(double t) { lastTurnEnd_ = t; haveTurn_ = true; active_ = true; }
+  void turnEnded(double t) { if (!active_) start_ = t; lastTurnEnd_ = t; haveTurn_ = true; active_ = true; }
   bool due(double now) const {
     if (!active_) return false;
-    if (now - lastId_ >= kIdEveryS) return true;
+    if (now - (lastId_ > start_ ? lastId_ : start_) >= kIdEveryS) return true;
     return haveTurn_ && now - lastTurnEnd_ >= kIdEndQsoS && lastId_ < lastTurnEnd_;
   }
   void done(double now) { lastId_ = now; if (haveTurn_ && now - lastTurnEnd_ >= kIdEndQsoS) active_ = false; }
  private:
-  double lastId_ = -1e9, lastTurnEnd_ = 0;
+  double lastId_ = -1e9, lastTurnEnd_ = 0, start_ = 0;
   bool haveTurn_ = false, active_ = false;
 };
 // chi ha vinto l'ultima volta per ogni nominativo: resta il vincitore per 5 minuti e finche' un altro non lo supera di 3 dB; a meta' turno non si cambia
