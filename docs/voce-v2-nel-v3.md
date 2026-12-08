@@ -1,3 +1,5 @@
+> **STORICO (08/12/2026): la voce V2 è abbandonata nel firmware V3.** Questo documento descrive come era stata portata nel V3; la voce di oggi è in [voce-standard-v3.md](voce-standard-v3.md) (voce standard e voce diretta, a caldo fra loro, più i Dati).
+
 # La voce V2 dentro il firmware V3 mobile: piano, architettura e stato
 
 > **Aggiornamento 03/12/2026 (snellimento):** Wi-Fi della scheda e pagina per iPhone **tolti**; testi predeterminati nell'**app** (C_TEXT_SEND con il testo); Sysop **nell'app** (firma e verifica nel telefono, `C_SYSOP_TX`/`E_SYSOP_RX`); registro della scheda via Bluetooth (`C_LOG`/`E_LOG`). Dettagli e misure in [snellimento-firmware.md](snellimento-firmware.md). Dove questa pagina parla di Wi-Fi, iPhone, WebSocket o cinque testi nella scheda, vale quanto detto qui.

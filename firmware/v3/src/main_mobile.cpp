@@ -28,10 +28,8 @@
 #include "mode_handoff.h"
 #include "pmu.h"
 #include "radio_board.h"
-#include "voice_direct_board.h"                   // voce diretta V3: terzo modo (solo con -DVL3_VOICE_V2)
-#include "voice_std_board.h"                      // voce standard V3 (Codec2 3200 bloccato): guscio del mobile: quarto modo «Voce STD» (solo con -DVL3_VOICE_V2)
+#include "voice_hub.h"                          // le due voci V3 (standard e diretta) con un solo audio e un solo Codec2, solo con -DVL3_VOICE_V2
 #include "testlog.h"
-#include "voice_v2.h"                             // voce V2 (solo con -DVL3_VOICE_V2, ambienti mobile_voce_*)
 #include "key_beep.h"                              // suono dei tasti nel modo Dati
 
 using namespace v3;
@@ -170,24 +168,19 @@ static char ppCalls[8][9];
 static int lastPpState = -1;
 static void ppFree() { delete[] ppObj; ppObj = nullptr; ppObjSize = 0; }
 #if defined(VL3_VOICE_V2)
-static v3::vv2::Host* voice = nullptr;                // voce V2 (VoiceNode della v2), radio condivisa con i dati V3
 // Con la voce il setup() usa piu' stack (Codec2, I2S, impostazioni della v2): lo stack del loopTask passa da 8 KB (predefinito) a 12 KB, altrimenti "A stack overflow in task loopTask" e riavvio continuo con il nominativo impostato (04/12/2026)
 // 20 KB dal 04/12/2026. Con 12 KB il primo PTT dava "Stack canary watchpoint triggered (loopTask)"; con 16 KB ancora (backtrace: tre frame da 4,1 KB uno dentro l'altro, la codifica Codec2, piu' il resto: oltre 16,2 KB di stack usati e non ancora finito).
 // Con 20 KB e la coda a 12 posti / registro da 3 KB Codec2 parte (soglia misurata: con 57,6 KB liberi dopo il rilascio del blocco per Codec2 non parte, con 65,8 e 67,8 si')
 size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
-static bool askFromPhone = false;                  // la richiesta in voce e' partita da un invio del telefono (altrimenti dal menu): serve per dire al telefono come e' finita
-static int curMode = 0;                               // modo in uso: 0 Dati, 1 Voce V2, 2 Voce V3 (05/12/2026); si cambia dal menu con un riavvio
-static bool voiceV3Mode = false;                      // curMode == 2: voce diretta V3 (audio + Codec2 + radio V3, niente voce V2 ne' immagini)
+constexpr int kVoiceStd = 1, kVoiceDirect = 2;       // i due modi con la voce (curMode)
+static int curMode = 0;                               // modo in uso (08/12/2026): 0 Dati, 1 Voce standard (V3 bloccata a Codec2 3200), 2 Voce diretta (Codec2 da 3200 a 700C); fra 1 e 2 si passa a caldo, da/verso 0 con il riavvio
 static char lastPeer[10] = "";                        // l'ultima stazione con cui si e' fatta la voce diretta V3 (salvata: "vlast"), per «Chiama»
 #if defined(VL3_VOICE_V2)
-static v3::vdb::Board* vboard = nullptr;
-static bool voiceStdMode = false;                      // curMode == 3: voce standard V3 (Codec2 3200 bloccato, turni a PTT, tutti in ascolto: docs/voce-standard-v3.md)
-static v3::vsb::Board* sboard = nullptr;
+static v3::vhub::Hub* hub = nullptr;                  // le due voci V3 con un solo audio e un solo Codec2 (voice_hub.h)
 static char stdPeer[10] = "";                         // l'ultima stazione sentita parlare in voce standard (per lo schermo)
 static v3::KeyBeeper keyBeeper;                       // suono dei tasti nel modo Dati (key_beep.h)
 #endif
-static bool voiceMode = false;                       // modo Voce (voce V2 + Bluetooth) o Dati (immagini): si cambia dal menu con un riavvio, perche' la RAM del T3 non basta per tutti e due
 static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
 static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
 static uint32_t loopMaxUs = 0;                       // durata massima di un giro del ciclo principale dall'ultimo STATO: se e' lunga, la radio non viene servita in tempo
@@ -209,9 +202,6 @@ static void rebuild() {
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
-#if defined(VL3_VOICE_V2)
-  bridge->setAskHook(+[](const char* dest, uint8_t kind, uint32_t size, void*) -> bool { if (!(voice && voice->ok() && voice->askForData(dest, kind, size, nowS()))) return false; askFromPhone = true; return true; }, nullptr);   // in modo Voce l'invio dal telefono diventa una richiesta in voce al destinatario
-#endif
   bridge->setClock(&utcClock);
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
@@ -222,7 +212,6 @@ static void rebuild() {
 }
 
 // menu a bordo (menu.h = porta fedele del menu della v2); le voci che nel V3 non esistono ancora non si mostrano
-static v3::handoff::AutoReturn autoBack;          // modo Dati aperto da una richiesta in voce: torna alla voce dopo 5 minuti fermi (mode_handoff.h)
 static v3::menu::MenuSystem menuSys;               // voci, sottomenu Voce diretta e conferma del cambio di modo (menu_v3.h, provato sul PC)
 static v3::menu::ButtonGesture volumeButton(30, 2000);   // volume: breve = (non c'e' ancora la voce), lunga (2 s) = menu
 static v3::menu::PttButton pttButton(30);
@@ -402,14 +391,9 @@ static void updateDisplay(double now) {
     in.haveLast = haveLast; in.lastCall = lastCall; in.lastBytes = lastBytes; in.lastOk = lastOk; in.lastAgoMs = ms - lastAtMs;
   }
 #if defined(VL3_VOICE_V2)
-  if (voice && voice->ok()) {
-    voice->fillDisplay(in, ms);
-    if (!in.dataHold) { in.sending = false; in.receiving = false; }                  // radio sulla voce: gli schermi V3 di invio e ricezione non valgono
-  }
-#endif
-#if defined(VL3_VOICE_V2)
-  if (voiceV3Mode && vboard && vboard->ok()) {                     // voce diretta V3: lo stato della sessione sullo schermo (display_model.h, buildVoice)
+  if (curMode == kVoiceDirect && hub && hub->ok()) {                // voce diretta: lo stato della sessione sullo schermo (display_model.h, buildVoice)
     namespace vd = v3::vd;
+    v3::vdb::Board* vboard = &hub->direct();
     const vd::Session& se = vboard->session();
     const double nw = nowS();
     in.voicePeer = se.peer()[0] ? se.peer() : lastPeer;
@@ -441,7 +425,8 @@ static void updateDisplay(double now) {
   }
 #endif
 #if defined(VL3_VOICE_V2)
-  if (voiceStdMode && sboard && sboard->ok()) {                    // voce standard V3: chi parla (io o la stazione sentita) sullo schermo della voce
+  if (curMode == kVoiceStd && hub && hub->ok()) {                  // voce standard V3: chi parla (io o la stazione sentita) sullo schermo della voce
+    v3::vsb::Board* sboard = &hub->standard();
     v3::vs::Station& vst = sboard->station();
     const double nw = nowS();
     if (vst.rxCall()[0]) snprintf(stdPeer, sizeof(stdPeer), "%.9s", vst.rxCall());
@@ -462,7 +447,7 @@ static void updateDisplay(double now) {
     snprintf(l1, sizeof(l1), "fw %s", vl > 18 ? v + (vl - 18) : v);
     snprintf(l2, sizeof(l2), "BT %s", bleName().c_str());
     #if defined(VL3_VOICE_V2)
-    snprintf(l3, sizeof(l3), "%s", voiceStdMode ? "Modo VOCE STD (3200)" : voiceV3Mode ? "Modo VOCE V3 (diretta)" : voiceMode ? "Modo VOCE (voce V2)" : "Modo DATI (immagini)");        // il modo in uso (la frequenza e' gia' nell'intestazione)
+    snprintf(l3, sizeof(l3), "%s", curMode == kVoiceStd ? "Modo VOCE STD (3200)" : curMode == kVoiceDirect ? "Modo VOCE DIRETTA" : "Modo DATI (immagini)");        // il modo in uso (la frequenza e' gia' nell'intestazione)
 #else
     snprintf(l3, sizeof(l3), "Dati %.3f MHz", radio.frequencyKhz() / 1000.0);
 #endif
@@ -485,8 +470,7 @@ static v3::menu::MenuCaps menuCaps() {
   v3::menu::MenuCaps c;
 #if defined(VL3_VOICE_V2)
   c.voiceBuild = true; c.mode = curMode;
-  c.voiceOk = voiceStdMode ? (sboard && sboard->ok()) : voiceV3Mode ? (vboard && vboard->ok()) : (voice && voice->ok());
-  c.directStandard = !voiceV3Mode && !voiceStdMode && c.voiceOk && voice->directStandard();
+  c.voiceOk = hub && hub->ok();
   snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", lastPeer);
 #endif
   c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm(); c.minPowerDbm = radio.boostState().minDbm();
@@ -495,18 +479,13 @@ static v3::menu::MenuCaps menuCaps() {
 static void menuSetup() { menuSys.configure(menuCaps()); }
 
 #if defined(VL3_VOICE_V2)
-// Cambio fra i tre modi (04/12/2026 Voce/Dati, 05/12/2026 anche Voce V3): la RAM del T3 non basta per la voce V2, le immagini e la voce V3 insieme; si salva il modo e si riavvia (la v2 faceva lo stesso per la pagina di
-// configurazione). Verso la Voce V3 da un accordo in voce (peer): chi ha chiesto (caller) chiama appena riparte, chi ha risposto aspetta la chiamata.
-static void switchMode(int mode, bool viaRequest = false, const char* peer = nullptr, bool caller = false) {
+// Cambio di modo con riavvio: SOLO da e verso i Dati (le immagini vogliono la RAM della voce). Fra le due voci si passa a caldo (switchVoice), senza riavvio.
+// Si salva il modo e la voce con cui tornare ("vsub"); la scheda riparte.
+static void switchMode(int mode) {
   prefs.putUChar("vmode", static_cast<uint8_t>(mode));
-  prefs.putBool("vmodo", mode == 1);                       // compatibile con le versioni precedenti
-  prefs.putBool("vauto", mode == 0 && viaRequest);         // modo Dati aperto da una richiesta in voce: dopo 5 minuti fermi si torna alla voce; scelto a mano resta finche' non lo si cambia
-  if (mode == 2) {
-    if (peer && peer[0]) { prefs.putString("vpeer", peer); prefs.putString("vlast", peer); prefs.putBool("vcall", caller); }
-    else prefs.putBool("vcall", false);
-  }
-  const char* nm = mode == 0 ? "DATI" : mode == 1 ? "VOCE" : mode == 2 ? "VOCE V3" : "VOCE STD";
-  Serial.printf("[modo] passo al modo %s: riavvio%s\n", nm, viaRequest ? " (accordo in voce)" : "");
+  if (mode != 0) prefs.putUChar("vsub", static_cast<uint8_t>(mode));
+  const char* nm = mode == 0 ? "DATI" : mode == kVoiceStd ? "VOCE STD" : "VOCE DIR";
+  Serial.printf("[modo] passo al modo %s: riavvio\n", nm);
   tlog.addf(nowSec(), "passo al modo %s", nm);
   char nb[24]; snprintf(nb, sizeof(nb), "RIAVVIO: %s", nm); setNotice(nb);
   updateDisplay(nowS());                                  // l'avviso va sul display prima del riavvio (prima il riavvio lo precedeva e non si vedeva)
@@ -516,51 +495,28 @@ static void switchMode(int mode, bool viaRequest = false, const char* peer = nul
 }
 #endif
 #if defined(VL3_VOICE_V2)
-// Si passa alla voce diretta dopo un accordo in voce (decisioni del 05/12/2026): la diretta standard e' a caldo (stessa voce V2 su FREQDIR, nessun riavvio); la voce diretta V3 avra' un suo modo con riavvio.
-static void goVoice(uint8_t kind, bool caller) {
-  if (kind == v3::dr::kKindDirect && voice && voice->ok()) {
-    voice->setDirectStandard(true, voice->goFreqKhz());                  // sulla frequenza della richiesta; si torna a Standard a comando (menu)
-    char nb[24]; snprintf(nb, sizeof(nb), "DIRETTA %.3f", voice->goFreqKhz() / 1000.0); setNotice(nb);
-    Serial.printf("[voce] accordo in voce: passo alla diretta standard su %.3f MHz\n", voice->goFreqKhz() / 1000.0); tlog.addf(nowSec(), "passo alla diretta standard su %.3f MHz (accordo in voce)", voice->goFreqKhz() / 1000.0);
-  } else if (kind == v3::dr::kKindVoiceV3 && voice && voice->ok()) {
-    Serial.printf("[voce] accordo in voce: passo alla voce diretta V3 con %s (%s)\n", voice->goPeer(), caller ? "chiamo io" : "aspetto la chiamata");
-    tlog.addf(nowSec(), "passo alla voce V3 con %s (accordo in voce)", voice->goPeer());
-    switchMode(2, true, voice->goPeer(), caller);
-  }
+static void menuSetup();
+// Passa a caldo dalla voce standard alla voce diretta o viceversa: nessun riavvio, l'audio e il Codec2 restano; la vecchia voce si ferma e la nuova riparte da capo.
+static void switchVoice(int sub) {
+  if (curMode == 0 || !hub || !hub->ok() || sub == curMode) return;
+  if (!hub->setSub(sub)) { setNotice("VOCE NON PARTE"); Serial.printf("ERRORE: la voce non parte (%s)\n", hub->failReason()); tlog.addf(nowSec(), "passaggio di voce fallito: %s", hub->failReason()); return; }
+  curMode = sub;
+  prefs.putUChar("vmode", static_cast<uint8_t>(sub)); prefs.putUChar("vsub", static_cast<uint8_t>(sub));
+  menuSetup();                                            // le voci del menu cambiano con la voce in uso
+  setNotice(sub == kVoiceStd ? "VOCE STANDARD" : "VOCE DIRETTA");
+  Serial.printf("[voce] passo a caldo alla voce %s (nessun riavvio), heap libero %u byte\n", sub == kVoiceStd ? "STANDARD" : "DIRETTA", static_cast<unsigned>(ESP.getFreeHeap()));
+  tlog.addf(nowSec(), "voce: passo a %s (a caldo)", sub == kVoiceStd ? "standard" : "diretta");
 }
 #endif
 static void menuAct(v3::menu::Act act, int toMode, int power) {
   using v3::menu::Act;
   switch (act) {
 #if defined(VL3_VOICE_V2)
-    case Act::SwitchMode: switchMode(toMode); break;
-    case Act::AskVoiceV3: {                                                // chiede in voce all'ultima stazione ascoltata di passare alla voce diretta V3 (con riavvio)
-      if (!voice || !voice->ok()) break;
-      const char* to = voice->lastHeardCall();
-      if (!to[0]) { setNotice("NESSUNO ASCOLTATO"); break; }
-      if (voice->askForData(to, v3::dr::kKindVoiceV3, 0, nowS())) { askFromPhone = false; setNotice("CHIEDO VOCE V3"); Serial.printf("[voce] chiedo la voce diretta V3 a %s\n", to); }
-      else setNotice("RICHIESTA IN CORSO");
-      break;
-    }
+    case Act::SwitchMode: switchMode(toMode); break;                       // da e verso i Dati: riavvio
+    case Act::SwitchVoice: switchVoice(toMode); break;                     // fra le due voci: a caldo
     case Act::CallLast:
-      if (vboard && vboard->ok() && lastPeer[0]) { if (vboard->session().call(lastPeer, nowS())) { setNotice("CHIAMO..."); Serial.printf("[voce V3] chiamo %s\n", lastPeer); } else setNotice("NON POSSO CHIAMARE"); }
+      if (hub && hub->ok() && curMode == kVoiceDirect && lastPeer[0]) { if (hub->direct().session().call(lastPeer, nowS())) { setNotice("CHIAMO..."); Serial.printf("[voce diretta] chiamo %s\n", lastPeer); } else setNotice("NON POSSO CHIAMARE"); }
       break;
-    case Act::SetStandard:                                                 // "Modo Standard": la voce V2 con il suo shift (se torna dalla diretta standard)
-      if (voice && voice->ok() && voice->directStandard()) { voice->setDirectStandard(false); setNotice("STANDARD"); }
-      break;
-    case Act::SetDirectStandard:
-      if (voice && voice->ok()) { voice->setDirectStandard(true); setNotice("DIRETTA STANDARD"); }
-      break;
-    case Act::AskDirect:
-    case Act::AskDirectAll: {                                              // chiede in voce di passare insieme alla diretta standard (nessun riavvio)
-      if (!voice || !voice->ok()) break;
-      const bool all = act == Act::AskDirectAll;
-      const char* to = all ? "CQ" : voice->lastHeardCall();
-      if (!to[0]) { setNotice("NESSUNO ASCOLTATO"); break; }
-      if (voice->askDirect(to, nowS())) { askFromPhone = false; setNotice(all ? "CHIEDO A TUTTI" : "CHIEDO LA DIRETTA"); Serial.printf("[voce] chiedo la diretta standard a %s\n", to); }
-      else setNotice("RICHIESTA IN CORSO");
-      break;
-    }
 #endif
     case Act::SetPower: {
       if (radio.setBasePowerDbm(power)) { prefs.putInt("pwr", power); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", power); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", power); }
@@ -589,23 +545,11 @@ static void checkButtons(uint32_t ms) {
   bool idle = true;
   if (station) idle = !station->sending() && !station->receiver().receiving();
 #if defined(VL3_VOICE_V2)
-  const bool voiceOn = voice && voice->ok();
-  if (voiceOn) idle = idle && voice->nodeIdle();
-  if (voiceStdMode && sboard) idle = idle && !sboard->talking() && !sboard->station().rxOpen(nowS());          // il menu non si apre mentre si parla o si ascolta un turno
-  if (voiceV3Mode && vboard) idle = idle && !vboard->talking() && !vboard->playing() && !vboard->session().rxOver() && vboard->session().state() != v3::vd::State::Calling;      // il menu non si apre mentre si parla, si ascolta o si chiama
+  if (curMode != 0 && hub && hub->ok()) idle = idle && !hub->busy(nowS());      // il menu non si apre mentre si parla, si ascolta un turno o si chiama
 #endif
   menuSys.refresh(menuCaps());                            // le voci con un valore dicono lo stato attuale
   const v3::menu::Effect act = menuSys.update(pttEvent, volEvent, idle, ms);
 #if defined(VL3_VOICE_V2)
-  if (voiceOn) {                                                        // PTT e volume vanno alla voce V2 (con il menu chiuso)
-    const double nw = nowS();
-    const bool wants = station && station->wantsRadio(nw);
-    const bool dbusy = station && (station->sending() || (station->receiver().receiving() && nw - station->lastRxAt() < 30.0));
-    const bool dlg = voice->dialogActive();
-    if (act.volumeUp && dlg) { voice->answerKey(false, nw); }                        // volume = NO alla richiesta di dati V3
-    else if (act.pttToNode && pttEvent != v3::menu::PttButton::Event::None) { bool sw = false; voice->ptt(pttEvent == v3::menu::PttButton::Event::Pressed, ms, nw, wants, dbusy, &sw); }
-    if (act.volumeUp && !dlg) voice->volumeUp();
-  }
   {                                                                                 // i segnali acustici del menu (anche nei sottomenu) e, nel modo Dati, un tic a ogni pressione
     float hz = 0; uint32_t dur = 0;
     switch (act.beep) {
@@ -620,9 +564,7 @@ static void checkButtons(uint32_t ms) {
       else if (volEvent == v3::menu::ButtonGesture::Event::Short) { hz = 900; dur = 25; }
     }
     if (dur) {
-      if (voiceOn) voice->beep(hz, dur);
-      else if (voiceStdMode && sboard && sboard->audio()) sboard->audio()->beep(hz, dur);
-      else if (voiceV3Mode && vboard && vboard->audio()) vboard->audio()->beep(hz, dur);
+      if (curMode != 0 && hub && hub->audio()) hub->audio()->beep(hz, dur);
       else if (curMode == 0) keyBeeper.beep(hz, dur);
     }
   }
@@ -788,33 +730,44 @@ static void handleLine(char* line) {
     if (!v3::mesh::isValidText(t, strlen(t))) Serial.println("ERR testo non valido (1-150 caratteri ASCII stampabili, senza { e })");
     else if (sendTextNow(t, strlen(t))) Serial.println("OK invio del testo");
 #if defined(VL3_VOICE_V2)
-  } else if (!strncasecmp(line, "MODO", 4)) {                   // MODO VOCE | MODO DATI: cambia il modo e riavvia; MODO mostra quello in uso
-    if (!strncasecmp(line + 4, " VSTD", 5) || !strncasecmp(line + 4, " STD", 4)) switchMode(3);
-    else if (!strncasecmp(line + 4, " VOCE3", 6) || !strncasecmp(line + 4, " V3", 3)) switchMode(2);
-    else if (!strncasecmp(line + 4, " VOCE", 5)) switchMode(1);
-    else if (!strncasecmp(line + 4, " DATI", 5)) switchMode(0);
-    else Serial.printf("modo %s (MODO VOCE | MODO DATI | MODO VOCE3 | MODO VSTD: cambia e riavvia)\n", voiceStdMode ? "VOCE STD" : voiceV3Mode ? "VOCE V3" : voiceMode ? "VOCE" : "DATI");
+  } else if (!strncasecmp(line, "MODO", 4)) {                   // MODO DATI | VSTD | VDIR | VOCE: cambia il modo (fra le due voci a caldo, da e verso i Dati con il riavvio); MODO mostra quello in uso
+    const char* a = line + 4; while (*a == ' ') a++;
+    int to = -1;
+    if (!strcasecmp(a, "DATI")) to = 0;
+    else if (!strcasecmp(a, "VSTD") || !strcasecmp(a, "STD")) to = kVoiceStd;
+    else if (!strcasecmp(a, "VDIR") || !strcasecmp(a, "DIR") || !strcasecmp(a, "VOCE3")) to = kVoiceDirect;
+    else if (!strcasecmp(a, "VOCE")) { const int sv = prefs.getUChar("vsub", kVoiceStd); to = sv == kVoiceDirect ? kVoiceDirect : kVoiceStd; }
+    if (to < 0) Serial.printf("modo %s (MODO DATI | MODO VSTD | MODO VDIR | MODO VOCE: fra le due voci a caldo, da e verso i Dati con il riavvio)\n", curMode == kVoiceStd ? "VOCE STANDARD" : curMode == kVoiceDirect ? "VOCE DIRETTA" : "DATI");
+    else if (to == curMode) Serial.println("OK sei gia' in questo modo");
+    else if (to != 0 && curMode != 0) switchVoice(to);
+    else switchMode(to);
   } else if (!strcasecmp(line, "VSTD")) {                          // voce standard V3: statistiche del modo
-    if (!voiceStdMode || !sboard || !sboard->ok()) Serial.println("ERR VSTD: serve il modo Voce STD (MODO VSTD) con l'audio partito");
+    if (curMode != kVoiceStd || !hub || !hub->ok()) Serial.println("ERR VSTD: serve il modo Voce standard (MODO VSTD) con l'audio partito");
     else {
-      v3::vs::Station& vst = sboard->station();
+      v3::vs::Station& vst = hub->standard().station();
       Serial.printf("[voce std] 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
                     static_cast<unsigned>(vst.txPackets()), static_cast<unsigned>(vst.rxPackets()), static_cast<unsigned>(vst.dupPackets()), static_cast<unsigned>(vst.lostPackets()), vst.rxCall()[0] ? vst.rxCall() : "-", vst.lastRssi(), vst.lastSnr(),
-                    static_cast<unsigned>(sboard->encodeMaxUs()), static_cast<unsigned>(sboard->decodeMaxUs()), static_cast<unsigned>(ESP.getFreeHeap()));
+                    static_cast<unsigned>(hub->standard().encodeMaxUs()), static_cast<unsigned>(hub->standard().decodeMaxUs()), static_cast<unsigned>(ESP.getFreeHeap()));
     }
-  } else if (!strncasecmp(line, "VCALL", 5)) {                     // VCALL <nominativo>: chiama (modo Voce V3)
-    if (!voiceV3Mode || !vboard || !vboard->ok()) Serial.println("ERR VCALL: serve il modo Voce V3 (MODO VOCE3) con l'audio partito");
+  } else if (!strncasecmp(line, "VCALL", 5)) {                     // VCALL <nominativo>: chiama (modo Voce diretta)
+    if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VCALL: serve il modo Voce diretta (MODO VDIR) con l'audio partito");
     else {
       const char* a = line + 5; while (*a == ' ') a++;
       char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : lastPeer);
       for (char* q = who; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
       if (!who[0]) Serial.println("ERR VCALL <nominativo>");
-      else if (vboard->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
+      else if (hub->direct().session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
       else Serial.println("ERR VCALL: nominativo non valido o chiamata gia' in corso");
     }
-  } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce (MODO VOCE per tornare alla voce V2)
-    if (voiceV3Mode && vboard && vboard->ok()) { vboard->session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte; poi MODO VOCE per tornare alla voce V2"); }
-    else Serial.println("ERR VEXIT: serve il modo Voce V3");
+  } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce dalla sessione (la voce diretta torna in ascolto)
+    if (curMode == kVoiceDirect && hub && hub->ok()) { hub->direct().session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte"); }
+    else Serial.println("ERR VEXIT: serve il modo Voce diretta");
+  } else if (!strncasecmp(line, "VOL ", 4) || !strncasecmp(line, "VMIC ", 5)) {      // VOL <passo> | VMIC <dB>: volume dell'altoparlante e fondo del microfono (salvati)
+    const bool vol = !strncasecmp(line, "VOL ", 4);
+    const int val = atoi(line + (vol ? 4 : 5));
+    if (curMode == 0 || !hub || !hub->ok()) Serial.println("ERR VOL/VMIC: servono i modi Voce con l'audio partito");
+    else if (vol) { prefs.putInt("vvol", val); hub->setVolume(val); Serial.printf("OK volume %d (salvato)\n", val); }
+    else { prefs.putInt("vmic", val); hub->setMicFloor(val); Serial.printf("OK fondo del microfono %d dB (salvato)\n", val); }
 #endif
   } else if (!strncasecmp(line, "LOC ", 4)) {
     v3::Position lp;
@@ -965,10 +918,8 @@ static void handleLine(char* line) {
     Serial.printf("gradino: %s\n", forcedRung < 0 ? "libero" : (String("BLOCCATO a R") + forcedRung).c_str());
     Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
 #if defined(VL3_VOICE_V2)
-  } else if (voice && voice->command(line)) {
-    // comando della voce V2 (VFREQ, VSHIFT, VPROF, VOL, VMIC, VSTATO): gia' eseguito
 #endif
-  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VFREQ MHz | VSHIFT kHz | VOL n | VMIC dB | VSTATO (voce V2) | MODO [VOCE|DATI|VOCE3|VSTD] | VSTD (voce standard: statistiche) | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VOL n | VMIC dB | MODO [DATI|VSTD|VDIR|VOCE] | VSTD (voce standard: statistiche) | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
 }
 
 static void handleSerial() {
@@ -1044,10 +995,11 @@ void setup() {
   const String saved = prefs.getString("call", "");
   strncpy(call, saved.c_str(), sizeof(call) - 1);
 #if defined(VL3_VOICE_V2)
-  { int m = prefs.getUChar("vmode", 255);                 // tre modi (05/12/2026): 0 Dati (di base, come il firmware senza voce), 1 Voce V2, 2 Voce V3; "vmodo" e' il valore delle versioni precedenti
-    if (m == 255) m = prefs.getBool("vmodo", false) ? 1 : 0;
-    if (m < 0 || m > 3) m = 0;
-    curMode = m; voiceMode = m == 1; voiceV3Mode = m == 2; voiceStdMode = m == 3;
+  { int m = prefs.getUChar("vmode", 255);                 // tre modi (08/12/2026): 0 Dati (di base, come il firmware senza voce), 1 Voce standard, 2 Voce diretta. I valori delle versioni con la voce V2 (1 = voce V2, 3 = voce standard
+    if (m == 255) m = 0;                                  // provvisoria) diventano la voce standard
+    if (m == 3) m = kVoiceStd;
+    if (m < 0 || m > 2) m = 0;
+    curMode = m;
     snprintf(lastPeer, sizeof(lastPeer), "%.9s", prefs.getString("vlast", "").c_str()); }
 #endif
   if (curMode == 0) oled.startAsync();                      // modo Dati: il trasferimento dei 1024 byte all'OLED va in un task, il ciclo principale non si ferma 25 ms
@@ -1060,9 +1012,7 @@ void setup() {
     rxCap = rxBuf && rxLen ? kRxMax : 0;
     if (!rxCap) Serial.println("ERRORE: memoria insufficiente per il buffer di ricezione delle immagini");
   }
-  autoBack.arm(curMode == 0 && prefs.getBool("vauto", false), millis());
-  if (autoBack.armed()) Serial.println("[avvio] modo Dati aperto da una richiesta in voce: torno alla voce dopo 5 minuti senza dati (menu: Passa alla VOCE per tornare subito)");
-  Serial.printf("[avvio] modo %s, buffer di ricezione %u byte, heap libero %u byte\n", voiceStdMode ? "VOCE STD (voce standard V3, Codec2 3200, niente immagini)" : voiceV3Mode ? "VOCE V3 (voce diretta a scalini, niente immagini)" : voiceMode ? "VOCE (voce V2, niente immagini)" : "DATI (immagini, voce spenta)", static_cast<unsigned>(rxCap), static_cast<unsigned>(ESP.getFreeHeap()));
+  Serial.printf("[avvio] modo %s, buffer di ricezione %u byte, heap libero %u byte\n", curMode == kVoiceStd ? "VOCE STANDARD (V3 bloccata a Codec2 3200, niente immagini)" : curMode == kVoiceDirect ? "VOCE DIRETTA (Codec2 da 3200 a 700C, niente immagini)" : "DATI (immagini, voce spenta)", static_cast<unsigned>(rxCap), static_cast<unsigned>(ESP.getFreeHeap()));
   rebuild();
   gps.begin(prefs.getBool("gps", false));
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
@@ -1098,40 +1048,15 @@ void setup() {
   pinMode(pins::kVolume, INPUT_PULLUP);                  // volume (facoltativo): se manca resta alto e non fa nulla
   Serial.printf("[avvio] heap libero dopo il Bluetooth: %u byte (blocco massimo %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
 #if defined(VL3_VOICE_V2)
-  if (voiceMode && call[0] && radioOk) {                   // la voce V2 parte solo in modo Voce, dopo la radio del V3 (la riprende per se': i dati V3 la riavranno a comando)
-    v3::vv2::voiceLogHook = [](const char* l) { tlog.addf(nowSec(), "voce: %s", l); };     // gli eventi della voce vanno nel registro (LOG e C_LOG)
-    voice = new v3::vv2::Host();
-    voice->toDataHook = []() { radio.setRung(radio.rung()); };
-    const bool voiceOk = voice->begin(call, radio.basePowerDbm(), prefs);
-    if (voiceOk) tlog.addf(nowSec(), "voce V2 pronta (heap libero %u byte)", static_cast<unsigned>(ESP.getFreeHeap()));
-    else tlog.addf(nowSec(), "voce V2 NON partita: %s", voice->failReason());
-    if (!voiceOk) { Serial.printf("ERRORE: la voce V2 non parte (%s): la scheda resta senza voce (solo dati V3)\n", voice->failReason()); setNotice("VOCE V2 ERRORE"); }
-    Serial.printf("[avvio] heap libero dopo la voce V2: %u byte, stack libero minimo del loopTask %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-  }
-  radio.onBasePower = [](int d) { prefs.putInt("pwr", d); if (voice) voice->setPower(d); };
-  if (voiceV3Mode) {                                       // modo Voce V3: audio, Codec2 e radio V3 (niente voce V2, niente immagini); chi ha chiesto la voce V3 in voce chiama appena riparte
+  radio.onBasePower = [](int d) { prefs.putInt("pwr", d); };
+  if (curMode != 0) {                                      // modi Voce: audio, Codec2 e radio (niente immagini); le due voci (standard e diretta) si scambiano a caldo
     if (call[0] && radioOk) {
-      vboard = new (std::nothrow) v3::vdb::Board();
+      hub = new (std::nothrow) v3::vhub::Hub();
       uint8_t p7[7]; posBlock7(p7);
-      const bool ok = vboard && vboard->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb));
-      if (ok) {
-        tlog.addf(nowSec(), "voce V3 pronta (heap libero %u byte)", static_cast<unsigned>(ESP.getFreeHeap()));
-        const String peer = prefs.getString("vpeer", "");
-        if (prefs.getBool("vcall", false) && peer.length()) {
-          prefs.putBool("vcall", false);                   // una volta sola: un riavvio normale non richiama
-          if (vboard->session().call(peer.c_str(), nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%.9s", peer.c_str()); Serial.printf("[voce V3] chiamo %s (accordo in voce)\n", peer.c_str()); }
-        } else if (peer.length()) Serial.printf("[voce V3] aspetto la chiamata di %s (o di chiunque mi chiami)\n", peer.c_str());
-      } else { Serial.printf("ERRORE: la voce V3 non parte (%s)\n", vboard ? vboard->failReason() : "memoria"); setNotice("VOCE V3 ERRORE"); tlog.addf(nowSec(), "voce V3 NON partita: %s", vboard ? vboard->failReason() : "memoria"); }
-    } else Serial.println("[avvio] modo Voce V3: serve il nominativo (CALL) e la radio pronta");
-  }
-  if (voiceStdMode) {                                      // modo Voce standard V3: audio, Codec2 3200 e radio a R5 (niente voce V2, niente immagini, niente sessione): si parla a turni con il PTT
-    if (call[0] && radioOk) {
-      sboard = new (std::nothrow) v3::vsb::Board();
-      uint8_t p7[7]; posBlock7(p7);
-      const bool ok = sboard && sboard->begin(call, p7, &radio, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5), prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb));
-      if (ok) tlog.addf(nowSec(), "voce standard pronta (heap libero %u byte)", static_cast<unsigned>(ESP.getFreeHeap()));
-      else { Serial.printf("ERRORE: la voce standard non parte (%s)\n", sboard ? sboard->failReason() : "memoria"); setNotice("VOCE STD ERRORE"); tlog.addf(nowSec(), "voce standard NON partita: %s", sboard ? sboard->failReason() : "memoria"); }
-    } else Serial.println("[avvio] modo Voce STD: serve il nominativo (CALL) e la radio pronta");
+      const bool ok = hub && hub->begin(call, p7, &radio, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5), prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
+      if (ok) tlog.addf(nowSec(), "voce %s pronta (heap libero %u byte)", curMode == kVoiceStd ? "standard" : "diretta", static_cast<unsigned>(ESP.getFreeHeap()));
+      else { Serial.printf("ERRORE: la voce non parte (%s)\n", hub ? hub->failReason() : "memoria"); setNotice("VOCE ERRORE"); tlog.addf(nowSec(), "voce NON partita: %s", hub ? hub->failReason() : "memoria"); }
+    } else Serial.println("[avvio] modo Voce: serve il nominativo (CALL) e la radio pronta");
   }
 #endif
   menuSetup();
@@ -1167,10 +1092,7 @@ void loop() {
     else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_LOG) startLogSend();
     else if (f.kind == 0 && f.len >= 2 && f.d[0] == ble::C_CMD) runBleCommand(f.d, f.len);
     else if (f.kind == 0 && f.len >= 1 && f.d[0] == ble::C_SYSOP_TX) {                   // comando del Sysop gia' firmato dall'app (V2, modo 5): la scheda lo trasmette tale e quale in voce V2
-      uint8_t esito = 0xFE;                                                              // 0xFE = questo firmware non ha la voce V2
-#if defined(VL3_VOICE_V2)
-      if (voice && voice->ok()) esito = voice->sysopTx(f.d + 1, f.len - 1, millis());
-#endif
+      uint8_t esito = 0xFE;                                                              // 0xFE = questo firmware non ha la voce V2 (tolta l'08/12/2026: il Sysop dell'app non puo' piu' trasmettere dalla mobile)
       const uint8_t o[2] = {ble::E_SYSOP, esito};
       linkEvt(o, 2);
       tlog.addf(nowSec(), "comando Sysop dal telefono: %s", esito == 1 ? "trasmesso" : esito == 0xFE ? "senza voce V2" : "rifiutato");
@@ -1178,74 +1100,37 @@ void loop() {
     else if (bridge) { if (f.kind == 0) bridge->onCommand(f.d, f.len); else if (f.kind == 1) bridge->onData(f.d, f.len); }
   }
   handleSerial();
-#if defined(VL3_VOICE_V2)
-  if (voice && voice->ok()) {                                                            // risposta di un ripetitore a un comando del Sysop: al telefono, che la verifica con la chiave
-    uint8_t w[64]; int8_t rs, sn;
-    const size_t wn = voice->takeSysopRx(w, sizeof(w), &rs, &sn);
-    if (wn) { uint8_t o[3 + 64]; o[0] = ble::E_SYSOP_RX; o[1] = static_cast<uint8_t>(rs); o[2] = static_cast<uint8_t>(sn); memcpy(o + 3, w, wn); linkEvt(o, 3 + wn); }
-  }
-#endif
   pumpLogSend(millis());
   pumpCmdSend(millis());
   checkButtons(millis());
 #if defined(VL3_VOICE_V2)
-  if (voiceStdMode) {                                         // voce standard V3: i turni a PTT e l'audio; niente Station, sessione ne' voce V2
+  if (curMode != 0) {                                         // modi Voce (standard e diretta): l'audio, i turni e la sessione; niente Station ne' immagini
     const double nw = nowS();
-    if (sboard && sboard->ok()) {
-      static uint32_t lastPosMsS = 0;
-      if (millis() - lastPosMsS >= 1000) { lastPosMsS = millis(); uint8_t p7[7]; posBlock7(p7); sboard->setPosition(p7); }
-      sboard->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
-      static char lastHeardCall[10] = "";
-      const char* rc = sboard->station().rxCall();
-      if (rc[0] && strcmp(rc, lastHeardCall) != 0) { snprintf(lastHeardCall, sizeof(lastHeardCall), "%.9s", rc); Serial.printf("[voce std] sento %s (RSSI %.0f dBm)\n", rc, sboard->station().lastRssi()); tlog.addf(nowSec(), "voce std: sento %s", rc); }
-    }
-    if (bridge) bridge->poll(nw);
-    updateDisplay(nw);
-    delay(1);
-    return;
-  }
-  if (voiceV3Mode) {                                          // voce diretta V3: la sessione e l'audio; niente Station ne' voce V2
-    const double nw = nowS();
-    if (vboard && vboard->ok()) {
+    if (hub && hub->ok()) {
       static uint32_t lastPosMs3 = 0;
-      if (millis() - lastPosMs3 >= 1000) { lastPosMs3 = millis(); uint8_t p7[7]; posBlock7(p7); vboard->setPosition(p7); }
-      vboard->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
-      static v3::vd::State lastSt = v3::vd::State::Listening;
-      const v3::vd::State st = vboard->session().state();
-      if (st != lastSt) {
-        static const char* const nm[] = {"in ascolto", "chiamo", "ho risposto", "COLLEGATI", "nessuna risposta", "collegamento troppo debole"};
-        Serial.printf("[voce V3] %s%s%s\n", nm[static_cast<int>(st)], vboard->session().peer()[0] ? " con " : "", vboard->session().peer());
-        tlog.addf(nowSec(), "voce V3: %s %s", nm[static_cast<int>(st)], vboard->session().peer());
-        if (st == v3::vd::State::Connected) { snprintf(lastPeer, sizeof(lastPeer), "%.9s", vboard->session().peer()); prefs.putString("vlast", lastPeer); Serial.printf("[voce V3] modo %s a R%d, livello %.0f dBm\n", v3::vd::modeInfo(vboard->session().mode()).name, v3::vd::modeInfo(vboard->session().mode()).rung, vboard->session().peerLevelDbm()); }
-        lastSt = st;
+      if (millis() - lastPosMs3 >= 1000) { lastPosMs3 = millis(); uint8_t p7[7]; posBlock7(p7); hub->setPosition(p7); }
+      hub->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
+      if (curMode == kVoiceStd) {
+        static char lastHeardCall[10] = "";
+        const char* rc = hub->standard().station().rxCall();
+        if (rc[0] && strcmp(rc, lastHeardCall) != 0) { snprintf(lastHeardCall, sizeof(lastHeardCall), "%.9s", rc); Serial.printf("[voce std] sento %s (RSSI %.0f dBm)\n", rc, hub->standard().station().lastRssi()); tlog.addf(nowSec(), "voce std: sento %s", rc); }
+      } else {
+        v3::vdb::Board& vb = hub->direct();
+        static v3::vd::State lastSt = v3::vd::State::Listening;
+        const v3::vd::State st = vb.session().state();
+        if (st != lastSt) {
+          static const char* const nm[] = {"in ascolto", "chiamo", "ho risposto", "COLLEGATI", "nessuna risposta", "collegamento troppo debole"};
+          Serial.printf("[voce diretta] %s%s%s\n", nm[static_cast<int>(st)], vb.session().peer()[0] ? " con " : "", vb.session().peer());
+          tlog.addf(nowSec(), "voce diretta: %s %s", nm[static_cast<int>(st)], vb.session().peer());
+          if (st == v3::vd::State::Connected) { snprintf(lastPeer, sizeof(lastPeer), "%.9s", vb.session().peer()); prefs.putString("vlast", lastPeer); Serial.printf("[voce diretta] modo %s a R%d, livello %.0f dBm\n", v3::vd::modeInfo(vb.session().mode()).name, v3::vd::modeInfo(vb.session().mode()).rung, vb.session().peerLevelDbm()); }
+          lastSt = st;
+        }
       }
     }
     if (bridge) bridge->poll(nw);
     updateDisplay(nw);
     delay(1);
     return;
-  }
-  if (voiceMode && voice && voice->ok()) {                    // richiesta di dati in voce (05/12/2026): come e' finita decide il riavvio in modo Dati
-    if (voice->askOpen()) {
-      switch (voice->askPoll(nowS())) {
-        case v3::vv2::Host::AskEnd::Go:
-          if (v3::dr::isVoiceKind(voice->askKind())) { goVoice(voice->askKind(), true); }
-          else { Serial.println("[dati] il destinatario ha accettato: passo ai dati"); tlog.addf(nowSec(), "richiesta accettata: passo ai dati"); switchMode(0, true); }
-          break;
-        case v3::vv2::Host::AskEnd::Denied: Serial.println("[voce] il destinatario ha rifiutato"); if (bridge && askFromPhone) bridge->askResult(ble::ERR_ASK_NO); break;
-        case v3::vv2::Host::AskEnd::NoAnswer: Serial.println("[voce] nessuna risposta alla richiesta"); if (bridge && askFromPhone) bridge->askResult(ble::ERR_ASK_TIMEOUT); break;
-        default: break;
-      }
-    }
-    { const int g = voice->takeGoKind();                                   // ho accettato io (tasto SI): dati = riavvio in modo Dati, diretta = a caldo
-      if (g >= 0) {
-        if (v3::dr::isVoiceKind(static_cast<uint8_t>(g))) goVoice(static_cast<uint8_t>(g), false);
-        else { Serial.println("[dati] ho accettato: passo ai dati"); tlog.addf(nowSec(), "ho accettato: passo ai dati"); setNotice("RIAVVIO IN DATI..."); switchMode(0, true); }
-      } }
-  }
-  if (curMode == 0 && autoBack.armed()) {                       // modo Dati aperto da una richiesta: torna alla voce dopo 5 minuti senza trasmettere ne' ricevere
-    const bool busy = station && (station->sending() || station->receiver().receiving());
-    if (autoBack.due(millis(), busy)) { Serial.println("[modo] 5 minuti senza dati: torno alla voce"); tlog.addf(nowSec(), "torno alla voce (5 minuti senza dati)"); setNotice("TORNO ALLA VOCE..."); switchMode(1); }
   }
 #endif
   if (!station) { updateDisplay(nowS()); delay(5); return; }
@@ -1253,26 +1138,6 @@ void loop() {
   bool dataMode = true;
 #if defined(VL3_VOICE_V2)
   if (curMode == 0 && bridge) bridge->setRadio(3, 0, 0);         // modo Dati: la voce e' spenta (E_RADIO modo 3)
-  if (voice && voice->ok()) {                              // radio unica: voce V2 di base, dati V3 a comando (radio_arb.h)
-    bool wants = station->wantsRadio(now);
-    const bool dbusy = station->sending() || (station->receiver().receiving() && now - station->lastRxAt() < 30.0);
-    {                                                      // dialogo in voce prima dei dati V3: chiedo al destinatario, aspetto SI o NO (data_request.h)
-      int why = 0;
-      const bool go = voice->gateSend(now, station->sending(), bridge ? bridge->sendDest() : "", bridge ? bridge->sendKind() : 0, bridge ? bridge->sendSize() : 0, &why);
-      if (why && bridge) { bridge->abortSend(static_cast<uint8_t>(why)); tlog.addf(now, "invio non partito: %s", why == 102 ? "il destinatario ha risposto NO" : "nessuna risposta alla richiesta in voce"); }
-      if (!go) wants = false;
-    }
-    dataMode = voice->loop(millis(), now, wants, dbusy);
-    if (bridge) bridge->setRadio(dataMode ? 2 : 1, voice->directStandard() ? 1 : 0, voice->voiceBusy() ? 1 : 0);      // lo stato voce/dati arriva al telefono (E_RADIO)
-    static uint32_t lastPosMs = 0;                         // la posizione per la voce: GPS, telefono o locatore fisso (sempre trasmessa)
-    if (millis() - lastPosMs >= 1000) {
-      lastPosMs = millis();
-      v3::Position vp;
-      const bool have = (bridge && bridge->hasPosition() && v3::positionFromBlock(bridge->positionBlock(), vp)) || (fixedLoc[0] && v3::locatorToPosition(fixedLoc, vp));
-      lcr::Position lp; lp.valid = have && vp.valid; lp.fromGps = vp.fromGps; lp.latE7 = vp.latE7; lp.lonE7 = vp.lonE7;
-      voice->setPosition(lp, have ? vp : v3::Position());
-    }
-  }
 #endif
   if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
