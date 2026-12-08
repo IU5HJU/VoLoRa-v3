@@ -3,6 +3,7 @@
 //   Modo Voce V2:  Modo Standard, Passa ai DATI, Passa a VOCE V3, Voce diretta, Potenza, GPS (se c'e'), Informazioni
 //   Modo Dati:     Passa alla VOCE, Passa a VOCE V3, Potenza, GPS (se c'e'), Informazioni   (le voci della voce V2 non ci sono: la voce e' spenta)
 //   Modo Voce V3:  Chiama <ultimo>, Passa alla VOCE, Passa ai DATI, Potenza, GPS (se c'e'), Informazioni
+//   Modo Voce STD (08/12/2026, voce standard V3): Passa alla VOCE, Passa ai DATI, Passa a VOCE V3, Potenza, GPS (se c'e'), Informazioni; in ogni modo c'e' anche «Passa a VOCE STD» (tranne in quello)
 //   «Potenza» apre un sottomenu con le scelte possibili (17 dBm, 14, 10, 7, 5, 2 e, sull'SX1262, fino a -9): quella in uso ha il segno *.
 //   Il cambio di modo riavvia la scheda e interrompe la conversazione: prima chiede conferma ("No, resto in ..." e' la voce di partenza).
 // Le righe del menu hanno 21 caratteri e i primi due sono "* " o due spazi: le etichette stanno in 19. STUDIO: la logica e' provata sul PC; sulle schede vere no.
@@ -22,6 +23,7 @@ constexpr uint8_t kModeStayId = 131;   // resta nel modo attuale (voce di parten
 constexpr uint8_t kMenuToVoiceId = 106;   // «Passa alla VOCE» (voce V2)
 constexpr uint8_t kMenuToVoice3Id = 107;  // «Passa a VOCE V3»
 constexpr uint8_t kMenuCallId = 108;      // «Chiama <ultimo>» (solo modo Voce V3)
+constexpr uint8_t kMenuToVoiceStdId = 109;  // «Passa a VOCE STD» (voce standard V3, Codec2 3200 bloccato: docs/voce-standard-v3.md)
 constexpr uint8_t kVoiceAskV3Id = kVoiceModeLongId;   // «Alte prestazioni» = chiedere in voce la voce diretta V3 all'ultima stazione ascoltata
 constexpr uint8_t kPowerBaseId = 150;     // «Potenza»: le scelte del sottomenu hanno id 150 + indice nella tabella kPowerSteps
 constexpr uint8_t kPowerBackId = 149;     // «Indietro» del sottomenu Potenza
@@ -29,8 +31,8 @@ constexpr int kPowerSteps[] = {17, 14, 10, 7, 5, 2, 0, -3, -6, -9};   // dBm, da
 constexpr size_t kPowerStepCount = sizeof(kPowerSteps) / sizeof(kPowerSteps[0]);
 constexpr size_t kMaxLabel = 19;       // caratteri utili di una riga del menu
 
-enum Mode : int { kModeData = 0, kModeVoice = 1, kModeVoice3 = 2 };
-inline const char* modeName(int m) { return m == kModeData ? "DATI" : m == kModeVoice ? "VOCE" : "VOCE V3"; }
+enum Mode : int { kModeData = 0, kModeVoice = 1, kModeVoice3 = 2, kModeVoiceStd = 3 };
+inline const char* modeName(int m) { return m == kModeData ? "DATI" : m == kModeVoice ? "VOCE" : m == kModeVoice3 ? "VOCE V3" : "VOCE STD"; }
 
 struct MenuCaps {
   bool voiceBuild = false;     // firmware con la voce V2 (ambienti mobile_voce_*): ha i tre modi
@@ -73,6 +75,7 @@ class MenuSystem {
     if (c.voiceBuild && c.mode != kModeData) items_[n_++] = {"Passa ai DATI", kMenuDataId, true};
     if (c.voiceBuild && c.mode != kModeVoice) items_[n_++] = {"Passa alla VOCE", kMenuToVoiceId, true};
     if (c.voiceBuild && c.mode != kModeVoice3) items_[n_++] = {"Passa a VOCE V3", kMenuToVoice3Id, true};
+    if (c.voiceBuild && c.mode != kModeVoiceStd) items_[n_++] = {"Passa a VOCE STD", kMenuToVoiceStdId, true};
     if (!c.voiceBuild || v2) items_[n_++] = {"Voce diretta", kMenuVoiceId, true};
     items_[n_++] = {labelPower_, kMenuPowerId, true};
     if (c.gpsPresent) items_[n_++] = {labelGps_, kMenuGpsId, true};
@@ -162,6 +165,7 @@ class MenuSystem {
         case kMenuDataId: askMode(kModeData, nowMs); e.redraw = true; break;
         case kMenuToVoiceId: askMode(kModeVoice, nowMs); e.redraw = true; break;
         case kMenuToVoice3Id: askMode(kModeVoice3, nowMs); e.redraw = true; break;
+        case kMenuToVoiceStdId: askMode(kModeVoiceStd, nowMs); e.redraw = true; break;
         case kMenuCallId: e.act = Act::CallLast; break;
         case kMenuVoiceId: voice_.open(curSub, nowMs); e.redraw = true; break;
         case kMenuPowerId: power_.open(powerId(caps_.powerDbm), nowMs); e.redraw = true; break;
@@ -181,7 +185,7 @@ class MenuSystem {
     std::snprintf(stay, sizeof(stay), "No, resto in %s", modeName(caps_.mode));
     if (std::strlen(stay) > kMaxLabel) std::snprintf(stay, sizeof(stay), "No: resto %s", modeName(caps_.mode));
     std::snprintf(go, sizeof(go), "Si, riavvia: %s", modeName(target_));
-    if (std::strlen(go) > kMaxLabel) std::snprintf(go, sizeof(go), "Si: riavvia %s", modeName(target_));
+    if (std::strlen(go) > kMaxLabel) std::snprintf(go, sizeof(go), "Si: vai a %s", modeName(target_));
     std::snprintf(stayLabel_, sizeof(stayLabel_), "%s", stay); std::snprintf(goLabel_, sizeof(goLabel_), "%s", go);
     modeItems_[0] = {stayLabel_, kModeStayId, true};
     modeItems_[1] = {goLabel_, kModeGoId, true};

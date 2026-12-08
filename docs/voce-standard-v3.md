@@ -72,8 +72,11 @@ Riferimento e prove: `conflitti`, `ritardo_elezione`, `Identificazione`, `Memori
    - **Trasmissione:** in modalità ripetitore il nodo trasmette in modo bloccante (`benchSend`, 0,16-0,17 s a pacchetto) e segnala la fine al giro dopo.
    - **Non c'è ancora la prova in aria:** il mobile non ha ancora la voce di menu «Voce standard» (guscio compilato ma non raggiungibile), quindi il ripetitore non ha un interlocutore vero.
    - Prove sul PC: `tests/test_node_radio.cpp` (ripetitore dentro le porte radio: ripetizione verso un ascoltatore lontano, dati che aspettano la fine del turno, dialogo con TESTO V3 in due copie, nessuna ripetizione con un conflitto di frequenza).
-6. Voce di menu «Voce standard» sul mobile (e ricezione dei TESTO sul canale della voce); rimozione di `node_v2text.h`.
-7. Scheda: una T3 e un mobile V3, **prima solo in aria a corto raggio**, poi ripetitore, poi ponte.
+6. **Voce di menu «Passa a VOCE STD» sul mobile (fatto, compilato dalla CI, mai provato su una scheda).** Quarto modo del firmware con la voce, con riavvio come gli altri (RAM): menu in ogni modo («Passa a VOCE STD» con conferma «Si, riavvia: VOCE STD»), seriale `MODO VSTD`, `VSTD` per le statistiche (trasmessi, sentiti, doppi, persi, ultimo sentito con RSSI e SNR, tempi massimi di codifica e decodifica, heap libero). Nel modo: audio + Codec2 3200 + radio a R5 con la sync V3, **nessuna sessione e nessuna negoziazione**, PTT = si parla (rifiutato a canale occupato o con un turno in ascolto), lo schermo mostra chi parla (io o la stazione sentita) e il livello. Nel menu del modo: Passa ai DATI, Passa alla VOCE, Passa a VOCE V3, Potenza, GPS, Informazioni.
+   - **Limite:** in questo modo il mobile **non manda né mostra ancora i TESTO 14/12** del dialogo con il nodo (richieste di dati): serve il passo successivo.
+   - **Come provarlo in aria (due schede, o mobile e nodo):** mobile A in «Passa a VOCE STD»; sul nodo `CALL`, `LOC`, `RIPETITORE ON` e riavvio; mobile B in VOCE STD lontano da A ma a portata del nodo. Parlare da A e guardare su B (`VSTD`: sentiti, doppi, persi) e sul nodo (`RIPETITORE STATO`). Con due soli mobili vicini si prova la diretta. Da segnalare: il parlato (qualità del 3200 a 0,48 s), i tempi di codifica e decodifica, la RAM dopo l'avvio, i pacchetti persi, la copia ripetuta che arriva in ritardo (limite dei 0,36 s sull'ultimo pacchetto).
+7. Rimozione di `node_v2text.h` e dei testi V2 dal nodo, dopo la prova.
+8. Scheda: una T3 e un mobile V3, **prima solo in aria a corto raggio**, poi ripetitore, poi ponte.
 Aggiornare allora anche `docs/compatibilita-v2.md` e la regola in CLAUDE.md («i nodi continuano a usare la V2 per la voce»): **non più valida per i nodi V3 dopo questa decisione**.
 
 ## 7. Provato / non provato
