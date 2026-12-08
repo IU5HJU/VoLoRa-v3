@@ -16,11 +16,11 @@ namespace vs {
 
 constexpr int kMode = 0;                       // 3200 a R5, unico modo
 constexpr int kAudioBytes = 192;
-constexpr int kStartEvery = 10;                // START (nominativo, posizione, rapporto) nei pacchetti 0, 10, 20...
+constexpr int kStartEvery = vd::kStdStartEvery;                // START (nominativo, posizione, rapporto) nei pacchetti 0, 10, 20...
 constexpr double kPacketS = 0.48;
-constexpr int kTurnMaxPackets = 62;            // 30 s
+constexpr int kTurnMaxPackets = vd::kStdMaxPackets;            // 30 s
 constexpr double kGapS = 1.5;                  // silenzio che chiude un turno senza flag di fine
-constexpr uint8_t kRelayedBit = 0x20;
+constexpr uint8_t kRelayedBit = vd::kFlagRelayed;
 constexpr double kRelaySlotS = 0.020;
 constexpr int kRelaySlots = 6;
 constexpr long kChannelBwHz = 250000;          // frequenze piu' vicine di cosi' si sovrappongono
@@ -83,6 +83,14 @@ class TurnRx {
     if (d.start && !call_[0]) { snprintf(call_, sizeof call_, "%s", d.si.call); add(ev, cap, &k, EvType::Turn, 0, 0, 0, call_); }
     add(ev, cap, &k, EvType::Audio, d.seq, static_cast<int>(d.audioLen), 0, "");
     if (d.last) { add(ev, cap, &k, EvType::End, 0, 0, lost(), call_); closed_ = true; }
+    return k;
+  }
+  // Il turno e' finito per silenzio (nessun pacchetto da kGapS) senza il flag di fine: lo si chiude qui, senza aspettare il pacchetto dopo. Ritorna il numero di eventi (0 o 1).
+  int idle(double t, Event* ev, int cap) {
+    if (closed_ || t - lastT_ <= kGapS || cap < 1) return 0;
+    int k = 0;
+    add(ev, cap, &k, EvType::End, 0, 0, lost(), call_);
+    closed_ = true;
     return k;
   }
   bool open() const { return !closed_; }

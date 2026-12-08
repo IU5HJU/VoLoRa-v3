@@ -217,7 +217,7 @@ static v3::img::Station* station = nullptr;
 static bool repMode = false;
 static bool repVoiceNow = false;                                          // la radio e' sulla voce standard (R5) adesso
 static bool repTxDonePending = false;
-static v3::vs::Station* repStation = nullptr;
+static v3::vs::Repeater* repStation = nullptr;
 struct RepPort : v3::vs::RadioPort {
   bool send(const uint8_t* f, size_t n) override { return radio.benchSend(f, n); }
   size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override { return radio.benchPollRx(buf, cap, rssi, snr); }
@@ -294,8 +294,8 @@ static v3::node::Shell* ensureShell() {
   nodeRadio = new v3::node::NodeRadio(nodeCall(), &boardMode, &boardV2Tx, nodeData, &sdFs, &sdEnv, netLink);
   nodeRadio->onEvent = noteEvent;
   if (repMode) {
-    repStation = new v3::vs::Station();
-    repStation->begin(v3::vs::Station::Role::Node, nodeCall(), nodePos, &repPort, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5));
+    repStation = new v3::vs::Repeater();
+    repStation->begin(nodeCall(), nodePos, &repPort, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5));
     nodeRadio->setRepeater(repStation);
     nodeRadio->setRepeaterPosition(nodePos);
     Serial.printf("[nodo] RIPETITORE della voce standard V3 attivo (%s, %.3f MHz, R5); nessun Codec2 e nessun audio in RAM\n", nodeCall(), radio.frequencyKhz() / 1000.0);

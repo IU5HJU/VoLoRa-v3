@@ -2,6 +2,9 @@
 // la sessione (chiamata, risposta, conferma, conversazione a over, uscita). Logica pura, senza Arduino: si prova sul PC (tests/test_voice_direct.cpp, con i vettori del riferimento Python
 // tools/voce_diretta.py e tools/frame_mesh.py in tests/vettori/vocediretta.txt). Il guscio (voice_direct_board.h) porta il microfono, il codec, l'altoparlante e la radio. STUDIO: mai provata su una scheda.
 //
+// VOCE STANDARD (08/12/2026): e' questa stessa sessione BLOCCATA (begin(..., locked = true)): sempre collegata, modo 0 (3200 a R5), nessuna chiamata, risposta, conferma o negoziazione; ascolta chiunque, scarta le
+// copie doppie (diretta e ripetuta dal nodo, bit RELAYED), manda lo START ogni 10 pacchetti e chiude il turno a 62 pacchetti. Cosi' c'e' UNA sola voce nel firmware, non due parallele (docs/voce-standard-v3.md).
+//
 // SEMPLIFICAZIONE DELLA PRIMA VERSIONE (da confermare con l'autore, docs/voce-diretta-portata.md §7): UN SOLO MODO PER TUTTA LA SESSIONE, uguale nei due versi, scelto alla negoziazione dal piu' debole dei due
 // collegamenti (come per «due o piu' stazioni»: group_mode). Niente modo per direzione e niente adattamento fra un over e l'altro: chi ascolta deve sapere su quale gradino ascoltare, e una proposta di
 // modo persa farebbe perdere l'allineamento senza modo di accorgersene. Il rapporto di ricezione viaggia comunque nel primo pacchetto di ogni over (si vede sullo schermo).
@@ -20,6 +23,10 @@ namespace vd {
 
 constexpr uint8_t kSubVoce = 13, kSubSess = 14;
 constexpr uint8_t kFlagStart = 1, kFlagLast = 2;
+constexpr uint8_t kFlagRelayed = 0x20;             // bit 5: frame ritrasmesso da un ripetitore (solo voce standard: la sessione normale lo scarta)
+constexpr int kStdStartEvery = 10;                 // voce standard: START (nominativo, posizione, rapporto) nei pacchetti 0, 10, 20... perche' chi entra a meta' turno sappia chi parla
+constexpr double kStdLastGuardS = 0.36;            // voce standard: un pacchetto uscito da meno di cosi' ha ancora la copia del ripetitore in aria (0,156 + 0,02 + 0,156 s): l'ultimo pacchetto aspetta la cadenza
+constexpr int kStdMaxPackets = 62;                 // voce standard: turno massimo 30 s (62 pacchetti da 0,48 s)
 constexpr int kModeShift = 2;
 constexpr int kModeCount = 3;                      // 0 = 3200 a R5 (la V2), 1 = 1200 a R7, 2 = 700C a R8. G.711 e 2,4 GHz: non ancora
 constexpr int kNoMode = -1;
@@ -152,15 +159,20 @@ inline bool sameCall(const char* a, const char* b) {
 
 class Session {
  public:
-  void begin(const char* myCall, const uint8_t* pos7) {
+  void begin(const char* myCall, const uint8_t* pos7, bool locked = false) {
     snprintf(me_, sizeof(me_), "%s", myCall);
     setPos(pos7);
+    locked_ = false;
     toListening(0.0);
+    locked_ = locked;
+    if (locked_) { st_ = State::Connected; mode_ = 0; confirmLeft_ = 0; tConn_ = 0; }          // voce standard: sempre collegata, 3200 a R5
   }
+  bool locked() const { return locked_; }
   void setPos(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
 
   // ----- comandi dell'operatore
   bool call(const char* peer, double now) {
+    if (locked_) return false;
     if (st_ != State::Listening && st_ != State::NoAnswer && st_ != State::Failed) return false;
     uint8_t t[6];
     if (!mesh::packCall(peer, t) || sameCall(peer, me_)) return false;
@@ -171,6 +183,7 @@ class Session {
   void listen(double now) { toListening(now); }
   // l'operatore esce: ESCI mandato tre volte a un secondo; poi lo stato resta com'e' (chi ha chiamato deve cambiare modo)
   void exitSession(double now) {
+    if (locked_) return;
     if (st_ == State::Connected || st_ == State::Replying || st_ == State::Calling) { exitLeft_ = 3; nextTx_ = now; }
   }
   bool exiting() const { return exitLeft_ > 0; }
@@ -189,13 +202,22 @@ class Session {
   int peerLossPct() const { return peerLoss_; }       // quello che l'altra mobile ha sentito del mio ultimo over
   bool peerReport() const { return havePeerReport_; }
   // il gradino su cui ascoltare: R10 finche' la sessione non e' avviata e le conferme non sono uscite; poi quello del modo. Il guscio lo applica DOPO aver trasmesso quello che poll() ha dato.
-  int rungNow() const { return st_ == State::Connected && confirmLeft_ == 0 ? modeInfo(mode_).rung : kCallRung; }
+  int rungNow() const { return locked_ ? modeInfo(0).rung : st_ == State::Connected && confirmLeft_ == 0 ? modeInfo(mode_).rung : kCallRung; }
   double lastRxAt() const { return lastRx_; }
   bool rxOver() const { return rxOver_; }
   bool txOver() const { return txOver_; }
+  // voce standard: statistiche e limite del turno
+  bool turnLimit() const { return limitHit_; }
+  uint32_t rxPackets() const { return rxN_; }
+  uint32_t dupPackets() const { return dupN_; }
+  uint32_t lostPackets() const { return lostTot_; }
+  uint32_t relayedHeard() const { return relayedN_; }
+  double rxRssi() const { return rxRssi_; }
+  double rxSnr() const { return rxSnr_; }
 
   // ----- un frame dalla radio. rung = il gradino su cui la radio ascoltava.
   void onFrame(const uint8_t* b, size_t n, double rssi, double snr, int rung, double now) {
+    if (locked_) { onFrameLocked(b, n, rssi, snr, now); return; }
     Sess s;
     if (decSess(b, n, &s)) { onSess(s, rssi, snr, rung, now); return; }
     VoceFrame v;
@@ -249,25 +271,29 @@ class Session {
   }
 
   // ----- la voce: il guscio chiama startOver quando si preme il PTT (falso se l'altra mobile sta parlando), txPacket per ogni 0,48 s di voce, endOver al rilascio
-  bool startOver(double now) {
-    if (st_ != State::Connected || confirmLeft_ > 0 || rxOver_) return false;
-    txOver_ = true; txSeq_ = 0; (void)now;
+  // channelBusy (CAD): in voce standard il PTT si rifiuta a canale occupato; la voce diretta non lo guarda.
+  bool startOver(double now, bool channelBusy = false) {
+    if (st_ != State::Connected || confirmLeft_ > 0 || rxOver_ || (locked_ && channelBusy)) return false;
+    txOver_ = true; txSeq_ = 0; limitHit_ = false; (void)now;
     return true;
   }
   // audio = i byte del modo in uso (192 / 72 / 42); l'ultimo pacchetto porta last. Ritorna la lunghezza del frame da trasmettere (0 se non si puo')
-  size_t txPacket(const uint8_t* audio, size_t n, bool last, uint8_t* out, size_t cap) {
+  size_t txPacket(const uint8_t* audio, size_t n, bool last, uint8_t* out, size_t cap, double now = -1) {
     if (!txOver_ || n != static_cast<size_t>(modeInfo(mode_).audioBytes)) return 0;
-    const bool start = txSeq_ == 0;
+    if (locked_ && txSeq_ + 1 >= kStdMaxPackets) { last = true; limitHit_ = true; }           // turno massimo (30 s): l'ultimo pacchetto esce da solo con il flag di fine
+    const bool start = locked_ ? (txSeq_ % kStdStartEvery == 0) : txSeq_ == 0;
     StartInfo si;
     snprintf(si.call, sizeof(si.call), "%s", me_);
     memcpy(si.pos, pos_, 7);
     si.rssi = clampS8(rxRssi_); si.snr = clampS8(rxSnr_); si.lossPct = static_cast<uint8_t>(lastLoss_ < 0 ? 0 : lastLoss_); si.proposed = static_cast<uint8_t>(mode_); si.heard = static_cast<uint8_t>(lastHeard_);
     const size_t len = encVoce(out, cap, mode_, txSeq_, start, last, &si, audio, n);
-    if (len) txSeq_++;
+    if (len) { txSeq_++; if (now >= 0) lastTxAt_ = now; }
     if (last) txOver_ = false;
     return len;
   }
   void endOver() { txOver_ = false; }
+  // quando puo' uscire l'ultimo pacchetto (voce standard): subito, oppure alla cadenza di 0,48 s se l'ultimo e' uscito da meno di kStdLastGuardS (la copia del ripetitore lo coprirebbe)
+  double lastReadyAt(double now) const { return locked_ && now - lastTxAt_ < kStdLastGuardS ? lastTxAt_ + kPacketS : now; }
   // audio ricevuto da decodificare (una volta per pacchetto)
   bool popAudio(RxAudio* a) {
     if (qn_ == 0) return false;
@@ -340,8 +366,43 @@ class Session {
     }
     if (v.last) endRxOver();
   }
+  // ---- voce standard: ascolta chiunque; un turno comincia con un pacchetto 0 (o con il primo che si sente: chi entra a meta' turno sente l'audio subito e il nominativo al prossimo START)
+  void onFrameLocked(const uint8_t* b, size_t n, double rssi, double snr, double now) {
+    if (n < 4 || n > kMaxFrame || txOver_) return;                       // mentre si parla non si ascolta
+    uint8_t t[kMaxFrame];
+    memcpy(t, b, n);
+    const bool relayed = (t[2] & kFlagRelayed) != 0;
+    t[2] = static_cast<uint8_t>(t[2] & ~kFlagRelayed);
+    VoceFrame v;
+    if (!decVoce(t, n, &v) || v.mode != 0 || v.audioLen > static_cast<size_t>(kMaxAudio) || v.audioLen % 16 != 0) return;
+    const bool dupOfTurnStart = v.start && v.seq == 0 && seen_[0] && now - lastRx_ < 0.3;      // la copia ripetuta del pacchetto 0, non un turno nuovo
+    const bool newOver = !rxOver_ || (v.start && v.seq == 0 && seen_[0] && !dupOfTurnStart) || (v.start && peer_[0] && !sameCall(v.si.call, peer_));
+    if (newOver) {
+      if (rxOver_) endRxOver();
+      rxOver_ = true; memset(seen_, 0, sizeof(seen_)); maxSeq_ = -1; lastSeq_ = -1; heardN_ = 0; lostN_ = 0; overRssi_ = 0; overSnr_ = 0; overN_ = 0; peer_[0] = 0; havePeer_ = false;
+    }
+    if (relayed) relayedN_++;
+    if (seen_[v.seq]) { dupN_++; return; }
+    seen_[v.seq] = true; if (v.seq > maxSeq_) maxSeq_ = v.seq;
+    heardN_++; rxN_++;
+    overRssi_ += rssi; overSnr_ += snr; overN_++;
+    rxRssi_ = overRssi_ / overN_; rxSnr_ = overSnr_ / overN_; level_ = v3::levelDbm(rxRssi_, rxSnr_, modeInfo(0).rung);
+    lastRx_ = now;
+    if (v.start) {
+      snprintf(peer_, sizeof(peer_), "%s", v.si.call); memcpy(peerPos_, v.si.pos, 7); havePeer_ = true;
+      peerLoss_ = v.si.lossPct; havePeerReport_ = true;
+    }
+    if (v.seq > lastSeq_ && qn_ < kQ) {                                   // una copia arrivata dopo il pacchetto seguente e' troppo tardi per ascoltarla
+      RxAudio& a = q_[(qh_ + qn_) % kQ];
+      memcpy(a.data, v.audio, v.audioLen); a.n = v.audioLen; a.first = lastSeq_ < 0; a.last = v.last;
+      a.lostBefore = lastSeq_ < 0 ? 0 : v.seq - lastSeq_ - 1; qn_++;
+      lastSeq_ = v.seq;
+    }
+    if (v.last) endRxOver();
+  }
   void endRxOver() {
     rxOver_ = false;
+    if (locked_) { lostN_ = maxSeq_ + 1 - heardN_; if (lostN_ < 0) lostN_ = 0; lostTot_ += static_cast<uint32_t>(lostN_); }
     const int tot = heardN_ + lostN_;
     lastLoss_ = tot > 0 ? (100 * lostN_ + tot / 2) / tot : 0;
     lastHeard_ = heardN_ > 255 ? 255 : heardN_;
@@ -353,6 +414,10 @@ class Session {
   double t0_ = 0, nextTx_ = 0, tEnd_ = 0, tConn_ = 0, lastRx_ = 0, level_ = -140, rssiHeard_ = 0, snrHeard_ = 0, rxRssi_ = 0, rxSnr_ = 0, overRssi_ = 0, overSnr_ = 0;
   int calls_ = 0, mode_ = 0, proposal_ = 0, confirmLeft_ = 0, exitLeft_ = 0, lastLoss_ = -1, peerLoss_ = 0, lastHeard_ = 0, heardN_ = 0, lostN_ = 0, overN_ = 0;
   uint8_t txSeq_ = 0, expect_ = 0;
+  double lastTxAt_ = -1e9;
+  bool locked_ = false, limitHit_ = false, seen_[256] = {};
+  int maxSeq_ = -1, lastSeq_ = -1;
+  uint32_t rxN_ = 0, dupN_ = 0, lostTot_ = 0, relayedN_ = 0;
   bool havePeer_ = false, peerLeft_ = false, havePeerReport_ = false, txOver_ = false, rxOver_ = false;
   RxAudio q_[kQ];
   int qh_ = 0, qn_ = 0;

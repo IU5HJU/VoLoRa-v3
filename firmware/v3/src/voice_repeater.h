@@ -1,0 +1,166 @@
+// Il RIPETITORE della voce standard V3 nel NODO (08/12/2026, docs/voce-standard-v3.md): ascolta i turni, li ritrasmette cosi' come sono (bit RELAYED) con l'elezione per ritardo di qualita', un ripetitore per turno,
+// controllo dei conflitti di frequenza e identificazione col /N. **Non ha ne' Codec2 ne' audio ne' PTT**: la voce delle mobili e' la sessione bloccata di voice_direct.h; qui si fa solo il ripetitore.
+// Senza Arduino e senza memoria dinamica: la radio e' una porta (RadioPort). Si prova sul PC (tests/test_voice_repeater.cpp, con un mezzo radio simulato). STUDIO: mai provato su una scheda.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "mesh_group.h"
+#include "voice_std.h"
+
+namespace v3 {
+namespace vs {
+
+constexpr double kRelayOwnerDelayS = 0.020;           // il ripetitore del turno ritrasmette subito dopo aver sentito il pacchetto
+constexpr double kRelayCadRetryS = 0.100;             // oltre, se il canale e' ancora occupato il pacchetto non si ripete
+constexpr int kMaxSeen = 16;
+
+class RadioPort {
+ public:
+  virtual ~RadioPort() = default;
+  virtual bool send(const uint8_t* f, size_t n) = 0;                                  // trasmette (di solito bloccante)
+  virtual size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) = 0;       // un frame ricevuto, 0 se non ce ne sono
+  virtual bool busy() = 0;                                                            // CAD: canale occupato
+};
+
+// I frame V3 che non sono pacchetti della voce standard (per esempio i TESTO 14/12) vanno a chi li vuole.
+class FrameSink {
+ public:
+  virtual ~FrameSink() = default;
+  virtual void onOtherFrame(const uint8_t* f, size_t n, double rssi, double snr, double now) = 0;
+};
+
+class Repeater {
+ public:
+  void begin(const char* call, const uint8_t* pos7, RadioPort* radio, long freqHz) {
+    radio_ = radio; freqHz_ = freqHz;
+    snprintf(call_, sizeof call_, "%s", call); memcpy(pos_, pos7, 7);
+  }
+  void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
+  void setSink(FrameSink* s) { sink_ = s; }
+
+  // Un giro del ciclo principale: legge la radio, ripete, si identifica.
+  void loop(double now) {
+    uint8_t buf[kMaxFrame]; double rssi = 0, snr = 0;
+    for (int guard = 0; guard < 4; guard++) {
+      const size_t n = radio_->poll(buf, sizeof buf, &rssi, &snr);
+      if (!n) break;
+      onFrame(buf, n, rssi, snr, now);
+    }
+    Event ev[2];
+    handleEvents(ev, rx_.idle(now, ev, 2), now);                 // turno finito per silenzio (senza flag di fine): si chiude senza aspettare un altro pacchetto
+    firePending(now);
+    identify(now);
+  }
+  // c'e' un turno in corso (si e' sentito un pacchetto negli ultimi 1,5 s) o un pacchetto da ripetere: la voce ha la precedenza su tutto il resto
+  bool rxOpen(double now) const { return rx_.open() && now - lastRxT_ <= kGapS; }
+  bool voiceActive(double now) const { return rxOpen(now) || pendingValid_; }
+  const char* rxCall() const { return rx_.call(); }
+  double lastRssi() const { return lastRssi_; }
+  uint32_t rxPackets() const { return rxPackets_; }
+  uint32_t dupPackets() const { return dupPackets_; }
+  uint32_t lostPackets() const { return lostPackets_; }
+
+  // Un frame NODO sentito sul canale di incontro: nominativo e frequenza di lavoro dell'altro nodo.
+  void nodeSeen(const char* call, long freqHz, double now) {
+    for (int i = 0; i < nSeen_; i++) if (strcmp(seen_[i].call, call) == 0) { seen_[i].freqHz = freqHz; seen_[i].t = now; return; }
+    if (nSeen_ >= kMaxSeen) { for (int i = 1; i < nSeen_; i++) seen_[i - 1] = seen_[i]; nSeen_--; }
+    snprintf(seen_[nSeen_].call, 10, "%s", call); seen_[nSeen_].freqHz = freqHz; seen_[nSeen_].t = now; nSeen_++;
+  }
+  // quanti nodi sentiti di recente stanno su un canale che si sovrappone al mio (se > 0 il nodo non ripete: lo si segnala al sysop)
+  int conflicts(double now, char (*names)[10] = nullptr, int cap = 0) const {
+    char tmp[kMaxSeen][10];
+    return vs::conflicts(freqHz_, seen_, nSeen_, now, names ? names : tmp, names ? cap : kMaxSeen);
+  }
+  uint32_t relayedPackets() const { return relayed_; }
+  uint32_t identifications() const { return idCount_; }
+  bool relaySilent() const { return silent_; }
+  bool relayOwner() const { return owner_; }
+
+ private:
+  struct Pending { uint8_t b[kMaxFrame]; size_t n = 0; double due = 0, firstTry = 0; bool election = false; };
+
+  void onFrame(const uint8_t* b, size_t n, double rssi, double snr, double now) {
+    Frame fr;
+    if (!dec(b, n, &fr)) { if (sink_) sink_->onOtherFrame(b, n, rssi, snr, now); return; }      // non e' voce standard (per esempio un TESTO): a chi lo vuole
+    lastRssi_ = rssi;
+    Event ev[4];
+    const int k = rx_.feed(b, n, now, ev, 4);
+    const bool dup = handleEvents(ev, k, now);
+    if (!dup) nodeRelay(fr, b, n, rssi, now);
+    lastRxT_ = now;
+  }
+  // gli eventi del ricevitore di turni; ritorna true se il pacchetto era una copia doppia
+  bool handleEvents(const Event* ev, int k, double now) {
+    bool dup = false;
+    for (int i = 0; i < k; i++) {
+      switch (ev[i].type) {
+        case EvType::Turn: silent_ = false; owner_ = false; pendingValid_ = false; relayedAtTurnStart_ = relayed_; break;
+        case EvType::Audio: rxPackets_++; break;
+        case EvType::Dup: dup = true; dupPackets_++; break;
+        case EvType::End:
+          lostPackets_ += static_cast<uint32_t>(ev[i].lost);
+          if (owner_ || relayed_ > relayedAtTurnStart_) idn_.turnEnded(now);
+          owner_ = false; silent_ = false; pendingValid_ = false;
+          break;
+      }
+    }
+    return dup;
+  }
+  // Elezione per ritardo di qualita' al primo pacchetto sentito, poi tutto il turno; un RELAYED sentito durante l'attesa (o prima) fa tacere per il resto del turno.
+  void nodeRelay(const Frame& fr, const uint8_t* b, size_t n, double rssi, double now) {
+    if (fr.relayed) {                                              // un altro nodo ripete questo turno
+      if (!owner_) { silent_ = true; pendingValid_ = false; }
+      return;
+    }
+    if (silent_ || conflicts(now) > 0) return;
+    if (pendingValid_) return;                                     // un pacchetto alla volta
+    const double margin = rssi - sensitivityDbm(5);
+    pending_.n = relayCopy(b, n, pending_.b, sizeof pending_.b);
+    if (!pending_.n) return;
+    pending_.election = !owner_;
+    pending_.due = now + (owner_ ? kRelayOwnerDelayS : electionDelayS(margin));
+    pending_.firstTry = pending_.due;
+    pendingValid_ = true;
+  }
+  void firePending(double now) {
+    if (!pendingValid_ || now < pending_.due) return;
+    if (radio_->busy()) {                                          // qualcuno sta trasmettendo: chi aspettava l'elezione rinuncia, chi e' il ripetitore riprova per poco
+      if (pending_.election) { silent_ = true; pendingValid_ = false; }
+      else if (now - pending_.firstTry > kRelayCadRetryS) pendingValid_ = false;
+      else pending_.due = now + 0.01;
+      return;
+    }
+    radio_->send(pending_.b, pending_.n);
+    relayed_++; owner_ = true; pendingValid_ = false;
+  }
+  // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
+  void identify(double now) {
+    if (!idn_.due(now) || voiceActive(now) || radio_->busy()) return;
+    uint8_t f[200];
+    const size_t len = mesh::encTesto(f, sizeof f, call_, pos_, static_cast<uint8_t>(idCount_ & 0xFF), "NODO", 4);
+    if (!len) return;
+    radio_->send(f, len);
+    idn_.done(now); idCount_++;
+  }
+
+  RadioPort* radio_ = nullptr;
+  FrameSink* sink_ = nullptr;
+  long freqHz_ = 0;
+  char call_[10] = "";
+  uint8_t pos_[7] = {0};
+  TurnRx rx_;
+  double lastRxT_ = -1e9, lastRssi_ = 0;
+  uint32_t rxPackets_ = 0, dupPackets_ = 0, lostPackets_ = 0;
+  Pending pending_;
+  bool pendingValid_ = false, silent_ = false, owner_ = false;
+  uint32_t relayed_ = 0, relayedAtTurnStart_ = 0, idCount_ = 0;
+  NodoSeen seen_[kMaxSeen];
+  int nSeen_ = 0;
+  Identification idn_;
+};
+
+}  // namespace vs
+}  // namespace v3

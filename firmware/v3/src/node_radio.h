@@ -2,7 +2,7 @@
 //   RadioMode  la radio e' una sola: o ascolta e parla i testi V2 (voce: parametri della voce Standard della v2), o lavora sui dati V3 (Station, gradino di incontro). Il nodo sta in voce e passa ai dati solo
 //              dopo un dialogo in voce (SI) o per trasmettere; torna in voce appena finito. La voce ha sempre la precedenza.
 //              RIPETITORE (08/12/2026, docs/voce-standard-v3.md): se c'e' una stazione ripetitore (setRepeater), «voce» e' la voce standard V3 (R5, sync V3) invece dei testi V2: il nodo ripete i turni
-//              (voice_std_station.h, ruolo Node), i testi viaggiano come frame TESTO 14/12 (due copie) e la radio passa ai dati solo a voce ferma. Con i dati la radio e' sorda alla voce: finestre brevi.
+//              (voice_repeater.h, ruolo Node), i testi viaggiano come frame TESTO 14/12 (due copie) e la radio passa ai dati solo a voce ferma. Con i dati la radio e' sorda alla voce: finestre brevi.
 //   V2Tx       trasmette un frame V2 (il testo).
 //   NodeData   le sessioni dati dalla/verso la SD (node_data.h).
 //   NetLink    Internet e reflector (facoltativo: senza, il nodo e' offline e gli inoltri falliscono).
@@ -16,7 +16,7 @@
 #include "node_data.h"
 #include "node_shell.h"
 #include "node_v2text.h"
-#include "voice_std_station.h"
+#include "voice_repeater.h"
 
 namespace v3 {
 namespace node {
@@ -48,7 +48,7 @@ class NodeRadio : public Ports {
       : mode_(mode), tx_(tx), data_(data), fs_(fs), env_(env), net_(net) { std::snprintf(call_, sizeof(call_), "%.12s", ownCall); sink_.o = this; }
   void bind(Shell* sh) { shell_ = sh; }
   // Ripetitore della voce standard V3: la stazione (ruolo Node) ascolta e ritrasmette sulla radio in voce; i TESTO 14/12 che non sono voce arrivano qui. nullptr = come prima (testi V2).
-  void setRepeater(vs::Station* st) { rep_ = st; if (rep_) rep_->setSink(&sink_); }
+  void setRepeater(vs::Repeater* st) { rep_ = st; if (rep_) rep_->setSink(&sink_); }
   bool repeaterOn() const { return rep_ != nullptr; }
 
   // ----- dalla radio -----
@@ -69,7 +69,7 @@ class NodeRadio : public Ports {
   void service(double now) {
     lastNow_ = now;
     if (rep_ && curMode_ == Mode::Voice) rep_->loop(now);                                       // la stazione legge la radio (porta) e ripete; con i dati la radio e' sorda
-    if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice) {
+    if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice && !repActive(now)) {      // la seconda copia aspetta che il ripetitore sia libero
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
     }
     if (curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy() && !repActive(now)) { curMode_ = Mode::Data; mode_->toData(); }
@@ -170,7 +170,7 @@ class NodeRadio : public Ports {
   Res fwd_ = Res::Fail;
   KindRec kind_[kKinds]; int kindNext_ = 0;
   v2text::Dedupe dedupe_;
-  vs::Station* rep_ = nullptr;
+  vs::Repeater* rep_ = nullptr;
   Sink sink_;
   uint8_t repPos_[7] = {0, 'J', 'N', '5', '3', 'a', 'a'};
   double lastNow_ = 0;

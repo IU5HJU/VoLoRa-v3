@@ -1,5 +1,6 @@
 // Guscio della voce diretta V3 (05/12/2026): microfono, Codec2 (3200, 1200 e 700C), altoparlante e radio sui gradini della scala, attorno alla sessione di voice_direct.h.
-// Dal 08/12/2026 l'audio e il Codec2 sono condivisi con la voce standard (voice_hub.h): il guscio non li crea, li riceve; si attiva e si disattiva a caldo, senza riavvio.
+// Dal 08/12/2026 questo e' L'UNICO guscio della voce del mobile: la voce STANDARD e' la stessa sessione bloccata (voice_direct.h, locked), con lo stesso audio, lo stesso Codec2 e lo stesso PTT. Fra voce
+// standard e voce diretta si passa a caldo (setSub), senza riavvio e senza ricreare audio e Codec2: il Codec2 si ricrea solo se la sessione diretta ha scelto un modo diverso dal 3200.
 // Solo per ESP32 (Arduino), solo nei firmware con la voce (VL3_VOICE_V2): compilato dalla CI, NON provato su una scheda. La voce V2 non c'e' piu'.
 #pragma once
 #if defined(VL3_VOICE_V2)
@@ -47,38 +48,52 @@ class DirectCodec {
 
 class Board {
  public:
+  static constexpr int kSubStd = 1, kSubDirect = 2;                  // come i modi del menu: 1 voce standard (sessione bloccata), 2 voce diretta
   bool ok() const { return ok_; }
   const char* failReason() const { return why_; }
   vd::Session& session() { return sess_; }
   AudioIo* audio() { return audio_; }
-  bool talking() const { return talking_; }
+  int sub() const { return sub_; }
+  bool talking() const { return talking_ || lastPending_; }
   bool playing() const { return playing_; }
+  // il menu non si apre mentre si parla, si ascolta, si chiama o si aspetta la risposta
+  bool busy() const { return talking() || playing_ || sess_.rxOver() || sess_.state() == vd::State::Calling; }
   uint32_t txPackets() const { return txPackets_; }
   uint32_t rxPackets() const { return rxPackets_; }
   uint32_t decodeMaxUs() const { return decMaxUs_; }
   uint32_t encodeMaxUs() const { return encMaxUs_; }
 
-  // Con il nominativo noto. L'audio e il Codec2 sono del chiamante (voice_hub.h). pos7: posizione (locatore o GPS) da trasmettere sempre.
-  bool beginShared(const char* call, const uint8_t* pos7, v3::img::BoardRadio* radio, AudioIo* audio, DirectCodec* codec) {
-    radio_ = radio; audio_ = audio; codec_ = codec;
+  // Dopo il Bluetooth e con il nominativo noto. sub: la voce con cui partire. pos7: posizione (locatore o GPS) da trasmettere sempre.
+  bool begin(const char* call, const uint8_t* pos7, v3::img::BoardRadio* radio, int volumeStep, int micFloorDb, int sub) {
+    radio_ = radio;
     snprintf(call_, sizeof(call_), "%.9s", call); memcpy(pos_, pos7, 7);
-    ok_ = radio_ && audio_ && codec_;
-    if (!ok_) why_ = "memoria";
-    return ok_;
+    Serial.printf("[voce] heap libero %u byte (blocco massimo %u)\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    audio_ = new (std::nothrow) AudioIo();                        // prima l'audio (buffer DMA e stack del task del microfono in blocchi grandi), poi il codec
+    codec_ = new (std::nothrow) DirectCodec();
+    if (!audio_ || !codec_) { why_ = "memoria"; return false; }
+    if (!audio_->begin()) { why_ = "audio I2S"; Serial.println("ERRORE: l'audio I2S non parte (microfono e amplificatore collegati? memoria?)"); return false; }
+    audio_->setVolumeStep(volumeStep);
+    audio_->setMicFloor(micFloorDb);
+    Serial.printf("[voce] heap libero dopo l'audio: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
+    ok_ = true;
+    sub_ = 0;
+    return setSub(sub);
   }
-  // La voce diretta diventa quella in uso (a caldo): sessione da capo, radio a R10 (gradino della chiamata) al giro dopo.
-  void activate() {
-    sess_.begin(call_, pos_);
-    rung_ = -1;
-    talking_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0;
-  }
-  // Un'altra voce prende il posto: se si stava parlando il microfono si ferma.
-  void deactivate() {
+  // Passa a caldo da una voce all'altra: se si stava parlando il microfono si ferma, la sessione riparte da capo (standard = bloccata a 3200 su R5, diretta = in ascolto a R10), la radio e il Codec2 si
+  // riconfigurano al giro dopo (applyRung). Nessun riavvio, nessun audio o Codec2 nuovo.
+  bool setSub(int sub) {
+    if (!ok_ || (sub != kSubStd && sub != kSubDirect)) return false;
+    if (sub == sub_) return true;
     if (talking_) audio_->mic().stop();
-    talking_ = playing_ = false;
+    talking_ = lastPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0;
+    sub_ = sub;
+    sess_.begin(call_, pos_, sub == kSubStd);
+    rung_ = -1;
+    return true;
   }
-  bool busy() const { return talking_ || playing_ || sess_.rxOver() || sess_.state() == vd::State::Calling; }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
+  void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
+  void setMicFloor(int db) { if (audio_) audio_->setMicFloor(db); }
 
   // Un giro del ciclo principale. pttDown: il tasto PTT e' premuto.
   void loop(uint32_t ms, double now, bool pttDown) {
@@ -86,7 +101,7 @@ class Board {
     audio_->loop(ms);
     // 1) quello che la sessione ha da trasmettere (chiamata, risposta, conferma, uscita); il gradino cambia DOPO la trasmissione
     vd::Out o;
-    if (sess_.poll(now, &o) && o.tx) { radio_->benchSend(o.frame, o.n); Serial.printf("[voce V3] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
+    if (sess_.poll(now, &o) && o.tx) { radio_->benchSend(o.frame, o.n); Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
     applyRung();
     // 2) la radio
     uint8_t buf[vd::kMaxFrame + 8]; double rssi = 0, snr = 0;
@@ -94,9 +109,11 @@ class Board {
     if (n) { rxPackets_++; sess_.onFrame(buf, n, rssi, snr, rung_, now); }
     sess_.tick(now);
     applyRung();
-    // 3) il PTT
+    // 3) l'ultimo pacchetto di un turno in voce standard, atteso fino alla cadenza (la copia del ripetitore del pacchetto prima lo coprirebbe)
+    if (lastPending_ && now >= lastDue_) { lastPending_ = false; sendPacket(true, now); }
+    // 4) il PTT
     handlePtt(pttDown, now);
-    // 4) la voce ricevuta
+    // 5) la voce ricevuta
     playback();
   }
 
@@ -105,54 +122,65 @@ class Board {
     const int r = sess_.rungNow();
     if (r != rung_) {
       const bool ok = radio_->benchSetRung(r);
-      Serial.printf("[voce V3] gradino R%d%s\n", r, ok ? "" : " (ERRORE della radio)");
+      Serial.printf("[voce] gradino R%d%s\n", r, ok ? "" : " (ERRORE della radio)");
       rung_ = r;
     }
     const int m = sess_.state() == vd::State::Connected ? sess_.mode() : -1;
     if (m >= 0 && codec_->mode() != m) {
-      if (!codec_->begin(m)) Serial.printf("[voce V3] ERRORE: Codec2 non parte nel modo %s\n", vd::modeInfo(m).name);
-      else Serial.printf("[voce V3] modo %s (R%d), heap libero %u byte\n", vd::modeInfo(m).name, vd::modeInfo(m).rung, static_cast<unsigned>(ESP.getFreeHeap()));
+      if (!codec_->begin(m)) Serial.printf("[voce] ERRORE: Codec2 non parte nel modo %s\n", vd::modeInfo(m).name);
+      else Serial.printf("[voce] modo %s (R%d), heap libero %u byte\n", vd::modeInfo(m).name, vd::modeInfo(m).rung, static_cast<unsigned>(ESP.getFreeHeap()));
     }
   }
-  void sendPacket(bool last) {
+  void sendPacket(bool last, double now) {
     const int m = sess_.mode();
     uint8_t audio[vd::kMaxAudio];
     if (m == 2) vd::pack700c(frames_, audio); else memcpy(audio, frames_, static_cast<size_t>(vd::modeInfo(m).audioBytes));
     uint8_t f[vd::kMaxFrame];
-    const size_t len = sess_.txPacket(audio, static_cast<size_t>(vd::modeInfo(m).audioBytes), last, f, sizeof(f));
+    const size_t len = sess_.txPacket(audio, static_cast<size_t>(vd::modeInfo(m).audioBytes), last, f, sizeof(f), now);
     if (len) { radio_->benchSend(f, len); txPackets_++; }
   }
   void handlePtt(bool pttDown, double now) {
-    if (!talking_ && pttDown && !pttHeld_) {
+    if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
       pttHeld_ = true;
-      if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode() && sess_.startOver(now)) {
+      if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode() && sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
         talking_ = true; nFrames_ = 0; playing_ = false; haveRx_ = false;
         audio_->mic().start();
-        Serial.println("[voce V3] PTT: parlo");
-      } else Serial.println("[voce V3] PTT ignorato (non collegato o l'altra mobile sta parlando)");
+        Serial.println("[voce] PTT: parlo");
+      } else Serial.println("[voce] PTT ignorato (non collegato, canale occupato o l'altra mobile sta parlando)");
     }
     if (!pttDown) pttHeld_ = false;
     if (!talking_) return;
     const size_t fb = codec_->frameBytes();
     int16_t pcm[320];
+    bool release = !pttDown;
     while (audio_->mic().readFrame(pcm)) {
       const uint32_t t0 = micros();
       codec_->encode(pcm, frames_ + static_cast<size_t>(nFrames_) * fb);
       const uint32_t dt = micros() - t0; if (dt > encMaxUs_) encMaxUs_ = dt;
-      if (++nFrames_ == vd::kFramesPerPacket) { sendPacket(false); nFrames_ = 0; }
+      if (++nFrames_ == vd::kFramesPerPacket) {
+        sendPacket(false, now); nFrames_ = 0;
+        if (!sess_.txOver()) { release = true; break; }                // turno massimo (voce standard, 30 s): l'ultimo pacchetto e' uscito da solo con il flag di fine
+      }
       if (!pttDown) break;
     }
-    if (!pttDown) {                                                   // rilascio: si svuota quello che il microfono ha ancora, si completa il pacchetto con silenzio e si manda con «ultimo»
+    if (release) {                                                    // rilascio: si svuota quello che il microfono ha ancora, si completa il pacchetto con silenzio e si manda con «ultimo»
       int16_t zero[320] = {0};
-      while (audio_->mic().readFrame(pcm)) {
+      while (sess_.txOver() && audio_->mic().readFrame(pcm)) {
         codec_->encode(pcm, frames_ + static_cast<size_t>(nFrames_) * fb);
-        if (++nFrames_ == vd::kFramesPerPacket) { sendPacket(false); nFrames_ = 0; }
+        if (++nFrames_ == vd::kFramesPerPacket) { sendPacket(false, now); nFrames_ = 0; }
       }
       audio_->mic().stop();
-      if (nFrames_ > 0) { while (nFrames_ < vd::kFramesPerPacket) { codec_->encode(zero, frames_ + static_cast<size_t>(nFrames_) * fb); nFrames_++; } sendPacket(true); nFrames_ = 0; }
-      else { sess_.endOver(); }                                       // niente da mandare (pacchetto gia' uscito): l'over finisce senza il flag; chi ascolta chiude per silenzio
+      if (sess_.txOver()) {
+        if (nFrames_ > 0) {
+          while (nFrames_ < vd::kFramesPerPacket) { codec_->encode(zero, frames_ + static_cast<size_t>(nFrames_) * fb); nFrames_++; }
+          nFrames_ = 0;
+          const double at = sess_.lastReadyAt(now);
+          if (at > now) { lastPending_ = true; lastDue_ = at; }      // voce standard: l'ultimo pacchetto aspetta la cadenza
+          else sendPacket(true, now);
+        } else sess_.endOver();                                       // niente da mandare (pacchetto gia' uscito): l'over finisce senza il flag; chi ascolta chiude per silenzio
+      }
       talking_ = false;
-      Serial.printf("[voce V3] PTT rilasciato: %u pacchetti trasmessi\n", static_cast<unsigned>(txPackets_));
+      Serial.printf("[voce] PTT rilasciato: %u pacchetti trasmessi\n", static_cast<unsigned>(txPackets_));
     }
   }
   void playback() {
@@ -185,8 +213,10 @@ class Board {
   char call_[10] = "";
   uint8_t pos_[7] = {0};
   vd::Session sess_;
+  int sub_ = 0;
   int rung_ = -1;
-  bool talking_ = false, pttHeld_ = false, playing_ = false, haveRx_ = false;
+  bool talking_ = false, pttHeld_ = false, playing_ = false, haveRx_ = false, lastPending_ = false;
+  double lastDue_ = 0;
   int nFrames_ = 0, idx_ = 0, lostFrames_ = 0;
   uint8_t frames_[vd::kFramesPerPacket * 16];       // 12 frame codificati (al massimo 16 byte l'uno)
   uint8_t rx_[vd::kFramesPerPacket * 16];
