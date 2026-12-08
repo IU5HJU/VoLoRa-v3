@@ -54,6 +54,7 @@ class Board {
   const char* failReason() const { return why_; }
   vd::Session& session() { return sess_; }
   AudioIo* audio() { return audio_; }
+  DirectCodec& codec() { return *codec_; }               // per gli strumenti di verifica (audio_tests.h)
   int sub() const { return sub_; }
   bool talking() const { return talking_ || lastPending_; }
   bool playing() const { return playing_; }

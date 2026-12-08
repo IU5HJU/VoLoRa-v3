@@ -65,6 +65,19 @@ module.exports = `
       else if (['LOC', 'GAP'].includes(cmd)) { cf[cmd.toLowerCase()] = arg; out = 'OK ' + cmd + ' ' + arg + '\\n'; }
       else if (cmd === 'VOL') { cf.vvol = arg; out = 'OK volume\\n'; }
       else if (cmd === 'VMIC') { cf.vmic = arg; out = 'OK microfono\\n'; }
+      else if (cmd === 'MICMIS') {                       // misura del fondo: la prima volta silenzio, la seconda voce (come la prova del microfono), poi silenzio
+        board.micCalls = (board.micCalls || 0) + 1;
+        const seq = board.micSeq || [{ fondo: -61, min: -63, max: -58, frames: 75 }, { fondo: -30, min: -45, max: -20, frames: 75 }];
+        const s = seq[(board.micCalls - 1) % seq.length];
+        out = '[mic] misuro il fondo per 3 s: stai in silenzio\\nCFG MIC fondo=' + s.fondo + ' min=' + s.min + ' max=' + s.max + ' frames=' + s.frames + '\\n';
+      }
+      else if (cmd === 'TONI') {
+        out = 'CFG AUDIO f=500 base=-80.0 tone=-40.0\\nCFG AUDIO f=1000 base=-80.0 tone=-35.0\\nCFG AUDIO f=2000 base=-80.0 tone=-50.0\\nCFG AUDIO m1 rms=-60.0 agc=-70.0 dc=1.0\\n';
+        if (/RF/i.test(arg)) out += board.rfIngress ? 'CFG AUDIO rf f=500 base=-60.0 tone=-40.0\\nCFG AUDIO rf f=1000 base=-60.0 tone=-35.0\\nCFG AUDIO rf f=2000 base=-60.0 tone=-50.0\\nCFG AUDIO m2 rms=-40.0 agc=-50.0 dc=1.0\\nCFG AUDIO rf pkts=20 len=120\\n'
+          : 'CFG AUDIO rf f=500 base=-80.0 tone=-40.0\\nCFG AUDIO rf f=1000 base=-80.0 tone=-35.0\\nCFG AUDIO rf f=2000 base=-80.0 tone=-50.0\\nCFG AUDIO m2 rms=-60.0 agc=-70.0 dc=1.0\\nCFG AUDIO rf pkts=20 len=120\\n';
+        out += 'CFG AUDIO fine\\n';
+      }
+      else if (cmd === 'PROVACODEC') { out = '[codec] memoria libera prima 82804 byte (blocco massimo 60000), dopo l\\'allocazione 34000\\nCFG CODEC raw=-28.0 rawpeak=9000 dec=-30.0 decpeak=8000 encms=900 decms=600 frames=75\\n[codec] memoria libera alla fine 82804 byte (prima 82804)\\n'; }
       else if (cmd === '?') out = 'comandi: CALL <nominativo> | POWER <dBm> | ...\\n';
       else out = 'OK ' + text + '\\n';
       const bytes = Array.from(new TextEncoder().encode(out));

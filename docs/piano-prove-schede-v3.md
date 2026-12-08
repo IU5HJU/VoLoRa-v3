@@ -97,3 +97,8 @@ Tutto **compilato dalla CI e provato sul PC, MAI su una scheda**. Da fare, nell'
 | V6 | **Copia ripetuta in ritardo**: A rilascia il PTT subito dopo un pacchetto | nodo + 2 mobili | ultimo pacchetto e flag di fine arrivano a B | nessuna coda persa (limite 0,36 s da verificare in aria) |
 | V7 | **Due nodi che si ascoltano**: stessa frequenza, poi frequenze diverse; `NODOVISTO` | 2 nodi + mobile | `RIPETITORE STATO` conflitti; chi ripete | in conflitto il nodo tace e lo segnala; su frequenze diverse nessuna collisione |
 | V8 | **Testi del nodo come TESTO 14/12** (il nodo parla V3; la mobile ancora no) | nodo + mobile | `[nodo] TESTO V3 trasmesso` | da completare lato mobile |
+| V9 | **Misura del fondo del microfono**: `MICMIS` in silenzio, poi «Misura il fondo» dalla pagina | 1 mobile in Voce | `CFG MIC fondo=… min=… max=…`; `VMIC` impostato | fondo tra −80 e −36, escursione sotto 12 dB |
+| V10 | **Prova del microfono**: silenzio e voce | 1 mobile in Voce | differenza fra voce e silenzio | almeno 15 dB |
+| V11 | **Toni** `TONI RF`: fase 1 e fase 2 con la radio in trasmissione | 1 mobile in Voce, antenna e nominativo | `CFG AUDIO f=…`, `m1/m2`, `rf pkts`; nessun reset | toni sentiti, nessun rientro di RF (< 5 dB) |
+| V12 | **Prova del Codec2** `PROVACODEC` | 1 mobile in Voce | righe `[codec] memoria…` prima e dopo, `CFG CODEC raw=… dec=… encms=… decms=…` | allocazione riuscita, tempi per frame sotto 30 ms, nessun cambio dell'heap libero alla fine |
+

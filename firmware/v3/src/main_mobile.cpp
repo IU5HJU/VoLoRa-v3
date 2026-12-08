@@ -27,6 +27,7 @@
 #include "menu_v3.h"
 #include "pmu.h"
 #include "radio_board.h"
+#include "audio_tests.h"                           // MICMIS, TONI, PROVACODEC: configurazione e verifica dell'audio (solo con -DVL3_VOICE_V2)
 #include "voice_direct_board.h"                   // la voce V3 del mobile (standard = sessione bloccata, e diretta): un solo audio, un solo Codec2, un solo PTT; solo con -DVL3_VOICE_V2
 #include "testlog.h"
 #include "key_beep.h"                              // suono dei tasti nel modo Dati
@@ -779,11 +780,22 @@ static void handleLine(char* line) {
   } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce dalla sessione (la voce diretta torna in ascolto)
     if (curMode == kVoiceDirect && hub && hub->ok()) { hub->session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte"); }
     else Serial.println("ERR VEXIT: serve il modo Voce diretta");
+  } else if (!strcasecmp(line, "MICMIS") || !strncasecmp(line, "TONI", 4) || !strcasecmp(line, "PROVACODEC")) {      // strumenti dell'audio (audio_tests.h): bloccano per qualche secondo
+    if (curMode == 0 || !hub || !hub->ok()) Serial.println("ERR serve un modo Voce con l'audio partito (MODO VSTD)");
+    else if (hub->busy()) Serial.println("ERR occupato: si sta parlando, ascoltando o chiamando");
+    else if (!strcasecmp(line, "MICMIS")) v3::atest::micMeasure(*hub->audio());
+    else if (!strcasecmp(line, "PROVACODEC")) v3::atest::codecTest(*hub->audio(), hub->codec());
+    else {
+      const char* a = line + 4; while (*a == ' ') a++;
+      if (*a && strcasecmp(a, "RF")) Serial.println("ERR TONI | TONI RF");
+      else v3::atest::toneTest(*hub->audio(), radio, *a != 0, call[0] != 0);
+    }
   } else if (!strncasecmp(line, "VOL ", 4) || !strncasecmp(line, "VMIC ", 5)) {      // VOL <passo> | VMIC <dB>: volume dell'altoparlante e fondo del microfono (salvati)
     const bool vol = !strncasecmp(line, "VOL ", 4);
     const int val = atoi(line + (vol ? 4 : 5));
     if (curMode == 0 || !hub || !hub->ok()) Serial.println("ERR VOL/VMIC: servono i modi Voce con l'audio partito");
     else if (vol) { prefs.putInt("vvol", val); hub->setVolume(val); Serial.printf("OK volume %d (salvato)\n", val); }
+    else if (val < -80 || val > -36) Serial.println("ERR VMIC <dBFS> da -80 a -36 (il fondo si misura con MICMIS)");
     else { prefs.putInt("vmic", val); hub->setMicFloor(val); Serial.printf("OK fondo del microfono %d dB (salvato)\n", val); }
 #endif
   } else if (!strncasecmp(line, "LOC ", 4)) {
@@ -946,7 +958,7 @@ static void handleLine(char* line) {
     Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
 #if defined(VL3_VOICE_V2)
 #endif
-  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | BTCODICE [NUOVO] | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VOL n | VMIC dB | MODO [DATI|VSTD|VDIR|VOCE] | VSTD (voce standard: statistiche) | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | BTCODICE [NUOVO] | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VOL n | VMIC dB | MICMIS | TONI [RF] | PROVACODEC | MODO [DATI|VSTD|VDIR|VOCE] | VSTD (voce standard: statistiche) | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
 }
 
 static void handleSerial() {

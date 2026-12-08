@@ -153,6 +153,24 @@ const MOCK = require('./mock_board.js');
     check(await page.evaluate(() => localStorage.getItem('vl3.expert')) === '1', `[${scheme}] il modo dell'app si ricorda`);
     await page.fill('#x_VOL', '7'); await page.click('button[data-x="VOL"]');
     check(await wait(() => window.__board.cmds.includes('VOL 7')), `[${scheme}] esperto: VOL dal campo`);
+    // verifica audio (08/12/2026): fondo, microfono, toni con la radio, Codec2
+    await page.evaluate(() => { window.__telFast = true; });
+    await page.click('#a_floor');
+    check(await wait(() => window.__board.cmds.includes('MICMIS') && window.__board.cmds.includes('VMIC -61')), `[${scheme}] misura del fondo: MICMIS e poi VMIC -61 (il fondo misurato)`);
+    check(await wait(() => /salvato \(VMIC -61\)/.test(document.getElementById('a_out').textContent)), `[${scheme}] il fondo misurato e' mostrato e salvato`);
+    await wait(() => !document.getElementById('a_mic').disabled);
+    await page.evaluate(() => { window.__board.micCalls = 0; });           // la prova del microfono riparte dal silenzio
+    await page.click('#a_mic');
+    check(await wait(() => /Il microfono sente: la voce sta \+?31 dB/.test(document.getElementById('a_out').textContent)), `[${scheme}] prova del microfono: silenzio e voce, 31 dB di differenza`);
+    await page.click('#a_tones');
+    check(await wait(() => /nessun rientro di RF/.test(document.getElementById('a_out').textContent) && /1000 Hz: \+45\.0 dB, sentito/.test(document.getElementById('a_out').textContent)), `[${scheme}] toni: sentiti e nessun rientro di RF`);
+    await wait(() => !document.getElementById('a_tones').disabled);
+    await page.evaluate(() => { window.__board.rfIngress = true; });
+    await page.click('#a_tones');
+    check(await wait(() => /la radiofrequenza rientra nel microfono/.test(document.getElementById('a_out').textContent)), `[${scheme}] toni: con la RF che rientra la pagina lo dice`);
+    await wait(() => !document.getElementById('a_codec').disabled);
+    await page.click('#a_codec');
+    check(await wait(() => /dopo Codec2 -30\.0 dBFS/.test(document.getElementById('a_out').textContent) && /codifica 12\.0 ms, decodifica 8\.0 ms/.test(document.getElementById('a_out').textContent)), `[${scheme}] prova del Codec2: livelli e tempi per frame`);
     await page.click('#s_beacon');
     check(await wait(() => window.__board.cmds.includes('BEACON ON')), `[${scheme}] esperto: BEACON ON`);
     await page.fill('#s_line', 'STATO'); await page.click('#s_send');
