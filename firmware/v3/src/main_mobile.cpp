@@ -719,8 +719,7 @@ static void handleLine(char* line) {
   if (!strcasecmp(line, "CFG")) {                              // una riga leggibile da una macchina: tutte le impostazioni (l'app la chiede al collegamento e dopo ogni comando)
     char vf[64] = "";
 #if defined(VL3_VOICE_V2)
-    const uint32_t vfreq = prefs.getUInt("vfreq", 433475);
-    snprintf(vf, sizeof(vf), "vfreq=%.3f vfreqd=%.3f vshift=%d vvol=%d vmic=%d ", vfreq / 1000.0, prefs.getUInt("vfreqd", vfreq) / 1000.0, static_cast<int>(prefs.getInt("vshift", 0)), static_cast<int>(prefs.getInt("vvol", lcr::kDefaultVolume)), static_cast<int>(prefs.getInt("vmic", lcr::kDefaultMicFloorDb)));
+    snprintf(vf, sizeof(vf), "vvol=%d vmic=%d ", static_cast<int>(prefs.getInt("vvol", lcr::kDefaultVolume)), static_cast<int>(prefs.getInt("vmic", lcr::kDefaultMicFloorDb)));      // la voce V2 (vfreq, vfreqd, vshift) non c'e' piu'; la frequenza della voce e' quella dei dati (FREQ)
 #endif
     Serial.printf("CFG call=%s freq=%.3f power=%d pmin=%d pmax=%d mode=%d gps=%d gpsok=%d loc=%s beacon=%d tcxo=%d gap=%u %schip=%s fw=%s\n", call[0] ? call : "-", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), boost::kNormalDbm,
                   curMode, gps.active() ? 1 : 0, gps.present() ? 1 : 0, fixedLoc[0] ? fixedLoc : "-", beaconOn ? 1 : 0, kTcxo ? 1 : 0, static_cast<unsigned>(gapMs), vf, VL3_CHIP, LCR_VERSION);
