@@ -171,6 +171,17 @@ const MOCK = require('./mock_board.js');
     await wait(() => !document.getElementById('a_codec').disabled);
     await page.click('#a_codec');
     check(await wait(() => /dopo Codec2 -30\.0 dBFS/.test(document.getElementById('a_out').textContent) && /codifica 12\.0 ms, decodifica 8\.0 ms/.test(document.getElementById('a_out').textContent)), `[${scheme}] prova del Codec2: livelli e tempi per frame`);
+    // il nominativo cambiato riavvia la scheda: la risposta arriva, la pagina NON rilegge CFG (darebbe «nessuna risposta»), il collegamento cade e si rifa' da solo
+    await page.evaluate(() => { window.__board.dropOnRestart = true; window.__board.restartOnCall = true; });                       // qui la scheda, riavviandosi, fa cadere il collegamento come quella vera
+    await page.fill('#s_call', 'IK5XYZ'); await page.click('#s_callb');
+    check(await wait(() => /la scheda si riavvia per annunciare il nuovo nome Bluetooth/.test(document.getElementById('s_msg').textContent)), `[${scheme}] nominativo cambiato: la pagina dice che la scheda si riavvia, senza errori`);
+    check(!/Non riuscito|nessuna risposta/.test(await page.textContent('#s_msg')), `[${scheme}] nessun errore «nessuna risposta» dopo il riavvio`);
+    check(await wait(() => window.__board.restartCount === 1 && window.__tel.connected && /ripartita/.test(document.getElementById('s_msg').textContent)), `[${scheme}] il collegamento si rifa' da solo e le impostazioni si rileggono (la scheda e' ripartita)`);
+    await page.evaluate(() => { window.__board.dropOnRestart = false; window.__board.restartOnCall = false; });
+    // fra le due voci non si riavvia: nessuna conferma
+    await page.evaluate(() => { window.__board.cfg.mode = 1; return window.loadCfg(); });
+    await page.click('#s_m2');
+    check(await wait(() => window.__board.cmds.includes('MODO VDIR')), `[${scheme}] da Voce standard a Voce diretta: subito, senza conferma di riavvio`);
     await page.click('#s_beacon');
     check(await wait(() => window.__board.cmds.includes('BEACON ON')), `[${scheme}] esperto: BEACON ON`);
     await page.fill('#s_line', 'STATO'); await page.click('#s_send');
@@ -191,13 +202,13 @@ const MOCK = require('./mock_board.js');
     const n0 = await page.evaluate(() => window.__board.timeCmds.length);
     await page.evaluate(() => { window.__gpsTime = async () => ({ utcMs: Date.now() - 1000, ageMs: 1234 }); });
     await page.evaluate(() => window.sendTime());
-    check(await wait(() => window.__board.timeCmds.length >= 3, 3000) && n0 === 1, `[${scheme}] con il plugin dell'app: ora di sistema (sorgente 1) e poi ora del fix GPS (sorgente 2)`);
-    const tg = await page.evaluate(() => window.__board.timeCmds[2]);
+    check(await wait('window.__board.timeCmds.length >= ' + (n0 + 2), 3000) && n0 >= 1, `[${scheme}] con il plugin dell'app: ora di sistema (sorgente 1) e poi ora del fix GPS (sorgente 2)`);
+    const tg = await page.evaluate(n => window.__board.timeCmds[n + 1], n0);
     const gms = tg.slice(1, 7).reduce((a, x) => a * 256 + x, 0);
     check(tg[0] === 3 && tg[7] === 2 && Math.abs(gms - (Date.now() + 234)) < 5000, `[${scheme}] C_TIME dal GPS: utc + eta' del fix, sorgente 2`);
     await page.evaluate(() => { window.__gpsTime = async () => { throw new Error('nessun fix GPS entro 10 secondi'); }; });
     await page.evaluate(() => window.sendTime());
-    check(await wait(() => /ora del GPS del telefono non disponibile: nessun fix GPS entro 10 secondi/.test(document.body.innerText), 3000) && await page.evaluate(() => window.__board.timeCmds.length === 4), `[${scheme}] senza fix GPS: la pagina manda l'ora di sistema e lo scrive nel registro`);
+    check(await wait(() => /ora del GPS del telefono non disponibile: nessun fix GPS entro 10 secondi/.test(document.body.innerText), 3000) && await page.evaluate(n => window.__board.timeCmds.length === n + 3, n0), `[${scheme}] senza fix GPS: la pagina manda l'ora di sistema e lo scrive nel registro`);
     await page.evaluate(() => { delete window.__gpsTime; });
 
     // senza posizione: la pagina non parte

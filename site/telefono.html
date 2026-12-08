@@ -350,6 +350,9 @@ function fillSettings() {
   $('s_beacon').textContent = 'BEACON ' + (c.beacon === '1' ? 'acceso' : 'spento'); $('s_tcxo').textContent = 'TCXO ' + (c.tcxo === '1' ? 'dichiarato' : 'no');
   $('info').textContent = `Scheda ${c.chip}, nominativo ${noCall ? '(non impostato)' : c.call}, ${c.freq} MHz, ${c.power} dBm.`; $('info').hidden = false;
 }
+// I comandi che riavviano la scheda rispondono e POI la scheda si riavvia (firmware: requestRestart): la risposta dice «riavvio». In quel caso non si rilegge subito CFG (la scheda sta ripartendo e darebbe
+// «nessuna risposta»): si lascia che il collegamento cada e che la pagina si ricolleghi da sola (riprova), poi legge le impostazioni.
+const RESTART_RE = /riavvio per annunciare|passo al modo [^\n]*: riavvio|nuovo codice[^\n]*Riavvio/i;
 async function setCmd(text, ask) {
   if (ask && !confirm(ask)) return;
   try {
@@ -357,6 +360,14 @@ async function setCmd(text, ask) {
     const r = await boardCmd(text);
     const t = r.trim();
     const bad = /^ERR/m.test(t);
+    if (!bad && RESTART_RE.test(t)) {
+      const perche = /^CALL/i.test(text) ? 'per annunciare il nuovo nome Bluetooth' : /^BTCODICE/i.test(text) ? 'con il nuovo codice di abbinamento' : 'per cambiare modo';
+      S.restarting = true;
+      setMsg('Fatto: la scheda si riavvia ' + perche + ' e il collegamento si rifà da solo tra qualche secondo.', 'ok');
+      const o = $('s_out'); o.hidden = false; o.textContent = '> ' + text + '\n' + t + '\n' + o.textContent.slice(0, 3000);
+      log('comando ' + text + ': ' + t.split('\n')[0] + ' (la scheda si riavvia)');
+      return;
+    }
     setMsg(t.split('\n').slice(0, 3).join(' · ') || 'Fatto.', bad ? 'err' : 'ok');
     const out = $('s_out'); out.hidden = false; out.textContent = '> ' + text + '\n' + t + '\n' + out.textContent.slice(0, 3000);
     log('comando ' + text + ': ' + t.split('\n')[0]);
@@ -389,7 +400,12 @@ function initSettings() {
   $('m_base').addEventListener('click', () => setExpert(false)); $('m_exp').addEventListener('click', () => setExpert(true));
   try { setExpert(localStorage.getItem('vl3.expert') === '1'); } catch (e) { setExpert(false); }
   $('s_callb').addEventListener('click', () => { const v = $('s_call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); if (v.length < 3) { setMsg('Il nominativo ha da 3 a 8 caratteri.', 'err'); return; } setCmd('CALL ' + v); });
-  $('s_modi').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (!b || b.classList.contains('on')) return; setCmd('MODO ' + b.dataset.m, 'La scheda si riavvia in modo ' + b.textContent + ' e il collegamento si rifà da solo. Continuare?'); });
+  $('s_modi').addEventListener('click', e => {
+    const b = e.target.closest('button[data-m]'); if (!b || b.classList.contains('on')) return;
+    const cur = S.cfg ? +S.cfg.mode : 0, to = { DATI: 0, VSTD: 1, VDIR: 2 }[b.dataset.m];
+    const riavvia = (cur === 0) !== (to === 0);                    // si riavvia solo da e verso i Dati: fra le due voci si passa subito
+    setCmd('MODO ' + b.dataset.m, riavvia ? 'La scheda si riavvia in modo ' + b.textContent + ' e il collegamento si rifà da solo. Continuare?' : null);
+  });
   $('s_powb').addEventListener('click', () => setCmd('POWER ' + $('s_pow').value));
   $('s_freqb').addEventListener('click', () => { const v = $('s_freq').value.trim().replace(',', '.'); if (v) setCmd('FREQ ' + v); });
   $('s_gps').addEventListener('click', () => setCmd('GPS ' + (S.cfg && S.cfg.gps === '1' ? 'OFF' : 'ON')));
@@ -450,6 +466,7 @@ async function connetti() {
     }
     await writeCmd(new Uint8Array([C.HELLO, 1]));
     if (S.pos) await sendPos(); else chiediGps();      // la posizione si prende dal GPS del telefono appena la scheda e' collegata (il permesso si chiede in quel momento)
+    if (S.restarting) { S.restarting = false; setMsg('La scheda e\' ripartita: impostazioni aggiornate.', 'ok'); }
     loadCfg().catch(() => {});                         // le impostazioni della scheda (nominativo, modo, potenza...): senza aspettare
     await sendTime();                                  // l'ora del telefono (NTP o GPS del sistema) alla scheda, per i turni dall'orologio: subito e ogni 5 minuti
     if (!S.timeTimer) S.timeTimer = setInterval(() => { if (S.connected) sendTime(); }, 300000);
