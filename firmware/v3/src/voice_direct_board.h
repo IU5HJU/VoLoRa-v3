@@ -10,6 +10,7 @@
 
 #include "audio_io.h"
 #include "radio_board.h"
+#include "settings.h"                          // lcr::kDefaultVolume e lcr::kDefaultMicFloorDb (impostazioni dell'audio)
 #include "voice_direct.h"
 
 namespace v3 {
