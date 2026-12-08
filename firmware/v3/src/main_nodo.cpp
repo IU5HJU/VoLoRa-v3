@@ -213,16 +213,31 @@ static SdEnv sdEnv;
 
 // La radio unica: voce V2 (testi) o dati V3 (node_radio.h). Il guscio decide quando passare; qui si riconfigura il chip.
 static v3::img::Station* station = nullptr;
+// RIPETITORE della voce standard V3 (08/12/2026, docs/voce-standard-v3.md): comando RIPETITORE ON, salvato; con la posizione impostata. «Voce» diventa R5 con la sync V3 (niente testi V2: i testi sono TESTO 14/12).
+static bool repMode = false;
+static bool repVoiceNow = false;                                          // la radio e' sulla voce standard (R5) adesso
+static bool repTxDonePending = false;
+static v3::vs::Station* repStation = nullptr;
+struct RepPort : v3::vs::RadioPort {
+  bool send(const uint8_t* f, size_t n) override { return radio.benchSend(f, n); }
+  size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override { return radio.benchPollRx(buf, cap, rssi, snr); }
+  bool busy() override { return radio.channelBusyV2(); }
+};
+static RepPort repPort;
 struct BoardMode : v3::node::RadioMode {
-  void toVoice() override { const v3::v2text::Params p = v3::v2text::standardParams(); radio.setV2(p.bwKhz, p.sf, p.cr, p.preamble, p.sync); Serial.println("[radio] modo VOCE (testi V2)"); }
-  void toData() override { if (station) station->toRendezvous(); radio.setV3(); Serial.println("[radio] modo DATI V3"); }
-  bool voiceBusy() override { return radio.inV2() && radio.channelBusyV2(); }
+  void toVoice() override {
+    if (repMode) { radio.setV3(); radio.benchSetRung(5); repVoiceNow = true; Serial.println("[radio] modo VOCE STANDARD V3 (R5): ripetitore"); return; }
+    const v3::v2text::Params p = v3::v2text::standardParams(); radio.setV2(p.bwKhz, p.sf, p.cr, p.preamble, p.sync); Serial.println("[radio] modo VOCE (testi V2)");
+  }
+  void toData() override { repVoiceNow = false; if (station) station->toRendezvous(); radio.setV3(); Serial.println("[radio] modo DATI V3"); }
+  bool voiceBusy() override { return (repVoiceNow || radio.inV2()) && radio.channelBusyV2(); }
 };
 static BoardMode boardMode;
 static v3::node::NodeRadio* nodeRadio = nullptr;
 struct BoardV2Tx : v3::node::V2Tx {
   bool transmit(const uint8_t* f, size_t n) override {
     v3::v2text::Rx rx;
+    if (repVoiceNow) { const bool ok = radio.benchSend(f, n); if (ok) repTxDonePending = true; Serial.printf("[nodo] TESTO V3 trasmesso (%u byte)\n", static_cast<unsigned>(n)); return ok; }     // bloccante: la fine si segnala al giro dopo
     if (v3::v2text::decode(f, n, &rx)) Serial.printf("[nodo] TESTO V2 trasmesso (%u byte): %s\n", static_cast<unsigned>(n), rx.text);
     return radio.transmit(f, n);
   }
@@ -278,6 +293,13 @@ static v3::node::Shell* ensureShell() {
   } else Serial.println("[nodo] nessun reflector configurato (REFLETTORE <host> <porta> <idnodo> <chiave>): la rete e' simulata dal banco (RETE ON|OFF)");
   nodeRadio = new v3::node::NodeRadio(nodeCall(), &boardMode, &boardV2Tx, nodeData, &sdFs, &sdEnv, netLink);
   nodeRadio->onEvent = noteEvent;
+  if (repMode) {
+    repStation = new v3::vs::Station();
+    repStation->begin(v3::vs::Station::Role::Node, nodeCall(), nodePos, &repPort, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5));
+    nodeRadio->setRepeater(repStation);
+    nodeRadio->setRepeaterPosition(nodePos);
+    Serial.printf("[nodo] RIPETITORE della voce standard V3 attivo (%s, %.3f MHz, R5); nessun Codec2 e nessun audio in RAM\n", nodeCall(), radio.frequencyKhz() / 1000.0);
+  }
   shell = new v3::node::Shell(nodeCall(), nodeRadio);
   nodeRadio->bind(shell);
   if (nodeNet) nodeNet->bind(shell);
@@ -315,6 +337,33 @@ static bool nodeCommand(char* line) {
       if (nodeData) nodeData->setPosition(nodePos);
       Serial.printf("OK posizione del nodo %s (salvata)\n", loc);
     } else Serial.println("ERR LOC <locatore a 6 caratteri>, per esempio LOC JN53ab");
+    return true;
+  }
+  if (!strncasecmp(line, "RIPETITORE", 10)) {                            // RIPETITORE ON | OFF | STATO: il nodo ripete la voce standard V3 (serve CALL e LOC; si attiva al riavvio)
+    const char* a = line + 10; while (*a == ' ') a++;
+    if (!*a || !strcasecmp(a, "STATO")) {
+      Serial.printf("[ripetitore] %s", repMode ? "acceso" : "spento");
+      if (repStation) {
+        char names[4][10]; const int nc = repStation->conflicts(nowS(), names, 4);
+        Serial.printf(" | pacchetti ripetuti %u, sentiti %u, doppi %u, persi %u, identificazioni %u, conflitti di frequenza %d", static_cast<unsigned>(repStation->relayedPackets()), static_cast<unsigned>(repStation->rxPackets()), static_cast<unsigned>(repStation->dupPackets()), static_cast<unsigned>(repStation->lostPackets()), static_cast<unsigned>(repStation->identifications()), nc);
+        for (int i = 0; i < nc; i++) Serial.printf(" %s", names[i]);
+      }
+      Serial.println();
+      return true;
+    }
+    const bool on = !strcasecmp(a, "ON");
+    if (!on && strcasecmp(a, "OFF")) { Serial.println("ERR RIPETITORE ON | OFF | STATO"); return true; }
+    if (on && (!call[0] || !nodeHasPos)) { Serial.println("ERR il ripetitore trasmette nominativo e posizione (sempre): imposta prima CALL <nominativo> e LOC <locatore>"); return true; }
+    prefs.putBool("rep", on);
+    Serial.printf("OK ripetitore %s (salvato): riavvia il nodo per applicarlo\n", on ? "ACCESO" : "SPENTO");
+    return true;
+  }
+  if (!strncasecmp(line, "NODOVISTO ", 10)) {                            // NODOVISTO <nominativo/N> <kHz>: prova del controllo dei conflitti (finche' il frame NODO non arriva dalla radio)
+    char c[11] = ""; unsigned long khz = 0;
+    if (!repStation || sscanf(line + 10, "%10s %lu", c, &khz) != 2 || !khz) { Serial.println("ERR NODOVISTO <nominativo/N> <kHz> (con il ripetitore acceso)"); return true; }
+    for (char* q = c; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
+    repStation->nodeSeen(c, static_cast<long>(khz) * 1000, nowS());
+    Serial.printf("[ripetitore] nodo %s su %lu kHz annotato (conflitti: %d)\n", c, khz, repStation->conflicts(nowS()));
     return true;
   }
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
@@ -443,9 +492,10 @@ void setup() {
   { const String h = prefs.getString("rhost", ""); snprintf(reflHost, sizeof(reflHost), "%s", h.c_str()); reflPort = static_cast<uint16_t>(prefs.getUInt("rport", 0)); reflNodeId = prefs.getUInt("rnid", 0); const String k = prefs.getString("rkey", ""); snprintf(reflKey, sizeof(reflKey), "%s", k.c_str()); }
   { const String ss = prefs.getString("wssid", ""); if (ss.length()) { WiFi.mode(WIFI_STA); wifiOn = true; WiFi.begin(ss.c_str(), prefs.getString("wpass", "").c_str()); Serial.printf("[rete] mi collego al Wi-Fi %s\n", ss.c_str()); } }
   { const String l = prefs.getString("loc", ""); if (l.length() == 6) { nodePos[0] = 0; memcpy(nodePos + 1, l.c_str(), 6); nodeHasPos = true; } }
+  repMode = prefs.getBool("rep", false) && call[0] && nodeHasPos;
   if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC JN53ab (va in ogni offerta di dati)");
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
-  Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO");
+  Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO");
 }
 
 // Gli eventi della radio e il giro del nodo: in modo VOCE i frame sono testi V2, in modo DATI vanno alla Station (il guscio decide quando passare da uno all'altro).
@@ -459,7 +509,9 @@ static void radioLoop() {
   if (nodeNet) { wifiUdp.tick(); nodeNet->service(nowS()); }
   if (!nodeRadio || !station) return;
   const double now = nowS();
-  if (radio.inV2()) radio.serviceV2(onV2Rx, onV2TxDone);
+  if (repTxDonePending) { repTxDonePending = false; nodeRadio->txDone(now); }
+  if (repStation && !nodeRadio->inDataMode()) { /* sulla voce standard la radio la legge la stazione ripetitore (dentro nodeRadio->service) */ }
+  else if (radio.inV2()) radio.serviceV2(onV2Rx, onV2TxDone);
   else { radio.service(*station, now); station->poll(now); }
   nodeRadio->service(now);
   static uint32_t lastIrq = 0;

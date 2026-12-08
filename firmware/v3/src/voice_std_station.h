@@ -32,6 +32,13 @@ class RadioPort {
   virtual bool busy() = 0;                                                            // CAD: canale occupato
 };
 
+// I frame V3 che non sono pacchetti della voce standard (per esempio i TESTO 14/12) vanno a chi li vuole.
+class FrameSink {
+ public:
+  virtual ~FrameSink() = default;
+  virtual void onOtherFrame(const uint8_t* f, size_t n, double rssi, double snr, double now) = 0;
+};
+
 struct RxPacket { uint8_t data[kAudioBytes]; int n = 0; bool first = false; int lostBefore = 0; };
 
 class Station {
@@ -43,6 +50,7 @@ class Station {
     snprintf(call_, sizeof call_, "%s", call); memcpy(pos_, pos7, 7);
   }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
+  void setSink(FrameSink* s) { sink_ = s; }
   Role role() const { return role_; }
 
   // ------------------------------------------------------------------ mobile: trasmissione
@@ -139,7 +147,7 @@ class Station {
 
   void onFrame(const uint8_t* b, size_t n, double rssi, double snr, double now) {
     Frame fr;
-    if (!dec(b, n, &fr)) return;                                   // altro modo, troncato, bit riservati: ignorato
+    if (!dec(b, n, &fr)) { if (sink_) sink_->onOtherFrame(b, n, rssi, snr, now); return; }      // non e' voce standard (per esempio un TESTO): a chi lo vuole
     lastRssi_ = rssi; lastSnr_ = snr;
     Event ev[4];
     const int k = rx_.feed(b, n, now, ev, 4);
@@ -215,6 +223,7 @@ class Station {
 
   Role role_ = Role::Mobile;
   RadioPort* radio_ = nullptr;
+  FrameSink* sink_ = nullptr;
   long freqHz_ = 0;
   char call_[10] = "";
   uint8_t pos_[7] = {0};

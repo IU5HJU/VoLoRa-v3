@@ -153,7 +153,7 @@ build/test_voice_direct: tests/test_voice_direct.cpp src/voice_direct.h src/mesh
 build/test_voice_std: tests/test_voice_std.cpp src/voice_std.h src/voice_direct.h tests/vettori/vocestandard.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_voice_std.cpp
-build/test_voice_std_station: tests/test_voice_std_station.cpp src/voice_std_station.h src/voice_std.h src/voice_direct.h src/mesh_group.h
+build/test_voice_std_station: tests/test_voice_std_station.cpp tests/sim_voice_world.h src/voice_std_station.h src/voice_std.h src/voice_direct.h src/mesh_group.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_voice_std_station.cpp
 build/test_node_window: tests/test_node_window.cpp src/node_window.h src/mesh_group.h tests/testing.h
@@ -177,7 +177,7 @@ build/test_node_v2text: tests/test_node_v2text.cpp src/node_v2text.h src/data_re
 build/test_node_data: tests/test_node_data.cpp src/node_data.h src/node_shell.h src/medium.h tests/sim_world.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_data.cpp
-build/test_node_radio: tests/test_node_radio.cpp src/node_radio.h src/node_data.h src/node_shell.h src/node_v2text.h src/medium.h tests/sim_world.h tests/testing.h
+build/test_node_radio: tests/test_node_radio.cpp tests/sim_voice_world.h src/voice_std_station.h src/voice_std.h src/node_radio.h src/node_data.h src/node_shell.h src/node_v2text.h src/medium.h tests/sim_world.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_radio.cpp
 build/test_node_display: tests/test_node_display.cpp src/node_display.h src/display_model.h src/node_shell.h tests/testing.h

@@ -1,5 +1,6 @@
 // Le porte radio del nodo (src/node_radio.h) con il guscio vero, il mezzo vero e il canale simulato: dal testo V2 della mobile alla consegna.
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "../lib/voicecore/position.cpp"
 #include "../lib/voicecore/profile.cpp"
 #include "../src/node_radio.h"
+#include "sim_voice_world.h"
 #include "sim_world.h"
 #include "testing.h"
 
@@ -113,7 +115,84 @@ static void busyVoice() {
   CHECK(r.saw("V3 IU5HJU/N>IU5HJU SI") && "finita la voce, la risposta parte");
 }
 
+// ---- il RIPETITORE della voce standard V3 dentro le porte radio del nodo (08/12/2026) ----
+struct RepRig {
+  World w; MemStore storeM; MemFs fs; FsStore fsStore; FakeMode mode; FakeEnv env; FakeNet net; uint8_t cN[8];
+  Station node; NodeData nd; vw::World vworld; v3::vs::Station rep; std::unique_ptr<NodeRadio> nr; std::unique_ptr<Shell> shell;
+  v3::vs::Station mobA, mobC;
+  struct Collect : v3::vs::FrameSink { std::vector<std::vector<uint8_t>> frames; void onOtherFrame(const uint8_t* f, size_t n, double, double, double) override { frames.emplace_back(f, f + n); } } collect;
+  std::vector<v3::vs::RxPacket> gotC;
+  std::function<void()> hook; double hookAt = -1;
+  double txDoneAt = -1;
+  struct Tx : V2Tx { RepRig* r; bool transmit(const uint8_t* f, size_t n) override { r->vworld.ports[2].send(f, n); r->txDoneAt = r->vworld.now + v3::frameAirtimeS(5, static_cast<int>(n)) + 0.001; return true; } } tx;
+  RepRig(const char* nodeCall)
+      : w(11, ChannelParams{-100.0, 0, 0, 1, "costante"}), fsStore(&fs), node(Rig::mk(cN, nodeCall), strlen(nodeCall), false, false, &w.radio[1], &fsStore), nd(&node, &fs, &fsStore) {
+    env.fs = &fs; tx.r = this;
+    rep.begin(v3::vs::Station::Role::Node, nodeCall, vw::kPos, &vworld.ports[2], 433475000);
+    mobA.begin(v3::vs::Station::Role::Mobile, "IU5HJU", vw::kPos, &vworld.ports[0], 433475000);
+    mobC.begin(v3::vs::Station::Role::Mobile, "IZ5ABC", vw::kPos, &vworld.ports[1], 433475000);
+    vworld.link(0, 2, -100); vworld.link(2, 1, -100);                  // A sente il nodo, il nodo sente C; A e C non si sentono
+    nr.reset(new NodeRadio(nodeCall, &mode, &tx, &nd, &fs, &env, &net));
+    mobA.setSink(&collect);
+    nr->setRepeater(&rep); nr->setRepeaterPosition(vw::kPos);
+    shell.reset(new Shell(nodeCall, nr.get()));
+    nr->bind(shell.get());
+  }
+  void step(double dt) {
+    vworld.step(dt);
+    const double t = vworld.now;
+    mobA.loop(t); mobC.loop(t); vw::drainAll(mobC, gotC);
+    if (hookAt >= 0 && t >= hookAt) { hookAt = -1; hook(); }
+    if (txDoneAt >= 0 && t >= txDoneAt) { txDoneAt = -1; nr->txDone(t); }
+    nr->service(t); shell->step(t);
+  }
+  void run(double secs) { const double end = vworld.now + secs; while (vworld.now < end) step(0.005); }
+  void talk(int packets) {                                            // A parla: un frame del microfono ogni 40 ms
+    uint8_t fr[16];
+    mobA.pttStart(vworld.now);
+    for (int p = 0; p < packets; p++) for (int i = 0; i < 12; i++) { memset(fr, p, 16); mobA.micFrame(fr, vworld.now); run(0.040); }
+    mobA.pttEnd(vworld.now);
+  }
+};
+static void repeater() {
+  {
+    RepRig r("IU5HJU/N");
+    r.talk(8); r.run(1.0);
+    CHECK(r.nr->repeaterOn() && r.rep.relayedPackets() >= 8 && "il nodo con il ripetitore ritrasmette i pacchetti di voce");
+    CHECK(r.gotC.size() >= 8 && "C, che non sente A, li riceve dal nodo");
+    CHECK(r.mode.data == 0 && !r.nr->inDataMode() && "la radio e' rimasta sulla voce");
+  }
+  {                                                                   // i dati aspettano la fine del turno: la voce ha sempre la precedenza
+    RepRig r("IU5HJU/N");
+    r.hook = [&] { r.nr->dataListen("IK5PWR"); }; r.hookAt = 0.5;     // a meta' turno la radio vorrebbe passare ai dati
+    r.talk(3);
+    CHECK(r.mode.data == 0 && "durante il turno di voce la radio non passa ai dati");
+    r.run(0.3);
+    CHECK(r.mode.data == 0 && "e nemmeno subito dopo l'ultimo pacchetto (turno ancora aperto)");
+    r.run(3.0);
+    CHECK(r.mode.data == 1 && r.nr->inDataMode() && "a turno chiuso passa ai dati");
+  }
+  {                                                                   // i testi viaggiano come TESTO 14/12 in due copie e il nodo risponde cosi'
+    RepRig r("IU5HJU/N");
+    uint8_t f[128]; const size_t n = v3::mesh::encTesto(f, sizeof f, "IU5HJU", vw::kPos, 7, "V3 IU5HJU>IU5HJU/N IMG 3KB", 26);
+    r.vworld.ports[0].send(f, n); r.run(1.0); r.vworld.ports[0].send(f, n);          // due copie a un secondo
+    r.run(6.0);
+    std::vector<std::string> texts; std::vector<int> idents;
+    for (auto& fr : r.collect.frames) { v3::mesh::Testo t; if (v3::mesh::decodeTesto(fr.data(), fr.size(), &t)) { texts.push_back(t.text); idents.push_back(t.ident); } }
+    int si = 0, idSi = -1; bool sameId = true, hello = false;
+    for (size_t i = 0; i < texts.size(); i++) { if (texts[i] == "V3 IU5HJU/N>IU5HJU SI") { si++; if (idSi >= 0 && idents[i] != idSi) sameId = false; idSi = idents[i]; } if (texts[i] == "V3 IU5HJU/N>NODO RICH") hello = true; }
+    CHECK(si == 2 && sameId && "il nodo risponde SI con un TESTO V3 in due copie con lo stesso identificativo");
+    CHECK(hello && "e si presenta con il suo testo di ID («NODO RICH») come TESTO V3");
+  }
+  {                                                                   // i nodi non ripetono un turno se hanno un conflitto di frequenza
+    RepRig r("IU5HJU/N");
+    r.rep.nodeSeen("IK5ZZZ/N", 433500000, r.vworld.now);
+    r.talk(4); r.run(1.0);
+    CHECK(r.rep.relayedPackets() == 0 && r.gotC.empty() && "con un altro nodo sullo stesso canale il nodo non ripete");
+  }
+}
+
 int main() {
-  receiveAndForward(); deliver(); busyVoice();
+  receiveAndForward(); deliver(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

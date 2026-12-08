@@ -1,6 +1,8 @@
 // Le PORTE RADIO del nodo (07/12/2026): collega il guscio (node_shell.h) alla radio vera attraverso quattro interfacce piccole, cosi' tutta la logica si prova sul PC.
 //   RadioMode  la radio e' una sola: o ascolta e parla i testi V2 (voce: parametri della voce Standard della v2), o lavora sui dati V3 (Station, gradino di incontro). Il nodo sta in voce e passa ai dati solo
 //              dopo un dialogo in voce (SI) o per trasmettere; torna in voce appena finito. La voce ha sempre la precedenza.
+//              RIPETITORE (08/12/2026, docs/voce-standard-v3.md): se c'e' una stazione ripetitore (setRepeater), «voce» e' la voce standard V3 (R5, sync V3) invece dei testi V2: il nodo ripete i turni
+//              (voice_std_station.h, ruolo Node), i testi viaggiano come frame TESTO 14/12 (due copie) e la radio passa ai dati solo a voce ferma. Con i dati la radio e' sorda alla voce: finestre brevi.
 //   V2Tx       trasmette un frame V2 (il testo).
 //   NodeData   le sessioni dati dalla/verso la SD (node_data.h).
 //   NetLink    Internet e reflector (facoltativo: senza, il nodo e' offline e gli inoltri falliscono).
@@ -14,6 +16,7 @@
 #include "node_data.h"
 #include "node_shell.h"
 #include "node_v2text.h"
+#include "voice_std_station.h"
 
 namespace v3 {
 namespace node {
@@ -42,8 +45,11 @@ struct NodeEnv {                              // la SD
 class NodeRadio : public Ports {
  public:
   NodeRadio(const char* ownCall, RadioMode* mode, V2Tx* tx, NodeData* data, Fs* fs, NodeEnv* env, NetLink* net)
-      : mode_(mode), tx_(tx), data_(data), fs_(fs), env_(env), net_(net) { std::snprintf(call_, sizeof(call_), "%.12s", ownCall); }
+      : mode_(mode), tx_(tx), data_(data), fs_(fs), env_(env), net_(net) { std::snprintf(call_, sizeof(call_), "%.12s", ownCall); sink_.o = this; }
   void bind(Shell* sh) { shell_ = sh; }
+  // Ripetitore della voce standard V3: la stazione (ruolo Node) ascolta e ritrasmette sulla radio in voce; i TESTO 14/12 che non sono voce arrivano qui. nullptr = come prima (testi V2).
+  void setRepeater(vs::Station* st) { rep_ = st; if (rep_) rep_->setSink(&sink_); }
+  bool repeaterOn() const { return rep_ != nullptr; }
 
   // ----- dalla radio -----
   // Un frame sentito in modo VOCE (V2): se e' un testo va al guscio; qualunque pacchetto con un nominativo vale come «sentito» (rubrica del nodo).
@@ -61,10 +67,12 @@ class NodeRadio : public Ports {
 
   // ----- il giro: cambio di modo, seconda copia del testo, sessioni dati -----
   void service(double now) {
+    lastNow_ = now;
+    if (rep_ && curMode_ == Mode::Voice) rep_->loop(now);                                       // la stazione legge la radio (porta) e ripete; con i dati la radio e' sorda
     if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice) {
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
     }
-    if (curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy()) { curMode_ = Mode::Data; mode_->toData(); }
+    if (curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy() && !repActive(now)) { curMode_ = Mode::Data; mode_->toData(); }
     if (curMode_ == Mode::Data && !wantData_ && !sending_) { data_->stop(); curMode_ = Mode::Voice; mode_->toVoice(); }
     if (curMode_ == Mode::Data) {
       if (!sessStarted_ && data_->receiving() && shell_) { shell_->onSessionStarted(); sessStarted_ = true; }     // da qui l'attesa dei 2 minuti non taglia piu' la sessione
@@ -80,11 +88,11 @@ class NodeRadio : public Ports {
   bool inDataMode() const { return curMode_ == Mode::Data; }
 
   // ----- Ports -----
-  bool voiceBusy() override { return mode_->voiceBusy() || curMode_ != Mode::Voice || copiesLeft_ > 0 || txBusy_; }
+  bool voiceBusy() override { return mode_->voiceBusy() || curMode_ != Mode::Voice || copiesLeft_ > 0 || txBusy_ || repActive(lastNow_); }
   bool sendText(const char* t) override {
-    if (curMode_ != Mode::Voice || copiesLeft_ > 0 || txBusy_ || mode_->voiceBusy()) return false;
+    if (curMode_ != Mode::Voice || copiesLeft_ > 0 || txBusy_ || mode_->voiceBusy() || repActive(lastNow_)) return false;
     session_ = static_cast<uint16_t>(session_ * 25173u + 13849u); if (!session_) session_ = 1;
-    wireLen_ = v2text::encode(call_, t, session_, wire_, sizeof(wire_));
+    wireLen_ = rep_ ? mesh::encTesto(wire_, sizeof(wire_), call_, repPos_, static_cast<uint8_t>(session_ & 0xFF), t, std::strlen(t)) : v2text::encode(call_, t, session_, wire_, sizeof(wire_));
     if (!wireLen_) return true;                                           // testo non ammesso dalla v2: lo si butta (non resta in coda a bloccare)
     if (!tx_->transmit(wire_, wireLen_)) return false;
     copiesLeft_ = 1; txBusy_ = true;                                      // la seconda copia a un secondo dalla fine della prima
@@ -127,9 +135,24 @@ class NodeRadio : public Ports {
   }
   Res forwardResult() override { if (fwd_ == Res::Pending && net_) { const Res r = net_->forwardResult(); if (r != Res::Pending) fwd_ = r; } return fwd_; }
   void notifyDelivered(const char* from, const char* fin) override { if (onEvent) { char e[24]; std::snprintf(e, sizeof(e), "Consegnato a %.8s", fin); onEvent(e); } if (net_) net_->notifyDelivered(from, fin); }
+  // posizione del nodo per i TESTO V3 (locatore o GPS, sempre presente)
+  void setRepeaterPosition(const uint8_t* pos7) { memcpy(repPos_, pos7, 7); }
   void (*onEvent)(const char*) = nullptr;                                 // per l'OLED: l'ultimo evento (consegna, inoltro, invio)
 
  private:
+  // un turno di voce in corso o un pacchetto da ripetere: la radio resta sulla voce
+  bool repActive(double now) const { return rep_ && rep_->voiceActive(now); }
+  struct Sink : vs::FrameSink {
+    NodeRadio* o = nullptr;
+    void onOtherFrame(const uint8_t* f, size_t n, double, double, double now) override { o->onTesto(f, n, now); }
+  };
+  void onTesto(const uint8_t* f, size_t n, double now) {                  // un TESTO 14/12 sentito sul canale della voce: come il testo V2
+    mesh::Testo t;
+    if (!mesh::decodeTesto(f, n, &t) || !shell_) return;
+    shell_->onHeard(t.call, now);
+    if (!dedupe_.isNew(t.call, t.ident)) return;                          // la seconda copia
+    shell_->onText(t.text, now);
+  }
   enum class Mode : uint8_t { Voice, Data };
   static constexpr int kKinds = 16;
   struct KindRec { uint16_t id = 0; uint8_t kind = 2; bool used = true; KindRec() : used(false) {} KindRec(uint16_t i, uint8_t k) : id(i), kind(k), used(true) {} };
@@ -147,6 +170,10 @@ class NodeRadio : public Ports {
   Res fwd_ = Res::Fail;
   KindRec kind_[kKinds]; int kindNext_ = 0;
   v2text::Dedupe dedupe_;
+  vs::Station* rep_ = nullptr;
+  Sink sink_;
+  uint8_t repPos_[7] = {0, 'J', 'N', '5', '3', 'a', 'a'};
+  double lastNow_ = 0;
 };
 
 }  // namespace node
