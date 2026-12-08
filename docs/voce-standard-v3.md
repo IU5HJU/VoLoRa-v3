@@ -29,6 +29,13 @@ Si riusa il **frame VOCE 14/13** della voce diretta ([voce-diretta-portata.md](v
 `0x3E 0x0D | flag (START, ultimo, modo=0) | sequenza | [solo START: nominativo 6 + posizione 7 + rapporto 5] | audio 192`.
 Frame da 196 byte (214 con START), in aria 0,16 s, **occupazione 33 %**. Da fissare: nominativo anche ogni N pacchetti per chi entra a metà turno; flag RELAYED per il ripetitore; identificativo di turno per la deduplica fra nodo e ponte.
 
+**Passo 1 fatto sul PC (08/12/2026):** [tools/voce_standard.py](../tools/voce_standard.py) e [tests/sim/test_voce_standard.py](../tests/sim/test_voce_standard.py). Scelte del riferimento:
+- **RELAYED = bit 5 del flag** del frame VOCE 14/13 (la voce diretta V3 scarta i frame con quel bit, perché riservato: nessuna confusione fra le due voci). Un frame RELAYED non si ripete mai.
+- **START nel pacchetto 0 e ogni 10** (come la v2): chi entra a metà turno sente l'audio subito e ha il nominativo al prossimo START (al massimo 4,8 s).
+- **Deduplica per (turno, sequenza):** la copia ripetuta arriva entro 0,3 s dall'originale ed è scartata; un seq 0 già visto dopo più di 0,3 s è un nuovo turno; fine turno dal flag o dopo 1,5 s di silenzio.
+- **Un solo ripetitore per turno.** La prima versione (elezione a slot casuali da 20 ms a ogni pacchetto) **peggiorava con il numero di ripetitori** per le collisioni: consegna a un ascoltatore lontano 81 % con 1, 77 % con 2, 71 % con 3, 65 % con 4. Con **un ripetitore per turno** (il primo che vince l'elezione al pacchetto 0; gli altri, sentita la sua copia RELAYED, tacciono fino a fine turno) resta 80-81 % con 1-4 ripetitori e le collisioni scendono sotto l'1 %. Simulazione con perdita 10 % per ogni collegamento, tutti i ripetitori a portata fra loro: non copre ripetitori fuori portata fra loro (lì ne servono più d'uno, regola del gruppo).
+- **Tempi:** la copia ripetuta (6 slot da 20 ms + 0,169 s di aria) finisce in 0,458 s, prima del pacchetto dopo del mobile (0,48 s): è stretto, **da verificare in aria** (commutazione TX/RX e preambolo reali).
+
 ## 5. Il nodo
 1. **Ripetitore:** riceve un turno, lo ritrasmette sulla stessa frequenza a pacchetti, con le regole del gruppo di ripetitori ([simulatore-mesh.md](simulatore-mesh.md)); marca RELAYED; un solo ripetitore per turno (elezione/voting via radio, [voting-isofrequenza.md](voting-isofrequenza.md)).
 2. **Ponte reflector V3:** un turno è un oggetto a flusso (non un NOBJ): da definire come busta (sottotipo nuovo accanto a REFL_INOLTRO 81), con limiti del reflector (~1200 buste/min: a 0,48 s per pacchetto un turno da 30 s sono ~63 buste) e **deduplica** radio/Internet.
@@ -36,7 +43,7 @@ Frame da 196 byte (214 con START), in aria 0,16 s, **occupazione 33 %**. Da fiss
 4. **RAM:** un solo percorso voce V3 (`voice_direct_board.h`: AudioIo + Codec2, senza VoiceNode); la V2 esce dall'ambiente nodo.
 
 ## 6. Piano
-1. (PC) `tools/voce_standard.py` riferimento: frame fisso, turno, deduplica, RELAYED; vettori.
+1. (PC, **fatto**) `tools/voce_standard.py` riferimento: frame fisso, turno, deduplica, RELAYED; ancora da fare i vettori per il C++.
 2. (PC) simulatore: ripetitore a più nodi + ponte reflector con perdita e doppio percorso.
 3. (C++) `firmware/v3/src/voice_std.h` + prove contro i vettori; misura RAM prevista.
 4. Testi nodo-mobile su TESTO 14/12; rimozione di `node_v2text.h`.

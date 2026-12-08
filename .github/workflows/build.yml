@@ -88,6 +88,8 @@ jobs:
         run: python3 tests/sim/test_voce_portata.py
       - name: Voce diretta fra mobili (formato, modo, negoziazione)
         run: python3 tests/sim/test_voce_diretta.py
+      - name: Voce standard fra mobili (formato, modo, negoziazione)
+        run: python3 tests/sim/test_voce_standard.py
       - name: Prove livello stimato (RSSI saturato)
         run: python3 tests/sim/test_livello.py
       - name: Prove grafo di ascolto
