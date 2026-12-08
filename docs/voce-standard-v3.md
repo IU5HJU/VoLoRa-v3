@@ -54,11 +54,12 @@ Riferimento e prove: `conflitti`, `ritardo_elezione`, `Identificazione`, `Memori
 5. **Memoria del vincitore:** per nominativo, **5 minuti, isteresi 3 dB**; **non si cambia nodo a metà turno**.
 
 ## 6. Piano
-1. (PC, **fatto**) `tools/voce_standard.py` riferimento: frame fisso, turno, deduplica, RELAYED; ancora da fare i vettori per il C++.
+1. (PC, **fatto**) `tools/voce_standard.py` riferimento: frame fisso, turno, deduplica, RELAYED, ritardo di elezione, conflitti di frequenza, identificazione, memoria del vincitore.
 2. (PC) simulatore: ripetitore a più nodi + ponte reflector con perdita e doppio percorso.
-3. (C++) `firmware/v3/src/voice_std.h` + prove contro i vettori; misura RAM prevista.
-4. Testi nodo-mobile su TESTO 14/12; rimozione di `node_v2text.h`.
-5. Scheda: una T3 e un mobile V3, **prima solo in aria a corto raggio**, poi ripetitore, poi ponte.
+3. (C++, **fatto sul PC**) [firmware/v3/src/voice_std.h](../firmware/v3/src/voice_std.h): pacchetto, copia RELAYED, `TurnRx`, ritardo, conflitti, `Identification`, `Memory`; senza memoria dinamica (`TurnRx` meno di 400 byte, tutto il resto sono pochi byte). Prove: `tests/test_voice_std.cpp` contro `tests/vettori/vocestandard.txt` (generato dal riferimento Python: 60 pacchetti, 60 copie RELAYED, 240 decodifiche anche di frame rovinati o di altro modo, 80 tracce di ricezione con copie doppie, perdite e turni senza flag di fine, 45 ritardi, 60 conflitti, 40 memorie, 40 identificazioni; 1002 controlli). **Non ancora collegato al firmware**: manca il guscio con microfono, Codec2 e radio (passo 4).
+4. Guscio della voce standard (AudioIo + Codec2 3200 + radio, a partire da `voice_direct_board.h`) e arbitro voce/dati del nodo.
+5. Testi nodo-mobile su TESTO 14/12; rimozione di `node_v2text.h`.
+6. Scheda: una T3 e un mobile V3, **prima solo in aria a corto raggio**, poi ripetitore, poi ponte.
 Aggiornare allora anche `docs/compatibilita-v2.md` e la regola in CLAUDE.md («i nodi continuano a usare la V2 per la voce»): **non più valida per i nodi V3 dopo questa decisione**.
 
 ## 7. Provato / non provato

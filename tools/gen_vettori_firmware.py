@@ -658,6 +658,102 @@ def genera_voce_diretta(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_voce_standard(out):
+    """vocestandard.txt: voce standard V3 (tools/voce_standard.py): pacchetti, copia del ripetitore, ricevitore di turni, ritardo per qualita', conflitti di frequenza, memoria del vincitore,
+    identificazione. Porta in C++ in firmware/v3/src/voice_std.h."""
+    import frame_mesh as fmesh
+    import voce_standard as vs
+    r = random.Random(20261208)
+    L = []
+    calls = ["IU5HJU", "IK5PWR", "A", "I0ABC/P", "IZ5-FSN"]
+    def rnd_pos():
+        return {"loc": r.choice(["JN53ml", "JN54aa"])} if r.random() < 0.5 else {"lat": r.uniform(-80, 80), "lon": r.uniform(-170, 170)}
+    for i in range(60):
+        seq = r.randrange(256); call = r.choice(calls); pos = rnd_pos(); last = r.random() < 0.3; relayed = r.random() < 0.4
+        audio = bytes(r.randrange(256) for _ in range(192 if not last or r.random() < 0.5 else r.randrange(0, 192)))
+        rssi, snr, loss, heard = r.randrange(-128, 0), r.randrange(-20, 15), r.randrange(0, 101), r.randrange(256)
+        try:
+            raw = vs.enc(seq, audio, call, pos, last=last, relayed=relayed, rssi=rssi, snr=snr, loss_pct=loss, heard=heard)
+        except ValueError:
+            continue
+        L.append("SENC %d %d %s %s %d %d %d %d %d %d %s = %s" % (i, seq, call, fmesh.pack_pos(pos).hex(), int(last), int(relayed), rssi, snr, loss, heard, audio.hex() or "-", raw.hex()))
+        rc = vs.relay_copy(raw)
+        L.append("SREL %d %s = %s" % (i, raw.hex(), rc.hex() if rc else "-"))
+        for k in range(4):
+            b = bytearray(raw)
+            if k == 1 and len(b) > 3:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[r.randrange(0, len(b))] ^= 1 << r.randrange(8)
+            elif k == 3:
+                b[2] ^= 0x1C      # un altro modo
+            d = vs.dec(bytes(b))
+            if d:
+                if d["start"]:
+                    L.append("SDEC %d.%d %s = 1 %d %d %d %d %s %s %d %d %d %d %s" % (i, k, bytes(b).hex(), int(d["relayed"]), int(d["start"]), int(d["last"]), d["seq"], d["call"], fmesh.pack_pos(d["pos"]).hex(), d["rssi"], d["snr"], d["loss_pct"], d["heard"], d["payload"].hex() or "-"))
+                else:
+                    L.append("SDEC %d.%d %s = 1 %d %d %d %d - - 0 0 0 0 %s" % (i, k, bytes(b).hex(), int(d["relayed"]), int(d["start"]), int(d["last"]), d["seq"], d["payload"].hex() or "-"))
+            else:
+                L.append("SDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    def evs(ev):
+        o = []
+        for e in ev:
+            if e[0] == "turno": o.append("T:%s" % (e[1] or "-"))
+            elif e[0] == "audio": o.append("A:%d:%d" % (e[1], e[2]))
+            elif e[0] == "doppio": o.append("D:%d" % e[1])
+            else: o.append("F:%s:%d" % (e[1] or "-", e[2]))
+        return ",".join(o) or "-"
+    for i in range(80):
+        rx = vs.TurnRx(); t = 0.0; ins = []; evl = []
+        for turn in range(r.randrange(1, 4)):
+            call = r.choice(calls); pos = {"loc": "JN53ml"}
+            n = r.randrange(1, 25); first = r.randrange(0, 3) * r.randrange(0, 12) if r.random() < 0.3 else 0
+            for s in range(first, n + first):
+                last = s == n + first - 1 and r.random() < 0.7
+                b = vs.enc(s, bytes(192) if not last else bytes(r.randrange(0, 192)), call, pos, last=last)
+                if r.random() > 0.15:
+                    ins.append((t, b))
+                if r.random() < 0.5 and r.random() > 0.15:
+                    ins.append((t + r.choice([0.1, 0.2, 0.28, 0.5]), vs.relay_copy(b)))
+                t += 0.48
+            t += r.choice([0.2, 1.0, 2.0, 5.0])
+        ins.sort(key=lambda x: x[0])
+        if r.random() < 0.2 and ins:
+            ins.append((ins[-1][0] + 0.05, b"\x13\x0d"))
+        for tt, b in ins:
+            evl += rx.feed(b, tt)
+        L.append("RX %d %d %s = %s" % (i, len(ins), " ".join("%.17g %s" % (tt, b.hex()) for tt, b in ins), evs(evl)))
+    for m in range(-50, 260, 7):
+        L.append("DELAY %r = %.17g" % (m / 10.0, vs.ritardo_elezione(m / 10.0)))
+    nodes = [("IU5AAA/N", 433_475_000), ("IU5BBB/N", 433_500_000), ("IU5CCC/N", 433_900_000), ("IU5DDD/N", 433_700_000), ("IU5AAA/N", 433_600_000)]
+    for i in range(60):
+        sent = [(c, f + r.choice([0, 0, 100_000, -300_000, 249_999, 250_000]), 10000.0 - r.choice([0, 100, 1799, 1800, 1801, 4000])) for c, f in r.sample(nodes, r.randrange(0, 6))]
+        mine = r.choice([433_475_000, 433_700_000, 434_200_000])
+        res = vs.conflitti(mine, sent, 10000.0)
+        L.append("CONF %d %d %d %s = %s" % (i, mine, len(sent), " ".join("%s %d %.17g" % x for x in sent) or "-", ",".join(res) or "-"))
+    names = ["A", "B", "C", "N1"]
+    for i in range(40):
+        me = r.choice(names); mem = vs.Memoria(me); now = 0.0; steps = []; res = []
+        for k in range(r.randrange(3, 14)):
+            call = r.choice(["IK5XYZ", "IU5HJU"]); mio = r.randrange(-30, 250) / 10.0
+            oth = {n: r.randrange(-30, 250) / 10.0 for n in r.sample([x for x in names if x != me], r.randrange(0, 3))}
+            now += r.choice([1, 20, 60, 120, 301, 400]); inc = r.random() < 0.25
+            res.append(int(mem.deve_ripetere(call, mio, oth, now, inc)))
+            steps.append("%s %r %d %s %r %d" % (call, mio, len(oth), " ".join("%s %r" % kv for kv in oth.items()), now, int(inc)))
+        L.append("MEM %d %s %d %s = %s" % (i, me, len(steps), " ; ".join(steps).replace("  ", " "), "".join(map(str, res))))
+    for i in range(40):
+        idn = vs.Identificazione(); now = 0.0; ops = []; res = []
+        for k in range(r.randrange(3, 20)):
+            op = r.choice(["T", "Q", "Q", "F"]); now += r.choice([1, 10, 29, 31, 100, 300, 601, 1000])
+            if op == "T": idn.turno_finito(now); res.append("-")
+            elif op == "F": idn.fatto(now); res.append("-")
+            else: res.append("1" if idn.da_fare(now) else "0")
+            ops.append("%s %r" % (op, now))
+        L.append("ID %d %d %s = %s" % (i, len(ops), " ".join(ops), "".join(res)))
+    with open(os.path.join(out, "vocestandard.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def genera_voce(out):
     """voce.txt: messaggio vocale come oggetto V3 (tools/voce_msg.py). Porta in C++ in firmware/v3/src/voice_msg.h."""
     import voce_msg as vm
@@ -790,7 +886,8 @@ def genera(out):
     genera_testo(out)
     genera_voce(out)
     genera_voce_diretta(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "vocediretta"] + genera_frames(out)
+    genera_voce_standard(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "vocediretta", "vocestandard"] + genera_frames(out)
 
 
 if __name__ == "__main__":
