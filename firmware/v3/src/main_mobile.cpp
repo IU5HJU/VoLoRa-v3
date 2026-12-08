@@ -25,7 +25,6 @@
 #include "live_bridge.h"
 #include "menu.h"
 #include "menu_v3.h"
-#include "mode_handoff.h"
 #include "pmu.h"
 #include "radio_board.h"
 #include "voice_direct_board.h"                   // la voce V3 del mobile (standard = sessione bloccata, e diretta): un solo audio, un solo Codec2, un solo PTT; solo con -DVL3_VOICE_V2

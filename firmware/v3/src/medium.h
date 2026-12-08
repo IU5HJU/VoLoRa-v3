@@ -96,7 +96,7 @@ class Station {
   bool startPingPongRelay(const ppe::Cfg& cfg, int idx, uint16_t sessD) { endPp(); ppEnsure(); setRung(cfg.rung); new (ppMem_) ppe::PpRelay(cfg, idx, &rx_, store_, sessD); ppRole_ = Pp::Relay; ppGuardMs_ = cfg.guard * 1000.0; return true; }
   bool startPingPongD(const ppe::Cfg& cfg) { endPp(); ppEnsure(); setRung(cfg.rung); new (ppMem_) ppe::PpD(cfg, &rx_); ppRole_ = Pp::D; ppGuardMs_ = cfg.guard * 1000.0; return true; }
   bool pingPongActive() const { return ppRole_ != Pp::None; }
-  // La Station ha bisogno della radio sul canale dati V3: invio, avvio del gruppo, ping-pong, testi o risposte in coda, beacon in scadenza. Serve alla radio unica con la voce V2 (radio_arb.h).
+  // La Station ha bisogno della radio sul canale dati V3: invio, avvio del gruppo, ping-pong, testi o risposte in coda, beacon in scadenza.
   bool wantsRadio(double now) const {
     return sending() || txBusy_ || ppRole_ != Pp::None || su_ != Su::None || textLeft_ > 0 || reply_.pending || ex_.st != Exec::Idle || (beaconOn_ && now >= beaconAt_ - 0.5);
   }

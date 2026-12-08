@@ -1,5 +1,8 @@
 # Piano di prova su schede vere (V3): dal punto-punto al ping-pong
 
+> **Aggiornamento del 08/12/2026:** la voce V2 è abbandonata nel firmware V3. Le prove **P8, P13, P20** e l'esito del 04/12/2026 parlano della voce V2 e restano come storico. Le prove della voce di oggi (standard, diretta, ripetitore del nodo) sono nella sezione «Prove della voce V3» in fondo.
+
+
 **Stato (02/12/2026):** tutto il resto di questo piano è **provato solo sul PC**. Su schede vere sono state provate, a voce e senza registro, soltanto le cose elencate in [prove-laboratorio-v3.md](prove-laboratorio-v3.md) (testo e immagine fra due T3 via Bluetooth). Questo piano mette in fila le prove nuove, dalla più semplice alla più complessa, con ciò che il simulatore prevede e il criterio per dire «passata». Le regole di sicurezza del ricevitore (attenuazione 60-100 dB, mai senza carico) sono quelle di [prove-laboratorio-v3.md](prove-laboratorio-v3.md) e non si ripetono qui.
 
 **Regola di compatibilità da non rompere in nessuna prova:** nodi, ripetitori e stazioni mobili devono **continuare a usare il protocollo V2 per la voce in tempo reale a 3200** ([compatibilita-v2.md](compatibilita-v2.md)). Una prova V3 non deve cambiare nulla alla V2: la prova P8 lo verifica.
@@ -81,3 +84,16 @@ I registri vanno confrontati con i vettori e i test del PC (`make -C firmware/v3
 P19-P30 (voce V2 nel V3): **superati su T3:** avvio della voce, PTT (il nodo V2 sente), ricezione dei beacon, bip, menù, Bluetooth cifrato, cambio Voce/Dati con riavvio, registro con gli eventi della voce. **Da fare:** conversazione in ricezione, ripetitore, Diretta standard, Alte prestazioni, T-Beam, fasi dell'invio (OLED, app, registro) con due schede in modo Dati, FSK nella negoziazione.
 
 CQ con il nodo e più mobili in copertura (principio «il nodo è alleato, non archivio»): casi Q1-Q16 in [prove-cq-nodo-v3.md](prove-cq-nodo-v3.md).
+
+## Prove della voce V3 (08/12/2026): standard, diretta e ripetitore del nodo
+Tutto **compilato dalla CI e provato sul PC, MAI su una scheda**. Da fare, nell'ordine, con le righe seriali da mandare (`VSTD`, `RIPETITORE STATO`, `LOG`):
+| # | Prova | Schede | Si guarda | Esito atteso |
+|---|---|---|---|---|
+| V1 | **Avvio in Voce standard** (`MODO VSTD`, riavvio): parte l'audio, `[voce] heap libero …` | 1 mobile | heap libero dopo l'audio e dopo il Codec2, stack del loopTask | la voce parte, RAM con margine (non più la voce V2: ~168 kB in meno) |
+| V2 | **Diretta standard tra due mobili** vicine: PTT a turni | 2 mobili | `VSTD`: trasmessi, sentiti, persi; qualità del parlato; tempi di codifica e decodifica | parlato comprensibile, nessun pacchetto perso a distanza breve |
+| V3 | **Passaggio a caldo** Voce standard ↔ Voce diretta dal menu, senza riavvio | 1-2 mobili | nessun riavvio, `[voce] passo a caldo`, heap libero prima e dopo, ripetuto 20 volte | nessun crash, heap stabile (frammentazione del Codec2 da misurare) |
+| V4 | **Voce diretta**: `VCALL`, negoziazione, modi 3200/1200/700C | 2 mobili | `[voce diretta]` stato e modo, parlato nei tre modi | come il piano del 05/12/2026 (modi lenti con la portata) |
+| V5 | **Nodo ripetitore**: `CALL`, `LOC`, `RIPETITORE ON`, riavvio; mobile A vicina al nodo, mobile B lontana da A | nodo + 2 mobili | `RIPETITORE STATO` (ripetuti, sentiti, doppi, persi); su B `VSTD` con i pacchetti ripetuti | B sente A solo dal nodo; ogni pacchetto una volta sola |
+| V6 | **Copia ripetuta in ritardo**: A rilascia il PTT subito dopo un pacchetto | nodo + 2 mobili | ultimo pacchetto e flag di fine arrivano a B | nessuna coda persa (limite 0,36 s da verificare in aria) |
+| V7 | **Due nodi che si ascoltano**: stessa frequenza, poi frequenze diverse; `NODOVISTO` | 2 nodi + mobile | `RIPETITORE STATO` conflitti; chi ripete | in conflitto il nodo tace e lo segnala; su frequenze diverse nessuna collisione |
+| V8 | **Testi del nodo come TESTO 14/12** (il nodo parla V3; la mobile ancora no) | nodo + mobile | `[nodo] TESTO V3 trasmesso` | da completare lato mobile |

@@ -34,7 +34,7 @@ jobs:
         run: python3 tests/sim/test_golden_sim_immagini.py
       - name: Simulatore mesh
         run: python3 tests/sim/test_sim_mesh.py
-      - name: Arbitro del nodo fra voce V2 e dati V3 (simulatore)
+      - name: Arbitro del nodo fra voce V3 e dati V3 (simulatore)
         run: python3 -I tests/sim/test_arbitro.py
       - name: CQ di immagini con il nodo alleato e invio via nodo (simulatore)
         run: python3 -I tests/sim/test_cq_nodo.py
@@ -172,19 +172,19 @@ jobs:
       matrix:
         include:
           - env: mobile_voce_t3
-            board: T3 V1.6.1 (SX1278) voce V2 + dati V3
+            board: T3 V1.6.1 (SX1278) voce V3 + dati V3
           - env: mobile_voce_tbeam1262
-            board: T-Beam V1.2 SX1262 voce V2 + dati V3
+            board: T-Beam V1.2 SX1262 voce V3 + dati V3
           - env: mobile_voce_tbeam1278
-            board: T-Beam V1.2 SX1278 voce V2 + dati V3
+            board: T-Beam V1.2 SX1278 voce V3 + dati V3
           - env: mobile_voce_heltec_v3
-            board: Heltec WiFi LoRa 32 V3 (SX1262) voce V2 + dati V3 (mai provato)
+            board: Heltec WiFi LoRa 32 V3 (SX1262) voce V3 + dati V3 (mai provato)
           - env: nodo_t3
             board: NODO T3 scheletro e misure
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: true                       # la voce V2 (mobile_voce_*) usa i file di third_party/VoLoRa-v2 tramite collegamenti in firmware/v3/lib
+          submodules: true                       # l'audio e il Codec2 (mobile_voce_*) usano i file di third_party/VoLoRa-v2 tramite collegamenti in firmware/v3/lib
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

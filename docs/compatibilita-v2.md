@@ -2,6 +2,8 @@
 
 > **Regola dell'autore (23/11/2026).** L'**infrastruttura v2 esistente resta com'è, senza modifiche**. Il protocollo V3 deve essere **retrocompatibile solo per il traffico voce, messaggio vocale e testo del protocollo v2**. Tutto il resto del V3 è aggiunto, separato, e non deve chiedere nulla alla v2.
 
+> **AGGIORNAMENTO DEL 08/12/2026: la voce V2 è abbandonata nel firmware V3.** Decisione dell'autore, per snellire il firmware e liberare RAM: **nodi e mobili V3 non parlano più il protocollo v2 in aria** (né la voce a 3200, né il messaggio vocale, né il testo modo 7). Parlano V3: **voce standard** (Codec2 3200 bloccato, [voce-standard-v3.md](voce-standard-v3.md)), **voce diretta** (Codec2 da 3200 a 700C) e **testi TESTO 14/12**. Le aggiunte del 02/12 e del 03/12 qui sotto, il punto 3 della sezione 1 (il V3 «sa parlare v2») e `voce-v2-nel-v3.md` sono quindi **superati** e restano come storico. **Resta valido:** l'infrastruttura v2 **non si modifica** (repository, schede v2 già installate, reflector); il **reflector V3 continua a parlare ai nodi v2** il loro protocollo invariato. **Da misurare:** la coesistenza in aria con le schede v2 vicine sullo stesso canale (sync V3 0x5D contro 0x4C della v2: non si decodificano a vicenda e il CAD della v2 non vede i frame V3, quindi si possono coprire).
+
 Il codice e i documenti della v2 sono nel submodule `third_party/VoLoRa-v2` (versione `v0.1.0-rc.1`), **in sola lettura**: il progetto V3 non li modifica.
 
 > **Principio d'uso (26/11/2026).** Un nodo V3 si usa **come un nodo v2, con le solite funzioni**, e in più ha una capacità maggiore di relazionarsi con gli altri nodi e con le radio mobili grazie alle caratteristiche del V3 ([configurazione-nodo.md](configurazione-nodo.md)).
