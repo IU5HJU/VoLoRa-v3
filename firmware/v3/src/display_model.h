@@ -84,29 +84,10 @@ struct Input {
   int voiceLossPct = 0;
   int voiceSessionS = 0;                  // durata della conversazione
   int voiceSilenceS = 0;                  // secondi dall'ultimo pacchetto sentito
+  bool voiceStd = false;                  // voce STANDARD (sessione bloccata a 3200 su R5: niente chiamata ne' durata di sessione) invece della voce diretta
   uint8_t voiceTalk = 0;                  // in conversazione: 0 nessuno parla, 1 parlo io (TX), 2 parla l'altra (RX)
   bool voicePeerLeft = false;             // l'altra mobile ha chiuso (ESCI): resto dove sono finche' non esco io
-  // voce V2 (firmware con voce, 03/12/2026): schermate della v2 (docs/display.md) con la lettera del profilo e il volume veri. voxOn = false: firmware senza voce, tutto come prima.
-  bool voxOn = false;
-  enum class Vox : uint8_t { Idle, Rx, Tx } vox = Vox::Idle;
-  char voxProfile = 'S';                  // S: la voce V2 (Standard), l'unica modalita' della v2 rimasta
-  int volume = -1;                        // 1-10; -1 = segnaposto fisso
-  bool dataHold = false;                  // la radio e' sul canale dati V3 (in attesa): la voce V2 non e' in ascolto
-  const char* voxCall = "";               // chi sta trasmettendo in voce (RX)
-  int voxRssi = 0; double voxSnr = 0;
-  int voxTxS = 0, voxMaxS = 30;           // secondi di trasmissione e limite del turno
-  bool voxHaveLast = false, voxVia = false, voxBeacon = false;
-  const char* voxLastCall = "";
-  uint32_t voxLost = 0, voxRecovered = 0;
-  char voxDist[12] = "";                  // distanza dall'altra stazione ("12.3km")
-  const char* voxWarn = "";               // avviso della voce (STAI RICEVENDO, CANALE OCCUPATO...)
-  // dialogo in voce prima dei dati V3 (data_request.h): 0 nessuno, 1 chiedo io (aspetto la risposta), 2 mi chiedono (PTT = SI, volume = NO), 3 avviso CQ ricevuto, 4 avviso CQ mandato (passo ai dati tra poco)
-  uint8_t voxDlg = 0;
-  char voxDlgPeer[14] = "", voxDlgWhat[16] = "";
-  int voxDlgSecs = 0;
-  uint8_t voxDlgKind = 0;                 // 0 dati V3, 1 diretta standard, 2 voce diretta V3
-  uint8_t voxMsg = 0;                     // messaggio in casella: 1 vocale, 2 testo
-  const char* voxText = "";               // testo del messaggio (profilo Messaggio, 2 righe da 21 caratteri)
+  int volume = -1;                        // 1-10; -1 = segnaposto fisso (la voce V2 e le sue schermate sono state tolte il 08/12/2026)
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
   const char* notice = "";
   bool modeDati = false;                  // firmware con la voce V2 in modo Dati (voce spenta): la schermata a riposo lo dice
@@ -168,14 +149,16 @@ inline void bottom(Screen* s, const Input& in) {
 }
 
 // Voce diretta (03/12/2026). Chiamata: "CERCO..." e il tempo che scorre con la barra; appena risponde appare il NOMINATIVO a caratteri grandi con locatore e distanza, e le barre del segnale;
-// poi la conversazione: nominativo, modo dei due versi, perdita e livello, durata. In alto "VOCE DIRETTA" e, a conversazione stabilita, "V2 OFF": la V2 non e' in ascolto.
+// poi la conversazione: nominativo, modo dei due versi, perdita e livello, durata. In alto "VOCE DIRETTA"; con la voce STANDARD (voiceStd) "VOCE STANDARD", lettera S, nessuna chiamata e nessuna durata.
+// (Fino al 08/12/2026 c'era "V2 OFF": la voce V2 non esiste piu'.)
 inline void buildVoice(const Input& in, Screen* s) {
   char b[40], bars[5];
-  s->badge = 'D';
+  s->badge = in.voiceStd ? 'S' : 'D';
+  const char* title = in.voiceStd ? "VOCE STANDARD" : "VOCE DIRETTA";
   signalBars(in.voiceMarginDb, bars);
   const char* peer = in.voicePeer[0] ? in.voicePeer : "-";
   if (in.voice == Voice::Calling) {
-    put(s->head, sizeof(s->head), "VOCE DIRETTA");
+    put(s->head, sizeof(s->head), title);
     std::snprintf(s->big, sizeof(s->big), "CERCO...");
     std::snprintf(b, sizeof(b), "Chiamo %.12s", peer);
     put(s->l38, sizeof(s->l38), b);
@@ -184,7 +167,7 @@ inline void buildVoice(const Input& in, Screen* s) {
     s->bar = p > 95 ? 95 : p;                                   // non arriva a 100 finche' non risponde
     std::snprintf(s->left, sizeof(s->left), "%d s", in.voiceElapsedS);
   } else if (in.voice == Voice::Found) {
-    put(s->head, sizeof(s->head), "VOCE DIRETTA");
+    put(s->head, sizeof(s->head), title);
     std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
     if (in.voiceLoc[0] && in.voiceDist[0]) std::snprintf(b, sizeof(b), "%.6s %.8s", in.voiceLoc, in.voiceDist);
     else if (in.voiceLoc[0]) std::snprintf(b, sizeof(b), "%.6s", in.voiceLoc);
@@ -193,12 +176,18 @@ inline void buildVoice(const Input& in, Screen* s) {
     s->bar = in.voicePhasePct < 0 ? 0 : in.voicePhasePct > 100 ? 100 : in.voicePhasePct;
     std::snprintf(s->left, sizeof(s->left), "%ds %s", in.voiceElapsedS, bars);
   } else if (in.voice == Voice::Idle) {
-    put(s->head, sizeof(s->head), "VOCE V3");
+    put(s->head, sizeof(s->head), title);
     std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
-    put(s->l38, sizeof(s->l38), "Attendo una chiamata");
-    put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Menu: Passa alla VOCE");
+    if (in.voiceStd) {                                          // voce standard: nessuna chiamata, parla chi preme il PTT e tutti ascoltano
+      put(s->l38, sizeof(s->l38), "Premi PTT per parlare");
+      if (in.voicePeer[0]) { std::snprintf(b, sizeof(b), "Ultimo %.12s", in.voicePeer); put(s->l47, sizeof(s->l47), b); }
+      else put(s->l47, sizeof(s->l47), "Menu: Voce diretta");
+    } else {
+      put(s->l38, sizeof(s->l38), "Attendo una chiamata");
+      put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Menu: Voce standard");
+    }
   } else if (in.voice == Voice::Connected) {
-    put(s->head, sizeof(s->head), "VOCE DIRETTA V2 OFF");
+    put(s->head, sizeof(s->head), title);
     if (in.voiceTalk == 1) std::snprintf(s->big, sizeof(s->big), "TX %.9s", in.call[0] ? in.call : "-");
     else if (in.voiceTalk == 2) std::snprintf(s->big, sizeof(s->big), "RX %.9s", peer);
     else std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
@@ -208,71 +197,16 @@ inline void buildVoice(const Input& in, Screen* s) {
     else if (in.voiceSilenceS >= 10) std::snprintf(b, sizeof(b), "Nessun segnale %ds", in.voiceSilenceS);
     else std::snprintf(b, sizeof(b), "Perd %d%%  Liv %s", in.voiceLossPct, bars);
     put(s->l47, sizeof(s->l47), b);
-    std::snprintf(s->left, sizeof(s->left), "DIR %02d:%02d", in.voiceSessionS / 60 % 100, in.voiceSessionS % 60);
+    if (in.voiceStd) std::snprintf(s->left, sizeof(s->left), "STD"); else std::snprintf(s->left, sizeof(s->left), "DIR %02d:%02d", in.voiceSessionS / 60 % 100, in.voiceSessionS % 60);
   } else {                                                       // nessuna risposta
-    put(s->head, sizeof(s->head), "VOCE DIRETTA");
+    put(s->head, sizeof(s->head), title);
     std::snprintf(s->big, sizeof(s->big), "NESSUNA");
     std::snprintf(b, sizeof(b), "risposta da %.8s", peer);
     put(s->l38, sizeof(s->l38), b);
-    put(s->l47, sizeof(s->l47), "Torno alla V2");
+    put(s->l47, sizeof(s->l47), "Torno in ascolto");
   }
 }
 
-// Voce V2 (03/12/2026), come ui.cpp della v2: ASCOLTO / RX nominativo / TX nominativo, "Ultimo ..." con frame persi e recuperati, avvisi. La riga libera a riposo porta il V3 (potenza e posizione).
-inline void buildVox(const Input& in, Screen* s) {
-  char b[48];
-  if (in.power == Power::Normal) s->badge = in.voxProfile;                        // lettera del profilo; con BOOST o IOF MODE restano B e I (livello a rischio)
-  if (in.vox == Input::Vox::Rx) {
-    std::snprintf(s->big, sizeof(s->big), "RX %s", in.voxCall[0] ? in.voxCall : "...");
-    std::snprintf(b, sizeof(b), "RSSI %d  SNR %.1f", in.voxRssi, in.voxSnr);
-    put(s->l38, sizeof(s->l38), b);
-    if (in.voxDist[0]) { std::snprintf(b, sizeof(b), "Distanza %s", in.voxDist); put(s->l47, sizeof(s->l47), b); }
-  } else if (in.vox == Input::Vox::Tx) {
-    std::snprintf(s->big, sizeof(s->big), "TX %s", in.call[0] ? in.call : "-");
-    std::snprintf(b, sizeof(b), "Trasmissione %d/%d s", in.voxTxS, in.voxMaxS);
-    put(s->l38, sizeof(s->l38), b);
-  } else if (in.voxDlg != 0) {                                                         // dialogo in voce: richiesta di dati V3
-    char peer[14]; std::snprintf(peer, sizeof(peer), "%.12s", in.voxDlgPeer[0] ? in.voxDlgPeer : "-");
-    if (in.voxDlg == 2) { std::snprintf(s->big, sizeof(s->big), "%s", in.voxDlgKind == 1 ? "DIRETTA?" : in.voxDlgKind == 2 ? "VOCE V3?" : "DATI V3?"); std::snprintf(b, sizeof(b), "%s: %s", peer, in.voxDlgWhat); put(s->l38, sizeof(s->l38), b); std::snprintf(b, sizeof(b), "PTT=SI VOL=NO %2ds", in.voxDlgSecs); put(s->l47, sizeof(s->l47), b); }
-    else if (in.voxDlg == 3) { std::snprintf(s->big, sizeof(s->big), "%s", in.voxDlgKind == 1 ? "CQ DIRETTA" : in.voxDlgKind == 2 ? "CQ VOCE V3" : "CQ DATI"); std::snprintf(b, sizeof(b), "%s: %s", peer, in.voxDlgWhat); put(s->l38, sizeof(s->l38), b); std::snprintf(b, sizeof(b), "PTT=SI VOL=NO %2ds", in.voxDlgSecs); put(s->l47, sizeof(s->l47), b); }
-    else if (in.voxDlg == 4) { std::snprintf(s->big, sizeof(s->big), "AVVISO CQ"); if (in.voxDlgKind == 0) std::snprintf(b, sizeof(b), "%s: dati tra %ds", in.voxDlgWhat, in.voxDlgSecs); else std::snprintf(b, sizeof(b), "%s tra %ds", in.voxDlgWhat, in.voxDlgSecs); put(s->l38, sizeof(s->l38), b); put(s->l47, sizeof(s->l47), in.voxDlgKind == 0 ? "Resto in voce" : "Chi accetta passa"); }
-    else { std::snprintf(s->big, sizeof(s->big), "CHIEDO"); std::snprintf(b, sizeof(b), "a %s: %s", peer, in.voxDlgWhat); put(s->l38, sizeof(s->l38), b); std::snprintf(b, sizeof(b), "Attendo risposta %ds", in.voxDlgSecs); put(s->l47, sizeof(s->l47), b); }
-  } else if (in.voxMsg == 1) {                                                        // messaggio vocale in casella (profilo Messaggio)
-    std::snprintf(s->big, sizeof(s->big), "MESSAGGIO");
-    put(s->l38, sizeof(s->l38), "Premi PTT: ascolta");
-  } else if (in.voxMsg == 2) {                                                        // testo in casella: le prime due righe
-    std::snprintf(s->big, sizeof(s->big), "TESTO");
-    std::snprintf(b, sizeof(b), "%.21s", in.voxText);
-    put(s->l38, sizeof(s->l38), b);
-    if (std::strlen(in.voxText) > 21) { std::snprintf(b, sizeof(b), "%.21s", in.voxText + 21); put(s->l47, sizeof(s->l47), b); }
-  } else if (in.dataHold) {                                                          // radio sul canale dati V3, in attesa
-    std::snprintf(s->big, sizeof(s->big), "DATI V3");
-    put(s->l38, sizeof(s->l38), "V2 non in ascolto");
-    std::snprintf(b, sizeof(b), "R%d  PTT = voce", in.rung);
-    put(s->l47, sizeof(s->l47), b);
-  } else {
-    std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
-    if (in.voxHaveLast) {
-      int n = std::snprintf(b, sizeof(b), "Ultimo %s%s", in.voxLastCall[0] ? in.voxLastCall : "-", in.voxBeacon ? " ID" : (in.voxVia ? " via RPT" : ""));
-      if (in.voxDist[0] && n > 0 && n + 1 + static_cast<int>(std::strlen(in.voxDist)) <= kCols) std::snprintf(b + n, sizeof(b) - n, " %s", in.voxDist);
-      put(s->l38, sizeof(s->l38), b);
-      if (in.voxBeacon) std::snprintf(b, sizeof(b), "RSSI %d  SNR %.1f", in.voxRssi, in.voxSnr);
-      else std::snprintf(b, sizeof(b), "persi %lu  recup. %lu", static_cast<unsigned long>(in.voxLost), static_cast<unsigned long>(in.voxRecovered));
-      put(s->l47, sizeof(s->l47), b);
-    } else {
-      put(s->l38, sizeof(s->l38), "Premi PTT per parlare");
-      char pos[16];
-      if (in.gpsEnabled) { if (in.gpsFix) std::snprintf(pos, sizeof(pos), "GPS %dsat", in.gpsSats); else std::snprintf(pos, sizeof(pos), "GPS --"); }
-      else if (in.hasPos) std::snprintf(pos, sizeof(pos), "Pos %s", in.posText);
-      else std::snprintf(pos, sizeof(pos), "Pos --");
-      std::snprintf(b, sizeof(b), "V2 %ddBm  %s", in.powerDbm, pos);                  // riga libera a riposo: il V3 si aggiunge dove c'e' posto (scelta B)
-      put(s->l47, sizeof(s->l47), b);
-    }
-  }
-  if (in.voxWarn[0]) put(s->l38, sizeof(s->l38), in.voxWarn);                       // come la v2: l'avviso prende la riga 38
-}
-
-// Schermata normale o di accoppiamento, secondo lo stato
 inline void build(const Input& in, Screen* s) {
   *s = Screen();
   std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
@@ -291,8 +225,6 @@ inline void build(const Input& in, Screen* s) {
     put(s->l47, sizeof(s->l47), b);
   } else if (in.voice != Voice::None) {
     buildVoice(in, s);
-  } else if (in.voxOn && !in.sending && !in.receiving) {   // voce V2: ha la precedenza sullo schermo di collegamento del telefono
-    buildVox(in, s);
   } else if (in.sending) {
     std::snprintf(s->big, sizeof(s->big), "INVIO");
     if (in.linkLost) put(s->l38, sizeof(s->l38), "Cerco il collegamento");

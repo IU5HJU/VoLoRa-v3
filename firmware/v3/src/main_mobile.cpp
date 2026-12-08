@@ -426,6 +426,7 @@ static void updateDisplay(double now) {
 #if defined(VL3_VOICE_V2)
   if (curMode == kVoiceStd && hub && hub->ok()) {                  // voce standard V3: chi parla (io o la stazione sentita) sullo schermo della voce
     const v3::vd::Session& vst = hub->session();
+    in.voiceStd = true;
     const double nw = nowS();
     (void)nw;
     if (vst.peer()[0]) snprintf(stdPeer, sizeof(stdPeer), "%.9s", vst.peer());

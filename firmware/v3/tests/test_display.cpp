@@ -214,69 +214,38 @@ int main() {
     CHECK(std::string(sc.big) == "IK5XYZ" && sc.bigFits && std::string(sc.l38) == "JN53nm 2.1km" && sc.bar == 70 && std::string(sc.left) == "9s ###." && fits(sc), "risposta: il nominativo appare a caratteri grandi con locatore, distanza, barre e tempo");
     v.voice = Voice::Connected; v.voiceTxMode = 2; v.voiceRxMode = 1; v.voiceLossPct = 4; v.voiceSessionS = 205; v.voiceMarginDb = 12;
     build(v, &sc); dump("voce diretta: in conversazione", sc);
-    CHECK(std::string(sc.head) == "VOCE DIRETTA V2 OFF" && std::string(sc.big) == "IK5XYZ" && std::string(sc.l38) == "TX700C RX1200" && std::string(sc.l47) == "Perd 4%  Liv ####" && std::string(sc.left) == "DIR 03:25" && fits(sc), "conversazione: V2 OFF, modo dei due versi, perdita e livello, durata");
+    CHECK(std::string(sc.head) == "VOCE DIRETTA" && std::string(sc.big) == "IK5XYZ" && std::string(sc.l38) == "TX700C RX1200" && std::string(sc.l47) == "Perd 4%  Liv ####" && std::string(sc.left) == "DIR 03:25" && fits(sc), "conversazione diretta: modo dei due versi, perdita e livello, durata");
     v.voiceTxMode = 4; v.voiceRxMode = 3; build(v, &sc);
     CHECK(std::string(sc.l38) == "TXG711 RXG711" && fits(sc), "alta qualita': G.711 nei due versi");
     v.voiceTxMode = 2; v.voiceRxMode = 1;
     v.voiceSilenceS = 12; build(v, &sc);
     CHECK(std::string(sc.l47) == "Nessun segnale 12s", "dopo 10 s senza pacchetti lo schermo lo dice");
     { Input w = v; w.voice = Voice::Idle; w.voicePeer = "IK5PWR"; build(w, &sc); dump("voce V3: in ascolto", sc);
-      CHECK(std::strcmp(sc.head, "VOCE V3") == 0 && std::strcmp(sc.big, "ASCOLTO") == 0 && std::strcmp(sc.l38, "Attendo una chiamata") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D', "voce V3 in ascolto: intestazione, attesa e suggerimento del menu");
-      w.voicePeer = ""; build(w, &sc); CHECK(std::strcmp(sc.l47, "Menu: Passa alla VOCE") == 0, "voce V3 in ascolto senza nessuno da chiamare");
+      CHECK(std::strcmp(sc.head, "VOCE DIRETTA") == 0 && std::strcmp(sc.big, "ASCOLTO") == 0 && std::strcmp(sc.l38, "Attendo una chiamata") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D', "voce diretta in ascolto: intestazione, attesa e suggerimento del menu");
+      w.voicePeer = ""; build(w, &sc); CHECK(std::strcmp(sc.l47, "Menu: Voce standard") == 0, "voce diretta in ascolto senza nessuno da chiamare: il menu offre la voce standard");
       w = v; w.voice = Voice::Connected; w.voicePeer = "IK5PWR"; w.voiceTxMode = w.voiceRxMode = 2; w.voiceTalk = 1; build(w, &sc);
       CHECK(std::strcmp(sc.big, "TX IU5HJU") == 0 && std::strcmp(sc.l38, "TX700C RX700C") == 0, "voce V3 in conversazione: parlo io (TX con il mio nominativo)");
       w.voiceTalk = 2; build(w, &sc); CHECK(std::strcmp(sc.big, "RX IK5PWR") == 0, "voce V3 in conversazione: parla l'altra (RX con il suo nominativo)");
       w.voiceTalk = 0; w.voicePeerLeft = true; build(w, &sc); CHECK(std::strcmp(sc.l47, "IK5PWR ha chiuso") == 0, "voce V3: l'altra ha chiuso, resto dove sono"); }
     v.voice = Voice::NoReply; build(v, &sc); dump("voce diretta: nessuna risposta", sc);
-    CHECK(std::string(sc.big) == "NESSUNA" && std::string(sc.l38) == "risposta da IK5XYZ" && std::string(sc.l47) == "Torno alla V2" && fits(sc), "nessuna risposta: avviso e ritorno alla V2");
+    CHECK(std::string(sc.big) == "NESSUNA" && std::string(sc.l38) == "risposta da IK5XYZ" && std::string(sc.l47) == "Torno in ascolto" && fits(sc), "nessuna risposta: avviso e ritorno in ascolto");
     v.voice = Voice::Found; v.voicePeer = "IW5ABC/QRP"; build(v, &sc);
     CHECK(fits(sc), "un nominativo lungo resta nelle righe dello schermo");
     char bb[5]; signalBars(2, bb); CHECK(std::string(bb) == "#...", "barre: meno di 3 dB una"); signalBars(7, bb); CHECK(std::string(bb) == "###.", "barre: 7 dB tre"); signalBars(15, bb); CHECK(std::string(bb) == "####", "barre: oltre 10 dB quattro");
   }
-  // voce V2 nel firmware V3 (03/12/2026): schermate della v2 con lettera del profilo e volume veri
+  // voce STANDARD (08/12/2026): niente chiamata ne' durata di sessione, lettera S
   {
-    Input v;
-    v.call = "IU5HJU"; v.freqMhz = 433.475; v.batteryV = 4.12f; v.voxOn = true; v.volume = 5; v.powerDbm = 10; v.hasPos = true; std::snprintf(v.posText, sizeof(v.posText), "JN53ab");
-    Screen sc; build(v, &sc); dump("voce V2: ascolto", sc);
-    CHECK(sc.badge == 'S' && std::string(sc.big) == "ASCOLTO" && std::string(sc.l38) == "Premi PTT per parlare" && std::string(sc.l47) == "V2 10dBm  Pos JN53ab" && std::string(sc.left) == "Vol 5/10" && std::string(sc.head) == "IU5HJU 433.475MHz" && fits(sc), "voce V2 a riposo: come la v2, con potenza e posizione sulla riga libera");
-    CHECK(sc.kind == Kind::Normal, "senza telefono collegato la voce V2 non mostra lo schermo di collegamento");
-    v.voxProfile = 'D'; build(v, &sc); CHECK(sc.badge == 'D', "lettera D: diretta standard (la voce V2 su frequenza comune)");
-    v.voxProfile = 'S'; v.power = Power::Boost; build(v, &sc); CHECK(sc.badge == 'B', "BOOST: la lettera resta B anche con la voce");
-    v.power = Power::Normal;
-    v.vox = Input::Vox::Rx; v.voxCall = "IZ5FSN"; v.voxRssi = -97; v.voxSnr = 7.5; build(v, &sc); dump("voce V2: ricezione", sc);
-    CHECK(std::string(sc.big) == "RX IZ5FSN" && std::string(sc.l38) == "RSSI -97  SNR 7.5" && std::string(sc.l47) == "" && fits(sc), "RX: nominativo, RSSI e SNR");
-    std::snprintf(v.voxDist, sizeof(v.voxDist), "12.3km"); build(v, &sc);
-    CHECK(std::string(sc.l47) == "Distanza 12.3km", "RX con distanza");
-    v.vox = Input::Vox::Tx; v.voxTxS = 12; v.voxMaxS = 30; build(v, &sc); dump("voce V2: trasmissione", sc);
-    CHECK(std::string(sc.big) == "TX IU5HJU" && std::string(sc.l38) == "Trasmissione 12/30 s", "TX: nominativo proprio e secondi sul massimo");
-    v.vox = Input::Vox::Idle; v.voxWarn = "CANALE OCCUPATO"; build(v, &sc);
-    CHECK(std::string(sc.l38) == "CANALE OCCUPATO", "l'avviso della voce prende la riga 38");
-    v.voxWarn = ""; v.voxDist[0] = 0; v.voxHaveLast = true; v.voxLastCall = "IZ5FSN"; v.voxLost = 3; v.voxRecovered = 2; build(v, &sc); dump("voce V2: ultimo", sc);
-    CHECK(std::string(sc.l38) == "Ultimo IZ5FSN" && std::string(sc.l47) == "persi 3  recup. 2", "Ultimo con frame persi e pacchetti recuperati");
-    v.voxVia = true; build(v, &sc); CHECK(std::string(sc.l38) == "Ultimo IZ5FSN via RPT", "via ripetitore");
-    v.voxVia = false; v.voxBeacon = true; v.voxRssi = -90; v.voxSnr = 5.0; build(v, &sc); CHECK(std::string(sc.l38) == "Ultimo IZ5FSN ID" && std::string(sc.l47) == "RSSI -90  SNR 5.0", "identificativo del ripetitore");
-    v.voxHaveLast = false; v.voxMsg = 1; build(v, &sc);
-    CHECK(std::string(sc.big) == "MESSAGGIO" && std::string(sc.l38) == "Premi PTT: ascolta", "messaggio vocale in casella");
-    v.voxMsg = 2; v.voxText = "CQ CQ da IU5HJU in prova del testo lungo"; build(v, &sc);
-    CHECK(std::string(sc.big) == "TESTO" && std::string(sc.l38) == "CQ CQ da IU5HJU in pr" && std::string(sc.l47) == "ova del testo lungo", "testo in casella su due righe");
-    v.voxMsg = 0;
-    v.dataHold = true; v.rung = 10; build(v, &sc); dump("voce V2: canale dati", sc);
-    CHECK(std::string(sc.big) == "DATI V3" && std::string(sc.l38) == "V2 non in ascolto" && std::string(sc.l47) == "R10  PTT = voce", "radio sul canale dati V3");
-    v.dataHold = false; v.sending = true; v.sendPct = 40; build(v, &sc);
-    CHECK(std::string(sc.big) == "INVIO", "un invio V3 ha la precedenza sullo schermo della voce");
-    v.sending = false; v.noCall = true; build(v, &sc);
-    CHECK(std::string(sc.big) == "SOLO RX", "senza nominativo: SOLO RX come la v2");
-    v.noCall = false; v.call = "IU5HJU/P"; v.vox = Input::Vox::Tx; build(v, &sc);
-    CHECK(!sc.bigFits && fits(sc), "nominativo di 8 caratteri: la riga grande passa al testo piccolo");
-    // dialogo in voce prima dei dati V3
-    v.noCall = false; v.call = "IU5HJU"; v.vox = Input::Vox::Idle; v.voxMsg = 0; v.dataHold = false; v.voxHaveLast = false; v.voxWarn = "";
-    v.voxDlg = 2; std::snprintf(v.voxDlgPeer, sizeof(v.voxDlgPeer), "IK5XYZ"); std::snprintf(v.voxDlgWhat, sizeof(v.voxDlgWhat), "IMG 38KB"); v.voxDlgSecs = 18; build(v, &sc); dump("dati V3: mi chiedono", sc);
-    CHECK(std::string(sc.big) == "DATI V3?" && std::string(sc.l38) == "IK5XYZ: IMG 38KB" && std::string(sc.l47) == "PTT=SI VOL=NO 18s" && fits(sc), "richiesta ricevuta: chi, cosa, tasti e secondi");
-    v.voxDlg = 1; v.voxDlgSecs = 12; build(v, &sc);
-    CHECK(std::string(sc.big) == "CHIEDO" && std::string(sc.l38) == "a IK5XYZ: IMG 38KB" && std::string(sc.l47) == "Attendo risposta 12s" && fits(sc), "richiesta mandata: attendo");
-    v.voxDlg = 3; build(v, &sc); CHECK(std::string(sc.big) == "CQ DATI" && fits(sc), "avviso CQ ricevuto");
-    v.voxDlg = 4; v.voxDlgSecs = 9; build(v, &sc); CHECK(std::string(sc.big) == "AVVISO CQ" && std::string(sc.l38) == "IMG 38KB: dati tra 9s" && fits(sc), "avviso CQ mandato");
-    v.voxDlg = 2; v.vox = Input::Vox::Rx; v.voxCall = "IZ5FSN"; build(v, &sc); CHECK(std::string(sc.big) == "RX IZ5FSN", "in ricezione prevale la ricezione");
+    Input v; v.call = "IU5HJU"; v.freqMhz = 433.475; v.batteryV = 4.12f; v.voice = Voice::Idle; v.voiceStd = true;
+    Screen sc; build(v, &sc); dump("voce standard: ascolto", sc);
+    CHECK(std::string(sc.head) == "VOCE STANDARD" && std::string(sc.big) == "ASCOLTO" && std::string(sc.l38) == "Premi PTT per parlare" && std::string(sc.l47) == "Menu: Voce diretta" && sc.badge == 'S' && fits(sc), "voce standard in ascolto: titolo, PTT, menu e lettera S");
+    v.voicePeer = "IK5PWR"; build(v, &sc); CHECK(std::string(sc.l47) == "Ultimo IK5PWR", "voce standard: l'ultima stazione sentita");
+    v.voice = Voice::Connected; v.voiceTalk = 1; v.voiceMarginDb = 12; build(v, &sc); dump("voce standard: parlo", sc);
+    CHECK(std::string(sc.head) == "VOCE STANDARD" && std::string(sc.big) == "TX IU5HJU" && std::string(sc.l38) == "TX3200 RX3200" && std::string(sc.left) == "STD" && sc.badge == 'S' && fits(sc), "voce standard in trasmissione: titolo, nominativo, 3200 e STD (non DIR 00:00)");
+    v.voiceTalk = 2; v.voicePeer = "IZ5ABC"; build(v, &sc); CHECK(std::string(sc.big) == "RX IZ5ABC", "voce standard in ricezione: chi parla");
+  }
+  // volume: senza voce il segnaposto fisso
+  {
+    Screen sc;
     Input w; w.call = "IU5HJU"; build(w, &sc); CHECK(std::string(sc.left) == "Vol 7/10", "senza voce il volume e' ancora il segnaposto");
   }
   std::printf("firmware/v3 display: %d controlli, %d falliti\n", g_checks, g_fails);
