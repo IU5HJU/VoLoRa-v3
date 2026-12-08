@@ -88,6 +88,29 @@ static void testPower() {
     int n = 0; for (int i = 0; i < 12; i++) { n++; if (r.sel() == "-9 dBm (minima)") break; r.next(); } CHECK(r.sel() == "-9 dBm (minima)" && n <= 11); }
 }
 
+static void testBoost() {
+  // «20 dBm BOOST»: prima l'AVVISO con conferma; si parte da «No»; solo «SI, attiva BOOST» lo accende
+  { Pad p; p.m.configure(caps(kModeStd, true, false));
+    p.open(); CHECK(p.go("Potenza 17 dBm")); p.ok();
+    CHECK(p.go("20 dBm BOOST")); Effect e = p.ok();
+    CHECK(e.act == Act::None && p.m.boostWarnOpen() && "l'avviso si apre, il BOOST non parte");
+    CHECK(p.m.boostWarnSelected() == 0 && std::string(p.m.boostWarnLabel(0)) == "No, resto a 17 dBm" && std::string(p.m.boostWarnLabel(1)) == "SI, attiva BOOST");
+    p.next(); CHECK(p.m.boostWarnSelected() == 1); e = p.ok();
+    CHECK(e.act == Act::BoostOn && !p.m.boostWarnOpen() && !p.m.anyOpen() && "con la conferma il BOOST parte"); }
+  { Pad p; p.m.configure(caps(kModeStd, true, false));                                           // «No» (voce di partenza): niente BOOST
+    p.open(); p.go("Potenza 17 dBm"); p.ok(); p.go("20 dBm BOOST"); p.ok();
+    Effect e = p.ok(); CHECK(e.act == Act::None && !p.m.boostWarnOpen() && "«No» annulla"); }
+  { Pad p; p.m.configure(caps(kModeStd, true, false));                                           // uscita lunga e timeout: niente BOOST
+    p.open(); p.go("Potenza 17 dBm"); p.ok(); p.go("20 dBm BOOST"); p.ok(); p.next();
+    Effect e = p.esc(); CHECK(e.act == Act::None && !p.m.boostWarnOpen());
+    p.open(); p.go("Potenza 17 dBm"); p.ok(); p.go("20 dBm BOOST"); p.ok(); p.next(); p.t += 11000; e = p.key(P::None, G::None);
+    CHECK(e.act == Act::None && !p.m.boostWarnOpen()); }
+  { Pad p; MenuCaps c = caps(kModeStd, true, false); c.boostOn = true; p.m.configure(c);        // gia' acceso: il segno * e' sul BOOST, nessun nuovo avviso
+    p.open(); p.go("Potenza 17 dBm"); p.ok();
+    CHECK(p.sel() == "20 dBm BOOST" && p.m.starId() == kPowerBoostId);
+    Effect e = p.ok(); CHECK(e.act == Act::None && !p.m.boostWarnOpen()); }
+}
+
 static void testSwitch() {
   // i cambi di modo con riavvio sono solo verso i Dati e dai Dati: conferma, «No» di partenza, annulla, timeout
   const int pairs[4][2] = {{kModeStd, kModeData}, {kModeDirect, kModeData}, {kModeData, kModeStd}, {kModeData, kModeDirect}};
@@ -146,6 +169,7 @@ int main() {
   testVoices();
   testData();
   testPower();
+  testBoost();
   testSwitch();
   testBusyAndEdges();
   testVolume();

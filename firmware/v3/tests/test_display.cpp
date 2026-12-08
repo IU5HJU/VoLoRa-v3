@@ -48,6 +48,10 @@ int main() {
   { const char* lab[2] = {"No, resto in VOCE", "Si, riavvia: DATI"}; const bool en[2] = {true, true}; const uint8_t ids[2] = {131, 130};   // conferma del cambio di modo
     Screen sm; buildMenu(in, lab, en, ids, 2, 0, 131, &sm);
     CHECK(std::strcmp(sm.rows[0], "* No, resto in VOCE") == 0 && std::strcmp(sm.rows[1], "  Si, riavvia: DATI") == 0 && sm.rowSel == 0, "conferma cambio di modo: entra nelle 21 colonne, parte da No"); }
+  { Screen sb; buildBoostWarn(in, "No, resto a 17 dBm", "SI, attiva BOOST", 1, &sb);                    // avviso del BOOST con conferma
+    CHECK(sb.kind == Kind::Menu && sb.badge == 'B' && std::strcmp(sb.head, "IU5HJU 433.475MHz") == 0, "avviso BOOST: intestazione e lettera B");
+    CHECK(std::strstr(sb.rows[0], "BOOST") && std::strcmp(sb.rows[3], "  No, resto a 17 dBm") == 0 && std::strcmp(sb.rows[4], "> SI, attiva BOOST") == 0 && sb.rowSel == 4, "avviso BOOST: due scelte, > sulla selezionata");
+    CHECK(fits(sb), "avviso BOOST: sta nello schermo"); }
   CHECK(std::strcmp(s.left, "Vol 7/10") == 0 && std::strcmp(s.batt, "(Batt=4.12V)") == 0 && !s.lowBatt, "ultima riga come la v2: Vol 7/10 e batteria nel formato di Guzman");
   CHECK(std::strcmp(s.l47, "R10 17dBm  Pos JN53ab") == 0 && fits(s), "riga libera a riposo: gradino, potenza e posizione (scelta B)");
   CHECK(fits(s), "a riposo sta nello schermo");

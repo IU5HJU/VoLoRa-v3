@@ -308,6 +308,21 @@ inline void buildMenu(const Input& in, const char* const* labels, const bool* en
   put(s->footer, sizeof(s->footer), "PTT=avanti  VOL=ok");
 }
 
+// AVVISO del BOOST (+20 dBm) con conferma (08/12/2026): tre righe di avviso e le due scelte («No, resto a ... dBm» e «SI, attiva BOOST»); selected: 0 No, 1 SI.
+inline void buildBoostWarn(const Input& in, const char* noLabel, const char* goLabel, size_t selected, Screen* s) {
+  *s = Screen();
+  s->kind = Kind::Menu;
+  std::snprintf(s->head, sizeof(s->head), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  s->badge = 'B';                                                // la lettera B: il livello a rischio
+  put(s->rows[0], sizeof(s->rows[0]), "BOOST 20dBm: ESTREMO");
+  put(s->rows[1], sizeof(s->rows[0]), "Rischio radio/scheda");
+  put(s->rows[2], sizeof(s->rows[0]), "Max 1% TX, antenna ok");
+  std::snprintf(s->rows[3], sizeof(s->rows[0]), "%c %.19s", selected == 0 ? '>' : ' ', noLabel);
+  std::snprintf(s->rows[4], sizeof(s->rows[0]), "%c %.19s", selected == 1 ? '>' : ' ', goLabel);
+  s->rowSel = selected == 0 ? 3 : 4;
+  put(s->footer, sizeof(s->footer), "PTT=avanti  VOL=ok");
+}
+
 // Schermata "Informazioni" (voce V3 del menu): cinque righe fisse da 21 caratteri
 inline void buildInfo(const Input& in, const char* l1, const char* l2, const char* l3, const char* l4, const char* l5, Screen* s) {
   *s = Screen();

@@ -448,7 +448,9 @@ static void updateDisplay(double now) {
 #endif
   Screen sc;
   const v3::menu::Menu* openM = menuSys.openMenu();
-  if (openM) {
+  if (menuSys.boostWarnOpen()) {                            // avviso del BOOST con conferma
+    v3::disp::buildBoostWarn(in, menuSys.boostWarnLabel(0), menuSys.boostWarnLabel(1), menuSys.boostWarnSelected(), &sc);
+  } else if (openM) {
     for (size_t i = 0; i < openM->count(); i++) { menuLabels[i] = openM->item(i).label; menuEnabled[i] = openM->item(i).enabled; menuIds[i] = openM->item(i).id; }
     v3::disp::buildMenu(in, menuLabels, menuEnabled, menuIds, openM->count(), openM->selectedIndex(), menuSys.starId(), &sc);
   } else if (ms < infoUntilMs) {                           // voce "Informazioni"
@@ -483,6 +485,7 @@ static v3::menu::MenuCaps menuCaps() {
   c.voiceOk = hub && hub->ok();
   snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", lastPeer);
 #endif
+  c.boostOn = radio.boostState().boostOn();
   c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm(); c.minPowerDbm = radio.boostState().minDbm();
   return c;
 }
@@ -527,7 +530,14 @@ static void menuAct(v3::menu::Act act, int toMode, int power) {
       if (hub && hub->ok() && curMode == kVoiceDirect && lastPeer[0]) { if (hub->session().call(lastPeer, nowS())) { setNotice("CHIAMO..."); Serial.printf("[voce diretta] chiamo %s\n", lastPeer); } else setNotice("NON POSSO CHIAMARE"); }
       break;
 #endif
+    case Act::BoostOn: {
+      radio.boostCommand("BOOST ON RISCHIO");                         // l'avviso e la conferma sono gia' passati dal menu; la scheda stampa anche l'avviso completo sulla seriale
+      setNotice(radio.boostState().boostOn() ? "BOOST +20 dBm ATTIVO" : "BOOST NON ATTIVATO");
+      tlog.addf(nowSec(), "BOOST +20 dBm dal menu (con conferma)");
+      break;
+    }
     case Act::SetPower: {
+      if (radio.boostState().boostOn()) radio.boostCommand("BOOST OFF");        // una potenza normale spegne il BOOST
       if (radio.setBasePowerDbm(power)) { prefs.putInt("pwr", power); char b[24]; snprintf(b, sizeof(b), "POTENZA %d dBm", power); setNotice(b); tlog.addf(nowSec(), "potenza normale %d dBm (menu)", power); }
       else setNotice("POTENZA NON VALIDA");
       break;

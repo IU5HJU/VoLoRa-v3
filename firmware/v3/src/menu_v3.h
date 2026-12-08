@@ -3,7 +3,9 @@
 //   Modo Voce diretta  (2): Chiama <ultimo>, Voce standard, Passa ai DATI, Potenza, GPS (se c'e'), Informazioni
 //   Modo Dati          (0): Passa a VOCE STD, Passa a VOCE DIR, Potenza, GPS (se c'e'), Informazioni
 // Fra le due voci si passa SUBITO e senza riavvio (Act::SwitchVoice: audio e Codec2 sono condivisi, voice_hub.h); verso i Dati e dai Dati si riavvia (la RAM serve alle immagini) e prima si chiede conferma
-// («No, resto in ...» e' la voce di partenza). «Potenza» apre un sottomenu con le scelte possibili (17 dBm, 14, 10, 7, 5, 2 e, sull'SX1262, fino a -9): quella in uso ha il segno *.
+// («No, resto in ...» e' la voce di partenza). «Potenza» apre un sottomenu con le scelte possibili (17 dBm, 14, 10, 7, 5, 2 e, sull'SX1262, fino a -9) e, in fondo, «20 dBm BOOST»: quella in uso ha il segno *.
+// Il BOOST (+20 dBm, ESTREMO, con rischio per la radio e la scheda, docs/boost.md) si attiva solo dopo una schermata di AVVISO con conferma («No, resto a ... dBm» e «SI, attiva BOOST»); scegliendo poi una
+// potenza normale il BOOST si spegne.
 // Le righe del menu hanno 21 caratteri e i primi due sono "* " o due spazi: le etichette stanno in 19. Tutta la logica sta qui, senza Arduino, cosi' si prova sul PC (tests/test_menu_v3.cpp).
 // STUDIO: la logica e' provata sul PC; sulle schede vere no.
 #pragma once
@@ -27,6 +29,9 @@ constexpr uint8_t kMenuSwitchStdId = 109;   // «Voce standard»: dalla voce dir
 constexpr uint8_t kMenuSwitchDirId = 114;   // «Voce diretta»: dalla voce standard, subito
 constexpr uint8_t kPowerBaseId = 150;       // «Potenza»: le scelte del sottomenu hanno id 150 + indice nella tabella kPowerSteps
 constexpr uint8_t kPowerBackId = 149;       // «Indietro» del sottomenu Potenza
+constexpr uint8_t kPowerBoostId = 148;      // «20 dBm BOOST»: apre l'avviso con conferma (docs/boost.md)
+constexpr uint8_t kBoostNoId = 132;         // avviso del BOOST: «No, resto a ... dBm» (voce di partenza)
+constexpr uint8_t kBoostGoId = 133;         // avviso del BOOST: «SI, attiva BOOST»
 constexpr int kPowerSteps[] = {17, 14, 10, 7, 5, 2, 0, -3, -6, -9};   // dBm, dalla massima: quelle sotto il minimo della radio non si mostrano (SX1278: 2; SX1262: -9)
 constexpr size_t kPowerStepCount = sizeof(kPowerSteps) / sizeof(kPowerSteps[0]);
 constexpr size_t kMaxLabel = 19;            // caratteri utili di una riga del menu
@@ -41,11 +46,12 @@ struct MenuCaps {
   bool gpsPresent = false;
   bool gpsOn = false;
   int powerDbm = 17;
+  bool boostOn = false;        // il BOOST (+20 dBm) e' acceso
   int minPowerDbm = 2;         // la potenza minima della radio (SX1278 2 dBm, SX1262 -9 dBm)
   char lastPeer[10] = "";      // ultima stazione con cui si e' fatta la voce diretta (per «Chiama»)
 };
 
-enum class Act { None, CallLast, SwitchMode, SwitchVoice, SetPower, ToggleGps, ShowInfo };
+enum class Act { None, CallLast, SwitchMode, SwitchVoice, SetPower, BoostOn, ToggleGps, ShowInfo };
 
 struct Effect {
   Act act = Act::None;
@@ -60,7 +66,7 @@ class MenuSystem {
  public:
   MenuSystem(const MenuSystem&) = delete;
   MenuSystem& operator=(const MenuSystem&) = delete;
-  MenuSystem() : main_(items_, 0), mode_(modeItems_, 2), power_(powerItems_, 0), mainFlow_(main_), modeFlow_(mode_), powerFlow_(power_) {}
+  MenuSystem() : main_(items_, 0), mode_(modeItems_, 2), power_(powerItems_, 0), warn_(warnItems_, 2), mainFlow_(main_), modeFlow_(mode_), powerFlow_(power_), warnFlow_(warn_) {}
 
   // Costruisce le voci: si chiama all'avvio e dopo ogni passaggio a caldo fra le due voci.
   void configure(const MenuCaps& c) {
@@ -83,7 +89,7 @@ class MenuSystem {
   }
   // Ogni giro: le voci con un valore dicono lo stato attuale.
   void refresh(const MenuCaps& c) {
-    caps_.gpsOn = c.gpsOn; caps_.powerDbm = c.powerDbm; caps_.voiceOk = c.voiceOk;
+    caps_.gpsOn = c.gpsOn; caps_.powerDbm = c.powerDbm; caps_.voiceOk = c.voiceOk; caps_.boostOn = c.boostOn;
     std::snprintf(caps_.lastPeer, sizeof(caps_.lastPeer), "%.9s", c.lastPeer);
     std::snprintf(labelPower_, sizeof(labelPower_), "Potenza %d dBm", c.powerDbm);
     std::snprintf(labelGps_, sizeof(labelGps_), "GPS %s", c.gpsOn ? "acceso" : "spento");
@@ -94,12 +100,15 @@ class MenuSystem {
     }
   }
 
-  bool anyOpen() const { return main_.isOpen() || mode_.isOpen() || power_.isOpen(); }
-  const Menu* openMenu() const { return power_.isOpen() ? &power_ : mode_.isOpen() ? &mode_ : main_.isOpen() ? &main_ : nullptr; }
+  bool anyOpen() const { return main_.isOpen() || mode_.isOpen() || power_.isOpen() || warn_.isOpen(); }
+  bool boostWarnOpen() const { return warn_.isOpen(); }                  // la schermata di AVVISO del BOOST (display_model.h, buildBoostWarn)
+  size_t boostWarnSelected() const { return warn_.selectedIndex(); }
+  const char* boostWarnLabel(size_t i) const { return warnItems_[i].label; }
+  const Menu* openMenu() const { return warn_.isOpen() ? &warn_ : power_.isOpen() ? &power_ : mode_.isOpen() ? &mode_ : main_.isOpen() ? &main_ : nullptr; }
   // il segno * della voce in uso nel menu aperto
   uint8_t starId() const {
     if (mode_.isOpen()) return kModeStayId;
-    if (power_.isOpen()) return powerId(caps_.powerDbm);
+    if (power_.isOpen()) return curPowerId();
     return 255;
   }
   size_t itemCount() const { return n_; }
@@ -110,11 +119,18 @@ class MenuSystem {
 
   Effect update(PttButton::Event ptt, ButtonGesture::Event vol, bool nodeIdle, uint32_t nowMs) {
     Effect e;
+    if (warn_.isOpen()) {                                               // AVVISO del BOOST: si parte da «No»; solo «SI» lo attiva
+      const auto a = warnFlow_.update(ptt, vol, nodeIdle, kBoostNoId, nowMs);
+      copy(e, a);
+      if (a.outcome.kind == Menu::Outcome::Kind::Selected && a.outcome.id == kBoostGoId) e.act = Act::BoostOn;
+      return e;
+    }
     if (power_.isOpen()) {                                              // sottomenu Potenza: le scelte possibili, quella in uso col segno *
-      const auto a = powerFlow_.update(ptt, vol, nodeIdle, powerId(caps_.powerDbm), nowMs);
+      const auto a = powerFlow_.update(ptt, vol, nodeIdle, curPowerId(), nowMs);
       copy(e, a);
       if (a.outcome.kind == Menu::Outcome::Kind::Selected) {
         if (a.outcome.id == kPowerBackId) { main_.open(kMenuPowerId, nowMs); e.redraw = true; }         // si torna sulla voce «Potenza»
+        else if (a.outcome.id == kPowerBoostId) { if (!caps_.boostOn) openBoostWarn(nowMs); e.redraw = true; }     // il BOOST: prima l'avviso con conferma
         else if (a.outcome.id >= kPowerBaseId && a.outcome.id < kPowerBaseId + kPowerStepCount) { e.act = Act::SetPower; e.power = kPowerSteps[a.outcome.id - kPowerBaseId]; }
       }
       return e;
@@ -128,7 +144,7 @@ class MenuSystem {
     const auto a = mainFlow_.update(ptt, vol, nodeIdle, 255, nowMs);
     copy(e, a);
     e.volumeUp = a.volumeUp;
-    if (a.outcome.kind == Menu::Outcome::Kind::Closed && a.outcome.id == kMenuPowerId) { power_.open(powerId(caps_.powerDbm), nowMs); e.redraw = true; }     // tornati con Indietro sulla voce Potenza: si riapre
+    if (a.outcome.kind == Menu::Outcome::Kind::Closed && a.outcome.id == kMenuPowerId) { power_.open(curPowerId(), nowMs); e.redraw = true; }     // tornati con Indietro sulla voce Potenza: si riapre
     if (a.outcome.kind == Menu::Outcome::Kind::Selected) {
       switch (a.outcome.id) {
         case kMenuToDataId: askMode(kModeData, nowMs); e.redraw = true; break;
@@ -137,7 +153,7 @@ class MenuSystem {
         case kMenuSwitchStdId: e.act = Act::SwitchVoice; e.toMode = kModeStd; break;           // fra le due voci: subito, senza riavvio
         case kMenuSwitchDirId: e.act = Act::SwitchVoice; e.toMode = kModeDirect; break;
         case kMenuCallId: e.act = Act::CallLast; break;
-        case kMenuPowerId: power_.open(powerId(caps_.powerDbm), nowMs); e.redraw = true; break;
+        case kMenuPowerId: power_.open(curPowerId(), nowMs); e.redraw = true; break;
         case kMenuGpsId: e.act = Act::ToggleGps; break;
         case kMenuInfoId: e.act = Act::ShowInfo; break;
         default: break;
@@ -159,6 +175,14 @@ class MenuSystem {
     modeItems_[0] = {stayLabel_, kModeStayId, true};
     modeItems_[1] = {goLabel_, kModeGoId, true};
   }
+  uint8_t curPowerId() const { return caps_.boostOn ? kPowerBoostId : powerId(caps_.powerDbm); }       // la voce con il segno *: il BOOST se acceso, altrimenti la potenza normale
+  void openBoostWarn(uint32_t nowMs) {
+    std::snprintf(warnNo_, sizeof(warnNo_), "No, resto a %d dBm", caps_.powerDbm);
+    warnItems_[0] = {warnNo_, kBoostNoId, true};
+    warnItems_[1] = {"SI, attiva BOOST", kBoostGoId, true};
+    warn_ = Menu(warnItems_, 2);
+    warn_.open(kBoostNoId, nowMs);
+  }
   static uint8_t powerId(int dbm) { for (size_t i = 0; i < kPowerStepCount; i++) if (kPowerSteps[i] == dbm) return static_cast<uint8_t>(kPowerBaseId + i); return 255; }
   void buildPower(const MenuCaps& c) {
     nPower_ = 0;
@@ -168,6 +192,8 @@ class MenuSystem {
       powerItems_[nPower_] = {powerLabels_[nPower_], static_cast<uint8_t>(kPowerBaseId + i), true};
       nPower_++;
     }
+    powerItems_[nPower_] = {"20 dBm BOOST", kPowerBoostId, true};          // ESTREMO: l'avviso con conferma lo precede
+    nPower_++;
     powerItems_[nPower_] = {"Indietro", kPowerBackId, true};
     nPower_++;
     power_ = Menu(powerItems_, nPower_);
@@ -176,14 +202,16 @@ class MenuSystem {
   MenuCaps caps_;
   MenuItem items_[10];
   MenuItem modeItems_[2];
-  MenuItem powerItems_[kPowerStepCount + 1];
-  char powerLabels_[kPowerStepCount + 1][24] = {};
+  MenuItem powerItems_[kPowerStepCount + 2];
+  MenuItem warnItems_[2];
+  char warnNo_[24] = "No";
+  char powerLabels_[kPowerStepCount + 2][24] = {};
   size_t nPower_ = 0;
   size_t n_ = 0;
   int target_ = kModeData;
   char labelPower_[24] = "Potenza", labelGps_[24] = "GPS", labelCall_[24] = "Chiama", stayLabel_[24] = "", goLabel_[24] = "";
-  Menu main_, mode_, power_;
-  MenuFlow mainFlow_, modeFlow_, powerFlow_;
+  Menu main_, mode_, power_, warn_;
+  MenuFlow mainFlow_, modeFlow_, powerFlow_, warnFlow_;
 };
 
 }  // namespace menu

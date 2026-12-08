@@ -54,3 +54,7 @@ Un livello **sopra il BOOST**, solo per le schede con l'**SX1262** (T-Beam): **+
 - Da misurare sulla scheda: corrente, temperatura e spurie a +20 dBm; se il limite di corrente a 140 mA basta davvero.
 - ~~**Decisione**~~ **Deciso il 26/11/2026: solo avviso.** Il nodo non spegne il BOOST da solo se supera l'1%: segnala il rischio e continua.
 - L'app di misura non ha ancora il comando BOOST (si manda da terminale seriale).
+
+## Dal menu a bordo (08/12/2026)
+Nel sottomenu **Potenza** del mobile c'è anche **«20 dBm BOOST»** (in fondo, prima di «Indietro»). Sceglierlo non lo attiva: si apre una schermata di **AVVISO** (BOOST 20dBm: ESTREMO, rischio per radio e scheda, massimo 1% di trasmissione, antenna a posto) con due scelte: **«No, resto a N dBm»** (voce di partenza) e **«SI, attiva BOOST»**. Solo il «SI» manda `BOOST ON RISCHIO`; uscita lunga o 10 s fermi annullano. Con il BOOST acceso il segno `*` sta sulla voce BOOST; scegliendo una potenza normale il BOOST si spegne. L'avviso è solo tecnico. Sempre spento all'avvio, non salvato.
+Provato sul PC (`firmware/v3/tests/test_menu_v3.cpp`, `test_display.cpp`); `main_mobile.cpp` compilato solo in CI, non provato su scheda.
