@@ -812,6 +812,16 @@ static void handleLine(char* line) {
     prefs.putBool("beacon", beaconOn);
     if (station) { if (beaconOn) station->startBeacon(call, 30.0, nowSec()); else station->stopBeacon(); }
     Serial.printf("OK BEACON %s (uno ogni 30 s, con l'ora se l'orologio e' buono)\n", beaconOn ? "acceso" : "spento");
+  } else if (!strncasecmp(line, "BTCODICE", 8)) {                  // BTCODICE: mostra il codice di abbinamento; BTCODICE NUOVO: ne crea un altro, cancella gli abbinamenti e riavvia
+    const char* a = line + 8; while (*a == ' ') a++;
+    if (!*a) Serial.printf("codice di abbinamento Bluetooth: %06u (fisso: resta lo stesso a ogni avvio; BTCODICE NUOVO lo cambia e cancella gli abbinamenti)\n", static_cast<unsigned>(passkey));
+    else if (!strcasecmp(a, "NUOVO")) {
+      const uint32_t nk = 100000 + (esp_random() % 900000);
+      prefs.putUInt("btkey", nk);
+      NimBLEDevice::deleteAllBonds();
+      Serial.printf("OK nuovo codice di abbinamento %06u, abbinamenti cancellati: rimuovi la scheda dal Bluetooth del telefono e riabbinala. Riavvio...\n", static_cast<unsigned>(nk));
+      Serial.flush(); delay(300); ESP.restart();
+    } else Serial.println("ERR BTCODICE | BTCODICE NUOVO");
   } else if (!strncasecmp(line, "CALL ", 5)) {
     char c2[13];
     int k = 0;
@@ -917,7 +927,7 @@ static void handleLine(char* line) {
     Serial.printf("ciclo massimo %u ms dall'ultimo STATO, pausa fra i frame di una raffica %u ms, interrupt della radio %u\n", static_cast<unsigned>(loopMaxUs / 1000), static_cast<unsigned>(gapMs), static_cast<unsigned>(radio.irqCount())); loopMaxUs = 0;
 #if defined(VL3_VOICE_V2)
 #endif
-  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VOL n | VMIC dB | MODO [DATI|VSTD|VDIR|VOCE] | VSTD (voce standard: statistiche) | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
+  } else if (line[0]) Serial.println("comandi: CALL <nominativo> | BTCODICE [NUOVO] | GRADINO <0-14|AUTO> | FSKRX <gr> <s> | FSKTX <gr> <n> <ms> | FSKTUNE <bw> <gauss> <pre> | GAP <ms> | FSKAGC <trigger> <afc> | SENDTEXT <testo> | LOC <locatore> | BEACON ON|OFF | PPGROUP dest rip1,rip2 byte [R] [ms] | PPRELAY | PPD | PPSTOP | PPSTATO | FREQ <MHz> (canale dati) | VOL n | VMIC dB | MODO [DATI|VSTD|VDIR|VOCE] | VSTD (voce standard: statistiche) | VCALL <nominativo> | VEXIT (voce V3) | DISPLAY 0|1 | GPS ON|OFF | TCXO ON|OFF | ORA | LOG | WIFI | STATO | POWER <dBm> | BOOST|IOF ON RISCHIO|OFF|STATUS");
 }
 
 static void handleSerial() {
@@ -1016,7 +1026,10 @@ void setup() {
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
 
-  passkey = 100000 + (esp_random() % 900000);           // codice a 6 cifre per l'accoppiamento (sulla seriale; lo schermo OLED dopo)
+  // Il codice di abbinamento e' SALVATO (si crea la prima volta e resta): con il bonding il telefono si ricollega con le chiavi dell'abbinamento gia' fatto e non rimette il codice, quindi un codice nuovo a ogni
+  // avvio (com'era) veniva proposto sullo schermo ma non valeva per il telefono gia' abbinato. BTCODICE NUOVO ne crea un altro e cancella gli abbinamenti (il telefono va rimosso e riabbinato).
+  passkey = prefs.getUInt("btkey", 0);
+  if (passkey < 100000 || passkey > 999999) { passkey = 100000 + (esp_random() % 900000); prefs.putUInt("btkey", passkey); }
   NimBLEDevice::init(bleName().c_str());
   Serial.printf("nome Bluetooth: %s\n", bleName().c_str());
   { v3::disp::Screen st; v3::disp::buildStartup(call, LCR_VERSION, &st); oled.showNow(st); delay(1800); }      // la versione del firmware all'accensione, come la v2
