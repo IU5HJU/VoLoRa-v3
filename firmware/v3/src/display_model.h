@@ -117,9 +117,9 @@ inline void put(char* dst, size_t cap, const char* s) { std::snprintf(dst, cap, 
 
 inline const char* kindName(uint8_t k) { return k == 0 ? "testo" : k == 1 ? "file" : "immagine"; }
 
-// Lettera in alto a destra, scelta B (27/11/2026): quella della v2 (S = Standard) in condizioni normali; con BOOST o IOF MODE la lettera cambia (B, I) per far vedere il livello a rischio,
+// Lettera in alto a destra (08/12/2026): D nel modo Dati e nella voce diretta, S nella voce standard; (scelta B del 27/11/2026: quella della v2, S = Standard, in condizioni normali; con BOOST o IOF MODE la lettera cambia (B, I) per far vedere il livello a rischio,
 // come la v2 cambia la lettera in T durante l'escursione MeshCom. Nel V3 mobile non ci sono profili: la S e' fissa.
-inline char badgeFor(Power p, Layout l = Layout::B) { return p == Power::Iof ? 'I' : p == Power::Boost ? 'B' : l == Layout::A ? 'V' : l == Layout::C ? '\0' : 'S'; }
+inline char badgeFor(Power p, Layout l = Layout::B) { return p == Power::Iof ? 'I' : p == Power::Boost ? 'B' : l == Layout::A ? 'V' : l == Layout::C ? '\0' : 'D'; }
 // modi 0 = 3200 a R5 (S, la V2), 1 = 1200, 2 = 700C, 3 e 4 = G.711 a 64 kbit/s (R1 e R0, alta qualita')
 inline const char* voiceModeName(int m) { return m == 0 ? "3200" : m == 1 ? "1200" : m == 2 ? "700C" : "G711"; }
 // Quattro barre dal margine in dB: meno di 3 dB una, meno di 6 due, meno di 10 tre, altrimenti quattro
@@ -154,10 +154,9 @@ inline void bottom(Screen* s, const Input& in) {
 inline void buildVoice(const Input& in, Screen* s) {
   char b[40], bars[5];
   s->badge = in.voiceStd ? 'S' : 'D';
-  // Voce diretta (lettera D): la riga in alto e' quella dei Dati, "CALL 433.475MHz" e la lettera (richiesta dell'autore, 08/12/2026); voce standard: il titolo "VOCE STANDARD".
+  // La riga in alto e' sempre quella dei Dati, "CALL 433.475MHz", con la lettera del modo: D nei Dati e nella voce diretta, S nella voce standard (richiesta dell'autore, 08/12/2026).
   char title[24];
-  if (in.voiceStd) std::snprintf(title, sizeof(title), "VOCE STANDARD");
-  else std::snprintf(title, sizeof(title), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
+  std::snprintf(title, sizeof(title), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
   signalBars(in.voiceMarginDb, bars);
   const char* peer = in.voicePeer[0] ? in.voicePeer : "-";
   if (in.voice == Voice::Calling) {
