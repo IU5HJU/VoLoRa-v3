@@ -214,14 +214,14 @@ int main() {
     CHECK(std::string(sc.big) == "IK5XYZ" && sc.bigFits && std::string(sc.l38) == "JN53nm 2.1km" && sc.bar == 70 && std::string(sc.left) == "9s ###." && fits(sc), "risposta: il nominativo appare a caratteri grandi con locatore, distanza, barre e tempo");
     v.voice = Voice::Connected; v.voiceTxMode = 2; v.voiceRxMode = 1; v.voiceLossPct = 4; v.voiceSessionS = 205; v.voiceMarginDb = 12;
     build(v, &sc); dump("voce diretta: in conversazione", sc);
-    CHECK(std::string(sc.head) == "VOCE DIRETTA" && std::string(sc.big) == "IK5XYZ" && std::string(sc.l38) == "TX700C RX1200" && std::string(sc.l47) == "Perd 4%  Liv ####" && std::string(sc.left) == "DIR 03:25" && fits(sc), "conversazione diretta: modo dei due versi, perdita e livello, durata");
+    CHECK(std::string(sc.head) == "IU5HJU 433.475MHz" && std::string(sc.big) == "IK5XYZ" && std::string(sc.l38) == "TX700C RX1200" && std::string(sc.l47) == "Perd 4%  Liv ####" && std::string(sc.left) == "DIR 03:25" && fits(sc), "conversazione diretta: modo dei due versi, perdita e livello, durata");
     v.voiceTxMode = 4; v.voiceRxMode = 3; build(v, &sc);
     CHECK(std::string(sc.l38) == "TXG711 RXG711" && fits(sc), "alta qualita': G.711 nei due versi");
     v.voiceTxMode = 2; v.voiceRxMode = 1;
     v.voiceSilenceS = 12; build(v, &sc);
     CHECK(std::string(sc.l47) == "Nessun segnale 12s", "dopo 10 s senza pacchetti lo schermo lo dice");
     { Input w = v; w.voice = Voice::Idle; w.voicePeer = "IK5PWR"; build(w, &sc); dump("voce V3: in ascolto", sc);
-      CHECK(std::strcmp(sc.head, "VOCE DIRETTA") == 0 && std::strcmp(sc.big, "ASCOLTO") == 0 && std::strcmp(sc.l38, "Attendo una chiamata") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D', "voce diretta in ascolto: intestazione, attesa e suggerimento del menu");
+      CHECK(std::strcmp(sc.head, "IU5HJU 433.475MHz") == 0 && std::strcmp(sc.big, "ASCOLTO") == 0 && std::strcmp(sc.l38, "Attendo una chiamata") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D', "voce diretta in ascolto: intestazione, attesa e suggerimento del menu");
       w.voicePeer = ""; build(w, &sc); CHECK(std::strcmp(sc.l47, "Menu: Voce standard") == 0, "voce diretta in ascolto senza nessuno da chiamare: il menu offre la voce standard");
       w = v; w.voice = Voice::Connected; w.voicePeer = "IK5PWR"; w.voiceTxMode = w.voiceRxMode = 2; w.voiceTalk = 1; build(w, &sc);
       CHECK(std::strcmp(sc.big, "TX IU5HJU") == 0 && std::strcmp(sc.l38, "TX700C RX700C") == 0, "voce V3 in conversazione: parlo io (TX con il mio nominativo)");

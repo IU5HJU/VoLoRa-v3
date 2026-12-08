@@ -154,11 +154,14 @@ inline void bottom(Screen* s, const Input& in) {
 inline void buildVoice(const Input& in, Screen* s) {
   char b[40], bars[5];
   s->badge = in.voiceStd ? 'S' : 'D';
-  const char* title = in.voiceStd ? "VOCE STANDARD" : "VOCE DIRETTA";
+  // Voce diretta (lettera D): la riga in alto e' quella dei Dati, "CALL 433.475MHz" e la lettera (richiesta dell'autore, 08/12/2026); voce standard: il titolo "VOCE STANDARD".
+  char title[24];
+  if (in.voiceStd) std::snprintf(title, sizeof(title), "VOCE STANDARD");
+  else std::snprintf(title, sizeof(title), "%.8s %.3fMHz", in.call[0] ? in.call : "-", in.freqMhz);
   signalBars(in.voiceMarginDb, bars);
   const char* peer = in.voicePeer[0] ? in.voicePeer : "-";
   if (in.voice == Voice::Calling) {
-    put(s->head, sizeof(s->head), title);
+    std::snprintf(s->head, sizeof(s->head), "%s", title);
     std::snprintf(s->big, sizeof(s->big), "CERCO...");
     std::snprintf(b, sizeof(b), "Chiamo %.12s", peer);
     put(s->l38, sizeof(s->l38), b);
@@ -167,7 +170,7 @@ inline void buildVoice(const Input& in, Screen* s) {
     s->bar = p > 95 ? 95 : p;                                   // non arriva a 100 finche' non risponde
     std::snprintf(s->left, sizeof(s->left), "%d s", in.voiceElapsedS);
   } else if (in.voice == Voice::Found) {
-    put(s->head, sizeof(s->head), title);
+    std::snprintf(s->head, sizeof(s->head), "%s", title);
     std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
     if (in.voiceLoc[0] && in.voiceDist[0]) std::snprintf(b, sizeof(b), "%.6s %.8s", in.voiceLoc, in.voiceDist);
     else if (in.voiceLoc[0]) std::snprintf(b, sizeof(b), "%.6s", in.voiceLoc);
@@ -176,7 +179,7 @@ inline void buildVoice(const Input& in, Screen* s) {
     s->bar = in.voicePhasePct < 0 ? 0 : in.voicePhasePct > 100 ? 100 : in.voicePhasePct;
     std::snprintf(s->left, sizeof(s->left), "%ds %s", in.voiceElapsedS, bars);
   } else if (in.voice == Voice::Idle) {
-    put(s->head, sizeof(s->head), title);
+    std::snprintf(s->head, sizeof(s->head), "%s", title);
     std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
     if (in.voiceStd) {                                          // voce standard: nessuna chiamata, parla chi preme il PTT e tutti ascoltano
       put(s->l38, sizeof(s->l38), "Premi PTT per parlare");
@@ -187,7 +190,7 @@ inline void buildVoice(const Input& in, Screen* s) {
       put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Menu: Voce standard");
     }
   } else if (in.voice == Voice::Connected) {
-    put(s->head, sizeof(s->head), title);
+    std::snprintf(s->head, sizeof(s->head), "%s", title);
     if (in.voiceTalk == 1) std::snprintf(s->big, sizeof(s->big), "TX %.9s", in.call[0] ? in.call : "-");
     else if (in.voiceTalk == 2) std::snprintf(s->big, sizeof(s->big), "RX %.9s", peer);
     else std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
@@ -199,7 +202,7 @@ inline void buildVoice(const Input& in, Screen* s) {
     put(s->l47, sizeof(s->l47), b);
     if (in.voiceStd) std::snprintf(s->left, sizeof(s->left), "STD"); else std::snprintf(s->left, sizeof(s->left), "DIR %02d:%02d", in.voiceSessionS / 60 % 100, in.voiceSessionS % 60);
   } else {                                                       // nessuna risposta
-    put(s->head, sizeof(s->head), title);
+    std::snprintf(s->head, sizeof(s->head), "%s", title);
     std::snprintf(s->big, sizeof(s->big), "NESSUNA");
     std::snprintf(b, sizeof(b), "risposta da %.8s", peer);
     put(s->l38, sizeof(s->l38), b);

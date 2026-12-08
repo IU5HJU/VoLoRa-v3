@@ -108,13 +108,13 @@ Scelte (03/12/2026): il **tempo che scorre** con le fasi, il **nominativo che ap
 
 ```
 Chiamata                    Trovato                     In conversazione            Nessuna risposta
-| VOCE DIRETTA          |D  | VOCE DIRETTA          |D  | VOCE DIRETTA          |D  | VOCE DIRETTA          |D
+| IU5HJU 433.475MHz     |D  | IU5HJU 433.475MHz     |D  | IU5HJU 433.475MHz     |D  | IU5HJU 433.475MHz     |D
 | CERCO...    (grande)  |   | IK5XYZ      (grande)  |   | IK5XYZ      (grande)  |   | NESSUNA     (grande)  |
 | Chiamo IK5XYZ         |   | JN53nm 2.1km          |   | TX700C RX1200         |   | risposta da IK5XYZ    |
 | [barra 50 %]          |   | [barra 70 %]          |   | Perd 4%  Liv ####     |   | Torno in ascolto      |
 | 7 s                   |   | 9s ###.               |   | DIR 03:25             |   | Vol 7/10              |
 ```
-- **D** in alto a destra segna la voce diretta (nuovo glifo). (Fino al 08/12/2026 in conversazione c'era anche «V2 OFF», l'avviso che la V2 non era in ascolto: la voce V2 non c'è più.) Con la **voce standard** (sessione bloccata) l'intestazione è «VOCE STANDARD», la lettera è **S**, la riga in basso porta «STD» invece della durata e a riposo si legge «Premi PTT per parlare» e l'ultima stazione sentita. Dopo 10 s senza pacchetti la riga dice «Nessun segnale 12s».
+- **D** in alto a destra segna la voce diretta (nuovo glifo); **la riga in alto è quella dei Dati, «CALL 433.475MHz»** (richiesta dell'autore, 08/12/2026), non più il titolo «VOCE DIRETTA». (Fino al 08/12/2026 in conversazione c'era anche «V2 OFF», l'avviso che la V2 non era in ascolto: la voce V2 non c'è più.) Con la **voce standard** (sessione bloccata) l'intestazione è «VOCE STANDARD», la lettera è **S**, la riga in basso porta «STD» invece della durata e a riposo si legge «Premi PTT per parlare» e l'ultima stazione sentita. Dopo 10 s senza pacchetti la riga dice «Nessun segnale 12s».
 - La barra della chiamata arriva al massimo al 95 % finché il corrispondente non risponde; da lì la barra segue le fasi: trovato 30 %, **misura 3 PROBE da 30 a 80 %** (un terzo ciascuna), scelta 90 %.
 - Le **barre del segnale** vengono dal margine in dB (sotto 3 una, sotto 6 due, sotto 10 tre, oltre quattro).
 - **Più corrispondenti:** con la chiamata a un nominativo la questione non si pone nella chiamata; **in una conversazione a due** gli altri V3 che sentono sono ignorati. Resta da decidere cosa far vedere se un'altra mobile V3 prova a chiamare mentre siamo in voce diretta (oggi: niente, la V2 è sorda).
