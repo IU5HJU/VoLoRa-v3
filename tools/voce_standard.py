@@ -133,3 +133,74 @@ def simulate_relay(n_repeaters, p_mobile_rep=0.9, p_rep_far=0.9, p_mobile_far=0.
             if rnd.random() < p_rep_far:
                 got.add(s)
     return len(got), coll, tx
+
+
+# ------------------------------------------------------------------------------------------------ ripetitore ISO (decisioni del 08/12/2026)
+CANALE_BW_HZ = 250_000     # due canali con frequenze a meno di questa distanza si sovrappongono (LoRa a 250 kHz)
+NODO_TTL_S = 1800          # un nodo sentito negli ultimi 30 minuti conta come vicino
+ID_EVERY_S = 600           # identificazione del nodo: ogni 10 minuti mentre lavora
+ID_END_QSO_S = 30          # e dopo 30 s senza turni (fine conversazione)
+WIN_TTL_S = 300            # il vincitore di un nominativo resta tale per 5 minuti
+WIN_HYST_DB = 3.0          # e finche' un altro nodo non lo supera di 3 dB
+ELEZ_W_S = 0.200           # finestra del ritardo per qualita' (decisione del 23/11/2026)
+ELEZ_DB = 20.0             # intervallo di qualita' coperto dalla finestra
+
+
+def conflitti(mia_freq_hz, sentiti, now):
+    """Regola dell'autore: due ripetitori che si ascoltano non stanno sulla stessa frequenza. `sentiti` = [(nominativo del nodo, frequenza in Hz dal suo frame NODO, istante dell'ultimo ascolto)].
+    Ritorna i nominativi dei nodi sentiti di recente su un canale che si sovrappone al mio: il nodo li segnala (OLED, seriale, app) e NON ripete la voce finche' il sysop non cambia canale."""
+    return sorted({c for c, f, t in sentiti if now - t <= NODO_TTL_S and abs(f - mia_freq_hz) < CANALE_BW_HZ})
+
+
+def ritardo_elezione(margine_db):
+    """Ritardo prima di ripetere un turno a riposo: il segnale migliore parte per primo (0 con 20 dB o piu' di margine, 200 ms con 0 dB o meno)."""
+    q = max(0.0, min(ELEZ_DB, margine_db))
+    return ELEZ_W_S * (1.0 - q / ELEZ_DB)
+
+
+class Identificazione:
+    """Quando il nodo si identifica col proprio /N: ogni 10 minuti di attivita' e a fine conversazione (30 s senza turni), mai se non ha ripetuto nulla dall'ultima volta."""
+
+    def __init__(self):
+        self.last_id = -1e9
+        self.last_turn_end = None
+        self.attivo = False
+
+    def turno_finito(self, t):
+        self.last_turn_end = t; self.attivo = True
+
+    def da_fare(self, now):
+        if not self.attivo:
+            return False
+        if now - self.last_id >= ID_EVERY_S:
+            return True
+        return self.last_turn_end is not None and now - self.last_turn_end >= ID_END_QSO_S and self.last_id < self.last_turn_end
+
+    def fatto(self, now):
+        self.last_id = now
+        if self.last_turn_end is not None and now - self.last_turn_end >= ID_END_QSO_S:
+            self.attivo = False
+
+
+class Memoria:
+    """Chi ha vinto l'ultima volta per ogni nominativo: resta il vincitore per 5 minuti e finche' un altro non lo supera di 3 dB. Non si cambia nodo a meta' turno."""
+
+    def __init__(self, me):
+        self.me = me
+        self.v = {}   # nominativo -> (nodo vincitore, margine, istante)
+
+    def deve_ripetere(self, call, mio_margine, altri, now, turno_in_corso=False):
+        """altri = {nodo: margine} dei nodi di cui il mio ascolto (o il voto) conosce il margine. True se tocca a me."""
+        w = self.v.get(call)
+        if w and (now - w[2] > WIN_TTL_S):
+            w = None
+        if turno_in_corso and w:
+            return w[0] == self.me
+        cand = dict(altri); cand[self.me] = mio_margine
+        if w and w[0] in cand:
+            best = max((n for n in cand if n != w[0]), key=lambda n: cand[n], default=None)
+            win = w[0] if best is None or cand[best] <= cand[w[0]] + WIN_HYST_DB else best
+        else:
+            win = max(cand, key=lambda n: (cand[n], -ord(n[-1]) if n else 0))
+        self.v[call] = (win, cand[win], now)
+        return win == self.me

@@ -81,4 +81,30 @@ check(old[4][0] < res[4][0] - 0.05, "l'elezione a ogni pacchetto con 4 ripetitor
 # tempi: il ripetitore deve finire prima del pacchetto dopo del mobile
 worst = vd.airtime_s(0, True) + vs.RELAY_SLOT_S * vs.RELAY_SLOTS + vd.airtime_s(0, True)
 check(worst < vs.PACKET_S, "copia ripetuta finita in %.3f s, prima del pacchetto dopo (%.2f s)" % (worst, vs.PACKET_S))
+
+# ripetitore ISO: conflitti di frequenza, ritardo per qualita', identificazione, memoria del vincitore
+now = 10000.0
+sent = [("IU5AAA/N", 433_475_000, now - 100), ("IU5BBB/N", 433_500_000, now - 100), ("IU5CCC/N", 433_900_000, now - 100), ("IU5DDD/N", 433_475_000, now - 4000)]
+check(vs.conflitti(433_475_000, sent, now) == ["IU5AAA/N", "IU5BBB/N"], "conflitto con i nodi sentiti di recente su un canale sovrapposto (non con quello a 425 kHz, ne' con quello sentito 67 minuti fa)")
+check(vs.conflitti(434_200_000, sent, now) == [], "nessun conflitto con frequenze diverse")
+check(vs.ritardo_elezione(25) == 0 and abs(vs.ritardo_elezione(10) - 0.1) < 1e-9 and vs.ritardo_elezione(-3) == 0.2, "ritardo per qualita': 0 ms oltre 20 dB, 100 ms a 10 dB, 200 ms a 0 dB")
+idn = vs.Identificazione()
+check(not idn.da_fare(0), "nodo a riposo: nessuna identificazione")
+idn.turno_finito(100.0)
+check(idn.da_fare(100.0), "prima attivita': si identifica")
+idn.fatto(101.0)
+check(not idn.da_fare(200.0), "poi non prima di 10 minuti durante l'attivita'")
+idn.turno_finito(700.0)
+check(idn.da_fare(701.0), "dopo 10 minuti: nuova identificazione")
+idn.fatto(701.0)
+i2 = vs.Identificazione(); i2.turno_finito(0.0); i2.fatto(1.0); i2.turno_finito(50.0)
+check(not i2.da_fare(60.0) and i2.da_fare(81.0), "fine conversazione: 30 s senza turni dopo l'ultimo turno")
+i2.fatto(81.0)
+check(not i2.da_fare(5000.0), "dopo la fine conversazione resta zitto finche' non c'e' attivita'")
+m = vs.Memoria("A")
+check(m.deve_ripetere("IK5XYZ", 12.0, {"B": 10.0}, 0.0) and not vs.Memoria("B").deve_ripetere("IK5XYZ", 10.0, {"A": 12.0}, 0.0), "elezione: vince il margine piu' alto")
+check(m.deve_ripetere("IK5XYZ", 10.0, {"B": 12.5}, 60.0), "isteresi: B supera A di 2,5 dB (meno di 3): A resta il vincitore")
+check(not m.deve_ripetere("IK5XYZ", 10.0, {"B": 14.0}, 120.0), "B supera A di 4 dB: passa a B")
+check(not m.deve_ripetere("IK5XYZ", 20.0, {"B": 14.0}, 130.0, turno_in_corso=True), "a meta' turno non si cambia nodo")
+check(m.deve_ripetere("IK5XYZ", 20.0, {"B": 14.0}, 1000.0), "dopo 5 minuti la memoria e' scaduta: si rivota")
 sys.exit(1 if fails else 0)
