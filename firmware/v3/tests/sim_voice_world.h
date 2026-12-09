@@ -73,6 +73,7 @@ struct LockedMobile {
   bool pttStart(double now) {
     if (talking_ || pending_ || port->busy() || !sess.startOver(now, false)) return false;       // niente CAD qui: lo fa port->busy() (sentito in corso) e startOver rifiuta se si ascolta un turno
     talking_ = true; nFrames_ = 0;
+    { uint8_t f[vd::kMaxFrame]; const size_t len = sess.txStartOnly(f, sizeof f, now); if (len) { port->send(f, len); txN++; } }       // il START senza audio, come il guscio
     return true;
   }
   void micFrame(const uint8_t* enc16, double now) {

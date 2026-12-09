@@ -22,20 +22,46 @@
   .badge { background:#7b3fc4; color:#fff; border-radius:4px; padding:0 5px; font-size:.78rem; font-weight:700; }
   button, a.btn { font:inherit; padding:2px 10px; border:1px solid #9db2c9; border-radius:6px; background:#fff; color:inherit; text-decoration:none; cursor:pointer; }
   .leg i { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 3px 0 8px; }
-  @media (prefers-color-scheme: dark) { html, body { background:#07111f; color:#edf5ff; } header, #info { background:#0d1a2b; border-color:#22344a; } button, a.btn { background:#0d1a2b; } .muted { color:#9db2c9; } }
+  #mapwrap { position:relative; flex:1; min-height:240px; display:flex; }
+  #mapwrap #map { flex:1; }
+  #legenda { position:absolute; z-index:1000; left:10px; bottom:26px; max-width:min(320px, calc(100% - 20px)); padding:.55rem .7rem; background:#fff; color:#18283a; border:1px solid #9db2c9; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,.25); font-size:.85rem; line-height:1.35; }
+  #legenda[hidden] { display:none; }
+  #legenda h2 { font-size:.9rem; margin:.1rem 0 .3rem; }
+  #legenda h2:not(:first-child) { margin-top:.55rem; }
+  #legenda .r { display:flex; align-items:center; gap:.5rem; margin:.2rem 0; }
+  #legenda .sw { flex:none; min-width:2.6rem; height:1rem; border-radius:10px; border:2px solid #fff; box-shadow:0 0 0 1px #9db2c9; }
+  #legenda .ln { flex:none; width:2.6rem; height:0; border-top:4px solid #c83c4d; }
+  #legenda .ln.net { border-top:4px dashed #7b3fc4; }
+  #legenda .x { float:right; padding:0 8px; }
+  @media (prefers-color-scheme: dark) { html, body { background:#07111f; color:#edf5ff; } header, #info { background:#0d1a2b; border-color:#22344a; } button, a.btn { background:#0d1a2b; } .muted { color:#9db2c9; } #legenda { background:#0d1a2b; color:#edf5ff; border-color:#22344a; } }
 </style>
 </head>
 <body>
 <header>
   <h1 id="nome">Reflector VoLoRa</h1><span class="chip" id="stato">in attesa</span>
-  <span class="leg muted"><i style="background:#16865a"></i>riceve in radio<i style="background:#c83c4d"></i>trasmette<i style="background:#1f5fbf"></i>stazione</span>
   <span style="flex:1"></span>
+  <button type="button" id="legbtn" aria-expanded="true" aria-controls="legenda">Legenda</button>
   <button type="button" id="centra">Ricentra</button>
   <a class="btn" href="/">Stato</a>
   <a class="btn" id="apk" href="#" hidden>Scarica l'app (APK)</a>
 </header>
+<div id="mapwrap">
 <div id="map"></div>
-<div id="info"><p class="muted">Solo visualizzazione: nodi collegati con la loro posizione (<b style="color:#e08a00">arancione = nodo V3</b>, grigio = nodo v2), e le trasmissioni in corso o appena finite.</p></div>
+<aside id="legenda" aria-label="Legenda della mappa">
+  <button type="button" class="x" id="legchiudi" aria-label="Chiudi la legenda">Chiudi</button>
+  <h2>Nodi (sempre sulla mappa)</h2>
+  <div class="r"><span class="sw" style="background:#6b7a8c"></span><span>nodo v2</span></div>
+  <div class="r"><span class="sw" style="background:#e08a00"></span><span>nodo V3</span></div>
+  <div class="r"><span class="sw" style="background:#6b7a8c;min-width:auto;padding:0 6px;color:#fff;font-size:.7rem">IK5PWR/N · 433.820 MHz</span><span>nome e <b>frequenza</b> del nodo</span></div>
+  <h2>Durante una trasmissione</h2>
+  <div class="r"><span class="sw" style="background:#16865a"></span><span>il nodo che riceve in radio</span></div>
+  <div class="r"><span class="sw" style="background:#c83c4d"></span><span>i nodi che trasmettono</span></div>
+  <div class="r"><span class="sw" style="background:#1f5fbf"></span><span>la stazione che parla</span></div>
+  <div class="r"><span class="ln"></span><span>collegamento radio</span></div>
+  <div class="r"><span class="ln net"></span><span>collegamento via Internet</span></div>
+</aside>
+</div>
+<div id="info"><p class="muted">Solo visualizzazione: nodi collegati con la loro posizione e frequenza, e le trasmissioni in corso o appena finite. Colori e linee: pulsante <b>Legenda</b>.</p></div>
 <script src="/mappa/leaflet.js"></script>
 <script>
 'use strict';
@@ -44,6 +70,17 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, att
 const layer = L.layerGroup().addTo(map);
 let moved = false, fitKey = '';
 ['pointerdown', 'wheel', 'touchstart'].forEach(t => document.getElementById('map').addEventListener(t, () => { moved = true; }, { passive: true }));
+// La legenda: un riquadro sulla mappa, sempre disponibile col pulsante «Legenda» (aperta di base se lo schermo e' largo, chiusa sul telefono); si ricorda la scelta
+const leg = document.getElementById('legenda'), legBtn = document.getElementById('legbtn');
+function showLeg(on, save) {
+  leg.hidden = !on; legBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+  if (save) { try { localStorage.setItem('vl.legenda', on ? '1' : '0'); } catch (e) { /* senza memoria locale resta quella di base */ } }
+}
+let legStart = window.innerWidth >= 700;
+try { const m = localStorage.getItem('vl.legenda'); if (m === '1' || m === '0') legStart = m === '1'; } catch (e) { /* ignorato */ }
+showLeg(legStart, false);
+legBtn.addEventListener('click', () => showLeg(leg.hidden, true));
+document.getElementById('legchiudi').addEventListener('click', () => showLeg(false, true));
 document.getElementById('centra').addEventListener('click', () => { moved = false; fitKey = ''; refresh(); });
 function mk(pt, text, cls) {
   const e = document.createElement('span'); e.className = 'mk ' + cls; e.textContent = text;

@@ -52,10 +52,10 @@ int main() {
     a.pttEnd(r.w.now);                                             // dopo 2 frame del quarto pacchetto: il terzo e' uscito da 0,08 s
     CHECK(a.talking() && !a.pttStart(r.w.now), "l'ultimo pacchetto aspetta la cadenza e intanto non si riparte");
     r.run(1.0);
-    CHECK(!a.talking() && a.txPackets() == 4, "poi e' uscito (%u pacchetti)", static_cast<unsigned>(a.txPackets()));
+    CHECK(!a.talking() && a.txPackets() == 5, "poi e' uscito: START piccolo + 4 pacchetti (%u)", static_cast<unsigned>(a.txPackets()));
     CHECK(c.got.size() == 4 && c.got.back().last, "C li ha tutti, l'ultimo con il flag di fine (%zu)", c.got.size());
     r.run(1.0);
-    CHECK(!n.rxOpen(r.w.now) && n.relayedPackets() == 4, "il nodo ha ripetuto anche l'ultimo e il turno e' chiuso dal flag (%u)", static_cast<unsigned>(n.relayedPackets()));
+    CHECK(!n.rxOpen(r.w.now) && n.relayedPackets() == 5, "il nodo ha ripetuto anche lo START piccolo e l'ultimo, e il turno e' chiuso dal flag (%u)", static_cast<unsigned>(n.relayedPackets()));
   }
   // 3) due nodi che si sentono sulla stessa frequenza: ripete il migliore, l'altro tace
   {
@@ -97,14 +97,14 @@ int main() {
     a.pttEnd(r.w.now); r.run(0.5); r.run(2.0);
     CHECK(b.pttStart(r.w.now), "B puo' parlare a turno finito");
   }
-  // 6) turno massimo: dopo 62 pacchetti si chiude da solo con il flag di fine
+  // 6) turno massimo: dopo 62 pacchetti (il START piccolo e 61 di audio) si chiude da solo con il flag di fine
   {
     Rig r; LockedMobile a, b; mob(a, r, "IU5HJU", 0); mob(b, r, "IK5PWR", 1); r.w.link(0, 1, -100);
     CHECK(a.pttStart(r.w.now), "PTT");
     uint8_t fr[16]; for (int i = 0; i < 12 * 70 && a.talking(); i++) { memset(fr, 7, 16); a.micFrame(fr, r.w.now); r.run(0.040); }
     CHECK(!a.talking() && a.sess.turnLimit() && a.txPackets() == 62, "turno chiuso a %u pacchetti (30 s)", static_cast<unsigned>(a.txPackets()));
     r.run(0.5);
-    CHECK(b.got.size() == 62 && !b.rxOpen(), "B ha tutti i 62 pacchetti e il turno e' finito per il flag (%zu)", b.got.size());
+    CHECK(b.got.size() == 61 && !b.rxOpen(), "B ha tutti i 61 pacchetti di audio (il 62esimo posto e' il START piccolo) e il turno e' finito per il flag (%zu)", b.got.size());
   }
   // 7) pacchetti persi: lostBefore dice quanti ne mancano
   {
@@ -352,6 +352,53 @@ int main() {
     }
     rx.tick(3.0);
     CHECK(std::strcmp(rx.peer(), "IU5HJU") == 0 && rx.havePeerPos(), "turno corto con il START perso: il nominativo arriva dall'ultimo pacchetto (%s)", rx.peer());
+  }
+  // 20) START dedicato come nella v2 (09/12/2026): pacchetto 0 piccolo, senza audio, subito; l'audio parte dal 1
+  {
+    vd::Session tx, rx; tx.begin("IU5HJU", kPos, true); rx.begin("IZ5FSN", kPos, true);
+    uint8_t f[vd::kMaxFrame], pf[vd::kParityLen]; tx.startOver(0.0, false);
+    const size_t n0 = tx.txStartOnly(f, sizeof f, 0.0);
+    CHECK(n0 == 22 && (f[2] & vd::kFlagStart) && f[3] == 0, "il pacchetto 0 e' un START di 22 byte, senza audio (%zu)", n0);
+    rx.onFrame(f, n0, -90, 5, 5, 1.0);
+    CHECK(std::strcmp(rx.peer(), "IU5HJU") == 0 && rx.havePeerPos() && rx.audioQueued() == 0 && rx.startBad() == 0, "chi ascolta ha subito il nominativo e la posizione, senza audio da riprodurre");
+    uint8_t a[4][192]; size_t len[4];
+    for (int i = 1; i <= 3; i++) {
+      for (int k = 0; k < 192; k++) a[i][k] = static_cast<uint8_t>(i * 17 + k);
+      len[i] = tx.txPacket(a[i], 192, false, f, sizeof f, 0.5 * i);
+      CHECK(!(f[2] & vd::kFlagStart) && f[3] == i, "pacchetto %d: audio, niente START", i);
+      if (i == 2) { tx.parityPending(); continue; }                         // il 2 si perde
+      rx.onFrame(f, len[i], -90, 5, 5, 1.0 + 0.5 * i);
+    }
+    CHECK(tx.parityPending(), "il gruppo 0..3 comprende il START: la parita' e' pronta dopo il pacchetto 3");
+    const size_t pl = tx.parityFrame(pf, sizeof pf); rx.onFrame(pf, pl, -90, 5, 5, 3.0);
+    vd::RxAudio ra; int got = 0; bool same = false;
+    while (rx.popAudio(&ra)) { got++; if (got == 2) same = ra.n == 192 && std::memcmp(ra.data, a[2], 192) == 0; }
+    CHECK(got == 3 && same && rx.recovered() == 1, "il pacchetto 2 perso si rifa' con la parita' (con il START nel gruppo): %d pacchetti di audio", got);
+    // il START perso: la parita' non puo' rifare il nominativo, ma il posto si chiude e l'audio passa
+    vd::Session tx2, rx2; tx2.begin("IU5HJU", kPos, true); rx2.begin("IZ5FSN", kPos, true); tx2.startOver(0.0, false);
+    tx2.txStartOnly(f, sizeof f, 0.0);                           // pacchetto 0: perso
+    for (int i = 1; i <= 3; i++) { const size_t l = tx2.txPacket(a[1], 192, false, f, sizeof f, 0.5 * i); rx2.onFrame(f, l, -90, 5, 5, 1.0 + 0.5 * i); }
+    const size_t pl2 = tx2.parityFrame(pf, sizeof pf); rx2.onFrame(pf, pl2, -90, 5, 5, 3.0);
+    int got2 = 0; while (rx2.popAudio(&ra)) got2++;
+    CHECK(got2 == 3 && rx2.lostPackets() == 0 && !rx2.peer()[0], "START perso: l'audio passa intero, il nominativo no (arrivera' dal START del pacchetto 10 o dall'ultimo)");
+    // pacchetti 10 e ultimo: di nuovo con il nominativo
+    vd::Session tx3; tx3.begin("IU5HJU", kPos, true); tx3.startOver(0.0, false);
+    bool okStart = true;
+    for (int i = 0; i < 12; i++) {
+      const bool last = i == 11;
+      const size_t l = i == 0 ? tx3.txStartOnly(f, sizeof f, 0.0) : tx3.txPacket(a[1], 192, last, f, sizeof f, 0.5 * i);
+      (void)l;
+      if (((f[2] & vd::kFlagStart) != 0) != (i == 0 || i == 10 || last)) okStart = false;
+    }
+    CHECK(okStart, "il nominativo e' nei pacchetti 0, 10 e nell'ultimo");
+  }
+  // 21) un START senza audio non rovina la voce diretta (stesso formato, nessun START di questo tipo viene mai mandato in diretta)
+  {
+    vd::Session dir; dir.begin("IK5PWR", kPos, false);
+    vd::Session tx; tx.begin("IU5HJU", kPos, true); tx.startOver(0.0, false);
+    uint8_t f[vd::kMaxFrame]; const size_t n0 = tx.txStartOnly(f, sizeof f, 0.0);
+    dir.onFrame(f, n0, -90, 5, 5, 1.0);
+    CHECK(dir.audioQueued() == 0 && !dir.peer()[0], "la voce diretta ignora un frame START senza audio della voce standard");
   }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {

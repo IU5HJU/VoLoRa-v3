@@ -515,7 +515,7 @@ diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
 diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 --- a/lib/voicecore/voice_bridge.h
 +++ b/lib/voicecore/voice_bridge.h
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,215 @@
 +// Ponte della voce fra i nodi v2 e i nodi V3 dentro il reflector (decisione del 09/12/2026, docs/reflector-v3.md punto 12 del progetto VoLoRa-v3).
 +// L'audio e' lo stesso: il modo 4 della v2 (Codec2 3200, 12 frame da 16 byte = 192 byte per pacchetto) e il frame VOCE 14/13 della voce standard V3 (modo 0, 192 byte): il ponte
 +// NON ricodifica, cambia solo l'intestazione. Riferimento: tools/voce_ponte.py del progetto V3 (stesse regole, provate contro questo codice).
@@ -618,11 +618,26 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 +      haveCall_ = p.hasCallsign();
 +      if (haveCall_) { strncpy(call_, p.callsign, sizeof(call_) - 1); call_[sizeof(call_) - 1] = 0; }
 +      pos_ = p.position;
++      callSent_ = false;
++    }
++    if (p.hasCallsign() && !haveCall_) {                                  // il START e' andato perso: il nominativo arriva da un altro pacchetto della v2 (ogni 10, o il END), come la v2 lo legge
++      haveCall_ = true; strncpy(call_, p.callsign, sizeof(call_) - 1); call_[sizeof(call_) - 1] = 0;
++      if (p.position.valid) pos_ = p.position;
 +    }
 +    const bool last = (p.flags & kFlagEnd) != 0;
-+    if ((p.flags & kFlagStart) && !last && p.payloadLen == 0) return 0;   // lo START della v2 non ha audio: i dati vanno nel primo frame V3
++    if ((p.flags & kFlagStart) && !last && p.payloadLen == 0) {            // lo START della v2 non ha audio: diventa uno START V3 senza audio (22 byte), come il pacchetto 0 della voce standard
++      if (!haveCall_ || !packCall(call_, out + 4)) return 0;
++      out[0] = kFrame0; out[1] = kSubVoce;
++      out[2] = static_cast<uint8_t>(kVStart | kVRelayed);
++      out[3] = 0;
++      posToV3(pos_, out + 10);
++      memset(out + 17, 0, 5);
++      seq_ = 1; callSent_ = true;
++      return 4 + kV3StartBytes;
++    }
 +    if (seq_ == 0 && last && p.payloadLen == 0) { active_ = false; return 0; }
-+    const bool start = haveCall_ && seq_ % kStartEvery == 0 && packCall(call_, out + 4);
++    const bool start = haveCall_ && (!callSent_ || seq_ % kStartEvery == 0 || last) && packCall(call_, out + 4);     // nominativo: nel primo frame se non e' ancora uscito, ogni 10 e nell'ultimo
++    if (start) callSent_ = true;
 +    size_t o = 4;
 +    out[0] = kFrame0; out[1] = kSubVoce;
 +    out[2] = static_cast<uint8_t>((start ? kVStart : 0) | (last ? kVLast : 0) | kVRelayed);   // modo 0
@@ -640,7 +655,7 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 +  void reset() { active_ = false; }
 +
 + private:
-+  bool active_ = false, haveCall_ = false;
++  bool active_ = false, haveCall_ = false, callSent_ = false;
 +  uint16_t session_ = 0;
 +  uint32_t seq_ = 0;
 +  char call_[kMaxCallsign + 1] = {0};

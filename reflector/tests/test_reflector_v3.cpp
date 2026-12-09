@@ -389,6 +389,22 @@ static Bytes v3frame(uint8_t seq, bool start, bool last, const char* call, const
   return f;
 }
 
+// Turno v2 senza il START (perso): il nominativo arriva dal primo pacchetto v2 che lo porta (ogni 10, o il END) e va nel frame V3 corrispondente
+static void testBridgeV2StartPersoNominativoDopo() {
+  bridge::V2ToV3 br;
+  uint8_t out[bridge::kMaxV3Frame];
+  size_t starts = 0;
+  for (int i = 1; i <= 4; i++) {
+    Packet p; p.mode = kModeCodec2_3200; p.session = 0x0B0B; p.seq = static_cast<uint8_t>(i); p.payloadLen = 192; memset(p.payload, i, 192);
+    if (i == 3) strcpy(p.callsign, "IK5PWR");                       // il pacchetto con il nominativo ripetuto
+    if (i == 4) p.flags = kFlagEnd;
+    const size_t n = br.feed(p, out, sizeof(out));
+    CHECK(n >= 4 + 192);
+    if (out[2] & bridge::kVStart) { starts++; char cs[9]; CHECK(bridge::unpackCall(out + 4, cs) && std::string(cs) == "IK5PWR"); }
+  }
+  CHECK(starts == 2);                                                // il frame con il nominativo appena arrivato e l'ultimo
+}
+
 // Il START iniziale non arriva al ponte: il primo START che si sente (qui l'ultimo pacchetto) porta il nominativo alla v2 (09/12/2026, come il END della v2)
 static void testBridgeStartPersoNominativoDopo() {
   bridge::V3ToV2 br(7);
@@ -445,22 +461,25 @@ static void testVoiceBridge() {
     }
   }
   const auto fa = v3VoiceFrames(v3a.raw), fb = v3VoiceFrames(v3b.raw);
-  CHECK(fa.size() == 8 && fb.size() == 8);                                                            // niente START senza audio, niente parita'
+  CHECK(fa.size() == 9 && fb.size() == 9);                                                            // lo START della v2 diventa uno START V3 senza audio (pacchetto 0), poi 8 di audio; niente parita'
   CHECK(v2VoicePackets(v3a.raw).empty() && v2VoicePackets(v3b.raw).empty());                         // i client col ponte non ricevono pacchetti v2 di voce
   CHECK(v2VoicePackets(v2b.raw).size() == 1 + 8 + 1 && v2VoicePackets(v3old.raw).size() == 1 + 8 + 1);   // gli altri come prima, parita' compresa
-  bool ok = fa.size() == 8;
+  bool ok = fa.size() == 9;
   for (size_t i = 0; ok && i < fa.size(); i++) {
     const Bytes& f = fa[i];
-    ok = ok && f[3] == i && (f[2] & bridge::kVRelayed) && !(f[2] & bridge::kVModeMask) && ((f[2] & bridge::kVStart) != 0) == (i == 0) && ((f[2] & bridge::kVLast) != 0) == (i == 7);
-    const size_t off = i == 0 ? 4 + bridge::kV3StartBytes : 4;
-    ok = ok && f.size() == off + 192 && Bytes(f.begin() + off, f.end()) == audioOf(static_cast<int>(i));
+    const bool last = i == 8, startFlag = i == 0 || last;                                            // START senza audio, e il nominativo di nuovo nell'ultimo
+    ok = ok && f[3] == i && (f[2] & bridge::kVRelayed) && !(f[2] & bridge::kVModeMask) && ((f[2] & bridge::kVStart) != 0) == startFlag && ((f[2] & bridge::kVLast) != 0) == last;
+    if (i == 0) { ok = ok && f.size() == 4 + bridge::kV3StartBytes; continue; }
+    const size_t off = startFlag ? 4 + bridge::kV3StartBytes : 4;
+    ok = ok && f.size() == off + 192 && Bytes(f.begin() + off, f.end()) == audioOf(static_cast<int>(i) - 1);
   }
   CHECK(ok);                                                                                          // seq, RELAYED, START/ultimo, audio identico byte per byte
   char cs[9];
-  CHECK(fa.size() == 8 && bridge::unpackCall(&fa[0][4], cs) && std::string(cs) == "IK5PWR" && fa[0][10] == 1);   // nominativo e posizione (tipo 1: lat/lon)
+  CHECK(fa.size() == 9 && bridge::unpackCall(&fa[0][4], cs) && std::string(cs) == "IK5PWR" && fa[0][10] == 1);   // nominativo e posizione (tipo 1: lat/lon)
   Position back = bridge::posFromV3(&fa[0][10]);
   CHECK(back.valid && std::abs(back.latE7 - pos.latE7) < 2000 && std::abs(back.lonE7 - pos.lonE7) < 3000);
-  CHECK(!r.core.stats().talks || r.core.stats().bridgeV2ToV3 == 16);
+  CHECK(fa.size() == 9 && bridge::unpackCall(&fa[8][4], cs) && std::string(cs) == "IK5PWR");        // il nominativo anche nell'ultimo
+  CHECK(!r.core.stats().talks || r.core.stats().bridgeV2ToV3 == 18);
   // un turno V3 da un client col ponte
   for (auto* c : {&v2a, &v2b, &v3a, &v3b, &v3old}) c->raw.clear();
   r.t += 5000;
@@ -556,6 +575,7 @@ static void testAprsNodoV3() {
 int main() {
   testAprsNodoV3();
   testBridgeStartPersoNominativoDopo();
+  testBridgeV2StartPersoNominativoDopo();
   testVoiceBridge();
   testVoiceBridgeTalk();
   testVoiceBridgeOff();

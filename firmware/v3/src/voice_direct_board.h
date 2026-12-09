@@ -148,6 +148,11 @@ class Board {
       sess_.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS;
     }
   }
+  void sendStartOnly(double now) {
+    uint8_t f[vd::kMaxFrame];
+    const size_t len = sess_.txStartOnly(f, sizeof(f), now);
+    if (len) { radio_->benchSend(f, len); txPackets_++; }
+  }
   void sendParityIfDue(double now) {
     if (parDue_ > 0 && now >= parDue_) { radio_->benchSend(parBuf_, vd::kParityLen); parDue_ = 0; }
   }
@@ -163,6 +168,7 @@ class Board {
         pttPending_ = false;
         if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
           talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;     // il microfono e' gia' in registrazione dalla pressione
+          if (sess_.locked()) sendStartOnly(now);                                                                         // come la v2: il pacchetto 0 e' un START piccolo (nominativo, posizione, rapporto), senza audio, subito
           Serial.println("[voce] PTT: parlo");
         } else { audio_->mic().stop(); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
       }

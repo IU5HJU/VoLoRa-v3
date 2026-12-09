@@ -130,7 +130,7 @@ class Repeater {
     const int k = rx_.feed(b, n, now, ev, 4);
     const bool dup = handleEvents(ev, k, now);
     if (!dup && !fr.relayed && !fr.radioOnly && up_) { up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte (salvo «solo radio»); le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
-    if (!dup && relayOn_) nodeRelay(fr, b, n, rssi, now);
+    if (relayOn_ && (!dup || fr.relayed)) nodeRelay(fr, b, n, rssi, now);        // anche la copia ripetuta di un pacchetto gia' sentito dice «un altro nodo ripete questo turno»: chi non e' il ripetitore tace (con i pacchetti brevi la copia finisce prima che scada l'attesa)
     lastRxT_ = now;
   }
   // gli eventi del ricevitore di turni; ritorna true se il pacchetto era una copia doppia

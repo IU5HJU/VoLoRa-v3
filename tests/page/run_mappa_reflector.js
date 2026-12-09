@@ -43,6 +43,21 @@ const status = {
   check((await page.textContent('#info')).includes('I0MA → I0MC · consegnato') && (await page.textContent('#info')).includes('destinatario non trovato'), 'i percorsi V3 sono elencati con l\'esito');
   check(await page.getAttribute('#apk', 'href') === 'https://example.org/volora.apk' && await page.isVisible('#apk'), 'il link per scaricare l\'APK compare');
   check((await page.textContent('#info')).includes('INTERNET'), 'la tratta via Internet e\' segnalata');
+  // la legenda (09/12/2026): sul telefono (390 px) parte chiusa, il pulsante la apre; dice colori, frequenza e linee; resta anche quando l'elenco sotto cambia
+  check(await page.isVisible('#legbtn') && !(await page.isVisible('#legenda')), 'legenda: sul telefono parte chiusa, il pulsante Legenda si vede');
+  await page.click('#legbtn');
+  const lt = await page.textContent('#legenda');
+  check(await page.isVisible('#legenda') && ['nodo v2', 'nodo V3', 'frequenza', 'riceve in radio', 'trasmettono', 'stazione che parla', 'collegamento radio', 'collegamento via Internet'].every(x => lt.includes(x)), 'legenda: colori dei nodi, frequenza, ruoli e le due linee');
+  check(await page.evaluate(() => { const r = document.getElementById('legenda').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), 'legenda: entra nello schermo del telefono');
+  await page.click('#legchiudi');
+  check(!(await page.isVisible('#legenda')), 'legenda: si chiude');
+  await page.click('#legbtn');
+  const wide = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await wide.route('https://tile.openstreetmap.org/**', r => r.abort());
+  await wide.goto(`http://127.0.0.1:${port}/mappa`);
+  await wide.waitForSelector('#map .mk', { timeout: 5000 });
+  check(await wide.isVisible('#legenda'), 'legenda: sul PC parte aperta');
+  await wide.close();
   check(!dialog, 'un nominativo con HTML non viene eseguito');
   const z = await page.evaluate(() => map.getZoom());
   check(z >= 8 && z <= 14, 'zoom adattato ai partecipanti: ' + z);

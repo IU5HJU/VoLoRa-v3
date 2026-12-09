@@ -332,6 +332,21 @@ class Session {
     if (last) txOver_ = false;
     return len;
   }
+  // Voce standard, come la v2 (09/12/2026): il pacchetto 0 e' un START PICCOLO, senza audio (nominativo, posizione, rapporto: 22 byte), che esce subito; l'audio parte dal pacchetto 1.
+  // Nel gruppo della parita' il START conta come audio tutto a zero.
+  size_t txStartOnly(uint8_t* out, size_t cap, double now = -1) {
+    if (!locked_ || !txOver_ || txSeq_ != 0) return 0;
+    StartInfo si;
+    snprintf(si.call, sizeof(si.call), "%s", me_);
+    memcpy(si.pos, pos_, 7);
+    si.rssi = clampS8(rxRssi_); si.snr = clampS8(rxSnr_); si.lossPct = static_cast<uint8_t>(lastLoss_ < 0 ? 0 : lastLoss_); si.proposed = static_cast<uint8_t>(mode_); si.heard = static_cast<uint8_t>(lastHeard_);
+    const size_t len = encVoce(out, cap, mode_, 0, true, false, &si, nullptr, 0);
+    if (!len) return 0;
+    if (radioOnly_) out[2] = static_cast<uint8_t>(out[2] | kFlagRadioOnly);
+    if (parityOn_) { memset(pAcc_, 0, sizeof pAcc_); pCount_ = 1; pLast_ = false; }
+    txSeq_ = 1; if (now >= 0) lastTxAt_ = now;
+    return len;
+  }
   void endOver() { txOver_ = false; }
   // parita' XOR (voce standard): dopo txPacket, se parityPending() il guscio trasmette anche questo frame
   bool parityPending() const { return pReady_; }
@@ -501,14 +516,17 @@ class Session {
     for (int k = 0; k < p.count; k++) {
       if (g0 + k == miss) continue;
       const Slot& o = slotOf(g0 + k);
-      if (o.n != static_cast<size_t>(kMaxAudio)) return;
+      if (o.n != static_cast<size_t>(kMaxAudio) && o.n != 0) return;
+      if (o.n == 0) continue;                                              // un START senza audio vale zero nello XOR
       for (int i = 0; i < kMaxAudio; i++) x[i] = static_cast<uint8_t>(x[i] ^ o.data[i]);
     }
-    putSlot(miss, x, kMaxAudio, false, p.last && miss == g0 + p.count - 1);
+    bool allZero = true; for (int i = 0; i < kMaxAudio; i++) if (x[i]) { allZero = false; break; }
+    putSlot(miss, x, allZero ? 0 : kMaxAudio, false, p.last && miss == g0 + p.count - 1);       // tutto zero: era il START senza audio (nominativo non recuperabile, ma il posto e' a posto)
     seen_[miss] = true; if (miss > maxSeq_) maxSeq_ = miss; if (miss < 64) recMask_ |= (1ULL << miss);
     heardN_++; rxN_++; recoveredN_++; overRecN_++;
   }
   void emit(const Slot& s) {
+    if (s.n == 0) return;                                                  // il START dedicato (senza audio): porta il nominativo, non c'e' niente da riprodurre
     RxAudio& a = q_[(qh_ + qn_) % kQ];
     memcpy(a.data, s.data, s.n); a.n = s.n; a.first = !emitted_; a.last = s.last; a.lostBefore = emitted_ ? lostRun_ : 0; qn_++;
     emitted_ = true; lostRun_ = 0; lastSeq_ = s.seq;
