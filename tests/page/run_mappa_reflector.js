@@ -10,7 +10,7 @@ const status = {
   talking: { callsign: 'I0MA', durationS: 3, distanceKm: 12.3, lat: 43.95, lon: 11.3, node: 'N1', nodeLabel: 'Firenze' },
   clients: [
     { call: 'N1', lat: 43.78, lon: 11.25, rx: true, tx: false }, { call: 'N2', lat: 43.88, lon: 11.10, rx: false, tx: true },
-    { call: 'N3', lat: 43.72, lon: 10.95, rx: false, tx: true }, { call: 'N4<img src=x onerror=alert(1)>', lat: 44.0, lon: 11.37, rx: false, tx: false }, { call: 'SENZA', rx: false, tx: false }],
+    { call: 'N3', lat: 43.72, lon: 10.95, rx: false, tx: true, v3: true }, { call: 'N4<img src=x onerror=alert(1)>', lat: 44.0, lon: 11.37, rx: false, tx: false }, { call: 'SENZA', rx: false, tx: false }],
   routes: [{ orig: 'I0MA', dest: 'I0MC', agoS: 20, esito: 0, from: 'N1', to: 'N3' }, { orig: 'I0MB', dest: 'I0XX', agoS: 30, esito: 1, from: 'N2', to: '' }],
   recent: [{ callsign: 'I0MB', agoS: 40, node: 'N2', distanceKm: 5.1 }], messages: []
 };
@@ -35,6 +35,8 @@ const status = {
   check((await page.textContent('#stato')) === 'IN TRASMISSIONE', 'stato: in trasmissione');
   const mks = await page.locator('#map .mk').allTextContents();
   check(mks.includes('N1/N') && mks.includes('N2/N') && mks.includes('I0MA') && !mks.includes('N1') && !mks.includes('I0MA/N'), 'i nodi sono scritti CALL/N, la stazione mobile resta senza /N');
+  check(await page.locator('#map .mk.v3').count() === 1 && (await page.locator('#map .mk.v3').textContent()) === 'N3/N' && await page.locator('#map .mk:not(.v3)').count() === 4, 'i nodi V3 (v3: true) hanno la classe v3, gli altri no');
+  check(await page.evaluate(() => { const bg = t => { const e = [...document.querySelectorAll('#map .mk')].find(x => x.textContent === t); return getComputedStyle(e).backgroundColor; }; return bg('N3/N') === bg('N2/N'); }), 'un nodo V3 che trasmette ha il fondo rosso come gli altri TX (il bordo arancione dice V3)');
   check(await page.evaluate(() => nn('IU5HJU/N') + '|' + nn('iu5hju/n') + '|' + nn('IU5HJU') + '|' + nn('')) === 'IU5HJU/N|iu5hju/n|IU5HJU/N|', '/N non si raddoppia');
   check((await page.textContent('#info')).includes('I0MA → N1/N') && (await page.textContent('#info')).includes('N1/N → N3/N') && (await page.textContent('#info')).includes('I0MB · N2/N'), 'anche l\'elenco sotto la mappa scrive i nodi CALL/N');
   check(await page.locator('#map path.leaflet-interactive').count() === 4, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3');

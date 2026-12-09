@@ -16,6 +16,8 @@
   #info { padding:.4rem .8rem; background:#fff; border-top:1px solid #d5dde6; max-height:30vh; overflow:auto; }
   #info p { margin:.15rem 0; } .muted { color:#5b6f84; }
   .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.75rem; color:#fff; background:#6b7a8c; white-space:nowrap; border:2px solid #fff; }
+  .mk.v3 { background:#e08a00; }   /* nodo V3: arancione (V2 resta grigio); durante una trasmissione il fondo segue RX/TX e il bordo arancione dice che e' V3 */
+  .mk.v3.rx, .mk.v3.tx { box-shadow:0 0 0 3px #e08a00; }
   .mk.rx { background:#16865a; } .mk.tx { background:#c83c4d; } .mk.st { background:#1f5fbf; }
   .badge { background:#7b3fc4; color:#fff; border-radius:4px; padding:0 5px; font-size:.78rem; font-weight:700; }
   button, a.btn { font:inherit; padding:2px 10px; border:1px solid #9db2c9; border-radius:6px; background:#fff; color:inherit; text-decoration:none; cursor:pointer; }
@@ -33,7 +35,7 @@
   <a class="btn" id="apk" href="#" hidden>Scarica l'app (APK)</a>
 </header>
 <div id="map"></div>
-<div id="info"><p class="muted">Solo visualizzazione: nodi collegati con la loro posizione, e le trasmissioni in corso o appena finite.</p></div>
+<div id="info"><p class="muted">Solo visualizzazione: nodi collegati con la loro posizione (<b style="color:#e08a00">arancione = nodo V3</b>, grigio = nodo v2), e le trasmissioni in corso o appena finite.</p></div>
 <script src="/mappa/leaflet.js"></script>
 <script>
 'use strict';
@@ -65,7 +67,7 @@ function render(st) {
   const nodes = (st.clients || []).filter(has), talk = st.talking, pts = [], info = [];
   const byCall = {}; nodes.forEach(n => { byCall[n.call] = n; });
   let rxNode = null;
-  nodes.forEach(n => { mk(n, nn(n.call), n.rx ? 'rx' : n.tx ? 'tx' : '').addTo(layer); if (n.rx) rxNode = n; });
+  nodes.forEach(n => { mk(n, nn(n.call), (n.rx ? 'rx' : n.tx ? 'tx' : '') + (n.v3 ? ' v3' : '')).addTo(layer); if (n.rx) rxNode = n; });
   const chip = document.getElementById('stato');
   if (talk) {
     chip.textContent = 'IN TRASMISSIONE'; chip.className = 'chip live';

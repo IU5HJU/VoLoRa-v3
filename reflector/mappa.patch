@@ -79,7 +79,7 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
        o << (first ? "" : ",") << "{\"call\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : c.name) << "\",\"label\":\""
          << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].label : "") << "\",\"seenS\":" << (now - c.lastSeenMs) / 1000 << ",\"upS\":" << (now - c.upSinceMs) / 1000
 -        << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"downs\":" << c.downs
-+        << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"downs\":" << c.downs << nodePosJson(c)
++        << ",\"lostDg\":" << c.lostDatagrams << ",\"rxDg\":" << c.rxDatagrams << ",\"downs\":" << c.downs << nodePosJson(c) << ",\"v3\":" << (c.v3 ? "true" : "false")
          // durante una trasmissione: RX = il nodo da cui la voce entra in rete (riceve il segnale radio), TX = gli altri nodi collegati, a cui il reflector manda la voce da trasmettere
          << ",\"rx\":" << (talk && c.id == t.clientId ? "true" : "false") << ",\"tx\":" << (talk && c.id != t.clientId ? "true" : "false") << "}";
        first = false;
