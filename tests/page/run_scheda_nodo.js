@@ -8,17 +8,17 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
 const TIPI = { '.html': 'text/html', '.js': 'text/javascript' };
 const FAKE = () => {
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const b = window.__board = { cmds: [], call: '', loc: '', wssid: '', wpass: '', rhost: '', rport: 0, rid: 0, rkey: '', rep: 0, nssid: 11, auto: true, wantRestart: false, boots: 0 };
+  const b = window.__board = { cmds: [], call: '', loc: '', wssid: '', wpass: '', rhost: '', rport: 0, rid: 0, rkey: '', rep: 0, nssid: 11, webpass: '12345678', auto: true, wantRestart: false, boots: 0 };
   let ctrl;
   const out = t => ctrl.enqueue(enc.encode(t));
-  const cfg = () => 'CFG ruolo=nodo call=' + (b.call ? b.call + '/N' : '-') + ' loc=' + (b.loc || '-') + ' wssid=' + (b.wssid || '-') + ' wifi=0 rhost=' + (b.rhost || '-') + ' rport=' + b.rport + ' rid=' + b.rid + ' rkey=' + (b.rkey ? 'impostata' : '-') + ' rep=' + b.rep + ' nssid=' + b.nssid + ' rete=0 v3=0 riavvio=' + (b.wantRestart ? 1 : 0) + ' chip=SX1278 fw=prova\n';
+  const cfg = () => 'CFG ruolo=nodo call=' + (b.call ? b.call + '/N' : '-') + ' loc=' + (b.loc || '-') + ' wssid=' + (b.wssid || '-') + ' wifi=0 rhost=' + (b.rhost || '-') + ' rport=' + b.rport + ' rid=' + b.rid + ' rkey=' + (b.rkey ? 'impostata' : '-') + ' rep=' + b.rep + ' nssid=' + b.nssid + ' rete=0 v3=0 riavvio=' + (b.wantRestart ? 1 : 0) + ' web=' + (b.webpass ? 1 : 0) + ' ip=' + (b.webpass ? '192.168.1.50' : '-') + ' chip=SX1278 fw=prova\n';
   const boot = () => { b.boots++; b.wantRestart = false; setTimeout(() => out('ets Jun  8 2016\nVoLoRa V3 NODO (STUDIO) SX1278\n[nodo] guscio pronto\npronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO\n'), 20); };
   const later = () => { b.wantRestart = true; if (b.auto) { out('riavvio...\n'); boot(); } else out('[nodo] riavvio in attesa: scrivi RIAVVIA per applicare le impostazioni\n'); };
   const handle = line => {
     b.cmds.push(line);
     const m = /^(\S+)\s*(.*)$/.exec(line.trim()) || [], c = (m[1] || '').toUpperCase(), a = m[2] || '';
     if (line.trim().toUpperCase() === 'CFG') out(cfg());
-    else if (line.trim().toUpperCase() === 'CFG SEGRETI') out('CFG SEGRETI wpass=' + (b.wpass || '-') + ' rkey=' + (b.rkey || '-') + '\n');
+    else if (line.trim().toUpperCase() === 'CFG SEGRETI') out('CFG SEGRETI wpass=' + (b.wpass || '-') + ' rkey=' + (b.rkey || '-') + ' webpass=' + (b.webpass || '-') + '\n');
     else if (c === 'AUTORIAVVIO') { b.auto = !/OFF/i.test(a); out('OK riavvio automatico ' + (b.auto ? 'acceso' : 'spento fino al prossimo RIAVVIA') + '\n'); }
     else if (c === 'RIAVVIA') { out('riavvio...\n'); boot(); }
     else if (c === 'CALL') { b.call = a.toUpperCase(); out('OK nominativo del nodo ' + b.call + '/N (il /N si aggiunge da solo; salvato)\n'); later(); }
@@ -57,6 +57,9 @@ const FAKE = () => {
   const wait = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(f)) return true; await page.waitForTimeout(30); } return false; };
   await page.click('#connect');
   check(await wait(() => !document.getElementById('nodosec').hidden), 'collegato a un nodo (CFG ruolo=nodo): compare la sezione delle impostazioni del nodo');
+  check(await page.isVisible('#n_web') && (await page.textContent('#n_weblink')) === 'http://192.168.1.50/', 'con il Wi-Fi collegato compare l\'indirizzo della pagina di rete del nodo');
+  await page.click('#n_webpass');
+  check(await wait(() => document.getElementById('n_webpass').textContent === '12345678'), 'e la password della pagina («Mostra»)');
   check(await page.isHidden('#impost') && await page.isHidden('#btsec') && await page.isHidden('#audiosec'), 'le sezioni della mobile (frequenza, Bluetooth, audio) non compaiono');
   check(/NON IMPOSTATO/.test(await page.textContent('#n_stato')), 'nominativo non impostato: lo dice (la radio non ascolta)');
   // tutto insieme, un solo riavvio

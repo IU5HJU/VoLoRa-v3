@@ -63,6 +63,7 @@
     <h2>3. Impostazioni del nodo</h2>
     <p class="hint">Si salvano tutte insieme e il nodo si riavvia <strong>una volta sola</strong>; le impostazioni restano nella scheda anche dopo un aggiornamento del firmware.</p>
     <p id="n_stato" class="muted" role="status"></p>
+    <p id="n_web" class="hint" hidden>Pagina di configurazione sulla rete di casa: <a id="n_weblink" href="#" target="_blank" rel="noopener"></a> · utente <code>volora</code> · password <button type="button" class="sec" id="n_webpass" style="margin:0">Mostra</button></p>
     <label for="n_call">Nominativo del nodo (il /N si aggiunge da solo)</label>
     <input id="n_call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="IU5HJU">
     <label for="n_loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label>
@@ -203,6 +204,8 @@ function fillNodo() {
   $('n_stato').textContent = `Nodo ${c.chip}, firmware ${c.fw}: nominativo ${noCall ? '(NON IMPOSTATO: la radio non ascolta)' : c.call}; Wi-Fi ${c.wifi === '1' ? 'collegato' : 'non collegato'}; reflector ${c.rhost && c.rhost !== '-' ? (c.rete === '1' ? 'collegamento ATTIVO' + (c.v3 === '1' ? ' (V3)' : '') : 'collegamento giù') : 'non configurato'}; ripetitore ${c.rep === '1' ? 'acceso' : 'spento'}.`;
   $('n_stato').className = noCall ? 'err' : 'muted';
   $('info').textContent = `Nodo ${c.chip}, firmware ${c.fw}.`; $('info').hidden = false;
+  const web = c.ip && c.ip !== '-' && c.web === '1';
+  $('n_web').hidden = !web; if (web) { $('n_weblink').textContent = 'http://' + c.ip + '/'; $('n_weblink').href = 'http://' + c.ip + '/'; }
 }
 function nmsg(t, cls) { $('n_msg').textContent = t; $('n_msg').className = cls || 'muted'; }
 // attende la riga di fine avvio del nodo («pronto: ...»)
@@ -310,6 +313,7 @@ function init() {
   $('powb').addEventListener('click', async () => { await setCmd('POWER ' + $('pow').value); delete $('pow').dataset.t; fill(); });
   $('btnew').addEventListener('click', () => { if (!confirm('Il codice cambia e gli abbinamenti della scheda si cancellano: poi vanno tolti dal Bluetooth del telefono e rifatti. Continuare?')) return; setCmd('BTCODICE NUOVO', true); });
   $('tovoice').addEventListener('click', () => setCmd('MODO VSTD', true));
+  $('n_webpass').addEventListener('click', async () => { const l = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(x => /^CFG SEGRETI /.test(x)) || ''; const m = /webpass=(\S+)/.exec(l); $('n_webpass').textContent = m && m[1] !== '-' ? m[1] : 'non ancora generata'; });
   $('n_save').addEventListener('click', saveNodo); $('n_backup').addEventListener('click', backupNodo);
   $('n_restore').addEventListener('click', () => $('n_file').click());
   $('n_file').addEventListener('change', async () => { const f = $('n_file').files[0]; if (f) restoreNodo(await f.text()); $('n_file').value = ''; });

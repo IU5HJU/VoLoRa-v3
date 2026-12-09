@@ -1,0 +1,78 @@
+// GENERATO da tools/gen_nodo_page.py da firmware/v3/web/nodo.html: non modificare a mano.
+// La pagina di configurazione del nodo sulla rete di casa (nodo_web.h, main_nodo.cpp).
+#pragma once
+
+static const char kNodoPage[] = R"HTML(<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoLoRa V3: il nodo</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:34rem;margin:0 auto;padding:1rem;background:#fff;color:#14181f}
+@media(prefers-color-scheme:dark){body{background:#12161b;color:#e6eaee}input{background:#1a2028;color:#e6eaee;border-color:#2d3641}}
+label{display:block;margin-top:.8rem;font-weight:600}
+input{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin-top:.2rem;border:1px solid #9aa5b1;border-radius:.3rem}
+input[type=checkbox]{width:auto;margin-right:.5rem}
+button{font:inherit;padding:.6rem;width:100%;margin-top:1rem;background:#0b5ed7;color:#fff;border:0;border-radius:.4rem}
+button:disabled{background:#8a94a3}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;border-top:2px solid #cfd4db}
+.hint{color:#667;font-size:.85rem;margin:.2rem 0 0}
+#st{margin-top:1rem;padding:.6rem;border-radius:.4rem}
+#st.ok{background:#d9f2e0;color:#14532d}#st.err{background:#fde2e2;color:#7f1d1d}#st.wait{background:#e6eaee;color:#14181f}
+#stato{padding:.6rem;border-radius:.4rem;background:#eef2f7;color:#14181f}
+</style></head><body>
+<h1>VoLoRa V3: il nodo</h1>
+<p id="stato">Leggo le impostazioni…</p>
+<form id="f" autocomplete="off">
+<label for="call">Nominativo del nodo (il /N si aggiunge da solo)</label><input id="call" maxlength="12" spellcheck="false" placeholder="IU5HJU">
+<label for="loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label><input id="loc" maxlength="6" spellcheck="false" placeholder="JN53kt">
+<h2>Wi-Fi</h2>
+<label for="wssid">Nome della rete (senza spazi)</label><input id="wssid" maxlength="39" spellcheck="false">
+<label for="wpass">Password (vuota = lascia quella salvata)</label><input id="wpass" type="password" maxlength="69" autocomplete="new-password">
+<h2>Reflector</h2>
+<label for="rhost">Indirizzo del reflector</label><input id="rhost" maxlength="47" spellcheck="false" placeholder="reflector.example.org">
+<label for="rport">Porta</label><input id="rport" type="number" min="1" max="65535" value="5400">
+<label for="rid">Id del nodo (scelto nel file dei client del reflector)</label><input id="rid" type="number" min="1">
+<label for="rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label><input id="rkey" type="password" maxlength="32" autocomplete="new-password" spellcheck="false">
+<h2>Ripetitore</h2>
+<label><input id="rep" type="checkbox">Ripetitore della voce standard V3 (serve il locatore)</label>
+<label for="nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label><input id="nssid" type="number" min="1" max="15" value="11">
+<button type="submit" id="save">Salva e riavvia il nodo</button>
+<p class="hint">Si salva tutto insieme e il nodo si riavvia una sola volta (se qualcosa è cambiato). Le impostazioni restano nella scheda anche dopo un aggiornamento del firmware.</p>
+</form>
+<p id="st" hidden></p>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const say = (t, c) => { const e = $('st'); e.hidden = !t; e.textContent = t; e.className = c || ''; };
+let first = true, cur = null;
+async function load() {
+  const r = await fetch('/api/cfg', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const c = cur = await r.json();
+  const set = (id, v) => { if (first || document.activeElement !== $(id)) $(id).value = v; };
+  set('call', (c.call || '').replace(/\/N$/i, '')); set('loc', c.loc || ''); set('wssid', c.wssid || ''); set('rhost', c.rhost || ''); set('rport', c.rport || 5400); set('rid', c.rid || ''); set('nssid', c.nssid || 11);
+  if (first || document.activeElement !== $('rep')) $('rep').checked = !!c.rep;
+  $('wpass').placeholder = c.wpass ? 'salvata' : ''; $('rkey').placeholder = c.rkey ? 'salvata' : '';
+  $('stato').textContent = 'Nodo ' + c.chip + ', firmware ' + c.fw + ' · ' + (c.call ? 'nominativo ' + c.call : 'NOMINATIVO NON IMPOSTATO (la radio non ascolta)') + ' · Wi-Fi ' + (c.wifi ? 'collegato (' + c.ip + ')' : 'non collegato') +
+    ' · reflector ' + (c.rhost ? (c.link ? 'collegamento ATTIVO' + (c.v3 ? ' (V3)' : '') : 'collegamento giù') : 'non configurato') + ' · ripetitore ' + (c.rep ? 'acceso' : 'spento');
+  first = false;
+}
+$('f').addEventListener('submit', async ev => {
+  ev.preventDefault(); $('save').disabled = true; say('Salvo…', 'wait');
+  const b = new URLSearchParams();
+  for (const id of ['call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
+  b.set('rep', $('rep').checked ? '1' : '0');
+  try {
+    const r = await fetch('/api/salva', { method: 'POST', body: b });
+    const j = await r.json();
+    if (!j.ok) { say(j.msg || 'Non riuscito.', 'err'); $('save').disabled = false; return; }
+    if (!j.riavvio) { say(j.msg, 'ok'); $('save').disabled = false; await load(); return; }
+    say('Salvato. Il nodo si riavvia…', 'wait'); $('wpass').value = ''; $('rkey').value = '';
+    const t0 = Date.now(); await new Promise(r => setTimeout(r, 4000));
+    for (;;) {
+      try { await load(); say('Fatto: il nodo è ripartito con le nuove impostazioni.', 'ok'); break; } catch (e) { if (Date.now() - t0 > 90000) { say('Il nodo non risponde: aspetta un po’ e ricarica la pagina (se cambia rete Wi-Fi può avere un altro indirizzo).', 'err'); break; } await new Promise(r => setTimeout(r, 2000)); }
+    }
+  } catch (e) { say('Il nodo non risponde: ' + e.message, 'err'); }
+  $('save').disabled = false;
+});
+load().catch(e => { $('stato').textContent = 'Non riesco a leggere le impostazioni: ' + e.message; });
+setInterval(() => { if (!$('save').disabled) load().catch(() => {}); }, 15000);
+</script></body></html>)HTML";

@@ -1,0 +1,57 @@
+// Prove della pagina di configurazione del nodo sulla rete di casa (src/nodo_web.h): validazione del modulo, un solo piano per tutto, i segreti non escono, il JSON.
+#include <cstring>
+#include <string>
+
+#include "../src/nodo_web.h"
+#include "testing.h"
+
+using namespace v3::nodoweb;
+
+static Form F(const char* k1 = nullptr, const char* v1 = nullptr, const char* k2 = nullptr, const char* v2 = nullptr, const char* k3 = nullptr, const char* v3 = nullptr, const char* k4 = nullptr, const char* v4 = nullptr) {
+  Form f;
+  auto set = [&](const char* k, const char* v) {
+    if (!k) return;
+    if (!std::strcmp(k, "call")) std::snprintf(f.call, sizeof f.call, "%s", v); else if (!std::strcmp(k, "loc")) std::snprintf(f.loc, sizeof f.loc, "%s", v); else if (!std::strcmp(k, "wssid")) std::snprintf(f.wssid, sizeof f.wssid, "%s", v);
+    else if (!std::strcmp(k, "wpass")) std::snprintf(f.wpass, sizeof f.wpass, "%s", v); else if (!std::strcmp(k, "rhost")) std::snprintf(f.rhost, sizeof f.rhost, "%s", v); else if (!std::strcmp(k, "rport")) std::snprintf(f.rport, sizeof f.rport, "%s", v);
+    else if (!std::strcmp(k, "rid")) std::snprintf(f.rid, sizeof f.rid, "%s", v); else if (!std::strcmp(k, "rkey")) std::snprintf(f.rkey, sizeof f.rkey, "%s", v); else if (!std::strcmp(k, "rep")) std::snprintf(f.rep, sizeof f.rep, "%s", v);
+    else if (!std::strcmp(k, "nssid")) std::snprintf(f.nssid, sizeof f.nssid, "%s", v);
+  };
+  set(k1, v1); set(k2, v2); set(k3, v3); set(k4, v4);
+  return f;
+}
+static const char* KEY = "000102030405060708090A0B0C0D0E0F";
+
+int main() {
+  Plan p; char err[160];
+  Current nuovo;                                                         // nodo appena caricato
+  CHECK(plan(F(), nuovo, &p, err, sizeof err) && !p.any() && "modulo vuoto: niente da salvare");
+  CHECK(plan(F("call", "iu5hju", "loc", "jn53KT"), nuovo, &p, err, sizeof err) && p.call && std::string(p.callOut) == "IU5HJU/N" && p.loc && std::string(p.locOut) == "JN53kt" && "nominativo con /N e locatore normalizzato");
+  CHECK(!plan(F("call", "IU"), nuovo, &p, err, sizeof err) && std::string(err).find("3 a 6") != std::string::npos && "nominativo troppo corto");
+  CHECK(!plan(F("loc", "XX53kt"), nuovo, &p, err, sizeof err) && std::string(err).find("locatore") != std::string::npos && "locatore sbagliato");
+  CHECK(!plan(F("wssid", "Casa mia"), nuovo, &p, err, sizeof err) && std::string(err).find("spazi") != std::string::npos && "Wi-Fi con spazi");
+  CHECK(plan(F("wssid", "IU5HJU_mobile", "wpass", "segreta"), nuovo, &p, err, sizeof err) && p.wifi && std::string(p.wssid) == "IU5HJU_mobile" && std::string(p.wpass) == "segreta" && "Wi-Fi nuovo");
+  // reflector
+  CHECK(!plan(F("rhost", "r.example.org", "rport", "5400", "rid", "7"), nuovo, &p, err, sizeof err) && std::string(err).find("chiave") != std::string::npos && "reflector senza chiave e senza chiave salvata: errore");
+  Form fr = F("rhost", "r.example.org", "rport", "5400", "rid", "7"); std::snprintf(fr.rkey, sizeof fr.rkey, "%s", KEY);
+  CHECK(plan(fr, nuovo, &p, err, sizeof err) && p.refl && p.rport == 5400 && p.rid == 7 && std::string(p.rkey) == "000102030405060708090a0b0c0d0e0f" && "reflector completo: chiave in minuscolo");
+  std::snprintf(fr.rkey, sizeof fr.rkey, "%s", "zz");
+  CHECK(!plan(fr, nuovo, &p, err, sizeof err) && std::string(err).find("32 cifre") != std::string::npos && "chiave non valida");
+  Form fr2 = F("rport", "5401"); Current c2; c2.rhost = "r.example.org"; c2.rport = 5400; c2.rid = 7; c2.rkeySet = true;
+  CHECK(plan(fr2, c2, &p, err, sizeof err) && p.refl && p.rport == 5401 && p.rkey[0] == 0 && std::string(p.rhost) == "r.example.org" && "cambiare solo la porta: resta la chiave salvata");
+  CHECK(!plan(F("rport", "70000"), c2, &p, err, sizeof err) && "porta fuori campo");
+  // ripetitore
+  CHECK(!plan(F("rep", "1"), nuovo, &p, err, sizeof err) && std::string(err).find("nominativo e posizione") != std::string::npos && "ripetitore senza nominativo e locatore: errore");
+  CHECK(plan(F("rep", "1", "call", "IU5HJU", "loc", "JN53kt"), nuovo, &p, err, sizeof err) && p.rep && p.repOn && p.call && p.loc && "ripetitore insieme a nominativo e locatore nello stesso salvataggio");
+  Current c3; c3.call = "IU5HJU/N"; c3.loc = "JN53kt"; c3.hasLoc = true; c3.rep = true; c3.nssid = 11;
+  CHECK(plan(F("call", "iu5hju", "loc", "JN53kt", "rep", "1", "nssid", "11"), c3, &p, err, sizeof err) && !p.any() && "tutto uguale a quello che c'e': niente da salvare (niente riavvio)");
+  CHECK(plan(F("rep", "0", "nssid", "12"), c3, &p, err, sizeof err) && p.rep && !p.repOn && p.nssid && p.nssidOut == 12 && "ripetitore spento e SSID nuovo");
+  CHECK(!plan(F("nssid", "16"), c3, &p, err, sizeof err) && "SSID APRS fuori campo");
+  // JSON: senza segreti
+  Current c4; c4.call = "IU5HJU/N"; c4.loc = "JN53kt"; c4.hasLoc = true; c4.wssid = "Casa\"X"; c4.rhost = "r.example.org"; c4.rport = 5400; c4.rid = 7; c4.rkeySet = true; c4.rep = true;
+  Status s; s.chip = "SX1278"; s.fw = "abc123"; s.ip = "192.168.1.50"; s.wifi = true; s.link = true; s.v3 = true;
+  char j[600]; cfgJson(j, sizeof j, c4, s, true);
+  const std::string js = j;
+  CHECK(js.find("\"call\":\"IU5HJU/N\"") != std::string::npos && js.find("\"wssid\":\"Casa\\\"X\"") != std::string::npos && js.find("\"rkey\":true") != std::string::npos && js.find("\"wpass\":true") != std::string::npos && js.find("\"link\":true") != std::string::npos && "JSON con le impostazioni e lo stato");
+  CHECK(js.find("0001") == std::string::npos && js.find("segreta") == std::string::npos && "il JSON non contiene chiavi ne' password");
+  TEST_MAIN_END();
+}

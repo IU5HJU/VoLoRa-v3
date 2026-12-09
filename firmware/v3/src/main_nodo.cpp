@@ -9,6 +9,8 @@
 #include <SPI.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <ESPAsyncWebServer.h>
+#include <ESPmDNS.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 
@@ -25,6 +27,8 @@
 #include "node_display.h"
 #include "node_selftest.h"
 #include "node_shell.h"
+#include "nodo_page.h"
+#include "nodo_web.h"
 #include "position.h"
 #include "radio_board.h"
 #include "sd_layout.h"
@@ -171,6 +175,8 @@ static WifiUdp wifiUdp;
 static v3::node::NodeNet* nodeNet = nullptr;
 static uint32_t espRng() { return esp_random(); }
 static char reflHost[48] = "", reflKey[33] = "";
+static AsyncWebServer* webServer = nullptr;                 // la pagina di configurazione sulla rete di casa (vedi sotto, webStart)
+static char webPass[12] = "";
 static uint16_t reflPort = 0; static uint32_t reflNodeId = 0;
 
 // I file dell'archivio sulla SD: /oggetti/<id>.bin. Il file in scrittura resta aperto durante una sessione (aprirlo e chiuderlo a ogni pezzo da 16 byte sarebbe lentissimo); in lettura si tiene aperto l'ultimo.
@@ -338,13 +344,13 @@ static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strcasecmp(line, "CFG")) {                                        // una riga leggibile da una macchina (come il mobile): la pagina di configurazione la chiede al collegamento e dopo ogni comando
     const String loc = prefs.getString("loc", ""), ws = prefs.getString("wssid", "");
-    Serial.printf("CFG ruolo=nodo call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u rete=%d v3=%d riavvio=%d chip=%s fw=%s\n", call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
+    Serial.printf("CFG ruolo=nodo call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
                   WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0,
-                  static_cast<unsigned>(prefs.getUChar("nssid", 11)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, VL3_CHIP, LCR_VERSION);
+                  static_cast<unsigned>(prefs.getUChar("nssid", 11)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, webServer ? 1 : 0, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", VL3_CHIP, LCR_VERSION);
     return true;
   }
   if (!strcasecmp(line, "CFG SEGRETI")) {                                // per il salvataggio delle impostazioni su file (pagina di configurazione): password del Wi-Fi e chiave del reflector
-    Serial.printf("CFG SEGRETI wpass=%s rkey=%s\n", prefs.getString("wpass", "").length() ? prefs.getString("wpass", "").c_str() : "-", strlen(reflKey) == 32 ? reflKey : "-");
+    Serial.printf("CFG SEGRETI wpass=%s rkey=%s webpass=%s\n", prefs.getString("wpass", "").length() ? prefs.getString("wpass", "").c_str() : "-", strlen(reflKey) == 32 ? reflKey : "-", webPass[0] ? webPass : "-");
     return true;
   }
   if (!strncasecmp(line, "AUTORIAVVIO", 11)) { autoRestart = strcasecmp(line + 11, " OFF") != 0; Serial.printf("OK riavvio automatico %s\n", autoRestart ? "acceso" : "spento fino al prossimo RIAVVIA"); return true; }
@@ -583,6 +589,69 @@ static void radioLoop() {
   if (radio.irqCount() != lastIrq) { lastIrq = radio.irqCount(); lastRadioMs = millis(); }      // ogni interrupt della radio (frame sentito o trasmesso): serve all'OLED per non disegnare nelle fasi critiche
 }
 
+// ---------------------------------------------------------------------------------------------------------------- la pagina di configurazione sulla rete di casa (09/12/2026, come il VoLoRa v2)
+// Con il Wi-Fi collegato il nodo serve http://<indirizzo>/ (e http://vl3-<nominativo>.local/): utente «volora», password di 8 cifre casuali generate la prima volta e salvate (CFG SEGRETI, o la riga
+// «[web]» all'avvio). Stesse impostazioni della pagina USB, un solo riavvio. Il server gira nel task di rete (ESPAsyncWebServer, come la v2): qui si valida, e il salvataggio lo fa il ciclo principale.
+static v3::nodoweb::Plan webPending; static volatile bool webPendingFlag = false;
+static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
+  v3::nodoweb::Current c;
+  locS = prefs.getString("loc", ""); wsS = prefs.getString("wssid", "");
+  c.call = call; c.loc = locS.c_str(); c.wssid = wsS.c_str(); c.rhost = reflHost; c.rport = reflPort; c.rid = reflNodeId;
+  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
+  return c;
+}
+static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", webPass)) return true; r->requestAuthentication(); return false; }
+static void webApply() {                                               // dal ciclo principale: salva quello che la pagina ha chiesto e riavvia una volta sola
+  if (!webPendingFlag) return;
+  const v3::nodoweb::Plan p = webPending; webPendingFlag = false;
+  if (p.call) { prefs.putString("call", p.callOut); Serial.printf("[web] nominativo %s\n", p.callOut); }
+  if (p.loc) { prefs.putString("loc", p.locOut); nodePos[0] = 0; memcpy(nodePos + 1, p.locOut, 6); nodeHasPos = true; Serial.printf("[web] locatore %s\n", p.locOut); }
+  if (p.wifi) { prefs.putString("wssid", p.wssid); if (p.wpass[0]) prefs.putString("wpass", p.wpass); Serial.printf("[web] Wi-Fi %s\n", p.wssid); }
+  if (p.refl) { prefs.putString("rhost", p.rhost); prefs.putUInt("rport", p.rport); prefs.putUInt("rnid", p.rid); if (p.rkey[0]) prefs.putString("rkey", p.rkey); Serial.printf("[web] reflector %s:%u id %u\n", p.rhost, p.rport, p.rid); }
+  if (p.rep) { prefs.putBool("rep", p.repOn); Serial.printf("[web] ripetitore %s\n", p.repOn ? "ACCESO" : "SPENTO"); }
+  if (p.nssid) { prefs.putUChar("nssid", static_cast<uint8_t>(p.nssidOut)); Serial.printf("[web] SSID APRS %u\n", p.nssidOut); }
+  Serial.println("[web] impostazioni salvate dalla pagina: riavvio");
+  restartNow();
+}
+static void webStart() {
+  if (webServer) return;
+  { const String w = prefs.getString("webpass", ""); if (w.length() == 8) snprintf(webPass, sizeof(webPass), "%s", w.c_str()); else { snprintf(webPass, sizeof(webPass), "%08lu", static_cast<unsigned long>(esp_random() % 100000000UL)); prefs.putString("webpass", webPass); } }
+  webServer = new AsyncWebServer(80);
+  webServer->on("/", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; r->send(r->beginResponse(200, "text/html", reinterpret_cast<const uint8_t*>(kNodoPage), sizeof(kNodoPage) - 1)); });
+  webServer->on("/api/cfg", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
+    v3::nodoweb::Status s; s.chip = VL3_CHIP; s.fw = LCR_VERSION; const String ip = WiFi.localIP().toString(); s.ip = ip.c_str(); s.wifi = WiFi.status() == WL_CONNECTED;
+    s.link = nodeNet && nodeNet->client().linkUp(millis()); s.v3 = nodeNet && nodeNet->client().reflectorIsV3();
+    char j[700]; v3::nodoweb::cfgJson(j, sizeof(j), c, s, prefs.getString("wpass", "").length() > 0);
+    r->send(200, "application/json", j);
+  });
+  webServer->on("/api/salva", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    v3::nodoweb::Form f;
+    auto get = [&](const char* k, char* dst, size_t cap) { if (r->hasParam(k, true)) snprintf(dst, cap, "%s", r->getParam(k, true)->value().c_str()); };
+    get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
+    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("nssid", f.nssid, sizeof(f.nssid));
+    String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
+    v3::nodoweb::Plan p; char err[160];
+    if (webPendingFlag) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un salvataggio e' gia' in corso.\"}"); return; }
+    if (!v3::nodoweb::plan(f, c, &p, err, sizeof(err))) { char j[260], e[200]; v3::nodoweb::jsonEsc(e, sizeof(e), err); snprintf(j, sizeof(j), "{\"ok\":false,\"msg\":\"%s\"}", e); r->send(200, "application/json", j); return; }
+    if (!p.any()) { r->send(200, "application/json", "{\"ok\":true,\"riavvio\":false,\"msg\":\"Niente da salvare: le impostazioni sono gia' quelle del nodo.\"}"); return; }
+    webPending = p; webPendingFlag = true;
+    r->send(200, "application/json", "{\"ok\":true,\"riavvio\":true,\"msg\":\"Salvato.\"}");
+  });
+  webServer->onNotFound([](AsyncWebServerRequest* r) { r->send(404, "text/plain; charset=utf-8", "non trovato"); });
+  webServer->begin();
+  String host = String("vl3-") + call; host.replace("/N", ""); host.toLowerCase(); if (host == "vl3-") host = "vl3-nodo";
+  if (MDNS.begin(host.c_str())) MDNS.addService("http", "tcp", 80);
+  Serial.printf("[web] pagina di configurazione sulla rete di casa: http://%s/ (o http://%s.local/), utente volora, password %s\n", WiFi.localIP().toString().c_str(), host.c_str(), webPass);
+}
+static void webTick() {
+  static uint32_t last = 0;
+  if (!webServer && WiFi.status() == WL_CONNECTED && millis() - last > 3000) { last = millis(); webStart(); }
+  webApply();
+}
+
 void loop() {
   static char line[256];
   static int n = 0;
@@ -593,6 +662,7 @@ void loop() {
   }
   if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) { Serial.flush(); ESP.restart(); }
   radioLoop();
+  webTick();
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();
   delay(2);

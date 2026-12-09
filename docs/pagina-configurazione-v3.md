@@ -15,6 +15,13 @@
 ## Perché le impostazioni sembrano perdersi (da chiarire con l'autore)
 Per costruzione non dovrebbero: nvs resta dov'è. Si perdono se la scheda viene **cancellata del tutto** (opzione «cancella la flash» del flasher o `esptool erase_flash`, o un'immagine che comprende anche nvs) o se compare un **namespace NVS nuovo** (`vl3`/`vl3nodo`: non cambiarli). Il file di backup serve proprio a questo. Se ti capita di perdere le impostazioni dopo un aggiornamento normale dalla pagina, dimmi cosa hai fatto: va cercato.
 
+## La pagina sulla rete di casa (09/12/2026, come il VoLoRa v2)
+Come la «pagina di gestione sulla rete di casa» della v2 (`src/wifi_config.cpp`, `beginLan`): quando il nodo è collegato al Wi-Fi serve **`http://<indirizzo>/`** (e `http://vl3-<nominativo>.local/`), con utente **`volora`** e una **password di 8 cifre casuali** generata la prima volta e salvata nella scheda (la mostra la pagina USB con «Mostra», `CFG SEGRETI`, o la riga `[web]` all'avvio). Server **ESPAsyncWebServer** (stesse librerie e versioni della v2: AsyncTCP 3.5.0, ESPAsyncWebServer 3.12.1).
+- **Stesse impostazioni della pagina USB** (nominativo, locatore, Wi-Fi, reflector, ripetitore, SSID APRS) con **un solo riavvio**: il modulo manda tutto in una richiesta, il nodo **valida** (`src/nodo_web.h`, provato sul PC: `tests/test_nodo_web.cpp`), il ciclo principale salva e riavvia; la pagina aspetta e rilegge. Campo vuoto = invariato; password del Wi-Fi e chiave del reflector **non escono mai** dal nodo (la pagina vede «salvata»); se cambi solo la porta del reflector resta la chiave salvata. Mostra anche lo stato: Wi-Fi, collegamento al reflector (V3), ripetitore.
+- **La pagina è un solo file** (`firmware/v3/web/nodo.html`) trasformato in `src/nodo_page.h` da `tools/gen_nodo_page.py` (la CI controlla che sia aggiornato).
+- **Provato sul PC:** `node tests/page/run_nodo_rete.js` (la pagina con un nodo finto: lettura, errori, salvataggio con riavvio, «niente da salvare»), `tests/test_nodo_web.cpp` (validazione e JSON senza segreti), la pagina USB mostra indirizzo e password. **Non provato su schede:** il server, l'autenticazione, il riavvio e la RAM (il server e il task di rete costano memoria al nodo, che con Wi-Fi e ripetitore aveva circa 85 kB liberi: `MISURA` prima e dopo; `main_nodo.cpp` si compila solo in CI).
+- **Sicurezza:** HTTP con autenticazione base sulla rete di casa, come la v2; non esporre la porta 80 del nodo su Internet.
+
 ## Da fare
 - La stessa lista dei campi anche per la **mobile** (frequenza, potenza, GPS, volume...: già nella pagina) con il salvataggio su file.
 - **Installazione e configurazione in un'unica pagina** (come la v2: i due passi uno sotto l'altro); oggi sono `firmware-v3.html` e `scheda.html` collegate.
