@@ -220,7 +220,7 @@ class BoardRadio : public Radio {
   }
   uint32_t spuriousRx() const { return spuriousRx_; }
   bool benchSend(const uint8_t* f, size_t n) {
-    if (!transmit(f, n)) return false;
+    if (!transmit(f, n)) { txFail_++; if (txFail_ <= 3) Serial.printf("[radio] TRASMISSIONE NON PARTITA (%u byte): %s\n", static_cast<unsigned>(n), ok_ ? "startTransmit ha dato errore" : "radio non configurata (ok_ falso): ricezione forse viva, trasmissione no"); return false; }
     const uint32_t t0 = millis();
     while (!vl3Irq && millis() - t0 < 3000) delay(0);
     vl3Irq = false; txBusy_ = false;
@@ -229,6 +229,8 @@ class BoardRadio : public Radio {
     return true;
   }
   uint32_t rxErrors() const { return rxErrors_; }
+  uint32_t txFailures() const { return txFail_; }              // trasmissioni che non sono partite (benchSend): se cresce, il nodo conta pacchetti «trasmessi» che non sono mai usciti
+  uint32_t txFail_ = 0;
   bool txSinceRx_ = false;
   uint8_t lastRx_[256]; size_t lastRxLen_ = 0; uint32_t spuriousRx_ = 0;
 #if !defined(RADIO_SX1262)
