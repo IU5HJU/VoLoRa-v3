@@ -211,17 +211,26 @@ class BoardRadio : public Radio {
     *snr = vl3Radio.getSNR();
     vl3Radio.startReceive();
     if (s != RADIOLIB_ERR_NONE) { rxErrors_++; return 0; }
+    // Una rilettura dello stesso frame subito dopo una nostra trasmissione e' spuria (prima prova su scheda, 09/12/2026: il nodo contava un «doppio» per ogni pacchetto ripetuto):
+    // un interrupt in piu' al ritorno in ricezione fa rileggere dal registro il pacchetto vecchio. Un vero doppione identico (stessi byte, compreso il bit RELAYED) non esiste.
+    if (txSinceRx_ && n == lastRxLen_ && memcmp(buf, lastRx_, n) == 0) { txSinceRx_ = false; spuriousRx_++; return 0; }
+    txSinceRx_ = false;
+    if (n <= sizeof(lastRx_)) { memcpy(lastRx_, buf, n); lastRxLen_ = n; }
     return n;
   }
+  uint32_t spuriousRx() const { return spuriousRx_; }
   bool benchSend(const uint8_t* f, size_t n) {
     if (!transmit(f, n)) return false;
     const uint32_t t0 = millis();
     while (!vl3Irq && millis() - t0 < 3000) delay(0);
     vl3Irq = false; txBusy_ = false;
     vl3Radio.finishTransmit(); vl3Radio.startReceive();
+    vl3Irq = false; txSinceRx_ = true;                      // un interrupt spurio al ritorno in ricezione non deve far rileggere il registro
     return true;
   }
   uint32_t rxErrors() const { return rxErrors_; }
+  bool txSinceRx_ = false;
+  uint8_t lastRx_[256]; size_t lastRxLen_ = 0; uint32_t spuriousRx_ = 0;
 #if !defined(RADIO_SX1262)
   // Prove sul banco (04/12/2026): AGC/AFC dell'FSK. trigger: 0 nessuno, 1 interrupt RSSI (come RadioLib), 6 preambolo (di base), 7 tutti e due. Si riapplica il gradino attuale.
   bool setFskAgc(int trigger, bool afc) {

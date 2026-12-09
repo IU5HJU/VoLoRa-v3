@@ -352,6 +352,7 @@ static bool nodeCommand(char* line) {
         char names[4][10]; const int nc = repStation->conflicts(nowS(), names, 4);
         Serial.printf(" | pacchetti ripetuti %u, sentiti %u, doppi %u, persi %u, identificazioni %u, conflitti di frequenza %d", static_cast<unsigned>(repStation->relayedPackets()), static_cast<unsigned>(repStation->rxPackets()), static_cast<unsigned>(repStation->dupPackets()), static_cast<unsigned>(repStation->lostPackets()), static_cast<unsigned>(repStation->identifications()), nc);
         for (int i = 0; i < nc; i++) Serial.printf(" %s", names[i]);
+        Serial.printf(" | letture spurie scartate %u, trasmessi da Internet %u, mandati in rete %u", static_cast<unsigned>(radio.spuriousRx()), static_cast<unsigned>(repStation->downSent()), static_cast<unsigned>(repStation->uplinked()));
       }
       Serial.println();
       return true;
