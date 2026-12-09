@@ -31,7 +31,7 @@ for pair in "t3:firmware-t3" "tbeam1262:firmware-tbeam1262" "tbeam1278:firmware-
 {
   "name": "VoLoRa V3 misura ($board)",
   "version": "$version",
-  "new_install_prompt_erase": false,
+  "new_install_prompt_erase": true,
   "builds": [
     { "chipFamily": "ESP32", "parts": [ { "path": "web_factory.bin", "offset": 0 } ] }
   ]
@@ -52,7 +52,7 @@ for env in mobile_voce_t3 mobile_voce_tbeam1262 mobile_voce_tbeam1278 mobile_voc
 {
   "name": "VoLoRa V3 firmware V3 ($env)",
   "version": "$version",
-  "new_install_prompt_erase": false,
+  "new_install_prompt_erase": true,
   "builds": [
     { "chipFamily": "$family", "parts": [
       { "path": "bootloader.bin", "offset": $boot },

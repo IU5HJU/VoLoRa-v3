@@ -75,7 +75,13 @@
       <span slot="not-allowed">Serve una pagina https.</span>
     </esp-web-install-button>
     <p class="ok" id="installato" hidden>Firmware installato. <a href="#passo3"><strong>Passa al passo 3: configura la scheda &darr;</strong></a></p>
-    <p class="hint">Si scrivono solo le quattro parti del firmware (bootloader, tabella delle partizioni, avvio, programma): <strong>le impostazioni salvate nella scheda restano</strong> dopo ogni aggiornamento (nominativo, Wi-Fi, reflector, accoppiamento Bluetooth). Per una scheda <strong>nuova</strong> lascia le opzioni di cancellazione spente.</p>
+    <div class="warn" id="scelta_cancella">
+      <strong>Aggiornare o ripartire da zero?</strong> Nella finestra che si apre trovi la casella <strong>&laquo;Erase device&raquo;</strong>:
+      <ul style="margin:.3em 0 0 1.2em;padding:0">
+        <li><strong>Non spuntata (di base): aggiorni e le impostazioni restano.</strong> Si scrivono solo le quattro parti del firmware (bootloader, tabella delle partizioni, avvio, programma): nominativo, locatore, Wi-Fi, reflector, accoppiamento Bluetooth restano nella scheda. &Egrave; la scelta di ogni aggiornamento.</li>
+        <li><strong>Spuntata: scheda da zero.</strong> Cancella tutta la flash, impostazioni comprese (la finestra dice &laquo;All data on the device will be erased&raquo;): serve per una scheda con un firmware di un altro progetto, per un guasto strano o per ripartire puliti. Poi configuri tutto di nuovo dal passo 3 (se hai un file di backup, lo ripristini).</li>
+      </ul>
+    </div>
     <p class="err" id="missing" hidden>Il firmware di questa scheda non &egrave; ancora pubblicato su questa pagina. Compilalo con PlatformIO: <code>cd firmware/v3 &amp;&amp; pio run -e <span id="envname">mobile_voce_t3</span> -t upload</code>, poi vai al passo 3.</p>
     <p class="muted"><strong>La scheda ha gi&agrave; il firmware V3?</strong> Salta questo passo e vai al <a href="#passo3">passo 3</a>.</p>
   </section>

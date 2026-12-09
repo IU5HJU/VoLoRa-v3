@@ -19,7 +19,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     const m = JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8'));
     const parts = m.builds[0].parts;
     check(parts.map(p => p.offset).join() === (e === 'mobile_voce_heltec_v3' ? '0,32768,57344,65536' : '4096,32768,57344,65536') && m.builds[0].chipFamily === (e === 'mobile_voce_heltec_v3' ? 'ESP32-S3' : 'ESP32') && parts.map(p => p.path).join() === 'bootloader.bin,partitions.bin,boot_app0.bin,firmware.bin', `${e}: manifest con le quattro parti agli indirizzi giusti (0x1000 o, per ESP32-S3, 0x0; poi 0x8000, 0xe000, 0x10000)`);
-    check(parts.every(p => fs.existsSync(path.join(d, p.path))) && m.new_install_prompt_erase === false, `${e}: i quattro file ci sono e la scheda non si cancella`);
+    check(parts.every(p => fs.existsSync(path.join(d, p.path))) && m.new_install_prompt_erase === true, `${e}: i quattro file ci sono e il flasher offre la scelta «cancella la scheda» (di base spenta: le impostazioni restano)`);
   }
   const server = http.createServer((req, res) => {
     const p = path.join(site, decodeURIComponent(req.url.split('?')[0]));
@@ -52,6 +52,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     check(/Studio/.test(text) && /20 dBm BOOST/.test(text) && /antenna/i.test(text), `[${scheme}] la pagina dice che e' uno studio, parla del BOOST dal menu e dell'antenna`);
     check(/VoLoRa-V3\.apk/.test(await page.content()) && /studio/i.test(text), `[${scheme}] la pagina ha il collegamento all'app Android`);
     check(/le impostazioni salvate nella scheda restano/.test(text), `[${scheme}] la pagina dice che le impostazioni restano`);
+    check(/Erase device/.test(text) && /Aggiornare o ripartire da zero/.test(text) && /scheda da zero/.test(text) && await page.isVisible('#scelta_cancella'), `[${scheme}] la pagina spiega la casella «Erase device»: aggiornare (impostazioni intatte) o scheda da zero`);
     // un solo percorso: i quattro passi nella stessa pagina, in ordine, e i collegamenti dal passo all'altro
     const ids = await page.$$eval('section[id^=passo]', e => e.map(x => x.id));
     check(ids.join() === 'passo1,passo2,passo3,passo4', `[${scheme}] i quattro passi (scegli, installa, configura, usa) sono nella stessa pagina: ${ids.join()}`);
