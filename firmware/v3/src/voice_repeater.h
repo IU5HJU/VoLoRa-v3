@@ -44,6 +44,8 @@ class Repeater {
   // Ripetizione radio->radio (ripetitore isofrequenza): e' una funzione IN PIU', spenta o accesa. Spenta, il nodo ascolta sempre la voce V3, la manda in rete e trasmette in radio quello che arriva da Internet (09/12/2026).
   void setRelay(bool on) { relayOn_ = on; if (!on) pendingValid_ = false; }
   bool relay() const { return relayOn_; }
+  void requestIdentify() { forceId_ = true; }                         // identificativo a mano (comando IDENTIFICA o pulsante nella pagina): esce appena il canale e' libero
+  bool identifyPending() const { return forceId_; }
   void setIdentify(bool on) { idOn_ = on; }                          // l'identificazione dice anche la posizione: senza posizione del nodo non si fa
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
@@ -187,13 +189,13 @@ class Repeater {
   }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
-    if (!idOn_ || !idn_.due(now) || voiceActive(now) || radio_->busy()) return;
+    if (!idOn_ || (!forceId_ && !idn_.due(now)) || voiceActive(now) || radio_->busy()) return;
     uint8_t f[200];
     const size_t len = mesh::encTesto(f, sizeof f, call_, pos_, static_cast<uint8_t>(idCount_ & 0xFF), "NODO", 4);
     if (!len) return;
     radio_->send(f, len);
     niDue_ = now + 0.5;                                            // poco dopo, il frame NODO (14/8) con la frequenza: gli altri nodi controllano se si sovrappone alla loro
-    idn_.done(now); idCount_++;
+    idn_.done(now); idCount_++; forceId_ = false;
   }
 
   RadioPort* radio_ = nullptr;
@@ -201,7 +203,7 @@ class Repeater {
   VoiceUplink* up_ = nullptr;
   uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
   double dlLastT_ = -1e9, niDue_ = -1;
-  bool dlOpen_ = false, relayOn_ = true, idOn_ = true;
+  bool dlOpen_ = false, relayOn_ = true, idOn_ = true, forceId_ = false;
   double netAt_ = -1e9; uint32_t netRx_ = 0; int dropWhy_ = 0;
   char netCall_[10] = "";
   long freqHz_ = 0;

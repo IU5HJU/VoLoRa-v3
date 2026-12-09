@@ -147,6 +147,8 @@
     <label for="n_idint">Identificazione ogni (minuti, 1-10)</label>
     <input id="n_idint" type="number" min="1" max="10" value="10">
     <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
+    <p style="margin-top:1em"><button type="button" id="n_idnow">Trasmetti l'identificativo adesso</button></p>
+    <p class="hint" id="n_idnowmsg">Per provare il nodo: dice il nominativo con il <code>/N</code> e la frequenza, solo se il canale è libero. Non cambia nessuna impostazione e non riavvia.</p>
     <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore isofrequenza (in più): il nodo ripete in aria la voce che sente in aria</label>
     <strong>Che cosa fa il ripetitore</strong>
 <ul class="hint" style="margin:.3em 0 0 1.2em;padding:0">
@@ -527,6 +529,12 @@ function init() {
   $('v_voldn').addEventListener('click', () => setAudio('VOL', Number($('v_vol').value || 6) - 1, 1, 10, 'Volume', ''));
   $('v_volup').addEventListener('click', () => setAudio('VOL', Number($('v_vol').value || 6) + 1, 1, 10, 'Volume', ''));
   $('n_webpass').addEventListener('click', async () => { const l = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(x => /^CFG SEGRETI /.test(x)) || ''; const m = /webpass=(\S+)/.exec(l); $('n_webpass').textContent = m && m[1] !== '-' ? m[1] : 'non ancora generata'; });
+  $('n_idnow').addEventListener('click', async () => {
+    $('n_idnow').disabled = true;
+    try { const r = await cmd('IDENTIFICA', 5000, /^(OK|ERR)/m); const l = r.split('\n').find(x => /^(OK|ERR)/.test(x)) || r.trim(); $('n_idnowmsg').textContent = l.replace(/^(OK|ERR)\s*/, ''); $('n_idnowmsg').className = /^OK/.test(l) ? 'hint ok' : 'hint err'; }
+    catch (e) { $('n_idnowmsg').textContent = 'Il nodo non risponde: ' + (e && e.message || e); $('n_idnowmsg').className = 'hint err'; }
+    $('n_idnow').disabled = false;
+  });
   $('n_save').addEventListener('click', saveNodo); $('n_backup').addEventListener('click', backupNodo);
   $('n_restore').addEventListener('click', () => $('n_file').click());
   $('n_file').addEventListener('change', async () => { const f = $('n_file').files[0]; if (f) restoreNodo(await f.text()); $('n_file').value = ''; });

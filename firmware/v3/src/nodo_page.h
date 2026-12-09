@@ -42,6 +42,8 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <p class="hint">Lo legge chi guarda la mappa APRS. Vuoto = il testo di base.</p>
 <label for="idint">Identificazione ogni (minuti, 1-10)</label><input id="idint" type="number" min="1" max="10" value="10">
 <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
+<button type="button" id="idnow">Trasmetti l'identificativo adesso</button>
+<p class="hint" id="idnowmsg">Per provare il nodo: dice il nominativo con il <code>/N</code> e la frequenza, solo se il canale è libero. Non cambia nessuna impostazione.</p>
 <h2>Ripetitore</h2>
 <label><input id="rep" type="checkbox">Ripetitore isofrequenza (in più): il nodo ripete in aria la voce che sente in aria</label>
 <strong>Che cosa fa il ripetitore</strong>
@@ -99,6 +101,12 @@ $('f').addEventListener('submit', async ev => {
     }
   } catch (e) { say('Il nodo non risponde: ' + e.message, 'err'); }
   $('save').disabled = false;
+});
+$('idnow').addEventListener('click', async () => {
+  $('idnow').disabled = true;
+  try { const r = await fetch('/api/identifica', { method: 'POST' }); const j = await r.json(); $('idnowmsg').textContent = j.msg || (j.ok ? 'Fatto.' : 'Non riuscito.'); $('idnowmsg').className = j.ok ? 'hint ok' : 'hint err'; }
+  catch (e) { $('idnowmsg').textContent = 'Il nodo non risponde: ' + e.message; $('idnowmsg').className = 'hint err'; }
+  $('idnow').disabled = false;
 });
 load().catch(e => { $('stato').textContent = 'Non riesco a leggere le impostazioni: ' + e.message; });
 setInterval(() => { if (!$('save').disabled) load().catch(() => {}); }, 15000);

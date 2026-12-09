@@ -21,6 +21,7 @@ const FAKE = () => {
     else if (line.trim().toUpperCase() === 'CFG SEGRETI') out('CFG SEGRETI wpass=' + (b.wpass || '-') + ' rkey=' + (b.rkey || '-') + ' webpass=' + (b.webpass || '-') + '\n');
     else if (c === 'AUTORIAVVIO') { b.auto = !/OFF/i.test(a); out('OK riavvio automatico ' + (b.auto ? 'acceso' : 'spento fino al prossimo RIAVVIA') + '\n'); }
     else if (c === 'RIAVVIA') { out('riavvio...\n'); boot(); }
+    else if (c === 'IDENTIFICA') { out(b.loc && b.loc !== '-' ? 'OK Identificativo in coda: parte appena il canale e\' libero, poi esce anche il frame NODO con la frequenza.\n' : 'ERR L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.\n'); }
     else if (line.trim().toUpperCase() === 'CFG TESTO') out('CFG TESTO ' + b.ntext + '\n');
     else if (c === 'NODOTESTO') { b.ntext = a; out('OK testo del nodo: "' + a + '" (salvato)\n'); }
     else if (c === 'IDINT') { b.idint = +a; out('OK identificazione ogni ' + a + ' minuti (salvato): riavvio per applicarla\n'); later(); }
@@ -109,6 +110,9 @@ const FAKE = () => {
   // un file sbagliato
   fs.writeFileSync(tmpf, '{"altro":1}'); await page.setInputFiles('#n_file', tmpf);
   check(await wait(() => /Non è un file di impostazioni del nodo/.test(document.getElementById('n_msg').textContent)), 'un file sbagliato si rifiuta');
+  const nc = (await page.evaluate(() => window.__board.cmds)).length;
+  await page.click('#n_idnow');
+  check(await wait(() => /Identificativo in coda/.test(document.getElementById('n_idnowmsg').textContent)) && (await page.evaluate(() => window.__board.cmds)).slice(nc).join('|') === 'IDENTIFICA' && (await page.evaluate(() => window.__board.boots)) === (await page.evaluate(() => window.__board.boots)), 'pulsante «Trasmetti l\'identificativo adesso»: manda IDENTIFICA, mostra la risposta, senza salvare ne\' riavviare');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di configurazione del nodo: tutte le prove passate');

@@ -400,6 +400,18 @@ int main() {
     dir.onFrame(f, n0, -90, 5, 5, 1.0);
     CHECK(dir.audioQueued() == 0 && !dir.peer()[0], "la voce diretta ignora un frame START senza audio della voce standard");
   }
+  // 22) identificativo a mano (IDENTIFICA / pulsante nella pagina, 09/12/2026): esce subito se il canale e' libero, senza aspettare gli intervalli, e poi anche il frame NODO
+  {
+    Rig r; vs::Repeater n; LockedMobile c; node(n, r, "IU5HJU/N", 3, 440000000L); mob(c, r, "IZ5ABC", 2); r.w.link(3, 2, -100);
+    r.run(1.0);
+    CHECK(n.identifications() == 0, "a riposo il nodo non si identifica da solo");
+    n.requestIdentify(); r.run(1.0);
+    CHECK(n.identifications() == 1 && !n.identifyPending(), "a richiesta il nodo si identifica subito (%u)", static_cast<unsigned>(n.identifications()));
+    r.run(1.0);
+    CHECK(n.identifications() == 1, "e una volta sola");
+    n.setIdentify(false); n.requestIdentify(); r.run(1.0);
+    CHECK(n.identifications() == 1 && n.identifyPending(), "senza posizione (identificazione spenta) non esce niente e la richiesta resta in sospeso");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

@@ -503,6 +503,7 @@ static bool nodeCommand(char* line) {
     return true;
   }
   if (!strcasecmp(line, "NODO")) { nodeStatus(); return true; }
+  if (!strcasecmp(line, "IDENTIFICA")) { bool ok; const char* t = identifyNow(&ok); Serial.printf("%s %s\n", ok ? "OK" : "ERR", t); return true; }       // IDENTIFICA: il nodo trasmette adesso il suo identificativo (nominativo/N e frame NODO)
   return false;
 }
 
@@ -648,6 +649,15 @@ static void radioLoop() {
 // Con il Wi-Fi collegato il nodo serve http://<indirizzo>/ (e http://vl3-<nominativo>.local/): utente «volora», password di 8 cifre casuali generate la prima volta e salvate (CFG SEGRETI, o la riga
 // «[web]» all'avvio). Stesse impostazioni della pagina USB, un solo riavvio. Il server gira nel task di rete (ESPAsyncWebServer, come la v2): qui si valida, e il salvataggio lo fa il ciclo principale.
 static v3::nodoweb::Plan webPending; static volatile bool webPendingFlag = false;
+static volatile bool idNowFlag = false;                                   // identificativo a mano richiesto dalla pagina web (si esegue nel ciclo principale)
+// Identificativo a mano: ritorna il messaggio per chi l'ha chiesto (la pagina web e la seriale dicono la stessa cosa)
+static const char* identifyNow(bool* ok) {
+  *ok = false;
+  if (!repStation) return "La voce V3 e' ferma: manca il nominativo del nodo.";
+  if (!nodeHasPos) return "L'identificativo dice anche la posizione: imposta prima il locatore del nodo.";
+  repStation->requestIdentify(); *ok = true;
+  return "Identificativo in coda: parte appena il canale e' libero, poi esce anche il frame NODO con la frequenza.";
+}
 static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   v3::nodoweb::Current c;
   locS = prefs.getString("loc", ""); wsS = prefs.getString("wssid", "");
@@ -687,6 +697,13 @@ static void webStart() {
     char j[700]; v3::nodoweb::cfgJson(j, sizeof(j), c, s, prefs.getString("wpass", "").length() > 0);
     r->send(200, "application/json", j);
   });
+  webServer->on("/api/identifica", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    if (!repStation) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"La voce V3 e' ferma: manca il nominativo del nodo.\"}"); return; }
+    if (!nodeHasPos) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"L'identificativo dice anche la posizione: imposta prima il locatore del nodo.\"}"); return; }
+    idNowFlag = true;
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Identificativo in coda: parte appena il canale e' libero.\"}");
+  });
   webServer->on("/api/salva", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     v3::nodoweb::Form f;
@@ -711,6 +728,7 @@ static void webTick() {
   static uint32_t last = 0;
   if (!webServer && WiFi.status() == WL_CONNECTED && millis() - last > 3000) { last = millis(); webStart(); }
   webApply();
+  if (idNowFlag) { idNowFlag = false; bool ok; Serial.printf("[web] identificativo a mano: %s\n", identifyNow(&ok)); }
 }
 
 void loop() {

@@ -183,3 +183,8 @@ Non provato su schede né su un server vero.
 **Prova del solo percorso nodo → reflector (senza radio, 09/12/2026):** `VOCETEST [pacchetti]` (di base 8, al massimo 40) manda al reflector un turno di voce finto (silenzio, nominativo e posizione del nodo, un pacchetto ogni 0,48 s); serve il collegamento ATTIVO e il ripetitore acceso. Sul reflector deve comparire «parla (voce V3)» e «fine trasmissione»; un altro nodo V3 collegato lo trasmette in aria, un client v2 lo riceve tradotto. Se qui non succede niente, il problema è fra il nodo e il reflector (versione del reflector, modo voce, rete), non la radio.
 
 **Pagina di configurazione sulla rete di casa (09/12/2026):** con il Wi-Fi collegato il nodo serve `http://<indirizzo>/` (utente `volora`, password di 8 cifre: la riga `[web]` all'avvio o «Mostra» nella pagina USB). Stesse impostazioni della pagina USB, un solo riavvio ([pagina-configurazione-v3.md](pagina-configurazione-v3.md)). Non provata su schede.
+
+## Identificativo a mano (09/12/2026)
+
+Per provare il nodo senza aspettare gli intervalli: il pulsante **«Trasmetti l'identificativo adesso»** nella pagina del nodo (USB: `configura.html`; rete di casa: la pagina del nodo) o il comando `IDENTIFICA`. Il nodo dice il nominativo con il `/N` e subito dopo manda il frame NODO con la frequenza, **solo se il canale è libero**. Serve il locatore (`LOC`). Non cambia impostazioni e non riavvia. Provato sul PC (pagine e `test_voice_repeater.cpp` caso 22), non su schede.
+

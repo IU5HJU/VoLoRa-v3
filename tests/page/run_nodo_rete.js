@@ -12,6 +12,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, 'firmware/v3/web/nodo.html'))); return; }
   if (Date.now() < downUntil) { req.socket.destroy(); return; }                       // il nodo si sta riavviando
   if (req.url === '/api/cfg') { log.cfg++; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo)); return; }
+  if (req.url === '/api/identifica' && req.method === 'POST') { log.idnow = (log.idnow || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo.loc ? { ok: true, msg: 'Identificativo in coda: parte appena il canale e\' libero.' } : { ok: false, msg: 'L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.' })); return; }
   if (req.url === '/api/salva' && req.method === 'POST') {
     let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
       const f = Object.fromEntries(new URLSearchParams(b)); log.salva.push(f);
@@ -62,6 +63,8 @@ const server = http.createServer((req, res) => {
   // niente da salvare: nessun riavvio
   await page.click('#save');
   check(await wait(() => /Niente da salvare/.test(document.getElementById('st').textContent)), 'senza modifiche: «niente da salvare» e nessun riavvio');
+  await page.click('#idnow');
+  check(await wait(() => /Identificativo in coda/.test(document.getElementById('idnowmsg').textContent)) && log.idnow === 1, 'pulsante «Trasmetti l\'identificativo adesso»: una richiesta al nodo e la sua risposta sulla pagina');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di rete del nodo: tutte le prove passate');
