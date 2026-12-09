@@ -64,6 +64,22 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P18 | **G.711 a R0/R1** (alta qualità): tenuta della commutazione TX/RX a 28 ms e occupazione reale 45-68 %; sensibilità FSK misurata | 2 | frame persi sotto il 2 % a -90 dBm |
 | P17 | **Coesistenza** con una V2 sulla stessa frequenza durante la voce diretta | 3 | la V2 vicina non perde pacchetti; la voce diretta non viene coperta |
 
+## Prove del ponte della voce col reflector (09/12/2026): v2 <-> V3, via rete o solo radio
+Ponte nel reflector ([reflector-v3.md](reflector-v3.md) punti 12 e 12b), lato nodo e `VRETE`: **provati sul PC (traduzione, client del nodo vero, reflector Python e C++, un `vlnode` v2 vero che riceve), MAI su schede né su un server vero**. Prima di partire: reflector aggiornato (`reflector/aggiorna-reflector-v3.sh`) in modo voce 4, nodo con `REFLETTORE ...` e `RIPETITORE ON`, `RIPETITORE STATO` e il registro del reflector aperti.
+| # | Prova | Schede | Si guarda | Esito atteso |
+|---|---|---|---|---|
+| P1 | **Il nodo si collega con la capacità VOCE**: log del reflector all'avvio del nodo | nodo + reflector | «dichiara il V3», nel nodo il collegamento su | collegamento attivo; nessun reset del nodo |
+| P2 | **Mobile → nodo → rete → nodo lontano → mobile lontana**: A vicina al nodo N1, B vicina al nodo N2, i due nodi non si sentono in aria | 2 nodi + 2 mobili, reflector | `RIPETITORE STATO` su N1 (mandati su) e N2 (trasmessi da Internet), `VSTD` su B | B sente A con nominativo; ogni pacchetto una volta sola; nessun giro a vuoto |
+| P3 | **Voce via rete spenta** (`VRETE OFF` o il pulsante dell'app) ripetendo P2 | come P2 | N1 ripete in aria ma non manda su; B non sente niente | nessun pacchetto in rete; riaccendendo (`VRETE ON`) torna come P2; `CFG` stampa `vrete=` |
+| P4 | **Mobile V3 → nodo v2 (reflector)**: un nodo v2 vero collegato al reflector, un nodo V3 con una mobile | nodo V3 + mobile + nodo v2 | il nodo v2 trasmette in aria con RELAYED; una radio v2 (o la sua mobile) lo sente | START con nominativo, audio comprensibile, END; il nodo v2 non ripete la copia |
+| P5 | **Nodo v2 → V3**: una stazione v2 parla (Standard, modo 4) attraverso il nodo v2 collegato al reflector | nodo v2 + nodo V3 + mobile V3 | la mobile V3 sente da nodo V3; **la distanza non compare** se il nodo v2 non manda la posizione (segnaposto `AA00aa`) | audio comprensibile, nominativo giusto, nessuna distanza inventata |
+| P6 | **Un solo canale**: mentre parla la stazione v2, preme il PTT la mobile V3 | come P5 | `voice_blocked` nel reflector | la seconda voce si scarta; a fine turno si può parlare |
+| P7 | **Due nodi V3 che sentono lo stesso turno** (aria in comune) | 2 nodi + mobile, reflector | quanti pacchetti arrivano al reflector, `voice_blocked`, chi trasmette da Internet | il reflector fa passare il primo nodo; nessun doppione in aria |
+| P8 | **Aria occupata**: un turno da Internet mentre il nodo sente un turno in aria | nodo + 2 mobili | `downDropped` | il frame da Internet si scarta, l'aria vince |
+| P9 | **Perdita e ritardo di Internet** (Wi-Fi debole, nodo lontano dal router): ascolto del parlato | come P2 | pacchetti persi (`VSTD`), qualità | misurare quanto regge; nessuna coda trasmessa in ritardo a turno finito |
+| P10 | **Ponte spento nel reflector** (`--no-voice-bridge`) | come P4 e P5 | il nodo v2 non riceve la voce V3 e viceversa | niente passa; il testo v2 resta come prima |
+| P11 | **Identificazione dopo un turno da Internet**: dopo 30 s | nodo + mobile | `RIPETITORE STATO` identificazioni | una identificazione `/N` |
+
 ## Cosa registrare, sempre
 Scheda, ambiente di compilazione, `FREQ`, `POWER`, attenuazione totale, RSSI e SNR sentiti, tempo di inizio e fine, motivo di eventuali fallimenti (il riepilogo di fine invio lo dà), versione del firmware. Se una prova fallisce **non si ripete finché non si salva il registro**: il motivo vale più del successo.
 
