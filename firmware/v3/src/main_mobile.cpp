@@ -783,8 +783,8 @@ static void handleLine(char* line) {
     if (curMode != kVoiceStd || !hub || !hub->ok()) Serial.println("ERR VSTD: serve il modo Voce standard (MODO VSTD) con l'audio partito");
     else {
       const v3::vd::Session& se = hub->session();
-      Serial.printf("[voce std] 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u, rifatti con la parità %u, ripetuti dal nodo %u | START illeggibili %u, scartati %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
-                    static_cast<unsigned>(hub->txPackets()), static_cast<unsigned>(se.rxPackets()), static_cast<unsigned>(se.dupPackets()), static_cast<unsigned>(se.lostPackets()), static_cast<unsigned>(se.recovered()), static_cast<unsigned>(se.relayedHeard()), static_cast<unsigned>(se.startBad()), static_cast<unsigned>(se.rejected()), se.peer()[0] ? se.peer() : "-", se.rxRssi(), se.rxSnr(),
+      Serial.printf("[voce std] firmware %s | 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u, rifatti con la parità %u, ripetuti dal nodo %u | START illeggibili %u, scartati %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
+                    LCR_VERSION, static_cast<unsigned>(hub->txPackets()), static_cast<unsigned>(se.rxPackets()), static_cast<unsigned>(se.dupPackets()), static_cast<unsigned>(se.lostPackets()), static_cast<unsigned>(se.recovered()), static_cast<unsigned>(se.relayedHeard()), static_cast<unsigned>(se.startBad()), static_cast<unsigned>(se.rejected()), se.peer()[0] ? se.peer() : "-", se.rxRssi(), se.rxSnr(),
                     static_cast<unsigned>(hub->encodeMaxUs()), static_cast<unsigned>(hub->decodeMaxUs()), static_cast<unsigned>(ESP.getFreeHeap()));
       if (se.startBad()) {                                         // diagnostica: perche' il START non si legge (1 nominativo, 2 posizione, 3 perdita, 4 modo) e i suoi byte
         Serial.printf("[voce std] ultimo START illeggibile, motivo %d, byte:", se.startBadWhy());
@@ -1054,7 +1054,7 @@ static void pumpCmdSend(uint32_t ms) {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.printf("\nVoLoRa V3 mobile con radio vera (STUDIO) %s, %.3f MHz, %d dBm\n", VL3_CHIP, radio.frequencyKhz() / 1000.0, kPowerDbm);
+  Serial.printf("\nVoLoRa V3 mobile con radio vera (STUDIO) %s, firmware %s, %.3f MHz, %d dBm\n", VL3_CHIP, LCR_VERSION, radio.frequencyKhz() / 1000.0, kPowerDbm);
   pmuBegin();
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
   radioOk = radio.begin();
