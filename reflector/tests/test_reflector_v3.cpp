@@ -479,6 +479,10 @@ static void testVoiceBridge() {
   rel[2] |= bridge::kVRelayed;
   r.send(v3a, rel);
   CHECK(r.core.stats().v3Refused == refused + 2);
+  Bytes ro = v3frame(0, true, false, "IU5HJU", audioOf(1));
+  ro[2] |= 0x40;                                                                                      // «solo radio» (bit 6): un frame cosi' non deve arrivare al reflector, e se arriva non si inoltra
+  r.send(v3a, ro);
+  CHECK(r.core.stats().v3Refused == refused + 3);
 }
 
 static void testVoiceBridgeOff() {

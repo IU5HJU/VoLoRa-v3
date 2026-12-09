@@ -689,7 +689,16 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 +}  // namespace lcr
 diff -ruN a/tools/vlreflector.cpp b/tools/vlreflector.cpp
 --- a/tools/vlreflector.cpp	2026-12-09 05:55:54.921048387 +0000
-+++ b/tools/vlreflector.cpp	2026-12-09 05:55:55.121266408 +0000
++++ b/tools/vlreflector.cpp	2026-12-09 07:35:54.990141680 +0000
+@@ -3,7 +3,7 @@
+ // raggiungibile sul server.
+ //
+ //   make vlreflector
+-//   build/vlreflector --config reflector.conf [--port 5400] [--id 1000] [--voice-mode 4] [--status-every 300] [--duration SECONDI]
++//   build/vlreflector --config reflector.conf [--port 5400] [--id 1000] [--voice-mode 4] [--no-voice-bridge] [--status-every 300] [--duration SECONDI]
+ //                     [--web 8080 [--web-bind 127.0.0.1] [--admin-token-file FILE] [--public-name nome:5400]]
+ //                     [--public-web 8081 [--public-bind 0.0.0.0] [--public-tls-cert FILE.pem --public-tls-key FILE.key]] [--aprs-file FILE]
+ //   build/vlreflector --set-password [--config FILE | --admin-token-file FILE]    (sceglie la password della pagina di amministrazione)
 @@ -428,7 +428,7 @@
        const int ei = findEntryById(entries, c.id);
        o << (first ? "" : ",") << "{\"id\":" << c.id << ",\"name\":\"" << jsonEscape(c.name) << "\",\"call\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : c.name)
@@ -708,7 +717,32 @@ diff -ruN a/tools/vlreflector.cpp b/tools/vlreflector.cpp
      return o.str();
    }
  
-@@ -1163,8 +1163,8 @@
+@@ -801,7 +801,7 @@
+   std::string tokenFile;
+   int duration = 0, statusEvery = 300, webPort = 0, pubPort = 0;
+   std::string webBind = "127.0.0.1", pubBind = "0.0.0.0", tlsCert, tlsKey;
+-  bool setPassword = false;
++  bool setPassword = false, voiceBridge = true;     // --no-voice-bridge: spegne il ponte della voce v2 <-> V3 (docs/reflector-v3.md punto 12)
+   int listenCooldownS = 60;
+   long listenHistoryMax = 256 * 1024;
+   for (int i = 1; i < argc; i++) {
+@@ -811,6 +811,7 @@
+     else if (a == "--port") adm.port = atoi(next());
+     else if (a == "--id") adm.reflectorId = static_cast<uint32_t>(strtoul(next(), nullptr, 10));
+     else if (a == "--voice-mode") adm.voiceMode = atoi(next());
++    else if (a == "--no-voice-bridge") voiceBridge = false;
+     else if (a == "--status-every") statusEvery = atoi(next());
+     else if (a == "--duration") duration = atoi(next());
+     else if (a == "--web") webPort = atoi(next());
+@@ -845,6 +846,7 @@
+ 
+   UdpNet net;
+   ReflectorCore core(net, adm.reflectorId, static_cast<uint8_t>(adm.voiceMode), rngFn(), rngFn);
++  core.setVoiceBridge(voiceBridge);
+   core.setLog(logLine);
+   adm.core = &core;
+   adm.startMs = nowMs();
+@@ -1163,8 +1165,8 @@
    }
    aprsClient.stop();
    const ReflectorCore::Stats& s = core.stats();

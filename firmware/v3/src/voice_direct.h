@@ -23,6 +23,7 @@ namespace vd {
 
 constexpr uint8_t kSubVoce = 13, kSubSess = 14;
 constexpr uint8_t kFlagStart = 1, kFlagLast = 2;
+constexpr uint8_t kFlagRadioOnly = 0x40;           // bit 6 (09/12/2026, solo voce standard): «solo radio», i nodi ripetono in aria e NON portano questa voce in rete (come NET spento per gli oggetti); la voce diretta lo scarta
 constexpr uint8_t kFlagRelayed = 0x20;             // bit 5: frame ritrasmesso da un ripetitore (solo voce standard: la sessione normale lo scarta)
 constexpr int kStdStartEvery = 10;                 // voce standard: START (nominativo, posizione, rapporto) nei pacchetti 0, 10, 20... perche' chi entra a meta' turno sappia chi parla
 constexpr double kStdLastGuardS = 0.36;            // voce standard: un pacchetto uscito da meno di cosi' ha ancora la copia del ripetitore in aria (0,156 + 0,02 + 0,156 s): l'ultimo pacchetto aspetta la cadenza
@@ -287,11 +288,14 @@ class Session {
     memcpy(si.pos, pos_, 7);
     si.rssi = clampS8(rxRssi_); si.snr = clampS8(rxSnr_); si.lossPct = static_cast<uint8_t>(lastLoss_ < 0 ? 0 : lastLoss_); si.proposed = static_cast<uint8_t>(mode_); si.heard = static_cast<uint8_t>(lastHeard_);
     const size_t len = encVoce(out, cap, mode_, txSeq_, start, last, &si, audio, n);
+    if (len && locked_ && radioOnly_) out[2] = static_cast<uint8_t>(out[2] | kFlagRadioOnly);
     if (len) { txSeq_++; if (now >= 0) lastTxAt_ = now; }
     if (last) txOver_ = false;
     return len;
   }
   void endOver() { txOver_ = false; }
+  void setRadioOnly(bool on) { radioOnly_ = on; }                     // voce standard: i frame escono col bit «solo radio» (i nodi non li portano in rete)
+  bool radioOnly() const { return radioOnly_; }
   // quando puo' uscire l'ultimo pacchetto (voce standard): subito, oppure alla cadenza di 0,48 s se l'ultimo e' uscito da meno di kStdLastGuardS (la copia del ripetitore lo coprirebbe)
   double lastReadyAt(double now) const { return locked_ && now - lastTxAt_ < kStdLastGuardS ? lastTxAt_ + kPacketS : now; }
   // audio ricevuto da decodificare (una volta per pacchetto)
@@ -372,7 +376,7 @@ class Session {
     uint8_t t[kMaxFrame];
     memcpy(t, b, n);
     const bool relayed = (t[2] & kFlagRelayed) != 0;
-    t[2] = static_cast<uint8_t>(t[2] & ~kFlagRelayed);
+    t[2] = static_cast<uint8_t>(t[2] & ~(kFlagRelayed | kFlagRadioOnly));
     VoceFrame v;
     if (!decVoce(t, n, &v) || v.mode != 0 || v.audioLen > static_cast<size_t>(kMaxAudio) || v.audioLen % 16 != 0) return;
     const bool dupOfTurnStart = v.start && v.seq == 0 && seen_[0] && now - lastRx_ < 0.3;      // la copia ripetuta del pacchetto 0, non un turno nuovo
@@ -410,6 +414,7 @@ class Session {
 
   char me_[9] = "", peer_[9] = "";
   uint8_t pos_[7] = {0}, peerPos_[7] = {0};
+  bool radioOnly_ = false;
   State st_ = State::Listening;
   double t0_ = 0, nextTx_ = 0, tEnd_ = 0, tConn_ = 0, lastRx_ = 0, level_ = -140, rssiHeard_ = 0, snrHeard_ = 0, rxRssi_ = 0, rxSnr_ = 0, overRssi_ = 0, overSnr_ = 0;
   int calls_ = 0, mode_ = 0, proposal_ = 0, confirmLeft_ = 0, exitLeft_ = 0, lastLoss_ = -1, peerLoss_ = 0, lastHeard_ = 0, heardN_ = 0, lostN_ = 0, overN_ = 0;

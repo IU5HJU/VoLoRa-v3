@@ -205,6 +205,26 @@ int main() {
     n.downlink(rel, len, r.w.now);
     CHECK(n.downSent() == 1, "a canale libero si trasmette");
   }
+  // 11c) «solo radio» (VRETE OFF, 09/12/2026): il nodo ripete in aria ma NON porta il turno in rete
+  {
+    struct Count : vs::VoiceUplink { int n = 0; void voiceUp(const uint8_t*, size_t) override { n++; } };
+    for (int radioOnly = 0; radioOnly < 2; radioOnly++) {
+      Rig r; LockedMobile a, c; vs::Repeater n; Count up; mob(a, r, "IU5HJU", 0); mob(c, r, "IZ5ABC", 2); node(n, r, "IU5HJU/N", 3);
+      n.setUplink(&up); a.sess.setRadioOnly(radioOnly != 0);
+      r.w.link(0, 3, -100); r.w.link(3, 2, -100);
+      CHECK(a.pttStart(r.w.now), "PTT");
+      r.talk(a, 6); r.run(1.0);
+      CHECK(c.got.size() >= 6 && n.relayedPackets() >= 6, "il nodo ripete in aria in ogni caso (%zu)", c.got.size());
+      CHECK(radioOnly ? up.n == 0 : up.n >= 6, "VRETE %s: pacchetti mandati in rete %d", radioOnly ? "OFF" : "ON", up.n);
+      CHECK(strcmp(c.rxCall(), "IU5HJU") == 0, "il bit solo-radio non rovina il frame: C sa chi parla (%s)", c.rxCall());
+    }
+    vd::Session dir; dir.begin("IK5PWR", kPos, false);
+    uint8_t audio[192] = {0}, f[vd::kMaxFrame]; vd::Session loc; loc.begin("IU5HJU", kPos, true); loc.setRadioOnly(true); loc.startOver(0.0, false);
+    const size_t len = loc.txPacket(audio, 192, false, f, sizeof f, 0.0);
+    CHECK(len && (f[2] & vd::kFlagRadioOnly), "la sessione bloccata con VRETE OFF mette il bit 6");
+    dir.onFrame(f, len, -100, 5, 5, 1.0);
+    CHECK(!dir.rxOver(), "la voce diretta scarta un frame con il bit 6 (riservato)");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

@@ -70,6 +70,19 @@ try:
     check(lines and "IU5HJU" in lines[0] and all("(ripetuto)" in l for l in lines), "con il nominativo di A e RELAYED (ripetuto)")
     check(lines and int(lines[-1].split()[8], 16) & 2 and not any(int(l.split()[8], 16) & 2 for l in lines[:-1]), "solo l'ultimo pacchetto ha il flag END")
     check("firme errate 0" in ov, "nessuna firma rifiutata dal nodo v2")
+    # ponte spento dal reflector (--no-voice-bridge): il vlnode non riceve niente
+    port = random.randint(30000, 60000)
+    p = subprocess.Popen([refl, "--config", conf, "--port", str(port), "--id", "1000", "--voice-mode", "4", "--no-voice-bridge", "--duration", "30", "--web", str(port + 1), "--admin-token-file", tokf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.8)
+    try:
+        v = subprocess.Popen([vlnode, "--id", "13", "--peer-id", "1000", "--key", KV, "--listen", "0", "--peer", f"127.0.0.1:{port}", "--duration", "12"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        time.sleep(3)
+        subprocess.run([cli, "--port", str(port), "--id", "12", "--key", KA, "--voice", "1", "--wait", "8"] + sum([["--send-voice", f] for f in frames], []), capture_output=True, text=True, timeout=60)
+        ov = v.communicate(timeout=60)[0]
+    finally:
+        p.terminate()
+        p.wait(timeout=10)
+    check("collegamento ATTIVO" in ov and "[pacchetto] modo 4" not in ov, "con --no-voice-bridge il reflector non traduce: il vlnode non riceve voce V3")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print("FALLITI: %d" % fails if fails else "TUTTO OK")

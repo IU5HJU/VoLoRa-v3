@@ -39,13 +39,14 @@ inline size_t enc(uint8_t* out, size_t cap, uint8_t seq, const uint8_t* audio, s
   if (len && relayed) out[2] = static_cast<uint8_t>(out[2] | kRelayedBit);
   return len;
 }
-struct Frame { bool relayed = false; vd::VoceFrame v; uint8_t buf[kMaxFrame]; };
+struct Frame { bool relayed = false, radioOnly = false; vd::VoceFrame v; uint8_t buf[kMaxFrame]; };
 // decodifica: false se non e' un pacchetto della voce standard (altro modo, troncato, bit riservati). `audio` punta dentro f->buf.
 inline bool dec(const uint8_t* b, size_t n, Frame* f) {
   if (n < 4 || n > kMaxFrame) return false;
   f->relayed = (b[2] & kRelayedBit) != 0;
   memcpy(f->buf, b, n);
-  f->buf[2] = static_cast<uint8_t>(f->buf[2] & ~kRelayedBit);
+  f->radioOnly = (b[2] & vd::kFlagRadioOnly) != 0;
+  f->buf[2] = static_cast<uint8_t>(f->buf[2] & ~(kRelayedBit | vd::kFlagRadioOnly));
   if (!vd::decVoce(f->buf, n, &f->v)) return false;
   return f->v.mode == kMode;
 }

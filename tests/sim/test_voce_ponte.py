@@ -230,6 +230,11 @@ net.take(2); net.take(3)
 before = net.core.stats["v3_refused"]
 net.send(6, vs.enc(0, audio(1), "IU5HJU", {"loc": "JN53ab"})); net.step(50)
 check(net.core.stats["v3_refused"] == before + 1 and not v2voice(net.take(2)), "un client V3 senza la capacita' VOCE non puo' inserire voce V3 (rifiutato)")
+before = net.core.stats["v3_refused"]
+net.send(4, vs.enc(0, audio(7), "IU5HJU", {"loc": "JN53ab"}, radio_only=True)); net.step(50)
+check(net.core.stats["v3_refused"] == before + 1 and not v2voice(net.take(2)), "un frame «solo radio» arrivato al reflector non si inoltra (il nodo non lo porta in rete)")
+d_ro = vs.dec(vs.enc(0, audio(1), "IU5HJU", {"loc": "JN53ab"}, radio_only=True))
+check(d_ro and d_ro["radio_only"] and not d_ro["relayed"] and d_ro["payload"] == audio(1) and not vs.dec(vs.enc(0, audio(1), "IU5HJU", {"loc": "JN53ab"}))["radio_only"], "il bit «solo radio» (bit 6 del flag) si legge e non rovina il resto del frame")
 net2 = Rete([(2, None), (4, FULL)], voice_mode=1)
 check(not net2.core.bridge and not net2.core.clients[4].link.ext[3] & rv.CAP_VOICE, "con il modo voce 1 (Codec2 1200) il ponte e' spento e non si offre")
 net3 = Rete([(2, None), (4, FULL)], bridge=False)

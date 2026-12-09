@@ -103,7 +103,7 @@ class Repeater {
     Event ev[4];
     const int k = rx_.feed(b, n, now, ev, 4);
     const bool dup = handleEvents(ev, k, now);
-    if (!dup && !fr.relayed && up_) { up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte; le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
+    if (!dup && !fr.relayed && !fr.radioOnly && up_) { up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte (salvo «solo radio»); le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
     if (!dup) nodeRelay(fr, b, n, rssi, now);
     lastRxT_ = now;
   }

@@ -84,6 +84,8 @@
     <div class="row2"><select id="s_pow"></select><button type="button" id="s_powb">Imposta</button></div>
     <label for="s_freq">Frequenza dei dati (MHz)</label>
     <div class="row2"><input id="s_freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="s_freqb">Imposta</button></div>
+    <div id="s_vrerow" hidden><label>Voce via rete</label><div class="seg"><button type="button" id="s_vrete">Voce via rete</button></div>
+    <p class="hint">Voce standard: <strong>acceso</strong> (di partenza) il nodo che ti sente ripete la tua voce in aria <strong>e</strong> la porta in rete, dove la sentono gli altri nodi e le stazioni lontane; <strong>spento</strong> il nodo ti ripete <strong>solo in radio</strong>. Come NET per gli invii.</p></div>
     <div id="s_gpsrow" hidden><label>GPS della scheda</label><div class="seg"><button type="button" id="s_gps">GPS</button></div></div>
     <p id="s_msg" class="muted st" role="status"></p>
     <div class="exp" id="s_exp">
@@ -336,6 +338,8 @@ function fillSettings() {
   if (sel.options.length !== want.length || want.some((v, i) => +sel.options[i].value !== v)) { sel.innerHTML = ''; for (const v of want) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm' + (v === pmax ? ' (massima)' : v === pmin ? ' (minima)' : ''); sel.appendChild(o); } }
   if (document.activeElement !== sel) sel.value = String(+c.power);
   setIfIdle('s_freq', c.freq);
+  $('s_vrerow').hidden = c.vrete === undefined;
+  $('s_vrete').textContent = c.vrete === '0' ? 'Voce solo radio (tocca per andare anche in rete)' : 'Voce anche in rete (tocca per solo radio)';
   $('s_gpsrow').hidden = c.gpsok !== '1';
   $('s_gps').textContent = c.gps === '1' ? 'GPS acceso (tocca per spegnere)' : 'GPS spento (tocca per accendere)';
   for (const f of EXPERT) { if (f.cfg) setIfIdle('x_' + f.cmd, c[f.cfg] === undefined || c[f.cfg] === '-' ? '' : c[f.cfg]); }
@@ -401,6 +405,7 @@ function initSettings() {
   $('s_powb').addEventListener('click', () => setCmd('POWER ' + $('s_pow').value));
   $('s_freqb').addEventListener('click', () => { const v = $('s_freq').value.trim().replace(',', '.'); if (v) setCmd('FREQ ' + v); });
   $('s_gps').addEventListener('click', () => setCmd('GPS ' + (S.cfg && S.cfg.gps === '1' ? 'OFF' : 'ON')));
+  $('s_vrete').addEventListener('click', () => setCmd('VRETE ' + (S.cfg && S.cfg.vrete === '0' ? 'ON' : 'OFF')));
   $('s_beacon').addEventListener('click', () => setCmd('BEACON ' + (S.cfg && S.cfg.beacon === '1' ? 'OFF' : 'ON')));
   $('s_tcxo').addEventListener('click', () => setCmd('TCXO ' + (S.cfg && S.cfg.tcxo === '1' ? 'OFF' : 'ON')));
   $('s_send').addEventListener('click', () => { const v = $('s_line').value.trim(); if (v) setCmd(v); });

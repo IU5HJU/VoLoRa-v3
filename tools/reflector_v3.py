@@ -218,8 +218,8 @@ class ReflectorCore:
     def _on_v3_voice(self, c, pkt, now):
         """Un frame VOCE della voce standard V3 da un nodo V3 col ponte: un solo canale per tutti (v2 e V3), poi agli altri V3 col ponte e, tradotto, ai nodi v2."""
         d = vs.dec(pkt)
-        if d is None or d["relayed"]:
-            self.stats["v3_refused"] += 1                 # voce di altro modo, o una copia gia' ripetuta: non si inoltra
+        if d is None or d["relayed"] or d["radio_only"]:
+            self.stats["v3_refused"] += 1                 # un frame «solo radio» non va in rete (un nodo corretto non lo manda), come voce di altro modo, o una copia gia' ripetuta: non si inoltra
             return []
         hanging = self.talking and now - self.talk_last <= TALK_HANG_MS
         if hanging and self.talker != c.id:
@@ -357,10 +357,10 @@ def load_clients(path):
     return out
 
 
-def serve(config, port=5400, reflector_id=1000, voice_mode=4, duration=None, bind="0.0.0.0", log=print):
+def serve(config, port=5400, reflector_id=1000, voice_mode=4, duration=None, bind="0.0.0.0", log=print, bridge=True):
     import random
     rng = random.SystemRandom()
-    core = ReflectorCore(reflector_id, voice_mode, rng.getrandbits(32), lambda: rng.getrandbits(32), log)
+    core = ReflectorCore(reflector_id, voice_mode, rng.getrandbits(32), lambda: rng.getrandbits(32), log, bridge=bridge)
     for cid, key, call, name in load_clients(config):
         core.add_client(cid, key, name or call, call)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -392,5 +392,6 @@ if __name__ == "__main__":
     ap.add_argument("--id", type=int, default=1000)
     ap.add_argument("--voice-mode", type=int, default=4, choices=(1, 4))
     ap.add_argument("--duration", type=float, default=None)
+    ap.add_argument("--no-voice-bridge", action="store_true", help="spegne il ponte della voce v2 <-> V3")
     a = ap.parse_args()
-    serve(a.config, a.port, a.id, a.voice_mode, a.duration)
+    serve(a.config, a.port, a.id, a.voice_mode, a.duration, bridge=not a.no_voice_bridge)

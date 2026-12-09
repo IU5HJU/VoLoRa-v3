@@ -754,7 +754,7 @@ static void handleLine(char* line) {
   if (!strcasecmp(line, "CFG")) {                              // una riga leggibile da una macchina: tutte le impostazioni (l'app la chiede al collegamento e dopo ogni comando)
     char vf[64] = "";
 #if defined(VL3_VOICE_V2)
-    snprintf(vf, sizeof(vf), "vvol=%d vmic=%d ", static_cast<int>(prefs.getInt("vvol", lcr::kDefaultVolume)), static_cast<int>(prefs.getInt("vmic", lcr::kDefaultMicFloorDb)));      // la voce V2 (vfreq, vfreqd, vshift) non c'e' piu'; la frequenza della voce e' quella dei dati (FREQ)
+    snprintf(vf, sizeof(vf), "vvol=%d vmic=%d vrete=%d ", static_cast<int>(prefs.getInt("vvol", lcr::kDefaultVolume)), static_cast<int>(prefs.getInt("vmic", lcr::kDefaultMicFloorDb)), prefs.getBool("vnet", true) ? 1 : 0);      // la voce V2 (vfreq, vfreqd, vshift) non c'e' piu'; la frequenza della voce e' quella dei dati (FREQ)
 #endif
     Serial.printf("CFG call=%s freq=%.3f power=%d pmin=%d pmax=%d mode=%d gps=%d gpsok=%d loc=%s beacon=%d tcxo=%d gap=%u %schip=%s fw=%s\n", call[0] ? call : "-", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), boost::kNormalDbm,
                   curMode, gps.active() ? 1 : 0, gps.present() ? 1 : 0, fixedLoc[0] ? fixedLoc : "-", beaconOn ? 1 : 0, kTcxo ? 1 : 0, static_cast<unsigned>(gapMs), vf, VL3_CHIP, LCR_VERSION);
@@ -805,6 +805,16 @@ static void handleLine(char* line) {
       if (*a && strcasecmp(a, "RF")) Serial.println("ERR TONI | TONI RF");
       else v3::atest::toneTest(*hub->audio(), radio, *a != 0, call[0] != 0);
     }
+  } else if (!strncasecmp(line, "VRETE ", 6)) {                         // VRETE ON|OFF: la voce standard va anche in rete attraverso il nodo (ON, di partenza) o solo in radio (OFF): come NET per gli oggetti
+    const char* a = line + 6; while (*a == ' ') a++;
+    if (!strcasecmp(a, "ON") || !strcasecmp(a, "OFF")) {
+      const bool on = !strcasecmp(a, "ON");
+      prefs.putBool("vnet", on);
+#if defined(VL3_VOICE_V2)
+      if (hub && hub->ok()) hub->session().setRadioOnly(!on);
+#endif
+      Serial.printf("OK voce via rete %s (salvato)\n", on ? "ACCESA: il nodo porta la mia voce anche in rete" : "SPENTA: solo radio, il nodo ripete in aria e basta");
+    } else Serial.println("ERR VRETE ON|OFF");
   } else if (!strncasecmp(line, "VOL ", 4) || !strncasecmp(line, "VMIC ", 5)) {      // VOL <passo> | VMIC <dB>: volume dell'altoparlante e fondo del microfono (salvati)
     const bool vol = !strncasecmp(line, "VOL ", 4);
     const int val = atoi(line + (vol ? 4 : 5));
@@ -1114,6 +1124,7 @@ void setup() {
       hub = new (std::nothrow) v3::vdb::Board();
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
+      if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
       if (ok) tlog.addf(nowSec(), "voce %s pronta (heap libero %u byte)", curMode == kVoiceStd ? "standard" : "diretta", static_cast<unsigned>(ESP.getFreeHeap()));
       else { Serial.printf("ERRORE: la voce non parte (%s)\n", hub ? hub->failReason() : "memoria"); setNotice("VOCE ERRORE"); tlog.addf(nowSec(), "voce NON partita: %s", hub ? hub->failReason() : "memoria"); }
     } else Serial.println("[avvio] modo Voce: serve il nominativo (CALL) e la radio pronta");

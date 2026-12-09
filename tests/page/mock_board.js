@@ -49,17 +49,18 @@ module.exports = `
     else if (b[0] === 0x32) {                           // C_CMD: un comando come sulla seriale; risposta E_CMD a pezzi da 100 byte
       const text = new TextDecoder().decode(b.slice(2, 2 + b[1]));
       board.cmds = (board.cmds || []); board.cmds.push(text);
-      const cf = board.cfg = board.cfg || { call: Array.from(board.call || []).join('') || '-', freq: '433.475', power: 17, pmin: 2, pmax: 17, mode: 0, gps: 0, gpsok: 1, loc: '-', beacon: 0, tcxo: 0, gap: 0, vfreq: '433.475', vfreqd: '433.475', vshift: 0, vvol: 7, vmic: -50 };
+      const cf = board.cfg = board.cfg || { call: Array.from(board.call || []).join('') || '-', freq: '433.475', power: 17, pmin: 2, pmax: 17, mode: 0, gps: 0, gpsok: 1, loc: '-', beacon: 0, tcxo: 0, gap: 0, vfreq: '433.475', vfreqd: '433.475', vshift: 0, vvol: 7, vmic: -50, vrete: 1 };
       let out = '';
       const m = /^(\\S+)\\s*(.*)$/.exec(text.trim()) || [];
       const cmd = (m[1] || '').toUpperCase(), arg = m[2] || '';
       if (board.noCmd) return;                          // firmware senza le impostazioni dall'app: nessuna risposta
-      if (cmd === 'CFG') out = 'CFG call=' + cf.call + ' freq=' + cf.freq + ' power=' + cf.power + ' pmin=' + cf.pmin + ' pmax=' + cf.pmax + ' mode=' + cf.mode + ' gps=' + cf.gps + ' gpsok=' + cf.gpsok + ' loc=' + cf.loc + ' beacon=' + cf.beacon + ' tcxo=' + cf.tcxo + ' gap=' + cf.gap + ' vfreq=' + cf.vfreq + ' vfreqd=' + cf.vfreqd + ' vshift=' + cf.vshift + ' vvol=' + cf.vvol + ' vmic=' + cf.vmic + ' chip=SX1278 fw=prova\\n';
+      if (cmd === 'CFG') out = 'CFG call=' + cf.call + ' freq=' + cf.freq + ' power=' + cf.power + ' pmin=' + cf.pmin + ' pmax=' + cf.pmax + ' mode=' + cf.mode + ' gps=' + cf.gps + ' gpsok=' + cf.gpsok + ' loc=' + cf.loc + ' beacon=' + cf.beacon + ' tcxo=' + cf.tcxo + ' gap=' + cf.gap + ' vfreq=' + cf.vfreq + ' vfreqd=' + cf.vfreqd + ' vshift=' + cf.vshift + ' vvol=' + cf.vvol + ' vmic=' + cf.vmic + ' vrete=' + cf.vrete + ' chip=SX1278 fw=prova\\n';
       else if (cmd === 'CALL') { const ch = board.restartOnCall && cf.call !== arg.toUpperCase(); cf.call = arg.toUpperCase(); out = 'OK nominativo ' + cf.call + '\\n'; if (ch) { out += 'riavvio per annunciare il nome Bluetooth "VoLoRa-V3 ' + cf.call + '"...\\n'; board.restartCount = (board.restartCount || 0) + 1; if (board.dropOnRestart) setTimeout(() => board.drop && board.drop(), 150); } }
       else if (cmd === 'POWER') { const v = parseInt(arg, 10); if (v >= cf.pmin && v <= cf.pmax) { cf.power = v; out = 'potenza normale ' + v + ' dBm\\n'; } else out = 'ERR POWER da ' + cf.pmin + ' a ' + cf.pmax + ' dBm\\n'; }
       else if (cmd === 'FREQ') { cf.freq = arg; out = 'OK frequenza ' + arg + ' MHz\\n'; }
       else if (cmd === 'MODO') { const to = { DATI: 0, VSTD: 1, VDIR: 2 }[arg.toUpperCase()], restart = (cf.mode === 0) !== (to === 0); cf.mode = to; out = restart ? '[modo] passo al modo X: riavvio\\n' : '[voce] passo a caldo alla voce X (nessun riavvio), heap libero 80000 byte\\n'; if (restart && board.dropOnRestart) setTimeout(() => board.drop && board.drop(), 150); }
       else if (cmd === 'GPS') { cf.gps = /ON/i.test(arg) ? 1 : 0; out = 'OK GPS\\n'; }
+      else if (cmd === 'VRETE') { cf.vrete = /^ON/i.test(arg) ? 1 : 0; out = 'OK voce via rete ' + (cf.vrete ? 'ACCESA' : 'SPENTA') + '\\n'; }
       else if (cmd === 'BEACON') { cf.beacon = /ON/i.test(arg) ? 1 : 0; out = 'OK beacon\\n'; }
       else if (cmd === 'TCXO') { cf.tcxo = /ON/i.test(arg) ? 1 : 0; out = 'OK tcxo\\n'; }
       else if (['LOC', 'GAP'].includes(cmd)) { cf[cmd.toLowerCase()] = arg; out = 'OK ' + cmd + ' ' + arg + '\\n'; }

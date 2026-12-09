@@ -170,6 +170,13 @@ const MOCK = require('./mock_board.js');
     await page.evaluate(() => { window.__board.cfg.mode = 1; return window.loadCfg(); });
     await page.click('#s_m2');
     check(await wait(() => window.__board.cmds.includes('MODO VDIR')), `[${scheme}] da Voce standard a Voce diretta: subito, senza conferma di riavvio`);
+    // voce via rete (09/12/2026): il mobile decide se il nodo porta la sua voce anche in rete (di partenza si') o solo in radio, come NET per gli invii
+    check(await page.isVisible('#s_vrerow') && /anche in rete/.test(await page.textContent('#s_vrete')), `[${scheme}] voce via rete: acceso di partenza`);
+    await page.click('#s_vrete');
+    check(await wait(() => window.__board.cmds.includes('VRETE OFF')), `[${scheme}] un tocco: VRETE OFF (solo radio)`);
+    check(await wait(() => /solo radio/.test(document.getElementById('s_vrete').textContent)), `[${scheme}] la pagina rilegge: solo radio`);
+    await page.click('#s_vrete');
+    check(await wait(() => window.__board.cmds.includes('VRETE ON')), `[${scheme}] e un altro tocco: VRETE ON`);
     await page.click('#s_beacon');
     check(await wait(() => window.__board.cmds.includes('BEACON ON')), `[${scheme}] esperto: BEACON ON`);
     await page.fill('#s_line', 'STATO'); await page.click('#s_send');

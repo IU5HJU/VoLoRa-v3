@@ -20,11 +20,12 @@ TURN_MAX_S = 30.0          # turno massimo, come la v2
 TURN_MAX_PACKETS = int(TURN_MAX_S / PACKET_S)   # 62
 GAP_S = 1.5                # silenzio che chiude un turno senza flag di fine
 RELAYED_BIT = 0x20         # bit 5 del flag
+RADIO_ONLY_BIT = 0x40      # bit 6 del flag (09/12/2026): «solo radio», i nodi ripetono in aria e non portano la voce in rete (come NET spento per gli oggetti); la voce diretta lo scarta
 RELAY_SLOT_S = 0.020       # un ripetitore sceglie uno di RELAY_SLOTS intervalli da 20 ms dopo la fine del frame (CAD: chi sente l'altro in aria rinuncia)
 RELAY_SLOTS = 6
 
 
-def enc(seq, audio, call, pos, last=False, relayed=False, rssi=0, snr=0, loss_pct=0, heard=0):
+def enc(seq, audio, call, pos, last=False, relayed=False, rssi=0, snr=0, loss_pct=0, heard=0, radio_only=False):
     """Pacchetto della voce standard: START ogni START_EVERY pacchetti (e nel primo)."""
     if len(audio) != AUDIO_BYTES and not last:
         raise ValueError("audio di %d byte" % AUDIO_BYTES)
@@ -32,6 +33,8 @@ def enc(seq, audio, call, pos, last=False, relayed=False, rssi=0, snr=0, loss_pc
     b = bytearray(fm.enc_voce(MODE, seq, audio, start=start, last=last, call=call, pos=pos, rssi=rssi, snr=snr, loss_pct=loss_pct, proposed=0, heard=heard))
     if relayed:
         b[2] |= RELAYED_BIT
+    if radio_only:
+        b[2] |= RADIO_ONLY_BIT
     return bytes(b)
 
 
@@ -40,12 +43,14 @@ def dec(b):
     if len(b) < 4:
         return None
     relayed = bool(b[2] & RELAYED_BIT)
+    radio_only = bool(b[2] & RADIO_ONLY_BIT)
     c = bytearray(b)
-    c[2] &= ~RELAYED_BIT & 0xFF
+    c[2] &= ~(RELAYED_BIT | RADIO_ONLY_BIT) & 0xFF
     d = fm.decode(bytes(c))
     if d is None or d["nome"] != "VOCE" or d["mode"] != MODE:
         return None
     d["relayed"] = relayed
+    d["radio_only"] = radio_only
     return d
 
 
