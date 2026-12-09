@@ -165,3 +165,6 @@ Il guscio (§9) parla con la radio attraverso `Ports`. Ora le porte radio ci son
 - **Testi:** con il ripetitore acceso il dialogo con le mobili usa TESTO 14/12 (due copie a 1 s, stesso identificativo); spento, restano i testi V2.
 - **Da fare:** ponte via reflector (formato della busta per un turno, deduplica radio/Internet), ricezione dei frame NODO dalla radio, dialogo con il nodo anche sulla mobile, prova in aria (piano V1-V8 in [piano-prove-schede-v3.md](piano-prove-schede-v3.md)).
 
+
+## Primo avvio: perché il nodo «non riceve» (09/12/2026)
+Il guscio, la radio e il ripetitore nascono **solo all'avvio e solo con il nominativo impostato**: un nodo appena caricato, senza `CALL`, **non ascolta niente** (lo dice ora una riga all'avvio). Sequenza: `CALL <nominativo>` (il nodo si riavvia da solo), `LOC <locatore>`, `RIPETITORE ON` (si riavvia da solo), poi `RIPETITORE STATO`. Prima della correzione dopo `CALL` il nodo restava sordo finché non lo si riavviava a mano (trovato nella prima prova su scheda, 09/12/2026).

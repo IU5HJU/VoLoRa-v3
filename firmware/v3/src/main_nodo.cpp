@@ -40,6 +40,10 @@ static Preferences prefs;
 static SPIClass sdSpi(HSPI);
 static char call[13] = "";
 static bool radioOk = false, sdOk = false, bleOn = false, wifiOn = false;
+// Il guscio, la radio e il ripetitore nascono solo all'avvio (con il nominativo impostato): dopo CALL o RIPETITORE ON|OFF il nodo si riavvia da solo (09/12/2026: prima restava sordo finche' non lo si riavviava a mano)
+static uint32_t restartAtMs = 0;
+static void restartSoon() { restartAtMs = millis() + 800; if (!restartAtMs) restartAtMs = 1; }
+
 // OLED del nodo (node_display.h): schermate e regola che evita di disegnare nelle fasi critiche. `lastRadioMs` va aggiornato da chi riceve i frame radio (porte vere, ancora da scrivere): con 0 il nodo e' sempre «tranquillo».
 static OledDisplay oled;
 static v3::nodeui::Gate oledGate;
@@ -356,7 +360,8 @@ static bool nodeCommand(char* line) {
     if (!on && strcasecmp(a, "OFF")) { Serial.println("ERR RIPETITORE ON | OFF | STATO"); return true; }
     if (on && (!call[0] || !nodeHasPos)) { Serial.println("ERR il ripetitore trasmette nominativo e posizione (sempre): imposta prima CALL <nominativo> e LOC <locatore>"); return true; }
     prefs.putBool("rep", on);
-    Serial.printf("OK ripetitore %s (salvato): riavvia il nodo per applicarlo\n", on ? "ACCESO" : "SPENTO");
+    Serial.printf("OK ripetitore %s (salvato): riavvio per applicarlo\n", on ? "ACCESO" : "SPENTO");
+    restartSoon();
     return true;
   }
   if (!strncasecmp(line, "NODOVISTO ", 10)) {                            // NODOVISTO <nominativo/N> <kHz>: prova del controllo dei conflitti (finche' il frame NODO non arriva dalla radio)
@@ -438,7 +443,8 @@ static void handleLine(char* line) {
       snprintf(call, sizeof(call), "%s", nc);
       prefs.putString("call", call);
       if (shell) { delete shell; shell = nullptr; }                   // il guscio riparte con il nuovo nominativo
-      Serial.printf("OK nominativo del nodo %s (il /N si aggiunge da solo; salvato)\n", call);
+      Serial.printf("OK nominativo del nodo %s (il /N si aggiunge da solo; salvato): riavvio per far partire la radio e il guscio\n", call);
+      restartSoon();
     }
   } else if (!strcasecmp(line, "OTAPREPARA")) { otaPrepare();
   } else if (!strcasecmp(line, "STATO")) {
@@ -496,6 +502,7 @@ void setup() {
   repMode = prefs.getBool("rep", false) && call[0] && nodeHasPos;
   if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC JN53ab (va in ogni offerta di dati)");
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
+  else Serial.println("[nodo] ATTENZIONE: nominativo non impostato, la radio NON ascolta (il guscio parte solo con il nominativo): scrivi CALL <nominativo>, il nodo si riavvia da solo");
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO");
 }
 
@@ -527,6 +534,7 @@ void loop() {
     if (c == '\r' || c == '\n') { line[n] = 0; n = 0; handleLine(line); }
     else if (n < static_cast<int>(sizeof(line)) - 1) line[n++] = c;
   }
+  if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) { Serial.flush(); ESP.restart(); }
   radioLoop();
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();
