@@ -301,11 +301,12 @@ function fill() {
 }
 // ---------------------------------------------------------------- il nodo: tutte le impostazioni insieme, un solo riavvio
 const nv = v => (v === undefined || v === '-' ? '' : v);
+const REFLECTOR_DI_PARTENZA = 'iu5hju.ddns.net';       // l'unico reflector V3 per ora: proposto di partenza, il campo resta modificabile
 function fillNodo() {
   const c = S.cfg;
   $('impost').hidden = true; $('btsec').hidden = true; $('audiosec').hidden = true; $('nodosec').hidden = false;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
-  set('n_call', nv(c.call).replace(/\/N$/i, '')); set('n_loc', nv(c.loc)); set('n_wssid', nv(c.wssid)); set('n_rhost', nv(c.rhost));
+  set('n_call', nv(c.call).replace(/\/N$/i, '')); set('n_loc', nv(c.loc)); set('n_wssid', nv(c.wssid)); set('n_rhost', nv(c.rhost) || REFLECTOR_DI_PARTENZA);
   set('n_rport', c.rport && c.rport !== '0' ? c.rport : '5400'); set('n_rid', c.rid && c.rid !== '0' ? c.rid : ''); set('n_nssid', c.nssid || '11');
   if (document.activeElement !== $('n_rep')) $('n_rep').checked = c.rep === '1';
   $('n_wpass').placeholder = c.wssid && c.wssid !== '-' ? 'salvata' : ''; $('n_rkey').placeholder = c.rkey === 'impostata' ? 'salvata' : '';
@@ -328,7 +329,8 @@ async function saveNodo() {
   const ws = $('n_wssid').value.trim(), wp = $('n_wpass').value;
   if (ws && (ws !== nv(c.wssid) || wp)) { if (/\s/.test(ws) || /\s/.test(wp)) bad.push('Il nome e la password del Wi-Fi non possono avere spazi.'); else cmds.push('WIFI ' + ws + (wp ? ' ' + wp : '')); }
   const rh = $('n_rhost').value.trim(), rp = $('n_rport').value, ri = $('n_rid').value, rk = $('n_rkey').value.trim();
-  if (rh && (rh !== nv(c.rhost) || rp !== c.rport || ri !== c.rid || rk)) {
+  const reflNuovo = !nv(c.rhost);
+  if (rh && !(reflNuovo && !ri && !rk) && (rh !== nv(c.rhost) || rp !== c.rport || ri !== c.rid || rk)) {         // con solo l'indirizzo di partenza (senza id e chiave) il reflector non si tocca
     if (!(+rp >= 1 && +rp <= 65535) || !(+ri >= 1)) bad.push('Reflector: servono porta e id del nodo.');
     else if (!rk && c.rkey !== 'impostata') bad.push('Reflector: serve la chiave (32 cifre esadecimali).');
     else if (rk && !/^[0-9a-fA-F]{32}$/.test(rk)) bad.push('La chiave ha 32 cifre esadecimali.');

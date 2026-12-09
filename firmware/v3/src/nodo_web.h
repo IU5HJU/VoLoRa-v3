@@ -68,7 +68,8 @@ inline bool plan(Form f, const Current& cur, Plan* p, char* err, size_t cap) {
     if (hasSpace(ss) || hasSpace(f.wpass)) return fail("Il nome e la password del Wi-Fi non possono avere spazi.");
     if (std::strcmp(ss, cur.wssid) != 0 || f.wpass[0]) { p->wifi = true; std::snprintf(p->wssid, sizeof(p->wssid), "%s", ss); std::snprintf(p->wpass, sizeof(p->wpass), "%s", f.wpass); }
   }
-  if (f.rhost[0] || f.rport[0] || f.rid[0] || f.rkey[0]) {
+  const bool soloIndirizzoDiPartenza = !cur.rhost[0] && !f.rid[0] && !f.rkey[0];     // la pagina propone un indirizzo di partenza: senza id e chiave il reflector non si tocca
+  if (!soloIndirizzoDiPartenza && (f.rhost[0] || f.rport[0] || f.rid[0] || f.rkey[0])) {
     const char* h = f.rhost[0] ? f.rhost : cur.rhost;
     const unsigned long port = f.rport[0] ? std::strtoul(f.rport, nullptr, 10) : cur.rport, id = f.rid[0] ? std::strtoul(f.rid, nullptr, 10) : cur.rid;
     if (!h[0] || hasSpace(h)) return fail("Reflector: scrivi l'indirizzo (senza spazi).");

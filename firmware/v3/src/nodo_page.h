@@ -48,7 +48,7 @@ async function load() {
   const r = await fetch('/api/cfg', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
   const c = cur = await r.json();
   const set = (id, v) => { if (first || document.activeElement !== $(id)) $(id).value = v; };
-  set('call', (c.call || '').replace(/\/N$/i, '')); set('loc', c.loc || ''); set('wssid', c.wssid || ''); set('rhost', c.rhost || ''); set('rport', c.rport || 5400); set('rid', c.rid || ''); set('nssid', c.nssid || 11);
+  set('call', (c.call || '').replace(/\/N$/i, '')); set('loc', c.loc || ''); set('wssid', c.wssid || ''); set('rhost', c.rhost || 'iu5hju.ddns.net'); set('rport', c.rport || 5400); set('rid', c.rid || ''); set('nssid', c.nssid || 11);
   if (first || document.activeElement !== $('rep')) $('rep').checked = !!c.rep;
   $('wpass').placeholder = c.wpass ? 'salvata' : ''; $('rkey').placeholder = c.rkey ? 'salvata' : '';
   $('stato').textContent = 'Nodo ' + c.chip + ', firmware ' + c.fw + ' · ' + (c.call ? 'nominativo ' + c.call : 'NOMINATIVO NON IMPOSTATO (la radio non ascolta)') + ' · Wi-Fi ' + (c.wifi ? 'collegato (' + c.ip + ')' : 'non collegato') +

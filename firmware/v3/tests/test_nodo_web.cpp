@@ -32,6 +32,7 @@ int main() {
   CHECK(plan(F("wssid", "IU5HJU_mobile", "wpass", "segreta"), nuovo, &p, err, sizeof err) && p.wifi && std::string(p.wssid) == "IU5HJU_mobile" && std::string(p.wpass) == "segreta" && "Wi-Fi nuovo");
   // reflector
   CHECK(!plan(F("rhost", "r.example.org", "rport", "5400", "rid", "7"), nuovo, &p, err, sizeof err) && std::string(err).find("chiave") != std::string::npos && "reflector senza chiave e senza chiave salvata: errore");
+  CHECK(plan(F("rhost", "iu5hju.ddns.net", "rport", "5400"), nuovo, &p, err, sizeof err) && !p.refl && !p.any() && "solo l'indirizzo proposto (niente id e chiave): il reflector non si tocca e non e' un errore");
   Form fr = F("rhost", "r.example.org", "rport", "5400", "rid", "7"); std::snprintf(fr.rkey, sizeof fr.rkey, "%s", KEY);
   CHECK(plan(fr, nuovo, &p, err, sizeof err) && p.refl && p.rport == 5400 && p.rid == 7 && std::string(p.rkey) == "000102030405060708090a0b0c0d0e0f" && "reflector completo: chiave in minuscolo");
   std::snprintf(fr.rkey, sizeof fr.rkey, "%s", "zz");

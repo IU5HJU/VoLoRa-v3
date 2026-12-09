@@ -62,6 +62,12 @@ const FAKE = () => {
   check(await wait(() => document.getElementById('n_webpass').textContent === '12345678'), 'e la password della pagina («Mostra»)');
   check(await page.isHidden('#impost') && await page.isHidden('#btsec') && await page.isHidden('#audiosec'), 'le sezioni della mobile (frequenza, Bluetooth, audio) non compaiono');
   check(/NON IMPOSTATO/.test(await page.textContent('#n_stato')), 'nominativo non impostato: lo dice (la radio non ascolta)');
+  check(await page.inputValue('#n_rhost') === 'iu5hju.ddns.net' && await page.inputValue('#n_rport') === '5400', 'reflector proposto di partenza: iu5hju.ddns.net porta 5400 (modificabile)');
+  await page.fill('#n_call', 'iu5hju'); await page.fill('#n_loc', 'JN53kt'); await page.click('#n_save');
+  check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('n_msg').textContent), 8000) && !(await page.evaluate(() => window.__board.cmds)).some(c => /^REFLETTORE/.test(c)), 'solo nominativo e locatore (reflector lasciato com\'e\' di partenza): nessun REFLETTORE mandato e nessun errore');
+  await page.evaluate(() => { const b = window.__board; b.call = ''; b.loc = ''; b.cmds.length = 0; b.boots = 0; });
+  await page.click('#disconnect'); await page.click('#connect');
+  await wait(() => /NON IMPOSTATO/.test(document.getElementById('n_stato').textContent));
   // tutto insieme, un solo riavvio
   await page.fill('#n_call', 'iu5hju'); await page.fill('#n_loc', 'JN53kt'); await page.fill('#n_wssid', 'IU5HJU_mobile'); await page.fill('#n_wpass', 'segreta123');
   await page.fill('#n_rhost', 'iu5hju.ddns.net'); await page.fill('#n_rport', '5400'); await page.fill('#n_rid', '7'); await page.fill('#n_rkey', '000102030405060708090A0B0C0D0E0F'); await page.check('#n_rep');

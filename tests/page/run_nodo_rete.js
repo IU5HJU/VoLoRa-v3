@@ -38,6 +38,7 @@ const server = http.createServer((req, res) => {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const wait = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(f)) return true; await page.waitForTimeout(40); } return false; };
   check(await wait(() => /NOMINATIVO NON IMPOSTATO/.test(document.getElementById('stato').textContent)), 'la pagina legge le impostazioni e dice che il nominativo non c\'e\'');
+  check(await page.inputValue('#rhost') === 'iu5hju.ddns.net', 'reflector proposto di partenza (modificabile)');
   check(/Wi-Fi collegato \(192\.168\.1\.50\)/.test(await page.textContent('#stato')) && /reflector non configurato/.test(await page.textContent('#stato')), 'stato: Wi-Fi con l\'indirizzo, reflector non configurato');
   // errore dal nodo: il locatore
   await page.fill('#call', 'iu5hju'); await page.fill('#loc', 'XX'); await page.click('#save');
