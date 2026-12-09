@@ -77,18 +77,19 @@ const FAKE = () => {
     check(!(await page.isHidden('#callwarn')), `[${scheme}] senza nominativo c'e' l'avviso (Bluetooth senza nome, niente trasmissione)`);
     check(/Scheda SX1278, firmware abc1234/.test(await txt('info')), `[${scheme}] la riga della scheda: chip e firmware`);
     check(await wait(() => document.getElementById('btcode').textContent === '216894'), `[${scheme}] il codice Bluetooth e' mostrato`);
-    await page.fill('#call', 'iu5hju'); await page.click('#callb');
+    await page.fill('#call', 'iu5hju'); await page.click('#m_save');
     check(await wait(() => window.__board.cmds.includes('CALL IU5HJU')), `[${scheme}] nominativo: CALL IU5HJU (in maiuscolo)`);
     check(await wait(() => document.getElementById('callwarn').hidden && /nominativo IU5HJU/.test(document.getElementById('info').textContent)), `[${scheme}] dopo il riavvio la pagina rilegge le impostazioni: nominativo impostato, avviso sparito`);
     check(await wait(() => /VoLoRa-V3 IU5HJU/.test(document.getElementById('btname').textContent) && document.getElementById('btcode').textContent === '216894'), `[${scheme}] il nome Bluetooth ora porta il nominativo e il codice e' lo stesso di prima`);
     check(await page.evaluate(() => window.__board.boots) === 2, `[${scheme}] la scheda si e' riavviata una sola volta per il nominativo`);
-    await page.fill('#loc', 'JN53ml'); await page.click('#locb');
+    await page.fill('#loc', 'JN53ml'); await page.click('#m_save');
     check(await wait(() => window.__board.cmds.includes('LOC JN53ml')), `[${scheme}] locatore: LOC JN53ml`);
-    await page.fill('#loc', 'xx'); await page.click('#locb');
+    await page.fill('#loc', 'xx'); await page.click('#m_save');
     check(/6 caratteri/.test(await txt('msg')), `[${scheme}] un locatore sbagliato non parte`);
-    await page.fill('#freq', '433,600'); await page.click('#freqb');
+    await page.fill('#loc', 'JN53ml'); await page.fill('#freq', '433,600'); await page.click('#m_save');
     check(await wait(() => window.__board.cmds.includes('FREQ 433.600')), `[${scheme}] frequenza (la virgola diventa punto)`);
-    await page.selectOption('#pow', '10'); await page.click('#powb');
+    check(await wait(() => /Fatto: impostazioni salvate \(la scheda non si è riavviata\)/.test(document.getElementById('msg').textContent)), `[${scheme}] salvato senza riavvio (il nominativo non e' cambiato)`);
+    await page.selectOption('#pow', '10'); await page.click('#m_save');
     check(await wait(() => window.__board.cmds.includes('POWER 10')), `[${scheme}] potenza: POWER 10`);
     // codice nuovo
     page.once('dialog', d => d.dismiss()); await page.click('#btnew');

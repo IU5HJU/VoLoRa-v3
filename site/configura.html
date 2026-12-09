@@ -98,13 +98,15 @@
     <h2>Impostazioni della scheda mobile</h2>
     <div class="warn" id="callwarn" hidden><strong>Nominativo non impostato.</strong> La scheda, senza nominativo, non trasmette e il Bluetooth si annuncia come «VoLoRa-V3» senza nome: scrivilo qui sotto (la scheda si riavvia da sola per annunciare il nome).</div>
     <label for="call">Nominativo</label>
-    <div class="row"><input id="call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="N0CALL"><button type="button" id="callb">Imposta</button></div>
+    <input id="call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="N0CALL">
     <label for="loc">Locatore (6 caratteri, la posizione se il telefono non la dà)</label>
-    <div class="row"><input id="loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="AA00aa"><button type="button" id="locb">Imposta</button></div>
+    <input id="loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="AA00aa">
     <label for="freq">Frequenza del canale dati (MHz)</label>
-    <div class="row"><input id="freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="freqb">Imposta</button></div>
+    <input id="freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475">
     <label for="pow">Potenza (dBm)</label>
-    <div class="row"><select id="pow"></select><button type="button" id="powb">Imposta</button></div>
+    <select id="pow"></select>
+    <div style="margin-top:1em"><button type="button" id="m_save">Salva</button></div>
+    <p class="hint">Un solo pulsante per tutto: si salvano solo i campi cambiati e la scheda si riavvia <strong>una volta sola, e solo se cambia il nominativo</strong> (per annunciare il nome Bluetooth).</p>
     <p id="msg" class="muted" role="status"></p>
   </section>
 
@@ -391,6 +393,32 @@ async function setCmd(text, expectRestart) {
     showBt();
   } catch (e) { msg('Non riuscito: ' + (e && e.message || e), 'err'); }
 }
+// La mobile: un solo «Salva» per tutto. Prima i comandi che non riavviano (locatore, frequenza, potenza), per ultimo il nominativo (e' l'unico che riavvia la scheda).
+async function saveMobile() {
+  const c = S.cfg || {}, cmds = [], bad = [];
+  const loc = $('loc').value.trim(); if (loc && loc !== (c.loc === '-' ? '' : c.loc)) { if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(loc)) bad.push('Il locatore ha 6 caratteri, per esempio AA00aa.'); else cmds.push('LOC ' + loc); }
+  const fr = $('freq').value.trim().replace(',', '.'); if (fr && !(+fr === +c.freq)) { if (!(+fr > 0)) bad.push('Scrivi la frequenza in MHz, per esempio 433.475.'); else cmds.push('FREQ ' + fr); }
+  const pw = $('pow').value; if (pw !== '' && +pw !== +c.power) cmds.push('POWER ' + pw);
+  const call = $('call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); const oggi = c.call === '-' ? '' : c.call;
+  if (call && call !== oggi) { if (call.length < 3) bad.push('Il nominativo ha da 3 a 8 caratteri.'); else cmds.push('CALL ' + call); }
+  if (bad.length) { msg(bad.join(' '), 'err'); return; }
+  if (!cmds.length) { msg('Niente da salvare: le impostazioni sono già quelle della scheda.', 'muted'); return; }
+  try {
+    msg('Salvo ' + cmds.length + (cmds.length === 1 ? ' impostazione…' : ' impostazioni…'));
+    for (const t of cmds.filter(x => !/^CALL /.test(x))) { const r = (await cmd(t, 4000, null)).trim(); if (/^ERR/m.test(r)) { msg(r.split('\n').find(l => /^ERR/.test(l)), 'err'); await loadCfg(); return; } }
+    const cc = cmds.find(x => /^CALL /.test(x));
+    if (cc) {
+      S.bt = null; const up = waitBoot(FAST() ? 2000 : 14000);
+      const r = (await cmd(cc, 6000, /riavvio per annunciare|riavvio|Riavvio|^ERR/)).trim();
+      if (/^ERR/m.test(r)) { msg(r.split('\n').find(l => /^ERR/.test(l)), 'err'); await loadCfg(); return; }
+      msg('Salvato. La scheda si riavvia per annunciare il nome Bluetooth…');
+      if (!(await up)) { msg('La scheda non è ripartita entro il tempo previsto: ricollega il cavo.', 'err'); return; }
+    }
+    delete $('pow').dataset.t; await loadCfg();
+    if (cc) { if (!S.bt) await cmd('BTCODICE', 3000).catch(() => {}); showBt(); }
+    msg(cc ? 'Fatto: la scheda è ripartita con le nuove impostazioni.' : 'Fatto: impostazioni salvate (la scheda non si è riavviata).', 'ok');
+  } catch (e) { msg('Non riuscito: ' + (e && e.message || e), 'err'); }
+}
 async function connect() {
   try {
     S.port = await navigator.serial.requestPort();
@@ -418,11 +446,8 @@ function init() {
   if (!('serial' in navigator)) { $('nosupport').hidden = false; $('connect').disabled = true; }
   const sel = $('pow'); for (const v of POWERS.slice(0, 6)) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); }
   $('connect').addEventListener('click', connect); $('disconnect').addEventListener('click', () => disconnect());
-  $('callb').addEventListener('click', () => { const v = $('call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); if (v.length < 3) { msg('Il nominativo ha da 3 a 8 caratteri.', 'err'); return; } setCmd('CALL ' + v, true); });
-  $('locb').addEventListener('click', () => { const v = $('loc').value.trim(); if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { msg('Il locatore ha 6 caratteri, per esempio AA00aa.', 'err'); return; } setCmd('LOC ' + v); });
-  $('freqb').addEventListener('click', () => { const v = $('freq').value.trim().replace(',', '.'); if (!(+v > 0)) { msg('Scrivi la frequenza in MHz, per esempio 433.475.', 'err'); return; } setCmd('FREQ ' + v); });
   $('pow').addEventListener('change', () => { $('pow').dataset.t = '1'; });
-  $('powb').addEventListener('click', async () => { await setCmd('POWER ' + $('pow').value); delete $('pow').dataset.t; fill(); });
+  $('m_save').addEventListener('click', saveMobile);
   $('btnew').addEventListener('click', () => { if (!confirm('Il codice cambia e gli abbinamenti della scheda si cancellano: poi vanno tolti dal Bluetooth del telefono e rifatti. Continuare?')) return; setCmd('BTCODICE NUOVO', true); });
   $('tovoice').addEventListener('click', () => setCmd('MODO VSTD', true));
   $('n_webpass').addEventListener('click', async () => { const l = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(x => /^CFG SEGRETI /.test(x)) || ''; const m = /webpass=(\S+)/.exec(l); $('n_webpass').textContent = m && m[1] !== '-' ? m[1] : 'non ancora generata'; });
