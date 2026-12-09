@@ -8,10 +8,10 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
 const TIPI = { '.html': 'text/html', '.js': 'text/javascript' };
 const FAKE = () => {
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const b = window.__board = { cmds: [], call: '', loc: '', wssid: '', wpass: '', rhost: '', rport: 0, rid: 0, rkey: '', rep: 0, nssid: 11, webpass: '12345678', auto: true, wantRestart: false, boots: 0 };
+  const b = window.__board = { cmds: [], freq: '433.475', power: 17, call: '', loc: '', wssid: '', wpass: '', rhost: '', rport: 0, rid: 0, rkey: '', rep: 0, nssid: 11, webpass: '12345678', auto: true, wantRestart: false, boots: 0 };
   let ctrl;
   const out = t => ctrl.enqueue(enc.encode(t));
-  const cfg = () => 'CFG ruolo=nodo call=' + (b.call ? b.call + '/N' : '-') + ' loc=' + (b.loc || '-') + ' wssid=' + (b.wssid || '-') + ' wifi=0 rhost=' + (b.rhost || '-') + ' rport=' + b.rport + ' rid=' + b.rid + ' rkey=' + (b.rkey ? 'impostata' : '-') + ' rep=' + b.rep + ' nssid=' + b.nssid + ' rete=0 v3=0 riavvio=' + (b.wantRestart ? 1 : 0) + ' web=' + (b.webpass ? 1 : 0) + ' ip=' + (b.webpass ? '192.168.1.50' : '-') + ' chip=SX1278 fw=prova\n';
+  const cfg = () => 'CFG ruolo=nodo freq=' + b.freq + ' power=' + b.power + ' pmin=2 pmax=17 call=' + (b.call ? b.call + '/N' : '-') + ' loc=' + (b.loc || '-') + ' wssid=' + (b.wssid || '-') + ' wifi=0 rhost=' + (b.rhost || '-') + ' rport=' + b.rport + ' rid=' + b.rid + ' rkey=' + (b.rkey ? 'impostata' : '-') + ' rep=' + b.rep + ' nssid=' + b.nssid + ' rete=0 v3=0 riavvio=' + (b.wantRestart ? 1 : 0) + ' web=' + (b.webpass ? 1 : 0) + ' ip=' + (b.webpass ? '192.168.1.50' : '-') + ' chip=SX1278 fw=prova\n';
   const boot = () => { b.boots++; b.wantRestart = false; setTimeout(() => out('ets Jun  8 2016\nVoLoRa V3 NODO (STUDIO) SX1278\n[nodo] guscio pronto\npronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO\n'), 20); };
   const later = () => { b.wantRestart = true; if (b.auto) { out('riavvio...\n'); boot(); } else out('[nodo] riavvio in attesa: scrivi RIAVVIA per applicare le impostazioni\n'); };
   const handle = line => {
@@ -21,6 +21,8 @@ const FAKE = () => {
     else if (line.trim().toUpperCase() === 'CFG SEGRETI') out('CFG SEGRETI wpass=' + (b.wpass || '-') + ' rkey=' + (b.rkey || '-') + ' webpass=' + (b.webpass || '-') + '\n');
     else if (c === 'AUTORIAVVIO') { b.auto = !/OFF/i.test(a); out('OK riavvio automatico ' + (b.auto ? 'acceso' : 'spento fino al prossimo RIAVVIA') + '\n'); }
     else if (c === 'RIAVVIA') { out('riavvio...\n'); boot(); }
+    else if (c === 'FREQ') { b.freq = Number(a.replace(',', '.')).toFixed(3); out('OK frequenza ' + b.freq + ' MHz (salvata): riavvio per applicarla\n'); later(); }
+    else if (c === 'POWER') { b.power = +a; out('OK potenza normale ' + a + ' dBm (salvata)\n'); }
     else if (c === 'CALL') { b.call = a.toUpperCase(); out('OK nominativo del nodo ' + b.call + '/N (il /N si aggiunge da solo; salvato)\n'); later(); }
     else if (c === 'LOC') { b.loc = a; out('OK posizione del nodo ' + a + ' (salvata)\n'); }
     else if (c === 'WIFI') { const t = a.split(/\s+/); b.wssid = t[0]; b.wpass = t[1] || ''; setTimeout(() => out('[wifi] collegato a ' + t[0] + ', IP 10.0.0.5, RSSI -40 dBm\nOK wifi\n'), 30); }
@@ -70,14 +72,14 @@ const FAKE = () => {
   await wait(() => /NON IMPOSTATO/.test(document.getElementById('n_stato').textContent));
   // tutto insieme, un solo riavvio
   await page.fill('#n_call', 'iu5hju'); await page.fill('#n_loc', 'JN53kt'); await page.fill('#n_wssid', 'IU5HJU_mobile'); await page.fill('#n_wpass', 'segreta123');
-  await page.fill('#n_rhost', 'iu5hju.ddns.net'); await page.fill('#n_rport', '5400'); await page.fill('#n_rid', '7'); await page.fill('#n_rkey', '000102030405060708090A0B0C0D0E0F'); await page.check('#n_rep');
+  await page.fill('#n_rhost', 'iu5hju.ddns.net'); await page.fill('#n_rport', '5400'); await page.fill('#n_rid', '7'); await page.fill('#n_rkey', '000102030405060708090A0B0C0D0E0F'); await page.check('#n_rep'); await page.fill('#n_freq', '433,600'); await page.selectOption('#n_pow', '10');
   await page.click('#n_save');
   check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('n_msg').textContent), 8000), 'salva tutto e il nodo riparte');
   const cmds = await page.evaluate(() => window.__board.cmds);
   check(cmds.filter(c => c === 'RIAVVIA').length === 1 && (await page.evaluate(() => window.__board.boots)) === 2, 'un solo riavvio (RIAVVIA) per tutte le impostazioni: ' + cmds.join(' | ').replace(/[0-9A-Fa-f]{32}/, '<chiave>'));
   check(cmds.indexOf('AUTORIAVVIO OFF') >= 0 && cmds.indexOf('AUTORIAVVIO OFF') < cmds.indexOf('CALL IU5HJU') && !cmds.includes('BTCODICE') && cmds.indexOf('CALL IU5HJU') < cmds.indexOf('LOC JN53kt') && cmds.indexOf('LOC JN53kt') < cmds.indexOf('RIPETITORE ON'), 'ordine: prima nominativo e locatore, poi il ripetitore che li richiede');
   const b = await page.evaluate(() => window.__board);
-  check(b.call === 'IU5HJU' && b.loc === 'JN53kt' && b.wssid === 'IU5HJU_mobile' && b.wpass === 'segreta123' && b.rhost === 'iu5hju.ddns.net' && b.rid === 7 && b.rkey === '000102030405060708090a0b0c0d0e0f' && b.rep === 1, 'la scheda ha tutte le impostazioni (chiave in minuscolo)');
+  check(b.freq === '433.600' && b.power === 10 && b.call === 'IU5HJU' && b.loc === 'JN53kt' && b.wssid === 'IU5HJU_mobile' && b.wpass === 'segreta123' && b.rhost === 'iu5hju.ddns.net' && b.rid === 7 && b.rkey === '000102030405060708090a0b0c0d0e0f' && b.rep === 1, 'la scheda ha tutte le impostazioni (chiave in minuscolo)');
   check(await page.inputValue('#n_call') === 'IU5HJU' && /ripetitore acceso/.test(await page.textContent('#n_stato')) && await page.inputValue('#n_wpass') === '', 'dopo il riavvio la pagina rilegge: i segreti non restano nei campi');
   // niente da salvare
   await page.click('#n_save');

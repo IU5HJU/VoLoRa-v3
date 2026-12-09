@@ -15,6 +15,9 @@
 ## Un solo «Salva» anche per la mobile (09/12/2026)
 La pagina della mobile aveva quattro pulsanti «Imposta» (nominativo, locatore, frequenza, potenza): contraddiceva la scelta di un solo salvataggio. Ora c'è **un solo «Salva»**: manda solo i campi cambiati, prima locatore, frequenza e potenza (non riavviano), per ultimo il nominativo; la scheda si riavvia **una volta sola e solo se cambia il nominativo** (per annunciare il nome Bluetooth). Provato: `run_scheda.js`. Regola per ogni pagina di configurazione: **niente pulsanti «Imposta» uno per campo**.
 
+## Frequenza e potenza del nodo (09/12/2026)
+Mancavano nelle due pagine del nodo (USB e rete di casa): ora ci sono, come nella mobile. Il nodo risponde a `FREQ [MHz]` (campo di sintonia del chip; si salva e si applica **al riavvio**) e `POWER [dBm]` (da `pmin` a +17 dBm, si applica subito e si salva), li rilegge all'avvio, e `CFG` stampa `freq=`, `power=`, `pmin=`, `pmax=`. Le pagine salvano tutto con lo stesso unico «Salva e riavvia». Provato sul PC: `test_nodo_web.cpp`, `run_scheda_nodo.js`, `run_nodo_rete.js`; **non su schede** (`main_nodo.cpp` si compila solo in CI).
+
 ## Il reflector di partenza (09/12/2026)
 Nelle due pagine di configurazione del nodo il campo del reflector parte con **`iu5hju.ddns.net`** (porta 5400): è l'unico reflector V3 per ora; il campo resta modificabile. Se il nodo non ha ancora un reflector e nel modulo ci sono solo l'indirizzo e la porta di partenza (niente id del nodo né chiave), il reflector **non si tocca** e non è un errore: servono id e chiave per collegarsi.
 

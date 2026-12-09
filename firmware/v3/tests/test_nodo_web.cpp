@@ -14,6 +14,7 @@ static Form F(const char* k1 = nullptr, const char* v1 = nullptr, const char* k2
     if (!std::strcmp(k, "call")) std::snprintf(f.call, sizeof f.call, "%s", v); else if (!std::strcmp(k, "loc")) std::snprintf(f.loc, sizeof f.loc, "%s", v); else if (!std::strcmp(k, "wssid")) std::snprintf(f.wssid, sizeof f.wssid, "%s", v);
     else if (!std::strcmp(k, "wpass")) std::snprintf(f.wpass, sizeof f.wpass, "%s", v); else if (!std::strcmp(k, "rhost")) std::snprintf(f.rhost, sizeof f.rhost, "%s", v); else if (!std::strcmp(k, "rport")) std::snprintf(f.rport, sizeof f.rport, "%s", v);
     else if (!std::strcmp(k, "rid")) std::snprintf(f.rid, sizeof f.rid, "%s", v); else if (!std::strcmp(k, "rkey")) std::snprintf(f.rkey, sizeof f.rkey, "%s", v); else if (!std::strcmp(k, "rep")) std::snprintf(f.rep, sizeof f.rep, "%s", v);
+    else if (!std::strcmp(k, "freq")) std::snprintf(f.freq, sizeof f.freq, "%s", v); else if (!std::strcmp(k, "pow")) std::snprintf(f.pow, sizeof f.pow, "%s", v);
     else if (!std::strcmp(k, "nssid")) std::snprintf(f.nssid, sizeof f.nssid, "%s", v);
   };
   set(k1, v1); set(k2, v2); set(k3, v3); set(k4, v4);
@@ -47,12 +48,17 @@ int main() {
   CHECK(plan(F("call", "iu5hju", "loc", "JN53kt", "rep", "1", "nssid", "11"), c3, &p, err, sizeof err) && !p.any() && "tutto uguale a quello che c'e': niente da salvare (niente riavvio)");
   CHECK(plan(F("rep", "0", "nssid", "12"), c3, &p, err, sizeof err) && p.rep && !p.repOn && p.nssid && p.nssidOut == 12 && "ripetitore spento e SSID nuovo");
   CHECK(!plan(F("nssid", "16"), c3, &p, err, sizeof err) && "SSID APRS fuori campo");
+  // frequenza e potenza
+  CHECK(plan(F("freq", "433.475", "pow", "17"), nuovo, &p, err, sizeof err) && !p.any() && "frequenza e potenza uguali a quelle di adesso: niente da salvare");
+  CHECK(plan(F("freq", "433,600", "pow", "10"), nuovo, &p, err, sizeof err) && p.freq && p.khz == 433600 && p.pow && p.powOut == 10 && "frequenza nuova (la virgola vale come punto) e potenza nuova");
+  CHECK(!plan(F("freq", "999"), nuovo, &p, err, sizeof err) && std::string(err).find("Frequenza") != std::string::npos && "frequenza fuori dal campo del chip");
+  CHECK(!plan(F("pow", "25"), nuovo, &p, err, sizeof err) && std::string(err).find("da 2 a 17") != std::string::npos && "potenza fuori campo");
   // JSON: senza segreti
   Current c4; c4.call = "IU5HJU/N"; c4.loc = "JN53kt"; c4.hasLoc = true; c4.wssid = "Casa\"X"; c4.rhost = "r.example.org"; c4.rport = 5400; c4.rid = 7; c4.rkeySet = true; c4.rep = true;
   Status s; s.chip = "SX1278"; s.fw = "abc123"; s.ip = "192.168.1.50"; s.wifi = true; s.link = true; s.v3 = true;
   char j[600]; cfgJson(j, sizeof j, c4, s, true);
   const std::string js = j;
-  CHECK(js.find("\"call\":\"IU5HJU/N\"") != std::string::npos && js.find("\"wssid\":\"Casa\\\"X\"") != std::string::npos && js.find("\"rkey\":true") != std::string::npos && js.find("\"wpass\":true") != std::string::npos && js.find("\"link\":true") != std::string::npos && "JSON con le impostazioni e lo stato");
+  CHECK(js.find("\"call\":\"IU5HJU/N\"") != std::string::npos && js.find("\"freq\":433.475") != std::string::npos && js.find("\"power\":17") != std::string::npos && js.find("\"wssid\":\"Casa\\\"X\"") != std::string::npos && js.find("\"rkey\":true") != std::string::npos && js.find("\"wpass\":true") != std::string::npos && js.find("\"link\":true") != std::string::npos && "JSON con le impostazioni e lo stato");
   CHECK(js.find("0001") == std::string::npos && js.find("segreta") == std::string::npos && "il JSON non contiene chiavi ne' password");
   TEST_MAIN_END();
 }

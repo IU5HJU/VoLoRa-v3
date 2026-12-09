@@ -27,6 +27,7 @@
 #include "node_display.h"
 #include "node_selftest.h"
 #include "node_shell.h"
+#include "freq.h"
 #include "nodo_page.h"
 #include "nodo_web.h"
 #include "position.h"
@@ -344,13 +345,27 @@ static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strcasecmp(line, "CFG")) {                                        // una riga leggibile da una macchina (come il mobile): la pagina di configurazione la chiede al collegamento e dopo ogni comando
     const String loc = prefs.getString("loc", ""), ws = prefs.getString("wssid", "");
-    Serial.printf("CFG ruolo=nodo call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
+    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
                   WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0,
                   static_cast<unsigned>(prefs.getUChar("nssid", 11)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, webServer ? 1 : 0, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", VL3_CHIP, LCR_VERSION);
     return true;
   }
   if (!strcasecmp(line, "CFG SEGRETI")) {                                // per il salvataggio delle impostazioni su file (pagina di configurazione): password del Wi-Fi e chiave del reflector
     Serial.printf("CFG SEGRETI wpass=%s rkey=%s webpass=%s\n", prefs.getString("wpass", "").length() ? prefs.getString("wpass", "").c_str() : "-", strlen(reflKey) == 32 ? reflKey : "-", webPass[0] ? webPass : "-");
+    return true;
+  }
+  if (const v3::FreqParse fp = v3::parseFreq(line, kBoardSx1262); fp.cmd != v3::FreqCmd::NotFreq) {                // FREQ [MHz]: la frequenza di lavoro (solo il campo del chip si controlla); si applica al riavvio
+    if (fp.cmd == v3::FreqCmd::Show) Serial.printf("frequenza %.3f MHz (campo del chip %s)\n", radio.frequencyKhz() / 1000.0, kBoardSx1262 ? "150-960 MHz" : "137-175 e 410-525 MHz");
+    else if (fp.cmd == v3::FreqCmd::Invalid) Serial.printf("ERR FREQ %s\n", fp.why);
+    else { prefs.putUInt("khz", static_cast<uint32_t>(fp.khz + 0.5)); Serial.printf("OK frequenza %.3f MHz (salvata): riavvio per applicarla\n", fp.khz / 1000.0); restartSoon(); }
+    return true;
+  }
+  if (!strncasecmp(line, "POWER", 5)) {                                // POWER [dBm]: la potenza normale (da pmin a +17 dBm); si applica subito e si salva
+    const char* a = line + 5; while (*a == ' ') a++;
+    if (!*a) { Serial.printf("potenza %d dBm (da %d a %d)\n", radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm); return true; }
+    const int v = atoi(a);
+    if (!radio.setBasePowerDbm(v)) Serial.printf("ERR POWER da %d a %d dBm\n", radio.boostState().minDbm(), v3::boost::kNormalDbm);
+    else { prefs.putInt("pwr", v); Serial.printf("OK potenza normale %d dBm (salvata)\n", v); }
     return true;
   }
   if (!strncasecmp(line, "AUTORIAVVIO", 11)) { autoRestart = strcasecmp(line + 11, " OFF") != 0; Serial.printf("OK riavvio automatico %s\n", autoRestart ? "acceso" : "spento fino al prossimo RIAVVIA"); return true; }
@@ -554,6 +569,8 @@ void setup() {
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
   radioOk = radio.begin();
   Serial.println(radioOk ? "radio pronta a R10" : "ERRORE: la radio non parte");
+  { const uint32_t k = prefs.getUInt("khz", 0); if (k && !radio.setFrequencyKhz(k)) Serial.printf("frequenza salvata %u kHz non valida: resta %.3f MHz\n", static_cast<unsigned>(k), radio.frequencyKhz() / 1000.0); }     // frequenza e potenza salvate (pagina di configurazione)
+  { const int pw = prefs.getInt("pwr", v3::boost::kNormalDbm); if (pw != v3::boost::kNormalDbm && !radio.setBasePowerDbm(pw)) Serial.printf("potenza salvata %d dBm non valida: resta %d\n", pw, radio.basePowerDbm()); }
   stage("dopo la radio");
   if (oled.begin()) { oled.startAsync(); v3::disp::Screen st; v3::disp::buildStartup(call, LCR_VERSION, &st); oled.showNow(st); stage("dopo l'OLED"); }      // l'I2C dell'OLED gira in un task a parte (3 kB): il ciclo principale non lo aspetta
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: pagina Installa e configura, o CALL <nominativo>; il /N si aggiunge da solo)");
@@ -597,6 +614,7 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   v3::nodoweb::Current c;
   locS = prefs.getString("loc", ""); wsS = prefs.getString("wssid", "");
   c.call = call; c.loc = locS.c_str(); c.wssid = wsS.c_str(); c.rhost = reflHost; c.rport = reflPort; c.rid = reflNodeId;
+  c.freqMhz = radio.frequencyKhz() / 1000.0; c.power = radio.basePowerDbm(); c.pmin = radio.boostState().minDbm(); c.pmax = v3::boost::kNormalDbm; c.sx1262 = kBoardSx1262;
   c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
@@ -604,6 +622,8 @@ static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", we
 static void webApply() {                                               // dal ciclo principale: salva quello che la pagina ha chiesto e riavvia una volta sola
   if (!webPendingFlag) return;
   const v3::nodoweb::Plan p = webPending; webPendingFlag = false;
+  if (p.freq) { prefs.putUInt("khz", p.khz); Serial.printf("[web] frequenza %.3f MHz\n", p.khz / 1000.0); }
+  if (p.pow) { prefs.putInt("pwr", p.powOut); Serial.printf("[web] potenza %d dBm\n", p.powOut); }
   if (p.call) { prefs.putString("call", p.callOut); Serial.printf("[web] nominativo %s\n", p.callOut); }
   if (p.loc) { prefs.putString("loc", p.locOut); nodePos[0] = 0; memcpy(nodePos + 1, p.locOut, 6); nodeHasPos = true; Serial.printf("[web] locatore %s\n", p.locOut); }
   if (p.wifi) { prefs.putString("wssid", p.wssid); if (p.wpass[0]) prefs.putString("wpass", p.wpass); Serial.printf("[web] Wi-Fi %s\n", p.wssid); }
@@ -630,7 +650,7 @@ static void webStart() {
     if (!webAuth(r)) return;
     v3::nodoweb::Form f;
     auto get = [&](const char* k, char* dst, size_t cap) { if (r->hasParam(k, true)) snprintf(dst, cap, "%s", r->getParam(k, true)->value().c_str()); };
-    get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
+    get("freq", f.freq, sizeof(f.freq)); get("pow", f.pow, sizeof(f.pow)); get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
     get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("nssid", f.nssid, sizeof(f.nssid));
     String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
     v3::nodoweb::Plan p; char err[160];

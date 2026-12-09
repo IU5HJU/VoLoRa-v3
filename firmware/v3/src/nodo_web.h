@@ -9,13 +9,14 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "freq.h"
 #include "node_shell.h"
 
 namespace v3 {
 namespace nodoweb {
 
 struct Form {                      // i campi del modulo cosi' come arrivano (testo)
-  char call[24] = "", loc[16] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rport[12] = "", rid[16] = "", rkey[48] = "", rep[8] = "", nssid[8] = "";
+  char freq[16] = "", pow[8] = "", call[24] = "", loc[16] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rport[12] = "", rid[16] = "", rkey[48] = "", rep[8] = "", nssid[8] = "";
 };
 struct Current {                   // quello che il nodo ha adesso
   const char* call = "";           // «IU5HJU/N» o vuoto
@@ -25,13 +26,15 @@ struct Current {                   // quello che il nodo ha adesso
   unsigned rport = 0, rid = 0;
   bool rkeySet = false, rep = false, hasLoc = false;
   unsigned nssid = 11;
+  double freqMhz = 433.475; int power = 17, pmin = 2, pmax = 17; bool sx1262 = false;
 };
 struct Plan {                      // quello che va applicato (solo i campi cambiati)
-  bool call = false, loc = false, wifi = false, refl = false, rep = false, nssid = false;
+  bool freq = false, pow = false, call = false, loc = false, wifi = false, refl = false, rep = false, nssid = false;
+  unsigned khz = 0; int powOut = 17;
   char callOut[16] = "", locOut[8] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rkey[40] = "";
   unsigned rport = 0, rid = 0, nssidOut = 11;
   bool repOn = false;
-  bool any() const { return call || loc || wifi || refl || rep || nssid; }
+  bool any() const { return freq || pow || call || loc || wifi || refl || rep || nssid; }
 };
 
 inline bool validLocator(const char* l) {
@@ -50,8 +53,20 @@ inline void trim(char* s) {
 // Valida il modulo contro lo stato attuale. true = piano pronto (anche vuoto: niente da salvare); false = errore in `err` (in italiano, per la pagina).
 inline bool plan(Form f, const Current& cur, Plan* p, char* err, size_t cap) {
   *p = Plan();
-  trim(f.call); trim(f.loc); trim(f.wssid); trim(f.rhost); trim(f.rport); trim(f.rid); trim(f.rkey); trim(f.rep); trim(f.nssid);
+  trim(f.freq); trim(f.pow); trim(f.call); trim(f.loc); trim(f.wssid); trim(f.rhost); trim(f.rport); trim(f.rid); trim(f.rkey); trim(f.rep); trim(f.nssid);
   auto fail = [&](const char* m) { std::snprintf(err, cap, "%s", m); return false; };
+  if (f.freq[0]) {                                                       // frequenza di lavoro (campo del chip); si applica al riavvio
+    char line[40]; std::snprintf(line, sizeof line, "FREQ %s", f.freq);
+    const FreqParse fp = parseFreq(line, cur.sx1262);
+    if (fp.cmd != FreqCmd::Set) { std::snprintf(err, cap, "Frequenza: %s", fp.why[0] ? fp.why : "scrivila in MHz, per esempio 433.475."); return false; }
+    const unsigned khz = static_cast<unsigned>(fp.khz + 0.5);
+    if (khz != static_cast<unsigned>(cur.freqMhz * 1000.0 + 0.5)) { p->freq = true; p->khz = khz; }
+  }
+  if (f.pow[0]) {
+    const long v = std::strtol(f.pow, nullptr, 10);
+    if (v < cur.pmin || v > cur.pmax) { std::snprintf(err, cap, "La potenza va da %d a %d dBm.", cur.pmin, cur.pmax); return false; }
+    if (static_cast<int>(v) != cur.power) { p->pow = true; p->powOut = static_cast<int>(v); }
+  }
   if (f.call[0]) {
     char nc[16];
     if (!node::makeNodeCall(f.call, nc, sizeof(nc))) return fail("Il nominativo del nodo ha da 3 a 6 lettere o cifre (il /N si aggiunge da solo).");
@@ -109,8 +124,8 @@ struct Status { const char* chip = ""; const char* fw = ""; const char* ip = "";
 inline size_t cfgJson(char* out, size_t cap, const Current& c, const Status& s, bool wpassSet) {
   char call[40], loc[16], ws[100], rh[120], chip[40], fw[48], ip[40];
   jsonEsc(call, sizeof call, c.call); jsonEsc(loc, sizeof loc, c.loc); jsonEsc(ws, sizeof ws, c.wssid); jsonEsc(rh, sizeof rh, c.rhost); jsonEsc(chip, sizeof chip, s.chip); jsonEsc(fw, sizeof fw, s.fw); jsonEsc(ip, sizeof ip, s.ip);
-  return static_cast<size_t>(std::snprintf(out, cap, "{\"call\":\"%s\",\"loc\":\"%s\",\"wssid\":\"%s\",\"wpass\":%s,\"rhost\":\"%s\",\"rport\":%u,\"rid\":%u,\"rkey\":%s,\"rep\":%s,\"nssid\":%u,\"wifi\":%s,\"link\":%s,\"v3\":%s,\"chip\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\"}",
-                                           call, loc, ws, wpassSet ? "true" : "false", rh, c.rport, c.rid, c.rkeySet ? "true" : "false", c.rep ? "true" : "false", c.nssid, s.wifi ? "true" : "false", s.link ? "true" : "false", s.v3 ? "true" : "false", chip, fw, ip));
+  return static_cast<size_t>(std::snprintf(out, cap, "{\"freq\":%.3f,\"power\":%d,\"pmin\":%d,\"pmax\":%d,\"call\":\"%s\",\"loc\":\"%s\",\"wssid\":\"%s\",\"wpass\":%s,\"rhost\":\"%s\",\"rport\":%u,\"rid\":%u,\"rkey\":%s,\"rep\":%s,\"nssid\":%u,\"wifi\":%s,\"link\":%s,\"v3\":%s,\"chip\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\"}",
+                                           c.freqMhz, c.power, c.pmin, c.pmax, call, loc, ws, wpassSet ? "true" : "false", rh, c.rport, c.rid, c.rkeySet ? "true" : "false", c.rep ? "true" : "false", c.nssid, s.wifi ? "true" : "false", s.link ? "true" : "false", s.v3 ? "true" : "false", chip, fw, ip));
 }
 
 }  // namespace nodoweb

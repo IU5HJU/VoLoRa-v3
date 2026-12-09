@@ -119,6 +119,12 @@
     <input id="n_call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="N0CALL">
     <label for="n_loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label>
     <input id="n_loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="AA00aa">
+    <h3>Radio</h3>
+    <label for="n_freq">Frequenza di lavoro (MHz)</label>
+    <input id="n_freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475">
+    <p class="hint">Impostala uguale su tutte le schede della rete. Si controlla solo il campo di sintonia del chip. Si applica al riavvio.</p>
+    <label for="n_pow">Potenza (dBm)</label>
+    <select id="n_pow"></select>
     <h3>Wi-Fi</h3>
     <label for="n_wssid">Nome della rete (senza spazi)</label>
     <input id="n_wssid" type="text" maxlength="39" autocomplete="off" spellcheck="false">
@@ -259,7 +265,7 @@ async function readLoop() {
 async function write(t) { await S.writer.write(new TextEncoder().encode(t)); }
 function untilFor(t) {
   const c = t.trim().split(/\s+/)[0].toUpperCase();
-  return c === 'CFG' ? /^CFG (ruolo=nodo )?call=/ : c === 'MICMIS' ? /^CFG MIC / : c === 'TONI' ? /^CFG AUDIO fine/ : c === 'PROVACODEC' ? /^(\[codec\] memoria libera alla fine|CFG CODEC ERR)/ : c === 'BTCODICE' ? /^CFG BT / : null;
+  return c === 'CFG' ? /^CFG (ruolo=nodo |call=)/ : c === 'MICMIS' ? /^CFG MIC / : c === 'TONI' ? /^CFG AUDIO fine/ : c === 'PROVACODEC' ? /^(\[codec\] memoria libera alla fine|CFG CODEC ERR)/ : c === 'BTCODICE' ? /^CFG BT / : null;
 }
 // Manda un comando e raccoglie le righe fino alla riga attesa (until) o, senza, fino a mezzo secondo di silenzio.
 function cmd(text, ms, until) {
@@ -274,7 +280,7 @@ function cmd(text, ms, until) {
   });
 }
 function parseCfg(t) {
-  const line = t.split('\n').find(l => /^CFG (ruolo=nodo )?call=/.test(l)); if (!line) return null;
+  const line = t.split('\n').find(l => /^CFG (ruolo=nodo |call=)/.test(l)); if (!line) return null;
   const o = {}; for (const kv of line.slice(4).trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
   return o;
 }
@@ -309,6 +315,10 @@ function fillNodo() {
   const c = S.cfg;
   $('impost').hidden = true; $('btsec').hidden = true; $('audiosec').hidden = true; $('nodosec').hidden = false;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  set('n_freq', c.freq || '');
+  const ps = $('n_pow'), pmin = +c.pmin, pmax = +c.pmax, want = POWERS.filter(v => v >= pmin && v <= pmax);
+  if (ps.options.length !== want.length) { ps.innerHTML = ''; for (const v of want) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; ps.appendChild(o); } }
+  if (document.activeElement !== ps) ps.value = String(+c.power);
   set('n_call', nv(c.call).replace(/\/N$/i, '')); set('n_loc', nv(c.loc)); set('n_wssid', nv(c.wssid)); set('n_rhost', nv(c.rhost) || REFLECTOR_DI_PARTENZA);
   set('n_rport', c.rport && c.rport !== '0' ? c.rport : '5400'); set('n_rid', c.rid && c.rid !== '0' ? c.rid : ''); set('n_nssid', c.nssid || '11');
   if (document.activeElement !== $('n_rep')) $('n_rep').checked = c.rep === '1';
@@ -325,6 +335,9 @@ function nmsg(t, cls) { $('n_msg').textContent = t; $('n_msg').className = cls |
 function waitReady(ms) { return new Promise(res => { const t = setTimeout(() => { S.boot = null; res(false); }, ms); S.boot = () => { clearTimeout(t); S.boot = null; res(true); }; }); }
 async function saveNodo() {
   const c = S.cfg || {}, cmds = [], bad = [];
+  const nf = $('n_freq').value.trim().replace(',', '.');
+  if (nf && +nf !== +c.freq) { if (!(+nf > 0)) bad.push('Scrivi la frequenza in MHz, per esempio 433.475.'); else cmds.push('FREQ ' + nf); }
+  const np = $('n_pow').value; if (np !== '' && +np !== +c.power) cmds.push('POWER ' + np);
   const call = $('n_call').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (call && call !== nv(c.call).replace(/\/N$/i, '')) { if (call.length < 3 || call.length > 6) bad.push('Il nominativo del nodo ha da 3 a 6 caratteri (il /N si aggiunge da solo).'); else cmds.push('CALL ' + call); }
   const loc = $('n_loc').value.trim();

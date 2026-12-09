@@ -9,6 +9,7 @@ static const char kNodoPage[] = R"HTML(<!doctype html>
 body{font-family:system-ui,sans-serif;max-width:34rem;margin:0 auto;padding:1rem;background:#fff;color:#14181f}
 @media(prefers-color-scheme:dark){body{background:#12161b;color:#e6eaee}input{background:#1a2028;color:#e6eaee;border-color:#2d3641}}
 label{display:block;margin-top:.8rem;font-weight:600}
+select{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin-top:.2rem;border:1px solid #9aa5b1;border-radius:.3rem}
 input{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin-top:.2rem;border:1px solid #9aa5b1;border-radius:.3rem}
 input[type=checkbox]{width:auto;margin-right:.5rem}
 button{font:inherit;padding:.6rem;width:100%;margin-top:1rem;background:#0b5ed7;color:#fff;border:0;border-radius:.4rem}
@@ -24,6 +25,10 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <form id="f" autocomplete="off">
 <label for="call">Nominativo del nodo (il /N si aggiunge da solo)</label><input id="call" maxlength="12" spellcheck="false" placeholder="N0CALL">
 <label for="loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label><input id="loc" maxlength="6" spellcheck="false" placeholder="AA00aa">
+<h2>Radio</h2>
+<label for="freq">Frequenza di lavoro (MHz)</label><input id="freq" inputmode="decimal" maxlength="10" spellcheck="false" placeholder="433.475">
+<p class="hint">Impostala uguale su tutte le schede della rete. Si controlla solo il campo di sintonia del chip.</p>
+<label for="pow">Potenza (dBm)</label><select id="pow"></select>
 <h2>Wi-Fi</h2>
 <label for="wssid">Nome della rete (senza spazi)</label><input id="wssid" maxlength="39" spellcheck="false">
 <label for="wpass">Password (vuota = lascia quella salvata)</label><input id="wpass" type="text" maxlength="69" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
@@ -49,6 +54,10 @@ async function load() {
   const r = await fetch('/api/cfg', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
   const c = cur = await r.json();
   const set = (id, v) => { if (first || document.activeElement !== $(id)) $(id).value = v; };
+  set('freq', c.freq ? Number(c.freq).toFixed(3) : '');
+  const sel = $('pow'), POT = [17, 14, 10, 7, 5, 2, 0, -3, -6, -9].filter(v => v >= c.pmin && v <= c.pmax);
+  if (sel.options.length !== POT.length) { sel.innerHTML = ''; for (const v of POT) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); } }
+  if (first || document.activeElement !== sel) sel.value = String(c.power);
   set('call', (c.call || '').replace(/\/N$/i, '')); set('loc', c.loc || ''); set('wssid', c.wssid || ''); set('rhost', c.rhost || 'iu5hju.ddns.net'); set('rport', c.rport || 5400); set('rid', c.rid || ''); set('nssid', c.nssid || 11);
   if (first || document.activeElement !== $('rep')) $('rep').checked = !!c.rep;
   $('wpass').placeholder = c.wpass ? 'salvata' : ''; $('rkey').placeholder = c.rkey ? 'salvata' : '';
@@ -59,7 +68,7 @@ async function load() {
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault(); $('save').disabled = true; say('Salvo…', 'wait');
   const b = new URLSearchParams();
-  for (const id of ['call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
+  for (const id of ['freq', 'pow', 'call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
   b.set('rep', $('rep').checked ? '1' : '0');
   try {
     const r = await fetch('/api/salva', { method: 'POST', body: b });
