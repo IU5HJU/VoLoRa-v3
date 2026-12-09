@@ -345,6 +345,12 @@ class Session {
     return kParityLen;
   }
   void setParity(bool on) { parityOn_ = on; }
+  // mappa dell'ultimo over ascoltato, un carattere per pacchetto: '.' sentito, 'R' rifatto con la parita', 'X' perso (diagnostica di VSTD; i START sono il 0, ogni 10 e l'ultimo)
+  void overMap(char* out, size_t cap) const {
+    size_t k = 0;
+    for (int i = 0; i <= maxSeq_ && i < 64 && k + 1 < cap; i++) out[k++] = !seen_[i] ? 'X' : (recMask_ & (1ULL << i)) ? 'R' : '.';
+    out[k] = 0;
+  }
   uint32_t recovered() const { return recoveredN_; }
   int lastOverLost() const { return lostN_; }                         // persi nell'ultimo over ascoltato (dopo la parita')
   int lastOverRecovered() const { return overRecN_; }                 // rifatti con la parita' nell'ultimo over                  // pacchetti rifatti con la parita'
@@ -468,7 +474,7 @@ class Session {
   void resetHold() {
     for (auto& s : slots_) s.have = false;
     for (auto& p : par_) p.have = false;
-    overRecN_ = 0; relNext_ = -1; joinSeq_ = 0; lostRun_ = 0; emitted_ = false; parityHeard_ = false;
+    recMask_ = 0; overRecN_ = 0; relNext_ = -1; joinSeq_ = 0; lostRun_ = 0; emitted_ = false; parityHeard_ = false;
   }
   void putSlot(int seq, const uint8_t* a, size_t n, bool start, bool last) {
     Slot& s = slotOf(seq);
@@ -499,7 +505,7 @@ class Session {
       for (int i = 0; i < kMaxAudio; i++) x[i] = static_cast<uint8_t>(x[i] ^ o.data[i]);
     }
     putSlot(miss, x, kMaxAudio, false, p.last && miss == g0 + p.count - 1);
-    seen_[miss] = true; if (miss > maxSeq_) maxSeq_ = miss;
+    seen_[miss] = true; if (miss > maxSeq_) maxSeq_ = miss; if (miss < 64) recMask_ |= (1ULL << miss);
     heardN_++; rxN_++; recoveredN_++; overRecN_++;
   }
   void emit(const Slot& s) {
@@ -556,6 +562,7 @@ class Session {
   bool emitted_ = false, parityHeard_ = false, parityOn_ = true, pReady_ = false, pLast_ = false;
   int pCount_ = 0; uint8_t pSeq_ = 0, pAcc_[kMaxAudio] = {0};
   uint32_t recoveredN_ = 0;
+  uint64_t recMask_ = 0;
   uint32_t rxN_ = 0, dupN_ = 0, lostTot_ = 0, relayedN_ = 0;
   bool havePeer_ = false, peerLeft_ = false, havePeerReport_ = false, txOver_ = false, rxOver_ = false;
   RxAudio q_[kQ];

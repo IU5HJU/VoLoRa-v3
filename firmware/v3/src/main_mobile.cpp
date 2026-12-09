@@ -786,6 +786,7 @@ static void handleLine(char* line) {
       Serial.printf("[voce std] firmware %s | 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u, rifatti con la parità %u, ripetuti dal nodo %u | START illeggibili %u, scartati %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
                     LCR_VERSION, static_cast<unsigned>(hub->txPackets()), static_cast<unsigned>(se.rxPackets()), static_cast<unsigned>(se.dupPackets()), static_cast<unsigned>(se.lostPackets()), static_cast<unsigned>(se.recovered()), static_cast<unsigned>(se.relayedHeard()), static_cast<unsigned>(se.startBad()), static_cast<unsigned>(se.rejected()), se.peer()[0] ? se.peer() : "-", se.rxRssi(), se.rxSnr(),
                     static_cast<unsigned>(hub->encodeMaxUs()), static_cast<unsigned>(hub->decodeMaxUs()), static_cast<unsigned>(ESP.getFreeHeap()));
+      { char map[66]; se.overMap(map, sizeof map); Serial.printf("[voce std] ultimo over: %s  (. sentito, R rifatto con la parita', X perso; il pacchetto 0, ogni 10 e l'ultimo portano il nominativo)\n", map[0] ? map : "-"); }
       if (se.startBad()) {                                         // diagnostica: perche' il START non si legge (1 nominativo, 2 posizione, 3 perdita, 4 modo) e i suoi byte
         Serial.printf("[voce std] ultimo START illeggibile, motivo %d, byte:", se.startBadWhy());
         for (int i = 0; i < 22; i++) Serial.printf(" %02X", se.startBadHeader()[i]);
