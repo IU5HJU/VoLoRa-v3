@@ -442,7 +442,7 @@ static bool nodeCommand(char* line) {
   for (const char* c : kCmds) if (!strncasecmp(line, c, strlen(c))) ours = true;
   if (!ours) return false;
   Serial.printf("[nodo] > %s\n", line);                                  // l'eco di ogni comando del banco: si vede sempre che cosa e' arrivato (un monitor che unisce due righe in una si nota subito)
-  if (!call[0]) { Serial.println("ERR imposta prima il nominativo: CALL IU5HJU"); return true; }
+  if (!call[0]) { Serial.println("ERR imposta prima il nominativo (pagina Installa e configura, o CALL <nominativo>)"); return true; }
   v3::node::Shell* sh = ensureShell();
   if (!strncasecmp(line, "TESTO ", 6)) { sh->onText(line + 6, nowS()); return true; }
   if (!strncasecmp(line, "SENTITO ", 8)) { char c[13]; snprintf(c, sizeof(c), "%.12s", line + 8); for (char* q = c; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q))); sh->onHeard(c, nowS()); Serial.printf("[nodo] sentito %s\n", c); return true; }
@@ -556,7 +556,7 @@ void setup() {
   Serial.println(radioOk ? "radio pronta a R10" : "ERRORE: la radio non parte");
   stage("dopo la radio");
   if (oled.begin()) { oled.startAsync(); v3::disp::Screen st; v3::disp::buildStartup(call, LCR_VERSION, &st); oled.showNow(st); stage("dopo l'OLED"); }      // l'I2C dell'OLED gira in un task a parte (3 kB): il ciclo principale non lo aspetta
-  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: CALL IU5HJU, il /N si aggiunge da solo)");
+  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: pagina Installa e configura, o CALL <nominativo>; il /N si aggiunge da solo)");
   measureAll();
   autoPrepareSd();
   { const String h = prefs.getString("rhost", ""); snprintf(reflHost, sizeof(reflHost), "%s", h.c_str()); reflPort = static_cast<uint16_t>(prefs.getUInt("rport", 0)); reflNodeId = prefs.getUInt("rnid", 0); const String k = prefs.getString("rkey", ""); snprintf(reflKey, sizeof(reflKey), "%s", k.c_str()); }

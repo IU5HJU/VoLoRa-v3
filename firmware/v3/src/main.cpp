@@ -149,7 +149,7 @@ void setup() {
   Serial.printf("gradini annunciati: 0x%04X\n", rungMask);
   Serial.printf("protocollo immagini (non ancora collegato alla radio): mittente %u byte, ricevitore %u byte, collegamento %u byte di RAM\n", static_cast<unsigned>(sizeof(v3::img::Sender)),
                 static_cast<unsigned>(sizeof(v3::img::Receiver)), static_cast<unsigned>(sizeof(v3::img::Link)));
-  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
+  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL <nominativo>)");
 
   passkey = 100000 + (esp_random() % 900000);           // codice a 6 cifre per l'accoppiamento (sulla seriale; lo schermo OLED dopo)
   NimBLEDevice::init(bleName().c_str());

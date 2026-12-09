@@ -51,7 +51,7 @@ inline void build(const Info& i, disp::Screen* s) {
   std::snprintf(s->left, sizeof(s->left), i.sdOk ? "SD %uMB" : "NO SD", static_cast<unsigned>(i.sdFreeMb > 99999 ? 99999 : i.sdFreeMb));
   std::snprintf(s->batt, sizeof(s->batt), "rete %s", i.net ? "su" : "giu");
   if (!i.radioOk) { std::snprintf(s->big, sizeof(s->big), "ERRORE"); disp::put(s->l38, sizeof(s->l38), "radio"); }
-  else if (!i.call[0]) { std::snprintf(s->big, sizeof(s->big), "SOLO RX"); disp::put(s->l38, sizeof(s->l38), "Imposta il nominativo"); disp::put(s->l47, sizeof(s->l47), "CALL IU5HJU"); }
+  else if (!i.call[0]) { std::snprintf(s->big, sizeof(s->big), "SOLO RX"); disp::put(s->l38, sizeof(s->l38), "Imposta il nominativo"); disp::put(s->l47, sizeof(s->l47), "dalla pagina web USB"); }
   else if (i.phase != nodedlg::Phase::Voice) {
     std::snprintf(s->big, sizeof(s->big), "RICEVO");
     std::snprintf(b, sizeof(b), "da %.12s", i.peer[0] ? i.peer : "..."); disp::put(s->l38, sizeof(s->l38), b);

@@ -39,7 +39,7 @@ static void screens() {
   i = base(); i.radioOk = false; build(i, &s);
   CHECK(std::string(s.big) == "ERRORE" && "radio non parte: ERRORE");
   i = base(); i.call[0] = 0; build(i, &s);
-  CHECK(std::string(s.big) == "SOLO RX" && std::string(s.l47) == "CALL IU5HJU" && "nominativo non impostato");
+  CHECK(std::string(s.big) == "SOLO RX" && std::string(s.l47) == "dalla pagina web USB" && "nominativo non impostato");
   i = base(); i.sdOk = false; build(i, &s);
   CHECK(std::string(s.left) == "NO SD" && "senza SD");
   bool all = true;

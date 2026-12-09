@@ -1083,7 +1083,7 @@ void setup() {
   rebuild();
   gps.begin(prefs.getBool("gps", false));
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
-  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: scrivi CALL IU5HJU)");
+  Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: pagina Installa e configura, o CALL <nominativo>)");
 
   // Il codice di abbinamento e' SALVATO (si crea la prima volta e resta): con il bonding il telefono si ricollega con le chiavi dell'abbinamento gia' fatto e non rimette il codice, quindi un codice nuovo a ogni
   // avvio (com'era) veniva proposto sullo schermo ma non valeva per il telefono gia' abbinato. BTCODICE NUOVO ne crea un altro e cancella gli abbinamenti (il telefono va rimosso e riabbinato).
