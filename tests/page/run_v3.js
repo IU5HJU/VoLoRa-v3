@@ -1,4 +1,4 @@
-// Prova della pagina di installazione del firmware V3 (site/firmware-v3.html): logica della pagina, non il flasher (esp-web-tools e' sostituito da un componente vuoto).
+// Prova della pagina di installazione del firmware V3 (site/configura.html): logica della pagina, non il flasher (esp-web-tools e' sostituito da un componente vuoto).
 //   node tests/page/run_v3.js <cartella-del-sito> [cartella-per-le-schermate]
 const { chromium } = require('playwright');
 const http = require('http');
@@ -37,7 +37,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
     await page.route('**/esp-web-tools@*/**', stub);
-    await page.goto(`http://127.0.0.1:${port}/firmware-v3.html`);
+    await page.goto(`http://127.0.0.1:${port}/configura.html`);
     await page.waitForFunction(() => !document.getElementById('ver').textContent.includes('…'));
     check(/Versione: .* \(commit [0-9a-f]{7}\)/.test(await page.textContent('#ver')), `[${scheme}] versione mostrata`);
     check(await page.getAttribute('#installer', 'manifest') === 'firmware-v3/mobile_voce_t3/manifest.json', `[${scheme}] manifest iniziale: voce V3 + dati V3 su T3`);
@@ -49,9 +49,22 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     check(!/mobile_t3|bench_|ble_sim/.test(await page.textContent('#board')) && (await page.$$('#board option')).length === 5, `[${scheme}] la scelta ha i quattro firmware mobile voce V2 + dati V3 e il nodo`);
     check(await page.isHidden('#missing'), `[${scheme}] con il firmware pubblicato l'avviso di mancanza non compare`);
     const text = await page.textContent('body');
-    check(/È uno studio/.test(text) && /115200/.test(text) && /BOOST ON RISCHIO/.test(text) && /IOF ON RISCHIO/.test(text) && /IZ5IOF/.test(text), `[${scheme}] la pagina dice che e' uno studio, la seriale e i due livelli di potenza`);
-    check(/VoLoRa-V3\.apk/.test(await page.content()) && /mai provata su un telefono/.test(text), `[${scheme}] la pagina ha il collegamento all'app Android e dice che e' uno studio`);
+    check(/Studio/.test(text) && /20 dBm BOOST/.test(text) && /antenna/i.test(text), `[${scheme}] la pagina dice che e' uno studio, parla del BOOST dal menu e dell'antenna`);
+    check(/VoLoRa-V3\.apk/.test(await page.content()) && /studio/i.test(text), `[${scheme}] la pagina ha il collegamento all'app Android`);
     check(/le impostazioni salvate nella scheda restano/.test(text), `[${scheme}] la pagina dice che le impostazioni restano`);
+    // un solo percorso: i quattro passi nella stessa pagina, in ordine, e i collegamenti dal passo all'altro
+    const ids = await page.$$eval('section[id^=passo]', e => e.map(x => x.id));
+    check(ids.join() === 'passo1,passo2,passo3,passo4', `[${scheme}] i quattro passi (scegli, installa, configura, usa) sono nella stessa pagina: ${ids.join()}`);
+    check(await page.isVisible('#installer') && await page.isVisible('#connect') && (await page.$$eval('ol.passi a', a => a.map(x => x.getAttribute('href')))).join() === '#passo1,#passo2,#passo3,#passo4', `[${scheme}] installazione e collegamento per la configurazione sono nella stessa pagina, con l'indice dei passi`);
+    check(await page.isVisible('#dopo_mobile') && await page.isHidden('#dopo_nodo') && (await page.textContent('#ruolo')) === 'mobile', `[${scheme}] scheda mobile: il passo 4 parla dell'app e del telefono`);
+    await page.selectOption('#board', 'nodo_t3');
+    check(await page.isHidden('#dopo_mobile') && await page.isVisible('#dopo_nodo') && (await page.textContent('#ruolo')) === 'nodo', `[${scheme}] scheda nodo: il passo 4 parla della pagina sulla rete di casa e del reflector`);
+    await page.selectOption('#board', 'mobile_voce_t3');
+    check(await page.isHidden('#installato'), `[${scheme}] prima dell'installazione non compare «installato»`);
+    await page.evaluate(() => document.getElementById('installer').dispatchEvent(new CustomEvent('state-changed', { detail: { state: 'finished' } })));
+    check(await page.isVisible('#installato') && /passo 3/.test(await page.textContent('#installato')), `[${scheme}] a installazione finita la pagina manda al passo 3 (configura)`);
+    const nav = await page.$$eval('nav a', a => a.map(x => x.getAttribute('href')));
+    check(nav.join() === 'index.html,configura.html,telefono.html,modi.html' && await page.getAttribute('nav a[aria-current]', 'href') === 'configura.html', `[${scheme}] la barra del sito collega le pagine e segna quella corrente`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `[${scheme}] nessuno scorrimento orizzontale a 390 px`);
     check(errors.length === 0, `[${scheme}] nessun errore in console${errors.length ? ': ' + errors.join(' | ') : ''}`);
     if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `pagina-v3-${scheme}.png`), fullPage: true }); }
@@ -62,7 +75,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.route('**/esp-web-tools@*/**', stub);
-  await page.goto(`http://127.0.0.1:${port}/firmware-v3.html`);
+  await page.goto(`http://127.0.0.1:${port}/configura.html`);
   await page.selectOption('#board', 'mobile_voce_tbeam1278');
   await page.waitForFunction(() => !document.getElementById('missing').hidden);
   check((await page.textContent('#missing')).includes('pio run -e mobile_voce_tbeam1278 -t upload'), 'firmware mancante: avviso con il comando di PlatformIO');

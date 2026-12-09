@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoLoRa V3: installa e configura la scheda</title>
+<style>
+  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#5b6570; --card:#fff; --line:#d5dae0; --accent:#0b5fc2; --ok:#1a7f37; --err:#b3261e; --code-bg:#e9edf2; --warn-bg:#fff4d6; --warn-line:#e0b400; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#12161b; --fg:#e6eaee; --muted:#9aa5b1; --card:#1a2028; --line:#2d3641; --accent:#5aa2ff; --ok:#56d364; --err:#ff7b72; --code-bg:#252d37; --warn-bg:#3a3110; --warn-line:#a68500; } }
+  :root[data-theme="dark"] { --bg:#12161b; --fg:#e6eaee; --muted:#9aa5b1; --card:#1a2028; --line:#2d3641; --accent:#5aa2ff; --ok:#56d364; --err:#ff7b72; --code-bg:#252d37; --warn-bg:#3a3110; --warn-line:#a68500; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.5rem; margin:.4em 0 .2em; } h2 { font-size:1.1rem; margin:0 0 .6em; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:14px 0; }
+  label { display:block; font-weight:600; margin:.8em 0 .2em; }
+  input[type=text], input[type=number], input[type=password], select { width:100%; max-width:22rem; padding:8px 10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+  .row { display:flex; gap:.5em; flex-wrap:wrap; align-items:center; } .row input, .row select { flex:1 1 12rem; }
+  button { font:inherit; padding:9px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; margin:.3em .4em .3em 0; }
+  button.sec { background:transparent; color:var(--accent); } button:disabled { opacity:.5; cursor:default; }
+  .muted, .hint { color:var(--muted); font-size:.88rem; }
+  .err { color:var(--err); font-weight:600; } .ok { color:var(--ok); font-weight:600; }
+  .warn { background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:10px; padding:10px 14px; margin:12px 0; }
+  .code { font-size:2rem; font-weight:700; letter-spacing:.15em; font-variant-numeric:tabular-nums; }
+  pre, code { background:var(--code-bg); border-radius:4px; font-size:.9em; } code { padding:1px 5px; } pre { padding:10px 12px; overflow:auto; max-height:16rem; }
+  [hidden] { display:none !important; }
+  ol.passi { list-style:none; display:flex; gap:.5em; flex-wrap:wrap; margin:.6em 0 1em; padding:0; counter-reset:p; }
+  ol.passi li { counter-increment:p; } ol.passi a { display:inline-block; padding:6px 12px; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--fg); text-decoration:none; font-size:.92rem; }
+  ol.passi a::before { content:counter(p) ". "; font-weight:700; color:var(--accent); } ol.passi a:hover { border-color:var(--accent); }
+  .lead { font-size:1.02rem; } section h2 .n { color:var(--accent); }
+  .ruolo { display:inline-block; padding:2px 10px; border-radius:999px; background:var(--code-bg); font-size:.85rem; font-weight:600; }
+  details { margin:.6em 0; } summary { cursor:pointer; font-weight:600; }
+
+</style>
+</head>
+<body>
+<main>
+  <h1>Installa e configura la tua scheda</h1>
+  <p class="lead">Un solo percorso, dall&rsquo;inizio alla fine: scegli la scheda, installa il firmware, configurala (nominativo, posizione, rete&hellip;) e poi usala. Tutto da questa pagina, con un cavo USB e Chrome o Edge su un computer.</p>
+  <ol class="passi"><li><a href="#passo1">Scegli</a></li><li><a href="#passo2">Installa</a></li><li><a href="#passo3">Configura</a></li><li><a href="#passo4">Usa</a></li></ol>
+  <div class="warn" id="nosupport" hidden>Questo browser non ha Web Serial: serve <strong>Chrome, Edge od Opera su un computer</strong> (non Firefox, non Safari, non il telefono). Il nodo, una volta configurato, si regola anche dal telefono: vedi il passo 4.</div>
+  <div class="warn">
+    <strong>Prima di cominciare</strong>
+    <ul style="margin:.3em 0 0 1.2em;padding:0">
+      <li><strong>Antenna a 433 MHz (o un carico da 50 &Omega;) collegata prima del cavo USB.</strong> Mai alimentare la scheda senza antenna o carico.</li>
+      <li>Cavo USB <strong>che porta anche i dati</strong>, e nessun altro programma che usi la porta (monitor seriale, Arduino IDE).</li>
+      <li>Si trasmette <strong>solo con il proprio nominativo</strong>: la scheda non trasmette finch&eacute; non lo imposti (passo 3).</li>
+    </ul>
+  </div>
+
+  <section id="passo1">
+    <h2><span class="n">1.</span> Scegli la scheda</h2>
+    <label for="board">Che cosa vuoi realizzare?</label>
+    <select id="board">
+      <optgroup label="Scheda mobile: voce V3 + dati V3 (Android con l'app VoLoRa-V3, Bluetooth)">
+        <option value="mobile_voce_t3">T3 V1.6.1 (SX1278): voce V3 + dati V3</option>
+        <option value="mobile_voce_tbeam1262">T-Beam V1.2 (SX1262): voce V3 + dati V3</option>
+        <option value="mobile_voce_tbeam1278">T-Beam V1.2 (SX1278): voce V3 + dati V3</option>
+        <option value="mobile_voce_heltec_v3">Heltec WiFi LoRa 32 V3 (SX1262, 433 MHz): voce V3 + dati V3 (MAI PROVATO: cercasi volontari)</option>
+      </optgroup>
+      <optgroup label="NODO V3 (ripetitore della voce, dati e reflector: prime prove)">
+        <option value="nodo_t3">T3 V1.6.1 (SX1278): nodo V3</option>
+      </optgroup>
+    </select>
+    <p class="hint" id="desc"></p>
+    <p>Hai scelto una scheda <span class="ruolo" id="ruolo">mobile</span> <span class="muted" id="ruolo_nota"></span></p>
+  </section>
+
+  <section id="passo2">
+    <h2><span class="n">2.</span> Installa il firmware</h2>
+    <p class="muted" id="ver">Versione: &hellip;</p>
+    <esp-web-install-button id="installer" manifest="firmware-v3/mobile_voce_t3/manifest.json">
+      <button slot="activate" type="button">Installa il firmware</button>
+      <span slot="unsupported">Browser non supportato: usa Chrome, Edge od Opera su un computer.</span>
+      <span slot="not-allowed">Serve una pagina https.</span>
+    </esp-web-install-button>
+    <p class="ok" id="installato" hidden>Firmware installato. <a href="#passo3"><strong>Passa al passo 3: configura la scheda &darr;</strong></a></p>
+    <p class="hint">Si scrivono solo le quattro parti del firmware (bootloader, tabella delle partizioni, avvio, programma): <strong>le impostazioni salvate nella scheda restano</strong> dopo ogni aggiornamento (nominativo, Wi-Fi, reflector, accoppiamento Bluetooth). Per una scheda <strong>nuova</strong> lascia le opzioni di cancellazione spente.</p>
+    <p class="err" id="missing" hidden>Il firmware di questa scheda non &egrave; ancora pubblicato su questa pagina. Compilalo con PlatformIO: <code>cd firmware/v3 &amp;&amp; pio run -e <span id="envname">mobile_voce_t3</span> -t upload</code>, poi vai al passo 3.</p>
+    <p class="muted"><strong>La scheda ha gi&agrave; il firmware V3?</strong> Salta questo passo e vai al <a href="#passo3">passo 3</a>.</p>
+  </section>
+
+  <section id="passo3">
+    <h2><span class="n">3.</span> Collega e configura</h2>
+    <p class="hint">Collega la scheda con il cavo USB e premi il pulsante: la pagina riconosce da sola se &egrave; una scheda <strong>mobile</strong> o un <strong>nodo</strong> e mostra le impostazioni giuste. Si salva tutto insieme, con un solo riavvio; le impostazioni restano nella scheda anche dopo ogni aggiornamento.</p>
+    <button type="button" id="connect">Collega via USB</button><button type="button" id="disconnect" class="sec" hidden>Scollega</button>
+    <p id="stato" class="muted" role="status">Non collegata.</p>
+    <p id="info" hidden></p>
+  </section>
+
+  <section id="impost" hidden>
+    <h2>Impostazioni della scheda mobile</h2>
+    <div class="warn" id="callwarn" hidden><strong>Nominativo non impostato.</strong> La scheda, senza nominativo, non trasmette e il Bluetooth si annuncia come «VoLoRa-V3» senza nome: scrivilo qui sotto (la scheda si riavvia da sola per annunciare il nome).</div>
+    <label for="call">Nominativo</label>
+    <div class="row"><input id="call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="IU5HJU"><button type="button" id="callb">Imposta</button></div>
+    <label for="loc">Locatore (6 caratteri, la posizione se il telefono non la dà)</label>
+    <div class="row"><input id="loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="JN53ml"><button type="button" id="locb">Imposta</button></div>
+    <label for="freq">Frequenza del canale dati (MHz)</label>
+    <div class="row"><input id="freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="freqb">Imposta</button></div>
+    <label for="pow">Potenza (dBm)</label>
+    <div class="row"><select id="pow"></select><button type="button" id="powb">Imposta</button></div>
+    <p id="msg" class="muted" role="status"></p>
+  </section>
+
+  <section id="nodosec" hidden>
+    <h2>Impostazioni del nodo</h2>
+    <p class="hint">Si salvano tutte insieme e il nodo si riavvia <strong>una volta sola</strong>; le impostazioni restano nella scheda anche dopo un aggiornamento del firmware.</p>
+    <p id="n_stato" class="muted" role="status"></p>
+    <p id="n_web" class="hint" hidden>Pagina di configurazione sulla rete di casa: <a id="n_weblink" href="#" target="_blank" rel="noopener"></a> · utente <code>volora</code> · password <button type="button" class="sec" id="n_webpass" style="margin:0">Mostra</button></p>
+    <label for="n_call">Nominativo del nodo (il /N si aggiunge da solo)</label>
+    <input id="n_call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="IU5HJU">
+    <label for="n_loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label>
+    <input id="n_loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="JN53kt">
+    <h3>Wi-Fi</h3>
+    <label for="n_wssid">Nome della rete (senza spazi)</label>
+    <input id="n_wssid" type="text" maxlength="39" autocomplete="off" spellcheck="false">
+    <label for="n_wpass">Password (vuota = lascia quella salvata)</label>
+    <input id="n_wpass" type="password" maxlength="69" autocomplete="new-password" spellcheck="false">
+    <h3>Reflector</h3>
+    <label for="n_rhost">Indirizzo del reflector</label>
+    <input id="n_rhost" type="text" maxlength="47" autocomplete="off" spellcheck="false" placeholder="reflector.example.org">
+    <div class="row">
+      <div><label for="n_rport">Porta</label><input id="n_rport" type="number" min="1" max="65535" value="5400"></div>
+      <div><label for="n_rid">Id del nodo</label><input id="n_rid" type="number" min="1" max="4294967295"></div>
+    </div>
+    <label for="n_rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label>
+    <input id="n_rkey" type="password" maxlength="32" autocomplete="off" spellcheck="false">
+    <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore della voce standard V3 (serve il locatore)</label>
+    <label for="n_nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label>
+    <input id="n_nssid" type="number" min="1" max="15" value="11">
+    <div style="margin-top:1em"><button type="button" id="n_save">Salva e riavvia il nodo</button><button type="button" id="n_backup" class="sec">Salva le impostazioni in un file</button><button type="button" id="n_restore" class="sec">Ripristina da un file</button><input id="n_file" type="file" accept="application/json,.json" hidden></div>
+    <p class="hint">Il file contiene anche la password del Wi-Fi e la chiave del reflector: conservalo con cura. «Ripristina» riempie i campi, poi premi «Salva e riavvia».</p>
+    <p id="n_msg" class="muted" role="status"></p>
+  </section>
+
+  <section id="btsec" hidden>
+    <h2>Bluetooth e app</h2>
+    <p>Nome della scheda per il telefono: <strong id="btname">-</strong></p>
+    <p>Codice di abbinamento (fisso, resta lo stesso a ogni avvio): <span class="code" id="btcode">------</span></p>
+    <button type="button" id="btnew" class="sec">Codice nuovo (cancella gli abbinamenti)</button>
+    <p class="hint">Nell&rsquo;app VoLoRa-V3: «Collega», scegli la scheda e scrivi il codice quando Android lo chiede. Se cambi il codice, togli prima la scheda dal Bluetooth del telefono.</p>
+  </section>
+
+  <section id="audiosec" hidden>
+    <h2>Verifica audio</h2>
+    <p class="hint">Serve la scheda in modo Voce con microfono e altoparlante montati. <span id="modenote"></span></p>
+    <button type="button" id="tovoice" class="sec" hidden>Passa alla Voce standard (riavvio)</button>
+    <div><button type="button" id="a_floor">Misura il fondo</button><button type="button" id="a_mic">Prova il microfono</button><button type="button" id="a_tones">Suona i toni</button><button type="button" id="a_codec">Prova Codec2</button></div>
+    <p class="hint">Fondo: 3 s di silenzio, il valore misurato si imposta (VMIC). Microfono: 3 s di silenzio e 3 s di voce. Toni: tre toni dall&rsquo;altoparlante, poi gli stessi mentre la scheda trasmette (serve l&rsquo;antenna). Codec2: parli 3 s e la scheda riproduce due volte.</p>
+    <div id="a_out" class="muted" role="status"></div>
+  </section>
+
+  <section>
+    <h2>Registro della scheda</h2>
+    <pre id="log"></pre>
+  </section>
+
+  <section id="passo4">
+    <h2><span class="n">4.</span> Usa la scheda</h2>
+    <div id="dopo_mobile">
+      <p><strong>Scheda mobile.</strong> La usi con il telefono Android, via Bluetooth, anche senza Internet.</p>
+      <ul>
+        <li><a href="app/VoLoRa-V3.apk"><strong>Scarica l&rsquo;app Android (VoLoRa-V3.apk)</strong></a> <span class="muted">(Android 7 o pi&ugrave;; studio, firmata con la chiave di prova: dopo averla scaricata consenti l&rsquo;installazione da questa fonte)</span>. Aprila, premi «Collega», scegli <code>VoLoRa-V3 NOMINATIVO</code> e scrivi il codice a 6 cifre del passo 3.</li>
+        <li>Oppure la <a href="telefono.html">pagina del telefono</a> (Chrome su Android).</li>
+        <li>Voce, dati e come si usano i tre modi: <a href="modi.html">i modi radio</a>.</li>
+      </ul>
+    </div>
+    <div id="dopo_nodo" hidden>
+      <p><strong>Nodo.</strong> Con il Wi-Fi collegato il nodo ha una <strong>pagina sulla rete di casa</strong>: l&rsquo;indirizzo e la password compaiono nel passo 3 (&laquo;Mostra&raquo;); da l&igrave; cambi le impostazioni senza cavo.</p>
+      <ul>
+        <li>Collegamento al reflector: il nodo compare sulla mappa del reflector (arancione = nodo V3) quando ha il locatore.</li>
+        <li>Il ripetitore della voce standard ripete le mobili vicine; con il reflector il nodo porta la voce anche in rete.</li>
+        <li>Come si realizza un nodo: <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/guida-nodo-v3.md">guida del nodo V3</a>.</li>
+      </ul>
+    </div>
+    <details><summary>Potenza estrema (rischio tecnico)</summary>
+      <p class="hint">Di base si trasmette a <strong>+17 dBm</strong>. Dal menu della scheda mobile (volume lungo, «Potenza») la voce <strong>20 dBm BOOST</strong> apre un avviso e chiede conferma; resta sempre spenta all&rsquo;avvio e non si salva. Sul T-Beam con SX1262 esiste anche il livello <code>IOF</code> (+22 dBm). Limiti solo tecnici: calore, alimentazione, saturazione del ricevitore, spurie.</p>
+    </details>
+  </section>
+
+  <p class="muted">Progetto software libero (GPL-3): <a href="https://github.com/IU5HJU/VoLoRa-v3">repository</a>. Studio: tutto quello che qui &egrave; scritto &egrave; provato sul PC; sulle schede vere &egrave; in prova.</p>
+</main>
+<script type="module" src="https://cdn.jsdelivr.net/npm/esp-web-tools@10.1.1/dist/web/install-button.js?module"></script>
+<script src="nav.js"></script>
+<script>
+  // scelta della scheda -> manifest del firmware, descrizione e ruolo (mobile o nodo)
+  (function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var DESC = {
+      mobile_voce_t3: 'Voce standard (V3 bloccata a Codec2 3200, a turni con il PTT), voce diretta (Codec2 3200-700C) e dati V3 con Bluetooth LE e radio SX1278 a 433,475 MHz. Servono i moduli audio (microfono INMP441, amplificatore MAX98357A) e il PTT su GPIO0. Si parte in modo Dati; per la voce: menu della scheda \u2192 Passa a VOCE STD (riavvio) o comando MODO VSTD; fra voce standard e voce diretta si passa subito dal menu, senza riavvio.',
+      mobile_voce_tbeam1262: 'Come la T3, sulla T-Beam con la radio SX1262, il GPS (GPS ON) e il livello IOF MODE.',
+      nodo_t3: 'Firmware del NODO V3 (prime prove, mai provato in aria a lungo): ripetitore della voce standard, dati con archivio sulla microSD, Wi-Fi e collegamento al reflector con il ponte della voce. Si configura dalla pagina di configurazione USB (nominativo, locatore, Wi-Fi, reflector, ripetitore: tutto insieme, un solo riavvio). Serve la T3 V1.6.1 con microSD.',
+      mobile_voce_heltec_v3: 'MAI PROVATO SU UNA SCHEDA: CERCASI VOLONTARI per la prova (scrivi a IU5HJU con il registro seriale). Voce V2 e dati V3 sulla Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, OLED a bordo, senza GPS). Il tasto PRG \u00e8 il PTT. I piedini audio sono scelti a tavolino: microfono INMP441 SCK GPIO4, WS GPIO5, SD GPIO6; amplificatore MAX98357A DIN GPIO7, SD GPIO3; volume (facoltativo) fra GPIO2 e massa. Da confermare: piedini audio, tensione del TCXO (1,8 V), interruttore d\u2019antenna sul DIO2, lettura della batteria.',
+      mobile_voce_tbeam1278: 'Come la T3, sulla T-Beam con la radio SX1278 e il GPS (GPS ON). Guarda la sigla sul modulo radio: SX1278 (questo) o SX1262 (quello sopra). Senza IOF MODE (solo SX1262).'
+    };
+
+    function env() { return $('board').value; }
+    function manifestPath() { return 'firmware-v3/' + env() + '/manifest.json'; }
+    function ruoloDi(e) { return /^nodo/.test(e) ? 'nodo' : 'mobile'; }
+    window.__ruolo = function (r, daScheda) {
+      $('ruolo').textContent = r; $('dopo_mobile').hidden = r !== 'mobile'; $('dopo_nodo').hidden = r !== 'nodo';
+      $('ruolo_nota').textContent = daScheda ? '(riconosciuta dalla scheda collegata)' : (r === 'nodo' ? '(ripetitore e ponte con il reflector, T3 con microSD)' : '(la scheda che si porta con s\u00e9, con il telefono)');
+    };
+    function check() { fetch(manifestPath(), { cache: 'no-store' }).then(function (r) { $('missing').hidden = r.ok; }).catch(function () { $('missing').hidden = false; }); }
+    function update() {
+      $('installer').setAttribute('manifest', manifestPath()); $('desc').textContent = DESC[env()] || ''; $('envname').textContent = env();
+      window.__ruolo(ruoloDi(env()), false); check();
+    }
+    $('board').addEventListener('change', update);
+    $('installer').addEventListener('state-changed', function (e) { if (e.detail && e.detail.state === 'finished') { $('installato').hidden = false; $('passo3').scrollIntoView(); } });
+    fetch('version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+      $('ver').textContent = 'Versione: ' + v.version + ' (commit ' + String(v.commit).slice(0, 7) + ')';
+    }).catch(function () { $('ver').textContent = 'Versione: non disponibile (pagina non ancora pubblicata con il firmware)'; });
+    update();
+  })();
+</script>
+<script src="audio-check.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const FAST = () => !!window.__schedaFast;
+const S = { port: null, reader: null, writer: null, buf: '', sink: null, cfg: null, bt: null, boot: null };
+const POWERS = [17, 14, 10, 7, 5, 2, 0, -3, -6, -9];
+function log(l) { const e = $('log'); e.textContent = (l + '\n' + e.textContent).slice(0, 8000); }
+function setStato(t, cls) { $('stato').textContent = t; $('stato').className = (cls || 'muted'); }
+function msg(t, cls) { $('msg').textContent = t; $('msg').className = cls || 'muted'; }
+function esc(t) { return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+// ---------------------------------------------------------------- seriale
+function onLine(l) {
+  l = l.replace(/\r$/, ''); if (!l) return;
+  log(l);
+  let m;
+  if (/^pronto: scrivi/.test(l) && S.boot) S.boot();
+  if ((m = /^BLE acceso\. Codice di accoppiamento: (\d{6})/.exec(l))) { S.bt = S.bt || {}; S.bt.codice = m[1]; if (S.boot) S.boot(); }
+  if ((m = /^nome Bluetooth: (.+)$/.exec(l))) { S.bt = S.bt || {}; S.bt.nome = m[1].trim(); }
+  if ((m = /^CFG BT codice=(\d{6}) nome=(.+)$/.exec(l))) { S.bt = { codice: m[1], nome: m[2].trim() }; showBt(); }
+  if (S.sink) S.sink(l);
+}
+async function readLoop() {
+  const dec = new TextDecoder();
+  try {
+    for (;;) {
+      const { value, done } = await S.reader.read(); if (done) break;
+      S.buf += dec.decode(value, { stream: true });
+      let i; while ((i = S.buf.indexOf('\n')) >= 0) { const l = S.buf.slice(0, i); S.buf = S.buf.slice(i + 1); onLine(l); }
+    }
+  } catch (e) { /* porta chiusa o scheda staccata */ }
+  if (S.port) { setStato('Scheda scollegata.', 'err'); await disconnect(true); }
+}
+async function write(t) { await S.writer.write(new TextEncoder().encode(t)); }
+function untilFor(t) {
+  const c = t.trim().split(/\s+/)[0].toUpperCase();
+  return c === 'CFG' ? /^CFG (ruolo=nodo )?call=/ : c === 'MICMIS' ? /^CFG MIC / : c === 'TONI' ? /^CFG AUDIO fine/ : c === 'PROVACODEC' ? /^(\[codec\] memoria libera alla fine|CFG CODEC ERR)/ : c === 'BTCODICE' ? /^CFG BT / : null;
+}
+// Manda un comando e raccoglie le righe fino alla riga attesa (until) o, senza, fino a mezzo secondo di silenzio.
+function cmd(text, ms, until) {
+  until = until === undefined ? untilFor(text) : until;
+  return new Promise(resolve => {
+    const got = []; let done = false, quiet = null;
+    const quietMs = FAST() ? 40 : 500;
+    const fin = () => { if (done) return; done = true; S.sink = null; clearTimeout(tm); clearTimeout(quiet); resolve(got.join('\n')); };
+    const tm = setTimeout(fin, ms || 5000);
+    S.sink = l => { got.push(l); if (until) { if (until.test(l)) fin(); } else { clearTimeout(quiet); quiet = setTimeout(fin, quietMs); } };
+    write(text + '\n').catch(fin);
+  });
+}
+function parseCfg(t) {
+  const line = t.split('\n').find(l => /^CFG (ruolo=nodo )?call=/.test(l)); if (!line) return null;
+  const o = {}; for (const kv of line.slice(4).trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
+  return o;
+}
+async function loadCfg() {
+  const c = parseCfg(await cmd('CFG', 4000)); if (!c) throw new Error('la scheda non risponde a CFG: è un firmware V3 (mobile o nodo)?');
+  S.cfg = c; fill(); return c;
+}
+// ---------------------------------------------------------------- pagina
+function fill() {
+  const c = S.cfg; if (!c) return;
+  if (window.__ruolo) window.__ruolo(c.ruolo === 'nodo' ? 'nodo' : 'mobile', true);
+  if (c.ruolo === 'nodo') { fillNodo(); return; }
+  $('nodosec').hidden = true;
+  const noCall = c.call === '-';
+  $('impost').hidden = false; $('btsec').hidden = false; $('audiosec').hidden = false;
+  $('callwarn').hidden = !noCall;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  set('call', noCall ? '' : c.call); set('loc', c.loc === '-' ? '' : c.loc); set('freq', c.freq);
+  const sel = $('pow'), pmin = +c.pmin, pmax = +c.pmax;
+  const want = POWERS.filter(v => v >= pmin && v <= pmax);
+  if (sel.options.length !== want.length) { sel.innerHTML = ''; for (const v of want) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); } }
+  if (document.activeElement !== sel && !sel.dataset.t) sel.value = String(+c.power);                  // una scelta non ancora applicata non si sovrascrive
+  const mode = +c.mode;
+  $('modenote').textContent = mode === 0 ? 'Ora la scheda è in modo Dati: passa alla Voce per provare l\'audio.' : 'La scheda è in modo Voce.';
+  $('tovoice').hidden = mode !== 0;
+  $('info').textContent = `Scheda ${c.chip}, firmware ${c.fw}, nominativo ${noCall ? '(non impostato)' : c.call}, ${c.freq} MHz, ${c.power} dBm.`; $('info').hidden = false;
+}
+// ---------------------------------------------------------------- il nodo: tutte le impostazioni insieme, un solo riavvio
+const nv = v => (v === undefined || v === '-' ? '' : v);
+function fillNodo() {
+  const c = S.cfg;
+  $('impost').hidden = true; $('btsec').hidden = true; $('audiosec').hidden = true; $('nodosec').hidden = false;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  set('n_call', nv(c.call).replace(/\/N$/i, '')); set('n_loc', nv(c.loc)); set('n_wssid', nv(c.wssid)); set('n_rhost', nv(c.rhost));
+  set('n_rport', c.rport && c.rport !== '0' ? c.rport : '5400'); set('n_rid', c.rid && c.rid !== '0' ? c.rid : ''); set('n_nssid', c.nssid || '11');
+  if (document.activeElement !== $('n_rep')) $('n_rep').checked = c.rep === '1';
+  $('n_wpass').placeholder = c.wssid && c.wssid !== '-' ? 'salvata' : ''; $('n_rkey').placeholder = c.rkey === 'impostata' ? 'salvata' : '';
+  const noCall = !nv(c.call);
+  $('n_stato').textContent = `Nodo ${c.chip}, firmware ${c.fw}: nominativo ${noCall ? '(NON IMPOSTATO: la radio non ascolta)' : c.call}; Wi-Fi ${c.wifi === '1' ? 'collegato' : 'non collegato'}; reflector ${c.rhost && c.rhost !== '-' ? (c.rete === '1' ? 'collegamento ATTIVO' + (c.v3 === '1' ? ' (V3)' : '') : 'collegamento giù') : 'non configurato'}; ripetitore ${c.rep === '1' ? 'acceso' : 'spento'}.`;
+  $('n_stato').className = noCall ? 'err' : 'muted';
+  $('info').textContent = `Nodo ${c.chip}, firmware ${c.fw}.`; $('info').hidden = false;
+  const web = c.ip && c.ip !== '-' && c.web === '1';
+  $('n_web').hidden = !web; if (web) { $('n_weblink').textContent = 'http://' + c.ip + '/'; $('n_weblink').href = 'http://' + c.ip + '/'; }
+}
+function nmsg(t, cls) { $('n_msg').textContent = t; $('n_msg').className = cls || 'muted'; }
+// attende la riga di fine avvio del nodo («pronto: ...»)
+function waitReady(ms) { return new Promise(res => { const t = setTimeout(() => { S.boot = null; res(false); }, ms); S.boot = () => { clearTimeout(t); S.boot = null; res(true); }; }); }
+async function saveNodo() {
+  const c = S.cfg || {}, cmds = [], bad = [];
+  const call = $('n_call').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (call && call !== nv(c.call).replace(/\/N$/i, '')) { if (call.length < 3 || call.length > 6) bad.push('Il nominativo del nodo ha da 3 a 6 caratteri (il /N si aggiunge da solo).'); else cmds.push('CALL ' + call); }
+  const loc = $('n_loc').value.trim();
+  if (loc && loc !== nv(c.loc)) { if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(loc)) bad.push('Il locatore ha 6 caratteri, per esempio JN53kt.'); else cmds.push('LOC ' + loc); }
+  const ws = $('n_wssid').value.trim(), wp = $('n_wpass').value;
+  if (ws && (ws !== nv(c.wssid) || wp)) { if (/\s/.test(ws) || /\s/.test(wp)) bad.push('Il nome e la password del Wi-Fi non possono avere spazi.'); else cmds.push('WIFI ' + ws + (wp ? ' ' + wp : '')); }
+  const rh = $('n_rhost').value.trim(), rp = $('n_rport').value, ri = $('n_rid').value, rk = $('n_rkey').value.trim();
+  if (rh && (rh !== nv(c.rhost) || rp !== c.rport || ri !== c.rid || rk)) {
+    if (!(+rp >= 1 && +rp <= 65535) || !(+ri >= 1)) bad.push('Reflector: servono porta e id del nodo.');
+    else if (!rk && c.rkey !== 'impostata') bad.push('Reflector: serve la chiave (32 cifre esadecimali).');
+    else if (rk && !/^[0-9a-fA-F]{32}$/.test(rk)) bad.push('La chiave ha 32 cifre esadecimali.');
+    else if (!rk) bad.push('Per cambiare indirizzo, porta o id del reflector riscrivi la chiave (la scheda non la rivela).');
+    else cmds.push(`REFLETTORE ${rh} ${rp} ${ri} ${rk.toLowerCase()}`);
+  }
+  const rep = $('n_rep').checked;
+  if (rep !== (c.rep === '1')) cmds.push('RIPETITORE ' + (rep ? 'ON' : 'OFF'));
+  const ns = $('n_nssid').value;
+  if (ns && ns !== c.nssid) { if (!(+ns >= 1 && +ns <= 15)) bad.push("L'SSID APRS va da 1 a 15."); else cmds.push('NODOSSID ' + ns); }
+  if (bad.length) { nmsg(bad.join(' '), 'err'); return; }
+  if (!cmds.length) { nmsg('Niente da salvare: le impostazioni sono già quelle della scheda.', 'muted'); return; }
+  try {
+    nmsg('Salvo ' + cmds.length + ' impostazioni…');
+    await cmd('AUTORIAVVIO OFF', 3000, /^OK riavvio automatico/);
+    const errs = [];
+    for (const t of cmds) { const r = await cmd(t, /^WIFI /.test(t) ? 25000 : 6000, /^(OK|ERR)/); if (/^ERR/m.test(r)) errs.push(t.split(' ')[0] + ': ' + r.split('\n').find(l => /^ERR/.test(l))); }
+    if (errs.length) { await cmd('AUTORIAVVIO ON', 3000, /^OK riavvio automatico/).catch(() => {}); nmsg('Non riuscito: ' + errs.join(' · '), 'err'); return; }
+    nmsg('Salvato. Riavvio il nodo…');
+    const up = waitReady(FAST() ? 2000 : 25000);
+    await cmd('RIAVVIA', 3000, /riavvio\.\.\./);
+    $('n_wpass').value = ''; $('n_rkey').value = '';
+    if (await up) { await loadCfg(); nmsg('Fatto: il nodo è ripartito con le nuove impostazioni.', 'ok'); }
+    else nmsg('Il nodo non è ripartito entro il tempo previsto: ricollega il cavo.', 'err');
+  } catch (e) { nmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
+}
+async function backupNodo() {
+  try {
+    const c = S.cfg || {}; const sec = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(l => /^CFG SEGRETI /.test(l)) || '';
+    const o = {}; for (const kv of sec.replace('CFG SEGRETI ', '').trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
+    const file = { vl3nodo: 1, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), rep: c.rep === '1', nssid: c.nssid };
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = 'volora-nodo-' + (file.call || 'senza-nominativo') + '.json'; document.body.appendChild(a); a.click(); a.remove();
+    window.__ultimoBackup = file; nmsg('File delle impostazioni salvato.', 'ok');
+  } catch (e) { nmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
+}
+function restoreNodo(txt) {
+  let f; try { f = JSON.parse(txt); } catch (e) { nmsg('Il file non è valido.', 'err'); return; }
+  if (!f || f.vl3nodo !== 1) { nmsg('Non è un file di impostazioni del nodo VoLoRa V3.', 'err'); return; }
+  const put = (id, v) => { $(id).value = v === undefined || v === null ? '' : v; };
+  put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_nssid', f.nssid || 11); $('n_rep').checked = !!f.rep;
+  nmsg('Impostazioni caricate dal file: controllale e premi «Salva e riavvia il nodo».', 'ok');
+}
+function showBt() { if (!S.bt) return; $('btname').textContent = S.bt.nome || '-'; $('btcode').textContent = S.bt.codice || '------'; }
+// attende che la scheda sia ripartita (riga «BLE acceso. Codice di accoppiamento»)
+function waitBoot(ms) { return new Promise(res => { const t = setTimeout(() => { S.boot = null; res(false); }, ms); S.boot = () => { clearTimeout(t); S.boot = null; res(true); }; }); }
+async function setCmd(text, expectRestart) {
+  try {
+    msg('Invio: ' + text + '…');
+    S.bt = null;
+    const p = expectRestart ? waitBoot(FAST() ? 2000 : 14000) : null;
+    const r = (await cmd(text, expectRestart ? 6000 : 4000, expectRestart ? /riavvio per annunciare|riavvio|Riavvio/ : null)).trim();
+    const bad = /^ERR/m.test(r);
+    msg(r.split('\n').slice(0, 2).join(' · ') || 'Fatto.', bad ? 'err' : 'ok');
+    if (expectRestart && !bad) { msg('La scheda si riavvia per annunciare il nome Bluetooth…', 'muted'); const up = await p; if (!up) msg('La scheda non è ripartita entro il tempo previsto: ricollega il cavo.', 'err'); else msg('Fatto: la scheda è ripartita.', 'ok'); }
+    await loadCfg();
+    if (!S.bt) await cmd('BTCODICE', 3000).catch(() => {});
+    showBt();
+  } catch (e) { msg('Non riuscito: ' + (e && e.message || e), 'err'); }
+}
+async function connect() {
+  try {
+    S.port = await navigator.serial.requestPort();
+    await S.port.open({ baudRate: 115200 });
+    S.writer = S.port.writable.getWriter(); S.reader = S.port.readable.getReader();
+    $('connect').hidden = true; $('disconnect').hidden = false; setStato('Collegata via USB…', 'muted');
+    readLoop();
+    await loadCfg();
+    setStato('Scheda collegata.', 'ok');
+    if (S.cfg && S.cfg.ruolo !== 'nodo') { await cmd('BTCODICE', 3000).catch(() => {}); showBt(); }
+  } catch (e) { setStato('Non riuscito: ' + (e && e.message || e), 'err'); await disconnect(true); }
+}
+async function disconnect(quiet) {
+  const p = S.port; S.port = null;
+  try { if (S.reader) await S.reader.cancel(); } catch (e) {}
+  try { if (S.reader) S.reader.releaseLock(); } catch (e) {}
+  try { if (S.writer) S.writer.releaseLock(); } catch (e) {}
+  try { if (p) await p.close(); } catch (e) {}
+  S.reader = S.writer = null; S.cfg = null; $('connect').hidden = false; $('disconnect').hidden = true;
+  ['impost', 'btsec', 'audiosec', 'nodosec'].forEach(i => { $(i).hidden = true; }); $('info').hidden = true;
+  if (!quiet) setStato('Non collegata.', 'muted');
+}
+let AC = null;
+function init() {
+  if (!('serial' in navigator)) { $('nosupport').hidden = false; $('connect').disabled = true; }
+  const sel = $('pow'); for (const v of POWERS.slice(0, 6)) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); }
+  $('connect').addEventListener('click', connect); $('disconnect').addEventListener('click', () => disconnect());
+  $('callb').addEventListener('click', () => { const v = $('call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); if (v.length < 3) { msg('Il nominativo ha da 3 a 8 caratteri.', 'err'); return; } setCmd('CALL ' + v, true); });
+  $('locb').addEventListener('click', () => { const v = $('loc').value.trim(); if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { msg('Il locatore ha 6 caratteri, per esempio JN53ml.', 'err'); return; } setCmd('LOC ' + v); });
+  $('freqb').addEventListener('click', () => { const v = $('freq').value.trim().replace(',', '.'); if (!(+v > 0)) { msg('Scrivi la frequenza in MHz, per esempio 433.475.', 'err'); return; } setCmd('FREQ ' + v); });
+  $('pow').addEventListener('change', () => { $('pow').dataset.t = '1'; });
+  $('powb').addEventListener('click', async () => { await setCmd('POWER ' + $('pow').value); delete $('pow').dataset.t; fill(); });
+  $('btnew').addEventListener('click', () => { if (!confirm('Il codice cambia e gli abbinamenti della scheda si cancellano: poi vanno tolti dal Bluetooth del telefono e rifatti. Continuare?')) return; setCmd('BTCODICE NUOVO', true); });
+  $('tovoice').addEventListener('click', () => setCmd('MODO VSTD', true));
+  $('n_webpass').addEventListener('click', async () => { const l = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(x => /^CFG SEGRETI /.test(x)) || ''; const m = /webpass=(\S+)/.exec(l); $('n_webpass').textContent = m && m[1] !== '-' ? m[1] : 'non ancora generata'; });
+  $('n_save').addEventListener('click', saveNodo); $('n_backup').addEventListener('click', backupNodo);
+  $('n_restore').addEventListener('click', () => $('n_file').click());
+  $('n_file').addEventListener('change', async () => { const f = $('n_file').files[0]; if (f) restoreNodo(await f.text()); $('n_file').value = ''; });
+  AC = AudioCheck.create({ cmd: (t, ms) => cmd(t, ms), out: (h, c) => { $('a_out').innerHTML = h; $('a_out').className = c || 'muted'; }, setFloor: v => setCmd('VMIC ' + v), fast: FAST, buttons: ['a_floor', 'a_mic', 'a_tones', 'a_codec'].map(i => $(i)) });
+  $('a_floor').addEventListener('click', () => AC.run(AC.floor)); $('a_mic').addEventListener('click', () => AC.run(AC.mic));
+  $('a_tones').addEventListener('click', () => AC.run(AC.tones)); $('a_codec').addEventListener('click', () => AC.run(AC.codec));
+}
+window.__scheda = S;
+init();
+</script>
+</body>
+</html>

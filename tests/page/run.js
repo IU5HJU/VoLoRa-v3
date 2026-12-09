@@ -1,4 +1,4 @@
-// Prova della pagina di installazione (site/index.html): logica della pagina, non il flasher.
+// Prova della pagina di installazione (site/misura.html): logica della pagina, non il flasher.
 // Il componente esp-web-tools viene da una CDN: qui la richiesta e' sostituita da un componente vuoto, quindi NON si prova la scrittura sulla scheda.
 //   node tests/page/run.js <cartella-del-sito> [cartella-per-le-schermate]
 const { chromium } = require('playwright');
@@ -28,7 +28,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
     await page.route('**/esp-web-tools@*/**', r => r.fulfill({ contentType: 'text/javascript', body: "customElements.define('esp-web-install-button', class extends HTMLElement {});" }));
-    await page.goto(`http://127.0.0.1:${port}/index.html`);
+    await page.goto(`http://127.0.0.1:${port}/misura.html`);
     await page.waitForFunction(() => document.getElementById('ver').textContent.startsWith('Versione: ') && !document.getElementById('ver').textContent.includes('…'));
     const ver = await page.textContent('#ver');
     check(/Versione: .* \(commit [0-9a-f]{7}\)/.test(ver), `[${scheme}] versione mostrata: ${ver}`);
@@ -48,7 +48,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.route('**/esp-web-tools@*/**', r => r.fulfill({ contentType: 'text/javascript', body: "customElements.define('esp-web-install-button', class extends HTMLElement {});" }));
-  await page.goto(`http://127.0.0.1:${port}/index.html`);
+  await page.goto(`http://127.0.0.1:${port}/misura.html`);
   await page.selectOption('#board', 'tbeam1262');
   await page.waitForFunction(() => !document.getElementById('missing').hidden);
   check(true, 'firmware mancante: compare l\'avviso');

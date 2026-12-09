@@ -13,7 +13,8 @@ fs.mkdirSync(www, { recursive: true });
 let html = fs.readFileSync(path.join(site, 'telefono.html'), 'utf8');
 if (!html.includes('<script src="jpeg_prog.js"></script>')) throw new Error('telefono.html: manca il tag di jpeg_prog.js');
 html = html.replace('<script src="jpeg_prog.js"></script>', '<script src="shim.js"></script>\n<script src="jpeg_prog.js"></script>');   // il Bluetooth deve esserci prima della pagina
-html = html.split('href="firmware-v3.html"').join('href="https://iu5hju.github.io/VoLoRa-v3/firmware-v3.html"');       // fuori dall'app questa pagina non c'e'
+html = html.split('href="firmware-v3.html"').join('href="https://iu5hju.github.io/VoLoRa-v3/configura.html"').split('href="configura.html"').join('href="https://iu5hju.github.io/VoLoRa-v3/configura.html"');       // fuori dall'app questa pagina non c'e'
+html = html.split('<script src="nav.js"></script>').join('');                       // la barra del sito non serve nell'app
 fs.writeFileSync(path.join(www, 'index.html'), html);
 fs.copyFileSync(path.join(site, 'jpeg_prog.js'), path.join(www, 'jpeg_prog.js'));
 fs.copyFileSync(path.join(site, 'sysop.js'), path.join(www, 'sysop.js'));

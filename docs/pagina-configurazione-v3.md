@@ -24,5 +24,5 @@ Come la «pagina di gestione sulla rete di casa» della v2 (`src/wifi_config.cpp
 
 ## Da fare
 - La stessa lista dei campi anche per la **mobile** (frequenza, potenza, GPS, volume...: già nella pagina) con il salvataggio su file.
-- **Installazione e configurazione in un'unica pagina** (come la v2: i due passi uno sotto l'altro); oggi sono `firmware-v3.html` e `scheda.html` collegate.
+- ~~Installazione e configurazione in un'unica pagina~~ **Fatto il 09/12/2026**: `configura.html`, vedi [sito-v3.md](sito-v3.md) (`scheda.html` e `firmware-v3.html` rimandano lì).
 - Prova **su schede** della pagina con il nodo vero.

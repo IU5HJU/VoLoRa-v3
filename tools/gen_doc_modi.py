@@ -333,7 +333,7 @@ PAGE = """<!doctype html>
 </head>
 <body>
 <main>
-<p class="muted"><nav><a href="index.html">Firmware di misura</a><a href="firmware-v3.html">Firmware V3</a><a href="telefono.html">Pagina del telefono</a></nav></p>
+<script src="nav.js"></script>
 <h1>@@TITLE@@</h1>
 @@BODY@@
 <p class="muted">Pagina generata da <code>tools/gen_doc_modi.py</code> (stesso contenuto di <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/modi-radio-v3.md">docs/modi-radio-v3.md</a>). Progetto software libero (GPL-3): <a href="https://github.com/IU5HJU/VoLoRa-v3">repository</a>.</p>

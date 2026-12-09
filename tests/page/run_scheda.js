@@ -1,4 +1,4 @@
-// Prova della pagina di configurazione USB della scheda (site/scheda.html) con una scheda finta su Web Serial: collegamento, impostazioni iniziali (il nominativo riavvia la scheda e il nome Bluetooth
+// Prova della pagina di configurazione USB della scheda (site/configura.html) con una scheda finta su Web Serial: collegamento, impostazioni iniziali (il nominativo riavvia la scheda e il nome Bluetooth
 // cambia), codice Bluetooth fisso, passaggio alla Voce e verifica audio (stesso modulo audio-check.js del telefono).
 //   node tests/page/run_scheda.js <cartella-del-sito>
 const { chromium } = require('playwright');
@@ -68,7 +68,7 @@ const FAKE = () => {
     page.on('pageerror', e => errors.push(String(e)));
     await page.addInitScript(FAKE);
     await page.addInitScript(() => { window.__schedaFast = true; });
-    await page.goto(`http://127.0.0.1:${port}/scheda.html`);
+    await page.goto(`http://127.0.0.1:${port}/configura.html`);
     const wait = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 8000 }).then(() => true, () => false);
     const txt = id => page.textContent('#' + id);
     check(await page.isHidden('#impost') && await page.isHidden('#btsec') && await page.isHidden('#audiosec'), `[${scheme}] prima del collegamento le impostazioni non si vedono`);

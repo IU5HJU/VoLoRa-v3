@@ -1,4 +1,4 @@
-// Prova della pagina di configurazione USB (site/scheda.html) con un NODO finto su Web Serial (firmware/v3/src/main_nodo.cpp): CFG ruolo=nodo, AUTORIAVVIO OFF, CALL, LOC, WIFI, REFLETTORE, RIPETITORE, NODOSSID e
+// Prova della pagina di configurazione USB (site/configura.html) con un NODO finto su Web Serial (firmware/v3/src/main_nodo.cpp): CFG ruolo=nodo, AUTORIAVVIO OFF, CALL, LOC, WIFI, REFLETTORE, RIPETITORE, NODOSSID e
 // un solo RIAVVIA; salvataggio e ripristino delle impostazioni da file.     node tests/page/run_scheda_nodo.js <cartella-del-sito>
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -53,7 +53,7 @@ const FAKE = () => {
   page.on('dialog', d => d.accept());
   await page.addInitScript(FAKE);
   await page.addInitScript(() => { window.__schedaFast = true; });
-  await page.goto(`http://127.0.0.1:${port}/scheda.html`);
+  await page.goto(`http://127.0.0.1:${port}/configura.html`);
   const wait = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(f)) return true; await page.waitForTimeout(30); } return false; };
   await page.click('#connect');
   check(await wait(() => !document.getElementById('nodosec').hidden), 'collegato a un nodo (CFG ruolo=nodo): compare la sezione delle impostazioni del nodo');
