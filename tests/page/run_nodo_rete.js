@@ -5,7 +5,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '../..');
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
-const nodo = { freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
+const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
 const log = { salva: [], cfg: 0 };
 let downUntil = 0;
 const server = http.createServer((req, res) => {
@@ -19,6 +19,8 @@ const server = http.createServer((req, res) => {
       if (f.loc && !/^[A-Ra-r]{2}\d\d[A-Xa-x]{2}$/.test(f.loc)) return j({ ok: false, msg: 'Il locatore ha 6 caratteri, per esempio JN53kt.' });
       if (f.rep === '1' && !(f.call || nodo.call) ) return j({ ok: false, msg: 'Il ripetitore trasmette nominativo e posizione (sempre): imposta prima il nominativo e il locatore.' });
       let changed = false;
+      if (f.ntext !== undefined && f.ntext !== nodo.ntext) { nodo.ntext = f.ntext; changed = true; }
+      if (f.idint && +f.idint !== nodo.idint) { nodo.idint = +f.idint; changed = true; }
       if (f.freq && Number(f.freq.replace(',', '.')) !== nodo.freq) { nodo.freq = Number(f.freq.replace(',', '.')); changed = true; }
       if (f.pow !== undefined && f.pow !== '' && +f.pow !== nodo.power) { nodo.power = +f.pow; changed = true; }
       if (f.call && f.call.toUpperCase() + '/N' !== nodo.call) { nodo.call = f.call.toUpperCase() + '/N'; changed = true; }
@@ -48,11 +50,11 @@ const server = http.createServer((req, res) => {
   check(await wait(() => /locatore ha 6 caratteri/.test(document.getElementById('st').textContent)) && await page.getAttribute('#st', 'class') === 'err', 'errore del nodo (locatore): si mostra e non si riavvia');
   check(await wait(() => !document.getElementById('save').disabled), 'il pulsante torna attivo');
   // tutto insieme
-  await page.fill('#loc', 'JN53kt'); await page.fill('#wssid', 'IU5HJU_mobile'); await page.fill('#wpass', 'segreta123'); await page.fill('#rhost', 'iu5hju.ddns.net'); await page.fill('#rport', '5400'); await page.fill('#rid', '7'); await page.fill('#rkey', '000102030405060708090a0b0c0d0e0f'); await page.check('#rep'); await page.fill('#freq', '433,600'); await page.selectOption('#pow', '10');
+  await page.fill('#loc', 'JN53kt'); await page.fill('#wssid', 'IU5HJU_mobile'); await page.fill('#wpass', 'segreta123'); await page.fill('#rhost', 'iu5hju.ddns.net'); await page.fill('#rport', '5400'); await page.fill('#rid', '7'); await page.fill('#rkey', '000102030405060708090a0b0c0d0e0f'); await page.check('#rep'); await page.fill('#ntext', 'Nodo ARI Vinci'); await page.fill('#idint', '5'); await page.fill('#freq', '433,600'); await page.selectOption('#pow', '10');
   await page.click('#save');
   check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('st').textContent), 20000), 'salva tutto: il nodo si riavvia (non risponde per un po\') e la pagina aspetta e rilegge');
   const s = log.salva[log.salva.length - 1];
-  check(nodo.freq === 433.6 && nodo.power === 10 && await page.inputValue('#freq') === '433.600' && await page.inputValue('#pow') === '10', 'frequenza e potenza salvate con lo stesso salvataggio e rilette');
+  check(nodo.ntext === 'Nodo ARI Vinci' && nodo.idint === 5 && await page.inputValue('#ntext') === 'Nodo ARI Vinci' && nodo.freq === 433.6 && nodo.power === 10 && await page.inputValue('#freq') === '433.600' && await page.inputValue('#pow') === '10', 'frequenza e potenza salvate con lo stesso salvataggio e rilette');
   check(s.call === 'iu5hju' && s.loc === 'JN53kt' && s.rid === '7' && s.rep === '1' && s.wpass === 'segreta123', 'il modulo manda tutti i campi in una sola richiesta');
   check(log.salva.filter(x => x.loc === 'JN53kt').length === 1, 'una sola richiesta di salvataggio per tutto');
   check(await page.inputValue('#wpass') === '' && await page.inputValue('#rkey') === '' && await page.getAttribute('#wpass', 'placeholder') === 'salvata' && await page.getAttribute('#rkey', 'placeholder') === 'salvata', 'password e chiave non restano nei campi: «salvata»');

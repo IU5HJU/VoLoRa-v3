@@ -140,15 +140,16 @@ class VoiceUplink {
 
 class Identification {
  public:
+  void setEveryMinutes(int m) { if (m >= 1 && m <= 10) everyS_ = m * 60.0; }                      // identificazione ogni 1-10 minuti di attivita' (di base 10, come la v2: IDINT)
   void turnEnded(double t) { if (!active_) start_ = t; lastTurnEnd_ = t; haveTurn_ = true; active_ = true; }
   bool due(double now) const {
     if (!active_) return false;
-    if (now - (lastId_ > start_ ? lastId_ : start_) >= kIdEveryS) return true;
+    if (now - (lastId_ > start_ ? lastId_ : start_) >= everyS_) return true;
     return haveTurn_ && now - lastTurnEnd_ >= kIdEndQsoS && lastId_ < lastTurnEnd_;
   }
   void done(double now) { lastId_ = now; if (haveTurn_ && now - lastTurnEnd_ >= kIdEndQsoS) active_ = false; }
  private:
-  double lastId_ = -1e9, lastTurnEnd_ = 0, start_ = 0;
+  double lastId_ = -1e9, lastTurnEnd_ = 0, start_ = 0, everyS_ = kIdEveryS;
   bool haveTurn_ = false, active_ = false;
 };
 // chi ha vinto l'ultima volta per ogni nominativo: resta il vincitore per 5 minuti e finche' un altro non lo supera di 3 dB; a meta' turno non si cambia

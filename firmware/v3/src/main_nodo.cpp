@@ -290,11 +290,13 @@ static v3::node::NodeData* nodeData = nullptr;
 static uint8_t nodePos[7] = {0};
 static bool nodeHasPos = false;
 // La presentazione del nodo al reflector (mappa, distanza, APRS): posizione da LOC, frequenza di lavoro, SSID APRS (di base 11, NODOSSID per cambiarlo) e un testo.
+// Il testo del nodo su APRS (facoltativo, fino a 40 caratteri ASCII stampabili): di base «Nodo VoLoRa V3»
+static const char* nodeText() { static char t[48]; const String s = prefs.getString("ntext", ""); snprintf(t, sizeof(t), "%s", s.length() ? s.c_str() : "Nodo VoLoRa V3"); return t; }
 static void pushNodeInfo() {
   if (!nodeNet || !nodeHasPos) return;
   v3::Position p;
   if (!v3::positionFromBlock(nodePos, p) || !p.valid) return;
-  nodeNet->setInfo(p.latE7, p.lonE7, static_cast<uint32_t>(radio.frequencyKhz() + 0.5), static_cast<uint8_t>(prefs.getUChar("nssid", 11)), "Nodo VoLoRa V3");
+  nodeNet->setInfo(p.latE7, p.lonE7, static_cast<uint32_t>(radio.frequencyKhz() + 0.5), static_cast<uint8_t>(prefs.getUChar("nssid", 11)), nodeText()); 
 }
 static v3::node::Shell* ensureShell() {
   if (shell) return shell;
@@ -317,6 +319,7 @@ static v3::node::Shell* ensureShell() {
   if (repMode) {
     repStation = new v3::vs::Repeater();
     repStation->begin(nodeCall(), nodePos, &repPort, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5));
+    repStation->setIdMinutes(prefs.getUChar("idint", 10));
     nodeRadio->setRepeater(repStation);
     if (nodeNet) nodeNet->setRepeater(repStation);                     // ponte della voce col reflector (CAP_VOICE)
     nodeRadio->setRepeaterPosition(nodePos);
@@ -345,9 +348,9 @@ static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strcasecmp(line, "CFG")) {                                        // una riga leggibile da una macchina (come il mobile): la pagina di configurazione la chiede al collegamento e dopo ogni comando
     const String loc = prefs.getString("loc", ""), ws = prefs.getString("wssid", "");
-    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
+    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u idint=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
                   WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0,
-                  static_cast<unsigned>(prefs.getUChar("nssid", 11)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, webServer ? 1 : 0, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", VL3_CHIP, LCR_VERSION);
+                  static_cast<unsigned>(prefs.getUChar("nssid", 11)), static_cast<unsigned>(prefs.getUChar("idint", 10)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, webServer ? 1 : 0, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", VL3_CHIP, LCR_VERSION);
     return true;
   }
   if (!strcasecmp(line, "CFG SEGRETI")) {                                // per il salvataggio delle impostazioni su file (pagina di configurazione): password del Wi-Fi e chiave del reflector
@@ -421,6 +424,23 @@ static bool nodeCommand(char* line) {
     restartSoon();
     return true;
   }
+  if (!strncasecmp(line, "IDINT", 5)) {                                 // IDINT [1-10]: ogni quanti minuti di attivita' il ripetitore si identifica (di base 10); si applica al riavvio
+    const char* a = line + 5; while (*a == ' ') a++;
+    if (!*a) { Serial.printf("identificazione ogni %u minuti (IDINT 1-10)\n", static_cast<unsigned>(prefs.getUChar("idint", 10))); return true; }
+    const int v = atoi(a);
+    if (v < 1 || v > 10) { Serial.println("ERR IDINT <minuti da 1 a 10>"); return true; }
+    prefs.putUChar("idint", static_cast<uint8_t>(v)); Serial.printf("OK identificazione ogni %d minuti (salvato): riavvio per applicarla\n", v); restartSoon();
+    return true;
+  }
+  if (!strncasecmp(line, "NODOTESTO", 9)) {                             // NODOTESTO [testo]: il testo del nodo su APRS (fino a 40 caratteri; vuoto = quello di base)
+    const char* a = line + 9; while (*a == ' ') a++;
+    size_t n = strlen(a);
+    bool ok = n <= 40; for (size_t i = 0; i < n; i++) if (static_cast<unsigned char>(a[i]) < 0x20 || static_cast<unsigned char>(a[i]) > 0x7E) ok = false;
+    if (!ok) { Serial.println("ERR NODOTESTO: al massimo 40 caratteri, ASCII stampabile"); return true; }
+    prefs.putString("ntext", a); pushNodeInfo(); Serial.printf("OK testo del nodo: \"%s\" (salvato)\n", nodeText());
+    return true;
+  }
+  if (!strcasecmp(line, "CFG TESTO")) { Serial.printf("CFG TESTO %s\n", prefs.getString("ntext", "").c_str()); return true; }
   if (!strncasecmp(line, "NODOSSID", 8)) {                              // NODOSSID <1-15>: l'SSID APRS con cui il reflector pubblica il nodo (di base 11); si applica al riavvio della presentazione
     const int v = atoi(line + 8);
     if (v < 1 || v > 15) { Serial.println("ERR NODOSSID <1-15>"); return true; }
@@ -615,6 +635,7 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   locS = prefs.getString("loc", ""); wsS = prefs.getString("wssid", "");
   c.call = call; c.loc = locS.c_str(); c.wssid = wsS.c_str(); c.rhost = reflHost; c.rport = reflPort; c.rid = reflNodeId;
   c.freqMhz = radio.frequencyKhz() / 1000.0; c.power = radio.basePowerDbm(); c.pmin = radio.boostState().minDbm(); c.pmax = v3::boost::kNormalDbm; c.sx1262 = kBoardSx1262;
+  static String nt; nt = prefs.getString("ntext", ""); c.ntext = nt.c_str(); c.idint = prefs.getUChar("idint", 10);
   c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
@@ -622,6 +643,8 @@ static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", we
 static void webApply() {                                               // dal ciclo principale: salva quello che la pagina ha chiesto e riavvia una volta sola
   if (!webPendingFlag) return;
   const v3::nodoweb::Plan p = webPending; webPendingFlag = false;
+  if (p.ntext) { prefs.putString("ntext", p.ntextOut); Serial.printf("[web] testo del nodo \"%s\"\n", p.ntextOut); }
+  if (p.idint) { prefs.putUChar("idint", static_cast<uint8_t>(p.idintOut)); Serial.printf("[web] identificazione ogni %u minuti\n", p.idintOut); }
   if (p.freq) { prefs.putUInt("khz", p.khz); Serial.printf("[web] frequenza %.3f MHz\n", p.khz / 1000.0); }
   if (p.pow) { prefs.putInt("pwr", p.powOut); Serial.printf("[web] potenza %d dBm\n", p.powOut); }
   if (p.call) { prefs.putString("call", p.callOut); Serial.printf("[web] nominativo %s\n", p.callOut); }
@@ -650,7 +673,7 @@ static void webStart() {
     if (!webAuth(r)) return;
     v3::nodoweb::Form f;
     auto get = [&](const char* k, char* dst, size_t cap) { if (r->hasParam(k, true)) snprintf(dst, cap, "%s", r->getParam(k, true)->value().c_str()); };
-    get("freq", f.freq, sizeof(f.freq)); get("pow", f.pow, sizeof(f.pow)); get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
+    f.ntextSet = r->hasParam("ntext", true); get("ntext", f.ntext, sizeof(f.ntext)); get("idint", f.idint, sizeof(f.idint)); get("freq", f.freq, sizeof(f.freq)); get("pow", f.pow, sizeof(f.pow)); get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
     get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("nssid", f.nssid, sizeof(f.nssid));
     String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
     v3::nodoweb::Plan p; char err[160];

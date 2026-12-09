@@ -241,6 +241,13 @@ int main() {
     CHECK(n1.identifications() == 1 && n2.conflicts(r.w.now, names, 4) == 1 && strcmp(names[0], "IU5HJU/N") == 0, "N2 sente il frame NODO di N1 e segnala il conflitto (stessa frequenza)");
     CHECK(n1.conflicts(r.w.now) == 0, "N1 non si segnala conflitto con se' stesso");
   }
+  // 14) intervallo di identificazione (IDINT, 09/12/2026): di base 10 minuti, configurabile da 1 a 10
+  {
+    vs::Identification def, uno, fuori;
+    uno.setEveryMinutes(1); fuori.setEveryMinutes(11);                      // 11 e' fuori campo: resta 10
+    for (double t : {0.0, 20.0, 40.0, 55.0}) { def.turnEnded(t); uno.turnEnded(t); fuori.turnEnded(t); }
+    CHECK(!def.due(60.0) && uno.due(60.0) && !fuori.due(60.0), "con attivita' continua: ogni 1 minuto si identifica, di base (10) e fuori campo (resta 10) no");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

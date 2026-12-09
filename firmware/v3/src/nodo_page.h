@@ -37,6 +37,11 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <label for="rport">Porta</label><input id="rport" type="number" min="1" max="65535" value="5400">
 <label for="rid">Id del nodo (scelto nel file dei client del reflector)</label><input id="rid" type="number" min="1">
 <label for="rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label><input id="rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<h2>Il nodo su APRS e identificazione</h2>
+<label for="ntext">Testo del nodo su APRS (facoltativo, fino a 40 caratteri)</label><input id="ntext" maxlength="40" spellcheck="false" placeholder="Nodo VoLoRa V3">
+<p class="hint">Lo legge chi guarda la mappa APRS. Vuoto = il testo di base.</p>
+<label for="idint">Identificazione ogni (minuti, 1-10)</label><input id="idint" type="number" min="1" max="10" value="10">
+<p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
 <h2>Ripetitore</h2>
 <label><input id="rep" type="checkbox">Ripetitore isofrequenza: il nodo ripete la voce delle mobili</label>
 <strong>Che cosa fa il ripetitore</strong>
@@ -68,6 +73,7 @@ async function load() {
   const sel = $('pow'), POT = [17, 14, 10, 7, 5, 2, 0, -3, -6, -9].filter(v => v >= c.pmin && v <= c.pmax);
   if (sel.options.length !== POT.length) { sel.innerHTML = ''; for (const v of POT) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); } }
   if (first || document.activeElement !== sel) sel.value = String(c.power);
+  set('ntext', c.ntext || ''); set('idint', c.idint || 10);
   set('call', (c.call || '').replace(/\/N$/i, '')); set('loc', c.loc || ''); set('wssid', c.wssid || ''); set('rhost', c.rhost || 'iu5hju.ddns.net'); set('rport', c.rport || 5400); set('rid', c.rid || ''); set('nssid', c.nssid || 11);
   if (first || document.activeElement !== $('rep')) $('rep').checked = !!c.rep;
   $('wpass').placeholder = c.wpass ? 'salvata' : ''; $('rkey').placeholder = c.rkey ? 'salvata' : '';
@@ -78,7 +84,7 @@ async function load() {
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault(); $('save').disabled = true; say('Salvo…', 'wait');
   const b = new URLSearchParams();
-  for (const id of ['freq', 'pow', 'call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
+  for (const id of ['ntext', 'idint', 'freq', 'pow', 'call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
   b.set('rep', $('rep').checked ? '1' : '0');
   try {
     const r = await fetch('/api/salva', { method: 'POST', body: b });

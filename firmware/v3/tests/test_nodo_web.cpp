@@ -15,6 +15,7 @@ static Form F(const char* k1 = nullptr, const char* v1 = nullptr, const char* k2
     else if (!std::strcmp(k, "wpass")) std::snprintf(f.wpass, sizeof f.wpass, "%s", v); else if (!std::strcmp(k, "rhost")) std::snprintf(f.rhost, sizeof f.rhost, "%s", v); else if (!std::strcmp(k, "rport")) std::snprintf(f.rport, sizeof f.rport, "%s", v);
     else if (!std::strcmp(k, "rid")) std::snprintf(f.rid, sizeof f.rid, "%s", v); else if (!std::strcmp(k, "rkey")) std::snprintf(f.rkey, sizeof f.rkey, "%s", v); else if (!std::strcmp(k, "rep")) std::snprintf(f.rep, sizeof f.rep, "%s", v);
     else if (!std::strcmp(k, "freq")) std::snprintf(f.freq, sizeof f.freq, "%s", v); else if (!std::strcmp(k, "pow")) std::snprintf(f.pow, sizeof f.pow, "%s", v);
+    else if (!std::strcmp(k, "ntext")) { std::snprintf(f.ntext, sizeof f.ntext, "%s", v); f.ntextSet = true; } else if (!std::strcmp(k, "idint")) std::snprintf(f.idint, sizeof f.idint, "%s", v);
     else if (!std::strcmp(k, "nssid")) std::snprintf(f.nssid, sizeof f.nssid, "%s", v);
   };
   set(k1, v1); set(k2, v2); set(k3, v3); set(k4, v4);
@@ -53,6 +54,13 @@ int main() {
   CHECK(plan(F("freq", "433,600", "pow", "10"), nuovo, &p, err, sizeof err) && p.freq && p.khz == 433600 && p.pow && p.powOut == 10 && "frequenza nuova (la virgola vale come punto) e potenza nuova");
   CHECK(!plan(F("freq", "999"), nuovo, &p, err, sizeof err) && std::string(err).find("Frequenza") != std::string::npos && "frequenza fuori dal campo del chip");
   CHECK(!plan(F("pow", "25"), nuovo, &p, err, sizeof err) && std::string(err).find("da 2 a 17") != std::string::npos && "potenza fuori campo");
+  // testo del nodo e identificazione
+  CHECK(plan(F("ntext", "Nodo ARI Vinci", "idint", "5"), nuovo, &p, err, sizeof err) && p.ntext && std::string(p.ntextOut) == "Nodo ARI Vinci" && p.idint && p.idintOut == 5 && "testo del nodo e identificazione ogni 5 minuti");
+  Current ct; ct.ntext = "Vecchio"; 
+  CHECK(plan(F("ntext", ""), ct, &p, err, sizeof err) && p.ntext && std::string(p.ntextOut).empty() && "testo svuotato: torna quello di base");
+  CHECK(plan(F("ntext", "Vecchio", "idint", "10"), ct, &p, err, sizeof err) && !p.any() && "testo e identificazione uguali: niente da salvare");
+  CHECK(!plan(F("ntext", "Caff\xc3\xa8"), nuovo, &p, err, sizeof err) && std::string(err).find("ASCII") != std::string::npos && "accenti nel testo: errore");
+  CHECK(!plan(F("idint", "11"), nuovo, &p, err, sizeof err) && std::string(err).find("1-10") != std::string::npos && "identificazione fuori campo");
   // JSON: senza segreti
   Current c4; c4.call = "IU5HJU/N"; c4.loc = "JN53kt"; c4.hasLoc = true; c4.wssid = "Casa\"X"; c4.rhost = "r.example.org"; c4.rport = 5400; c4.rid = 7; c4.rkeySet = true; c4.rep = true;
   Status s; s.chip = "SX1278"; s.fw = "abc123"; s.ip = "192.168.1.50"; s.wifi = true; s.link = true; s.v3 = true;

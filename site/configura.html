@@ -140,6 +140,13 @@
     </div>
     <label for="n_rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label>
     <input id="n_rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+    <h3>Il nodo su APRS e identificazione</h3>
+    <label for="n_ntext">Testo del nodo su APRS (facoltativo, fino a 40 caratteri)</label>
+    <input id="n_ntext" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Nodo VoLoRa V3">
+    <p class="hint">Lo legge chi guarda la mappa APRS. Vuoto = il testo di base.</p>
+    <label for="n_idint">Identificazione ogni (minuti, 1-10)</label>
+    <input id="n_idint" type="number" min="1" max="10" value="10">
+    <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
     <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore isofrequenza: il nodo ripete la voce delle mobili</label>
     <strong>Che cosa fa il ripetitore</strong>
 <ul class="hint" style="margin:.3em 0 0 1.2em;padding:0">
@@ -305,6 +312,7 @@ function parseCfg(t) {
 }
 async function loadCfg() {
   const c = parseCfg(await cmd('CFG', 4000)); if (!c) throw new Error('la scheda non risponde a CFG: è un firmware V3 (mobile o nodo)?');
+  if (c.ruolo === 'nodo') { const l = (await cmd('CFG TESTO', 3000, /^CFG TESTO/).catch(() => '')).split('\n').find(x => /^CFG TESTO/.test(x)); c.ntext = l ? l.replace(/^CFG TESTO ?/, '').trim() : ''; }       // il testo ha spazi: non sta nella riga CFG
   S.cfg = c; fill(); return c;
 }
 // ---------------------------------------------------------------- pagina
@@ -340,7 +348,7 @@ function fillNodo() {
   const c = S.cfg;
   $('impost').hidden = true; $('btsec').hidden = true; $('audiosec').hidden = true; $('nodosec').hidden = false;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
-  set('n_freq', c.freq || '');
+  set('n_freq', c.freq || ''); set('n_ntext', c.ntext || ''); set('n_idint', c.idint || '10');
   const ps = $('n_pow'), pmin = +c.pmin, pmax = +c.pmax, want = POWERS.filter(v => v >= pmin && v <= pmax);
   if (ps.options.length !== want.length) { ps.innerHTML = ''; for (const v of want) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; ps.appendChild(o); } }
   if (document.activeElement !== ps) ps.value = String(+c.power);
@@ -360,6 +368,9 @@ function nmsg(t, cls) { $('n_msg').textContent = t; $('n_msg').className = cls |
 function waitReady(ms) { return new Promise(res => { const t = setTimeout(() => { S.boot = null; res(false); }, ms); S.boot = () => { clearTimeout(t); S.boot = null; res(true); }; }); }
 async function saveNodo() {
   const c = S.cfg || {}, cmds = [], bad = [];
+  const nt = $('n_ntext').value.trim();
+  if (nt !== (c.ntext || '')) { if (nt.length > 40 || /[^\x20-\x7E]/.test(nt)) bad.push('Il testo del nodo: al massimo 40 caratteri, solo ASCII (niente accenti).'); else cmds.push('NODOTESTO ' + nt); }
+  const ni = $('n_idint').value; if (ni && ni !== (c.idint || '10')) { if (!(+ni >= 1 && +ni <= 10)) bad.push("L'identificazione va ogni 1-10 minuti."); else cmds.push('IDINT ' + ni); }
   const nf = $('n_freq').value.trim().replace(',', '.');
   if (nf && +nf !== +c.freq) { if (!(+nf > 0)) bad.push('Scrivi la frequenza in MHz, per esempio 433.475.'); else cmds.push('FREQ ' + nf); }
   const np = $('n_pow').value; if (np !== '' && +np !== +c.power) cmds.push('POWER ' + np);
@@ -402,7 +413,7 @@ async function backupNodo() {
   try {
     const c = S.cfg || {}; const sec = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(l => /^CFG SEGRETI /.test(l)) || '';
     const o = {}; for (const kv of sec.replace('CFG SEGRETI ', '').trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
-    const file = { vl3nodo: 1, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), rep: c.rep === '1', nssid: c.nssid };
+    const file = { vl3nodo: 1, freq: c.freq, power: c.power, ntext: c.ntext || '', idint: c.idint, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), rep: c.rep === '1', nssid: c.nssid };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = 'volora-nodo-' + (file.call || 'senza-nominativo') + '.json'; document.body.appendChild(a); a.click(); a.remove();
     window.__ultimoBackup = file; nmsg('File delle impostazioni salvato.', 'ok');
   } catch (e) { nmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
@@ -411,6 +422,7 @@ function restoreNodo(txt) {
   let f; try { f = JSON.parse(txt); } catch (e) { nmsg('Il file non è valido.', 'err'); return; }
   if (!f || f.vl3nodo !== 1) { nmsg('Non è un file di impostazioni del nodo VoLoRa V3.', 'err'); return; }
   const put = (id, v) => { $(id).value = v === undefined || v === null ? '' : v; };
+  put('n_freq', f.freq); if (f.power !== undefined) $('n_pow').value = String(f.power); put('n_ntext', f.ntext); put('n_idint', f.idint || 10);
   put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_nssid', f.nssid || 11); $('n_rep').checked = !!f.rep;
   nmsg('Impostazioni caricate dal file: controllale e premi «Salva e riavvia il nodo».', 'ok');
 }

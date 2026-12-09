@@ -40,6 +40,7 @@ class Repeater {
   }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
   void setSink(FrameSink* s) { sink_ = s; }
+  void setIdMinutes(int m) { idn_.setEveryMinutes(m); }
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
   // Un giro del ciclo principale: legge la radio, ripete, si identifica.
