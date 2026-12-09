@@ -46,6 +46,8 @@ jobs:
         run: python3 tests/sim/test_fontana.py
       - name: Sysop dell'app (JavaScript contro il codice della v2)
         run: python3 tests/sim/test_sysop_app.py
+      - name: Partizioni (le impostazioni nvs restano)
+        run: python3 tests/sim/test_check_partitions.py
       - name: Prove frame mesh
         run: python3 tests/sim/test_frame_mesh.py
       - name: Prove elezione voting
@@ -201,6 +203,8 @@ jobs:
       - name: Compila (guscio + nucleo)
         working-directory: firmware/v3
         run: pio run -e ${{ matrix.env }}
+      - name: Controlla le partizioni (le impostazioni nvs restano dopo ogni aggiornamento)
+        run: python3 tools/check_partitions.py firmware/v3/.pio/build/${{ matrix.env }}/partitions.bin
       - name: Raccogli i binari per il flasher (quattro parti, le impostazioni restano)
         run: |
           set -euo pipefail
@@ -411,6 +415,7 @@ jobs:
           node tests/page/run_nodo.js _site
           node tests/page/run_telefono.js _site
           node tests/page/run_scheda.js _site
+          node tests/page/run_scheda_nodo.js _site
           node tests/page/run_app_shim.js _site
           node tests/page/run_v3.js _site
       - uses: actions/configure-pages@v5

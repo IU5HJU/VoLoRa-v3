@@ -43,7 +43,9 @@ static char call[13] = "";
 static bool radioOk = false, sdOk = false, bleOn = false, wifiOn = false;
 // Il guscio, la radio e il ripetitore nascono solo all'avvio (con il nominativo impostato): dopo CALL o RIPETITORE ON|OFF il nodo si riavvia da solo (09/12/2026: prima restava sordo finche' non lo si riavviava a mano)
 static uint32_t restartAtMs = 0;
-static void restartSoon() { restartAtMs = millis() + 800; if (!restartAtMs) restartAtMs = 1; }
+static bool autoRestart = true, restartWanted = false;                 // AUTORIAVVIO OFF (solo in RAM): la pagina di configurazione manda tutte le impostazioni e poi un solo RIAVVIA
+static void restartNow() { restartAtMs = millis() + 800; if (!restartAtMs) restartAtMs = 1; }
+static void restartSoon() { restartWanted = true; if (autoRestart) restartNow(); else Serial.println("[nodo] riavvio in attesa: scrivi RIAVVIA per applicare le impostazioni"); }
 
 // OLED del nodo (node_display.h): schermate e regola che evita di disegnare nelle fasi critiche. `lastRadioMs` va aggiornato da chi riceve i frame radio (porte vere, ancora da scrivere): con 0 il nodo e' sempre «tranquillo».
 static OledDisplay oled;
@@ -334,6 +336,19 @@ static void nodeStatus() {
 }
 static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
+  if (!strcasecmp(line, "CFG")) {                                        // una riga leggibile da una macchina (come il mobile): la pagina di configurazione la chiede al collegamento e dopo ogni comando
+    const String loc = prefs.getString("loc", ""), ws = prefs.getString("wssid", "");
+    Serial.printf("CFG ruolo=nodo call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d nssid=%u rete=%d v3=%d riavvio=%d chip=%s fw=%s\n", call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
+                  WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0,
+                  static_cast<unsigned>(prefs.getUChar("nssid", 11)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, VL3_CHIP, LCR_VERSION);
+    return true;
+  }
+  if (!strcasecmp(line, "CFG SEGRETI")) {                                // per il salvataggio delle impostazioni su file (pagina di configurazione): password del Wi-Fi e chiave del reflector
+    Serial.printf("CFG SEGRETI wpass=%s rkey=%s\n", prefs.getString("wpass", "").length() ? prefs.getString("wpass", "").c_str() : "-", strlen(reflKey) == 32 ? reflKey : "-");
+    return true;
+  }
+  if (!strncasecmp(line, "AUTORIAVVIO", 11)) { autoRestart = strcasecmp(line + 11, " OFF") != 0; Serial.printf("OK riavvio automatico %s\n", autoRestart ? "acceso" : "spento fino al prossimo RIAVVIA"); return true; }
+  if (!strcasecmp(line, "RIAVVIA")) { Serial.println("riavvio..."); restartNow(); return true; }
   if (!strncasecmp(line, "REFLETTORE", 10)) {                            // REFLETTORE <host> <porta> <idnodo> <chiave 32 cifre esadecimali>: il collegamento al reflector V3 (stesso file dei client della v2); poi riavviare
     char h[48] = "", k[40] = ""; unsigned pt = 0, id = 0;
     if (line[10] == 0 || !strcasecmp(line + 10, " STATO")) {                // REFLETTORE [STATO]: la configurazione e lo stato del collegamento
@@ -569,7 +584,7 @@ static void radioLoop() {
 }
 
 void loop() {
-  static char line[120];
+  static char line[256];
   static int n = 0;
   while (Serial.available()) {
     const char c = static_cast<char>(Serial.read());
