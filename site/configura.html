@@ -98,9 +98,9 @@
     <h2>Impostazioni della scheda mobile</h2>
     <div class="warn" id="callwarn" hidden><strong>Nominativo non impostato.</strong> La scheda, senza nominativo, non trasmette e il Bluetooth si annuncia come «VoLoRa-V3» senza nome: scrivilo qui sotto (la scheda si riavvia da sola per annunciare il nome).</div>
     <label for="call">Nominativo</label>
-    <div class="row"><input id="call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="IU5HJU"><button type="button" id="callb">Imposta</button></div>
+    <div class="row"><input id="call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="N0CALL"><button type="button" id="callb">Imposta</button></div>
     <label for="loc">Locatore (6 caratteri, la posizione se il telefono non la dà)</label>
-    <div class="row"><input id="loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="JN53ml"><button type="button" id="locb">Imposta</button></div>
+    <div class="row"><input id="loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="AA00aa"><button type="button" id="locb">Imposta</button></div>
     <label for="freq">Frequenza del canale dati (MHz)</label>
     <div class="row"><input id="freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="freqb">Imposta</button></div>
     <label for="pow">Potenza (dBm)</label>
@@ -114,9 +114,9 @@
     <p id="n_stato" class="muted" role="status"></p>
     <p id="n_web" class="hint" hidden>Pagina di configurazione sulla rete di casa: <a id="n_weblink" href="#" target="_blank" rel="noopener"></a> · utente <code>volora</code> · password <button type="button" class="sec" id="n_webpass" style="margin:0">Mostra</button></p>
     <label for="n_call">Nominativo del nodo (il /N si aggiunge da solo)</label>
-    <input id="n_call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="IU5HJU">
+    <input id="n_call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="N0CALL">
     <label for="n_loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label>
-    <input id="n_loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="JN53kt">
+    <input id="n_loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="AA00aa">
     <h3>Wi-Fi</h3>
     <label for="n_wssid">Nome della rete (senza spazi)</label>
     <input id="n_wssid" type="text" maxlength="39" autocomplete="off" spellcheck="false">
@@ -324,7 +324,7 @@ async function saveNodo() {
   const call = $('n_call').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (call && call !== nv(c.call).replace(/\/N$/i, '')) { if (call.length < 3 || call.length > 6) bad.push('Il nominativo del nodo ha da 3 a 6 caratteri (il /N si aggiunge da solo).'); else cmds.push('CALL ' + call); }
   const loc = $('n_loc').value.trim();
-  if (loc && loc !== nv(c.loc)) { if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(loc)) bad.push('Il locatore ha 6 caratteri, per esempio JN53kt.'); else cmds.push('LOC ' + loc); }
+  if (loc && loc !== nv(c.loc)) { if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(loc)) bad.push('Il locatore ha 6 caratteri, per esempio AA00aa.'); else cmds.push('LOC ' + loc); }
   const ws = $('n_wssid').value.trim(), wp = $('n_wpass').value;
   if (ws && (ws !== nv(c.wssid) || wp)) { if (/\s/.test(ws) || /\s/.test(wp)) bad.push('Il nome e la password del Wi-Fi non possono avere spazi.'); else cmds.push('WIFI ' + ws + (wp ? ' ' + wp : '')); }
   const rh = $('n_rhost').value.trim(), rp = $('n_rport').value, ri = $('n_rid').value, rk = $('n_rkey').value.trim();
@@ -416,7 +416,7 @@ function init() {
   const sel = $('pow'); for (const v of POWERS.slice(0, 6)) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); }
   $('connect').addEventListener('click', connect); $('disconnect').addEventListener('click', () => disconnect());
   $('callb').addEventListener('click', () => { const v = $('call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); if (v.length < 3) { msg('Il nominativo ha da 3 a 8 caratteri.', 'err'); return; } setCmd('CALL ' + v, true); });
-  $('locb').addEventListener('click', () => { const v = $('loc').value.trim(); if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { msg('Il locatore ha 6 caratteri, per esempio JN53ml.', 'err'); return; } setCmd('LOC ' + v); });
+  $('locb').addEventListener('click', () => { const v = $('loc').value.trim(); if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { msg('Il locatore ha 6 caratteri, per esempio AA00aa.', 'err'); return; } setCmd('LOC ' + v); });
   $('freqb').addEventListener('click', () => { const v = $('freq').value.trim().replace(',', '.'); if (!(+v > 0)) { msg('Scrivi la frequenza in MHz, per esempio 433.475.', 'err'); return; } setCmd('FREQ ' + v); });
   $('pow').addEventListener('change', () => { $('pow').dataset.t = '1'; });
   $('powb').addEventListener('click', async () => { await setCmd('POWER ' + $('pow').value); delete $('pow').dataset.t; fill(); });

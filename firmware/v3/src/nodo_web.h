@@ -58,7 +58,7 @@ inline bool plan(Form f, const Current& cur, Plan* p, char* err, size_t cap) {
     if (std::strcmp(nc, cur.call) != 0) { p->call = true; std::snprintf(p->callOut, sizeof(p->callOut), "%s", nc); }
   }
   if (f.loc[0]) {
-    if (!validLocator(f.loc)) return fail("Il locatore ha 6 caratteri, per esempio JN53kt.");
+    if (!validLocator(f.loc)) return fail("Il locatore ha 6 caratteri, per esempio AA00aa.");
     char l[8]; for (int i = 0; i < 6; i++) l[i] = static_cast<char>(i < 2 ? (f.loc[i] >= 'a' ? f.loc[i] - 32 : f.loc[i]) : i >= 4 ? (f.loc[i] <= 'Z' ? f.loc[i] + 32 : f.loc[i]) : f.loc[i]); l[6] = 0;
     if (std::strcmp(l, cur.loc) != 0) { p->loc = true; std::snprintf(p->locOut, sizeof(p->locOut), "%s", l); }
   }

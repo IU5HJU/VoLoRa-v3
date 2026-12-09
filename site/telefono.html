@@ -67,8 +67,8 @@
     <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso); se il GPS non c'è, scrivi il locatore qui sotto.</p>
     <p id="pos" class="muted">Posizione: al collegamento la chiedo al GPS del telefono.</p>
     <button type="button" class="sec" id="gps">Riprova col GPS del telefono</button>
-    <label for="loc">oppure locatore (6 caratteri, per esempio JN53ab)</label>
-    <input id="loc" type="text" maxlength="6" placeholder="JN53ab" autocomplete="off" spellcheck="false">
+    <label for="loc">oppure locatore (6 caratteri, per esempio AA00aa)</label>
+    <input id="loc" type="text" maxlength="6" placeholder="AA00aa" autocomplete="off" spellcheck="false">
     <button type="button" class="sec" id="usaloc">Usa il locatore</button>
   </section>
 
@@ -76,7 +76,7 @@
     <h2>Impostazioni della scheda</h2>
     <p id="callwarn" class="warn" hidden><strong>La scheda non ha ancora il nominativo.</strong> Scrivilo qui sotto e premi Imposta: senza nominativo la scheda non trasmette.</p>
     <label for="s_call">Nominativo</label>
-    <div class="row2"><input id="s_call" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="IU5HJU"><button type="button" id="s_callb">Imposta</button></div>
+    <div class="row2"><input id="s_call" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="N0CALL"><button type="button" id="s_callb">Imposta</button></div>
     <label>Modo della scheda</label>
     <div class="seg" id="s_modi"><button type="button" id="s_m0" data-m="DATI">Dati</button><button type="button" id="s_m1" data-m="VSTD">Voce standard</button><button type="button" id="s_m2" data-m="VDIR">Voce diretta</button></div>
     <p class="hint">Dati: immagini e testi. Voce standard: V3 bloccata a Codec2 3200, a turni con il PTT, la sentono tutti (e il nodo la ripete). Voce diretta: due mobili a lunga portata con Codec2 da 3200 a 700C. Fra le due voci la scheda passa subito; da e verso i Dati si riavvia e il collegamento si rifà da solo.</p>
@@ -109,7 +109,7 @@
     <h2>3. Invia</h2>
     <label for="dest">Destinatario (nominativo, al massimo 12 caratteri; CQ per tutti)</label>
     <input id="dest" type="text" maxlength="12" value="CQ" autocomplete="off" spellcheck="false">
-    <label for="via">Via nodo (facoltativo, per esempio IU5HJU/N)</label>
+    <label for="via">Via nodo (facoltativo, per esempio N0CALL/N)</label>
     <input id="via" type="text" maxlength="12" value="" placeholder="nessuno: invio diretto" autocomplete="off" spellcheck="false">
     <label class="chk" id="netrow"><input id="net" type="checkbox" checked> NET: il nodo instrada anche via Internet</label>
     <p class="hint" id="nethint">Con il nodo indicato in VIA e NET <strong>acceso</strong> (di partenza) il nodo porta l&rsquo;oggetto anche via Internet, se è collegato; con NET <strong>spento</strong> il nodo prova <strong>solo via radio</strong>. Senza VIA la casella non conta.</p>
@@ -830,7 +830,7 @@ function chiediGps() {
 $('gps').addEventListener('click', chiediGps);
 $('usaloc').addEventListener('click', () => {
   const v = $('loc').value.trim();
-  if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { $('pos').textContent = 'Locatore non valido: due lettere, due cifre, due lettere (per esempio JN53ab).'; $('pos').className = 'err'; return; }
+  if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { $('pos').textContent = 'Locatore non valido: due lettere, due cifre, due lettere (per esempio AA00aa).'; $('pos').className = 'err'; return; }
   const l = v.slice(0, 2).toUpperCase() + v.slice(2, 4) + v.slice(4).toLowerCase();
   setPos({ loc: l }, l + ' (locatore)');
 });

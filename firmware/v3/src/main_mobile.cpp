@@ -828,7 +828,7 @@ static void handleLine(char* line) {
     char lc[7] = {0};
     for (int k = 0; k < 6 && line[4 + k]; k++) lc[k] = static_cast<char>(k < 2 || k > 3 ? (k < 2 ? toupper(line[4 + k]) : tolower(line[4 + k])) : line[4 + k]);
     if (strlen(lc) == 6 && v3::locatorToPosition(lc, lp)) { memcpy(fixedLoc, lc, 7); prefs.putString("loc", lc); Serial.printf("OK locatore %s (salvato): e' la posizione dei testi senza telefono ne' GPS\n", lc); }
-    else Serial.println("ERR LOC: servono 6 caratteri, per esempio JN53ml");
+    else Serial.println("ERR LOC: servono 6 caratteri, per esempio AA00aa");
   } else if (!strncasecmp(line, "PPGROUP ", 8) || !strncasecmp(line, "PPRELAY", 7) || !strncasecmp(line, "PPD", 3) || !strncasecmp(line, "PPSTOP", 6) || !strncasecmp(line, "PPSTATO", 7)) {
     if (!station) { Serial.println("ERR scheda non pronta"); return; }
     if (!strncasecmp(line, "PPSTATO", 7)) {

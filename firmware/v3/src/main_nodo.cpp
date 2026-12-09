@@ -382,7 +382,7 @@ static bool nodeCommand(char* line) {
       if (nodeData) nodeData->setPosition(nodePos);
       pushNodeInfo();
       Serial.printf("OK posizione del nodo %s (salvata)\n", loc);
-    } else Serial.println("ERR LOC <locatore a 6 caratteri>, per esempio LOC JN53ab");
+    } else Serial.println("ERR LOC <locatore a 6 caratteri>, per esempio LOC AA00aa");
     return true;
   }
   if (!strncasecmp(line, "RIPETITORE", 10)) {                            // RIPETITORE ON | OFF | STATO: il nodo ripete la voce standard V3 (serve CALL e LOC; si attiva al riavvio)
@@ -563,7 +563,7 @@ void setup() {
   { const String ss = prefs.getString("wssid", ""); if (ss.length()) { WiFi.mode(WIFI_STA); wifiOn = true; WiFi.begin(ss.c_str(), prefs.getString("wpass", "").c_str()); Serial.printf("[rete] mi collego al Wi-Fi %s\n", ss.c_str()); } }
   { const String l = prefs.getString("loc", ""); if (l.length() == 6) { nodePos[0] = 0; memcpy(nodePos + 1, l.c_str(), 6); nodeHasPos = true; } }
   repMode = prefs.getBool("rep", false) && call[0] && nodeHasPos;
-  if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC JN53ab (va in ogni offerta di dati)");
+  if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC <locatore> (va in ogni offerta di dati)");
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
   else Serial.println("[nodo] ATTENZIONE: nominativo non impostato, la radio NON ascolta (il guscio parte solo con il nominativo): scrivi CALL <nominativo>, il nodo si riavvia da solo");
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO");

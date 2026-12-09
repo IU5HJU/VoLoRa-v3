@@ -22,8 +22,8 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <h1>VoLoRa V3: il nodo</h1>
 <p id="stato">Leggo le impostazioni…</p>
 <form id="f" autocomplete="off">
-<label for="call">Nominativo del nodo (il /N si aggiunge da solo)</label><input id="call" maxlength="12" spellcheck="false" placeholder="IU5HJU">
-<label for="loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label><input id="loc" maxlength="6" spellcheck="false" placeholder="JN53kt">
+<label for="call">Nominativo del nodo (il /N si aggiunge da solo)</label><input id="call" maxlength="12" spellcheck="false" placeholder="N0CALL">
+<label for="loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label><input id="loc" maxlength="6" spellcheck="false" placeholder="AA00aa">
 <h2>Wi-Fi</h2>
 <label for="wssid">Nome della rete (senza spazi)</label><input id="wssid" maxlength="39" spellcheck="false">
 <label for="wpass">Password (vuota = lascia quella salvata)</label><input id="wpass" type="password" maxlength="69" autocomplete="new-password">
