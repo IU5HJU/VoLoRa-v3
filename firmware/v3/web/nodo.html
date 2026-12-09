@@ -22,12 +22,12 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <label for="loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label><input id="loc" maxlength="6" spellcheck="false" placeholder="AA00aa">
 <h2>Wi-Fi</h2>
 <label for="wssid">Nome della rete (senza spazi)</label><input id="wssid" maxlength="39" spellcheck="false">
-<label for="wpass">Password (vuota = lascia quella salvata)</label><input id="wpass" type="password" maxlength="69" autocomplete="new-password">
+<label for="wpass">Password (vuota = lascia quella salvata)</label><input id="wpass" type="text" maxlength="69" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <h2>Reflector</h2>
 <label for="rhost">Indirizzo del reflector</label><input id="rhost" maxlength="47" spellcheck="false" placeholder="reflector.example.org">
 <label for="rport">Porta</label><input id="rport" type="number" min="1" max="65535" value="5400">
 <label for="rid">Id del nodo (scelto nel file dei client del reflector)</label><input id="rid" type="number" min="1">
-<label for="rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label><input id="rkey" type="password" maxlength="32" autocomplete="new-password" spellcheck="false">
+<label for="rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label><input id="rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <h2>Ripetitore</h2>
 <label><input id="rep" type="checkbox">Ripetitore della voce standard V3 (serve il locatore)</label>
 <label for="nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label><input id="nssid" type="number" min="1" max="15" value="11">

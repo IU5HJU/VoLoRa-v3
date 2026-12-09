@@ -121,7 +121,7 @@
     <label for="n_wssid">Nome della rete (senza spazi)</label>
     <input id="n_wssid" type="text" maxlength="39" autocomplete="off" spellcheck="false">
     <label for="n_wpass">Password (vuota = lascia quella salvata)</label>
-    <input id="n_wpass" type="password" maxlength="69" autocomplete="new-password" spellcheck="false">
+    <input id="n_wpass" type="text" maxlength="69" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
     <h3>Reflector</h3>
     <label for="n_rhost">Indirizzo del reflector</label>
     <input id="n_rhost" type="text" maxlength="47" autocomplete="off" spellcheck="false" placeholder="reflector.example.org">
@@ -130,7 +130,7 @@
       <div><label for="n_rid">Id del nodo</label><input id="n_rid" type="number" min="1" max="4294967295"></div>
     </div>
     <label for="n_rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label>
-    <input id="n_rkey" type="password" maxlength="32" autocomplete="off" spellcheck="false">
+    <input id="n_rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
     <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore della voce standard V3 (serve il locatore)</label>
     <label for="n_nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label>
     <input id="n_nssid" type="number" min="1" max="15" value="11">
