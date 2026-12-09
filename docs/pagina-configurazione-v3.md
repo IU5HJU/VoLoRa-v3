@@ -29,7 +29,8 @@ La pagina V3 sapeva solo **misurare** il fondo del microfono: mancava il ritocco
 | Testo del sysop del nodo (`NODETEXT`), intervallo di identificazione (`IDINT`) | **aggiunti**: nel nodo `NODOTESTO` (fino a 40 caratteri, di base «Nodo VoLoRa V3») e `IDINT` (1-10 minuti, di base 10) |
 | Modalità della scheda (`ROLE`) | nel V3 il nodo è «ripetitore isofrequenza» sì/no |
 | Nome facoltativo del nodo (casa, mare…) | sta nel file dei client del reflector (lato server) |
-| Testi predefiniti, Sysop, MeshCom | nell'app Android / pagina del telefono |
+| Testi predefiniti, Sysop | nell'app Android / pagina del telefono |
+| MeshCom (escursione sulle reti di testo a 433,175 MHz) | **non c'è nel V3** (la v2 ce l'ha, provato in aria l'11/11/2026): vedi [firmware-v3.md](firmware-v3.md) |
 | Profili, shift, frequenze Range/Messaggio/Diretta, Morse FM, monitor RX | **non hanno senso nel V3** (un solo canale di voce standard, modi diretti negoziati) |
 
 ## Il reflector di partenza (09/12/2026)
