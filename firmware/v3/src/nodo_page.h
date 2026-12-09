@@ -33,7 +33,8 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <label for="rid">Id del nodo (scelto nel file dei client del reflector)</label><input id="rid" type="number" min="1">
 <label for="rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label><input id="rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <h2>Ripetitore</h2>
-<label><input id="rep" type="checkbox">Ripetitore della voce standard V3 (serve il locatore)</label>
+<label><input id="rep" type="checkbox">Il nodo ripete la voce delle mobili (ripetitore)</label>
+<p class="hint"><strong>Acceso:</strong> quando una scheda mobile parla in <em>Voce standard</em> vicino al nodo, il nodo <strong>ripete la sua voce</strong>, così la sentono anche le mobili che non la sentirebbero direttamente (più portata); con il reflector collegato la porta anche in rete. Il nodo si identifica ogni tanto con il suo nominativo <code>/N</code>. Serve il nominativo e il locatore del nodo (la posizione si trasmette sempre). <strong>Spento:</strong> il nodo non ripete la voce.</p>
 <label for="nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label><input id="nssid" type="number" min="1" max="15" value="11">
 <button type="submit" id="save">Salva e riavvia il nodo</button>
 <p class="hint">Si salva tutto insieme e il nodo si riavvia una sola volta (se qualcosa è cambiato). Le impostazioni restano nella scheda anche dopo un aggiornamento del firmware.</p>

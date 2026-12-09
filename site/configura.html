@@ -131,7 +131,8 @@
     </div>
     <label for="n_rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label>
     <input id="n_rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
-    <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore della voce standard V3 (serve il locatore)</label>
+    <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Il nodo ripete la voce delle mobili (ripetitore)</label>
+    <p class="hint"><strong>Acceso:</strong> quando una scheda mobile parla in <em>Voce standard</em> vicino al nodo, il nodo <strong>ripete la sua voce</strong>, così la sentono anche le mobili che non la sentirebbero direttamente (più portata); con il reflector collegato la porta anche in rete. Il nodo si identifica ogni tanto con il suo nominativo <code>/N</code>. Serve il nominativo e il locatore del nodo (la posizione si trasmette sempre). <strong>Spento:</strong> il nodo non ripete la voce.</p>
     <label for="n_nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label>
     <input id="n_nssid" type="number" min="1" max="15" value="11">
     <div style="margin-top:1em"><button type="button" id="n_save">Salva e riavvia il nodo</button><button type="button" id="n_backup" class="sec">Salva le impostazioni in un file</button><button type="button" id="n_restore" class="sec">Ripristina da un file</button><input id="n_file" type="file" accept="application/json,.json" hidden></div>
