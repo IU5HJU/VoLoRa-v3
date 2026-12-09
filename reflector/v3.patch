@@ -1,6 +1,6 @@
-diff -u -r a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
---- a/lib/voicecore/node_link.cpp
-+++ b/lib/voicecore/node_link.cpp
+diff -ruN a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
+--- a/lib/voicecore/node_link.cpp	2026-12-09 05:55:54.884734203 +0000
++++ b/lib/voicecore/node_link.cpp	2026-12-09 05:55:55.120710768 +0000
 @@ -51,11 +51,12 @@
  
  // HELLO e KEEPALIVE portano lo stato dell'autenticazione: [1 se abbiamo autenticato l'altro][il suo id di avvio che abbiamo autenticato].
@@ -34,9 +34,9 @@ diff -u -r a/lib/voicecore/node_link.cpp b/lib/voicecore/node_link.cpp
        // l'altro nodo non ha ancora saputo di essere stato accettato (bit 1): glielo diciamo subito, al massimo una volta al secondo
        if (!(payload[0] & 2) && (!haveStatusReplyMs_ || nowMs - lastStatusReplyMs_ >= kNodeChallengeGapMs)) {
          haveStatusReplyMs_ = true;
-diff -u -r a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
---- a/lib/voicecore/node_link.h
-+++ b/lib/voicecore/node_link.h
+diff -ruN a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
+--- a/lib/voicecore/node_link.h	2026-12-09 05:55:54.884878777 +0000
++++ b/lib/voicecore/node_link.h	2026-12-09 05:55:55.120881062 +0000
 @@ -37,6 +37,7 @@
  constexpr size_t kNodeMaxPayload = 255;
  constexpr size_t kNodeMaxDatagram = kNodeHeaderBytes + kNodeMaxPayload + kNodeSigBytes;
@@ -71,10 +71,22 @@ diff -u -r a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
    uint32_t peerSeenId_ = 0;
    uint32_t peerBoot_ = 0;
    uint32_t peerLastCounter_ = 0;
-diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
---- a/lib/voicecore/reflector_core.cpp
-+++ b/lib/voicecore/reflector_core.cpp
-@@ -76,6 +76,10 @@
+diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
+--- a/lib/voicecore/reflector_core.cpp	2026-12-09 05:55:54.884997005 +0000
++++ b/lib/voicecore/reflector_core.cpp	2026-12-09 05:57:18.075915882 +0000
+@@ -14,7 +14,10 @@
+ }  // namespace
+ 
+ ReflectorCore::ReflectorCore(IReflectorNet& net, uint32_t reflectorId, uint8_t voiceMode, uint32_t bootId, uint32_t (*rng)())
+-    : net_(net), id_(reflectorId), voiceMode_(voiceMode), boot_(bootId), rng_(rng) {}
++    : net_(net), id_(reflectorId), voiceMode_(voiceMode), boot_(bootId), rng_(rng) {
++  bridgeOn_ = bridgeAllowed_ && voiceMode_ == kModeCodec2_3200;
++  toV2_ = bridge::V3ToV2(bootId);
++}
+ 
+ void ReflectorCore::say(const std::string& s) const {
+   if (log_) log_(s);
+@@ -76,6 +79,10 @@
    memcpy(cfg.key, key, kNodeKeyBytes);
    c->link.reset(new NodeLink(cfg, boot_ + id + 0x1000, rng_));  // un collegamento nuovo: chi ha la chiave vecchia non e' piu' accettato
    c->haveEndpoint = false;
@@ -85,7 +97,7 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    if (c->wasUp) {
      c->wasUp = false;
      say(std::string("client ") + c->name + " scollegato (chiave cambiata)");
-@@ -207,6 +211,7 @@
+@@ -207,6 +214,7 @@
      c->haveEndpoint = true;
      c->endpoint = from;
      c->lastSeenMs = nowMs;
@@ -93,7 +105,7 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    }
    const bool up = c->link->linkUp(nowMs);
    if (up != c->wasUp) {
-@@ -231,6 +236,10 @@
+@@ -231,6 +239,10 @@
    }
    if (rx.kind != NodeLink::Kind::Packet) return;
    c->packetsIn++;
@@ -104,7 +116,23 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    Packet p;
    if (!decodePacket(rx.packet, rx.packetLen, p)) {
      stats_.badPacket++;
-@@ -357,6 +366,151 @@
+@@ -335,6 +347,7 @@
+   }
+   const uint32_t before = stats_.textForwarded;
+   forward(*c, wire, m, voice, nowMs);
++  if (voice && bridgeOn_ && !p.isParity()) bridgeFromV2(*c, p, nowMs);
+   if (newText && !texts_.empty()) texts_[0].reached = static_cast<uint8_t>(stats_.textForwarded - before > 255 ? 255 : stats_.textForwarded - before);
+   if (voice && onVoice_) onVoice_(wire, m, nowMs);
+   if (voice && (p.flags & kFlagEnd) && !p.isParity()) {  // fine della trasmissione: il canale si libera subito
+@@ -347,6 +360,7 @@
+ void ReflectorCore::forward(const Client& from, const uint8_t* wire, size_t len, bool voice, uint32_t nowMs) {
+   for (auto& o : clients_) {
+     if (o->id == from.id || !o->haveEndpoint || !o->link->linkUp(nowMs)) continue;
++    if (voice && voiceBridged(*o)) continue;     // questo client riceve la voce come frame V3 (ponte), non come pacchetti v2
+     uint8_t out[kNodeMaxDatagram];
+     const size_t k = o->link->makePacket(wire, len, out, sizeof(out));
+     if (!k) continue;
+@@ -357,6 +371,227 @@
    }
  }
  
@@ -116,7 +144,7 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
 +    if (!c.v3) say(std::string("client ") + c.name + " dichiara il V3");
 +    c.v3 = true;
 +    c.v3Caps = e[3];
-+    const uint8_t mine[4] = {'V', '3', kV3Revision, static_cast<uint8_t>(kV3CapFrames | kV3CapDirectory)};
++    const uint8_t mine[4] = {'V', '3', kV3Revision, static_cast<uint8_t>(kV3CapFrames | kV3CapDirectory | (bridgeOn_ && (c.v3Caps & kV3CapVoice) ? kV3CapVoice : 0))};
 +    c.link->setStatusExtension(mine, sizeof(mine));
 +  } else {
 +    c.v3 = false;
@@ -161,7 +189,83 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
 +  return true;
 +}
 +
++// ---- Ponte della voce v2 <-> V3 (voice_bridge.h) ------------------------------------------------------------------------------------------------------------------
++// Un pacchetto v2 di voce (gia' passato dall'arbitraggio del canale) va, tradotto in frame V3, ai client V3 col ponte.
++void ReflectorCore::bridgeFromV2(const Client& from, const Packet& p, uint32_t nowMs) {
++  uint8_t f[bridge::kMaxV3Frame];
++  const size_t n = toV3_.feed(p, f, sizeof(f));
++  if (!n) return;
++  for (auto& o : clients_) {
++    if (o->id == from.id || !o->haveEndpoint || !o->link->linkUp(nowMs) || !voiceBridged(*o)) continue;
++    uint8_t out[kNodeMaxDatagram];
++    const size_t k = o->link->makePacket(f, n, out, sizeof(out));
++    if (!k) continue;
++    net_.send(o->endpoint, out, k);
++    o->packetsOut++;
++    stats_.bridgeV2ToV3++;
++  }
++}
++
++// Un frame VOCE della voce standard V3 da un client V3 col ponte: un solo canale per tutti, poi agli altri client V3 col ponte (con RELAYED) e, tradotto, a quelli v2.
++void ReflectorCore::onV3Voice(Client& c, const uint8_t* d, size_t n, uint32_t nowMs) {
++  if (n < 4 || (d[2] & 0xE0) || (d[2] & bridge::kVModeMask) || n > bridge::kMaxV3Frame) {   // bit riservati, copia gia' ripetuta (RELAYED), altro modo: non si inoltra
++    stats_.v3Refused++;
++    return;
++  }
++  const bool hanging = talking_ && nowMs - talkLastMs_ <= kTalkHangMs;
++  if (hanging && talkerId_ != c.id) {
++    stats_.voiceBlocked++;
++    return;
++  }
++  if (!hanging || talkerId_ != c.id) {
++    endTalk();
++    stats_.talks++;
++    say(std::string("parla (voce V3) ") + c.name);
++  }
++  talking_ = true;
++  talkerId_ = c.id;
++  talkLastMs_ = nowMs;
++  uint8_t copy[bridge::kMaxV3Frame];
++  memcpy(copy, d, n);
++  copy[2] = static_cast<uint8_t>(copy[2] | bridge::kVRelayed);
++  Packet v2[2];
++  const size_t m = toV2_.feed(d, n, v2);
++  for (auto& o : clients_) {
++    if (o->id == c.id || !o->haveEndpoint || !o->link->linkUp(nowMs)) continue;
++    uint8_t out[kNodeMaxDatagram];
++    if (voiceBridged(*o)) {
++      const size_t k = o->link->makePacket(copy, n, out, sizeof(out));
++      if (!k) continue;
++      net_.send(o->endpoint, out, k);
++      o->packetsOut++;
++      stats_.bridgeV3ToV3++;
++      continue;
++    }
++    for (size_t i = 0; i < m; i++) {
++      Packet q = v2[i];
++      q.flags = static_cast<uint8_t>(q.flags | kFlagRelayed);
++      uint8_t wire[kMaxWireBytes];
++      const size_t w = encodePacket(q, wire, sizeof(wire));
++      if (!w) continue;
++      const size_t k = o->link->makePacket(wire, w, out, sizeof(out));
++      if (!k) continue;
++      net_.send(o->endpoint, out, k);
++      o->packetsOut++;
++      stats_.bridgeV3ToV2++;
++    }
++  }
++  if (d[2] & bridge::kVLast) {
++    talking_ = false;
++    endTalk();
++    say(std::string("fine trasmissione di ") + c.name);
++  }
++}
++
 +void ReflectorCore::onV3(Client& c, const uint8_t* d, size_t n, uint32_t nowMs) {
++  if (voiceBridged(c) && n >= 4 && d[0] == kV3FrameByte0 && d[1] == bridge::kSubVoce) {
++    onV3Voice(c, d, n, nowMs);
++    return;
++  }
 +  if (!c.v3 || n < 2 || d[0] != kV3FrameByte0) {  // un client v2 non puo' inserire frame V3; gli altri frame V3 non sono del reflector
 +    stats_.v3Refused++;
 +    return;
@@ -256,7 +360,16 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
  void ReflectorCore::tick(uint32_t nowMs) {
    for (auto& c : clients_) {
      if (!c->haveEndpoint) continue;
-@@ -427,6 +581,8 @@
+@@ -382,6 +617,8 @@
+   }
+   if (talking_ && nowMs - talkLastMs_ > kTalkHangMs) {
+     talking_ = false;
++    toV3_.reset();
++    toV2_.reset();
+     endTalk();
+     say("trasmissione finita (nessun pacchetto)");
+   }
+@@ -427,6 +664,8 @@
      i.packetsOut = c->packetsOut;
      i.lostDatagrams = c->link->stats().lost;
      i.rxDatagrams = c->link->stats().received;
@@ -265,17 +378,25 @@ diff -u -r a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
      i.declaredAddr = c->link->peerPublicAddress();
      v.push_back(i);
    }
-diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
---- a/lib/voicecore/reflector_core.h
-+++ b/lib/voicecore/reflector_core.h
-@@ -35,6 +35,24 @@
+diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
+--- a/lib/voicecore/reflector_core.h	2026-12-09 05:55:54.885127057 +0000
++++ b/lib/voicecore/reflector_core.h	2026-12-09 05:56:58.687233777 +0000
+@@ -20,6 +20,7 @@
+ #include "position.h"
+ #include "node_info.h"
+ #include "quality_report.h"
++#include "voice_bridge.h"
+ 
+ namespace lcr {
+ 
+@@ -35,6 +36,24 @@
    return true;
  }
  
 +// V3 (docs/reflector-v3.md del progetto VoLoRa-v3): un client V3 si dichiara nei HELLO e KEEPALIVE con 'V' '3', revisione, capacita'. I frame V3 hanno il byte 0 = 0x3E
 +// (versione 3, tipo 14) e il sottotipo nel byte 1: 80 annuncio delle stazioni sentite, 81 busta di inoltro, 82 esito. Solo i client V3 li vedono e li possono mandare.
 +constexpr uint8_t kV3Revision = 1;
-+constexpr uint8_t kV3CapFrames = 1, kV3CapDirectory = 2;
++constexpr uint8_t kV3CapFrames = 1, kV3CapDirectory = 2, kV3CapVoice = 4;   // kV3CapVoice (09/12/2026): il client scambia la VOCE con il ponte v2 <-> V3 (voice_bridge.h)
 +constexpr uint8_t kV3FrameByte0 = 0x3E, kV3SubAnnuncio = 80, kV3SubInoltro = 81, kV3SubEsito = 82;
 +constexpr uint8_t kV3EsitoConsegnato = 0, kV3EsitoNonTrovato = 1, kV3EsitoRifiutato = 2;
 +constexpr size_t kV3CallBytes = 6;               // nominativo compatto (6 bit per carattere), confrontato come 6 byte
@@ -293,7 +414,7 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
  typedef uint64_t Endpoint;  // indirizzo e porta di un client, come li tiene chi ha il socket (per IPv4: indirizzo * 65536 + porta)
  
  class IReflectorNet {
-@@ -59,6 +77,11 @@
+@@ -59,6 +78,14 @@
      uint32_t badMode = 0;         // modo non inoltrato
      uint32_t badPacket = 0;       // non e' un pacchetto radio valido
      uint32_t talks = 0;           // trasmissioni iniziate
@@ -302,10 +423,13 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
 +    uint32_t v3Announces = 0;     // annunci della rubrica ricevuti
 +    uint32_t v3RateLimited = 0;   // frame V3 scartati per limite di velocita' o di byte
 +    uint32_t v3TooBig = 0;        // buste con un OFFER di oggetto oltre il tetto
++    uint32_t bridgeV2ToV3 = 0;    // frame V3 di voce consegnati a partire da pacchetti v2
++    uint32_t bridgeV3ToV2 = 0;    // pacchetti v2 di voce consegnati a partire da frame V3
++    uint32_t bridgeV3ToV3 = 0;    // frame V3 di voce passati fra client V3 col ponte
      uint32_t qualityReports = 0;  // rapporti di ricezione dei nodi attaccati a una trasmissione
      uint32_t nodeInfos = 0;       // presentazioni dei nodi (posizione, frequenza, testo) per la mappa APRS
      uint32_t qualityOrphans = 0;  // rapporti di una trasmissione che il reflector non ha (troppo vecchia, o di un altro client)
-@@ -118,6 +141,8 @@
+@@ -118,6 +145,8 @@
      uint32_t lastSeenMs = 0;
      uint32_t packetsIn = 0;
      uint32_t packetsOut = 0;
@@ -314,7 +438,15 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
      uint32_t lostDatagrams = 0; // datagrammi del nodo persi per strada da quando e' collegato (buchi nel contatore)
      uint32_t rxDatagrams = 0;   // datagrammi del nodo accettati
      uint32_t upSinceMs = 0;     // da quando il collegamento e' attivo senza interruzioni (valido se up)
-@@ -183,9 +208,24 @@
+@@ -127,6 +156,7 @@
+ 
+   // reflectorId: l'id con cui il reflector si presenta (il PEERID dei client); voiceMode: il modo voce inoltrato (di base 4, Standard).
+   ReflectorCore(IReflectorNet& net, uint32_t reflectorId, uint8_t voiceMode, uint32_t bootId, uint32_t (*rng)());
++  void setVoiceBridge(bool on) { bridgeAllowed_ = on; bridgeOn_ = on && voiceMode_ == kModeCodec2_3200; }   // il ponte della voce v2 <-> V3 (di base acceso, solo col modo voce 4)
+ 
+   // Un client ammesso: id (diverso da 0 e da quello del reflector), chiave di 16 byte, un nome per il registro. false se non e' valido o c'e' gia'.
+   bool addClient(uint32_t id, const uint8_t key[kNodeKeyBytes], const char* name);
+@@ -183,9 +213,27 @@
      uint32_t lastSeenMs = 0;
      bool wasUp = false;
      uint32_t packetsIn = 0, packetsOut = 0;
@@ -336,12 +468,228 @@ diff -u -r a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
 +  bool v3Allow(Client& c, bool inoltro, size_t bytes, uint32_t nowMs);
 +  void onV3(Client& c, const uint8_t* d, size_t n, uint32_t nowMs);
 +  void sendEsito(Client& to, const uint8_t* dest, uint8_t code);
++  bool voiceBridged(const Client& c) const { return bridgeOn_ && c.v3 && (c.v3Caps & kV3CapVoice); }   // riceve la voce come frame V3, non come pacchetti v2
++  void bridgeFromV2(const Client& from, const Packet& p, uint32_t nowMs);
++  void onV3Voice(Client& c, const uint8_t* d, size_t n, uint32_t nowMs);
    Client* find(uint32_t id);
    const Client* find(uint32_t id) const;
    void endTalk();
-diff -u -r a/tools/vlreflector.cpp b/tools/vlreflector.cpp
---- a/tools/vlreflector.cpp
-+++ b/tools/vlreflector.cpp
+@@ -197,6 +245,10 @@
+   IReflectorNet& net_;
+   uint32_t id_;
+   uint8_t voiceMode_;
++  bool bridgeOn_ = false;          // il ponte della voce e' attivo: modo voce 4 e non spento (setVoiceBridge)
++  bool bridgeAllowed_ = true;
++  bridge::V2ToV3 toV3_;
++  bridge::V3ToV2 toV2_;
+   uint32_t boot_;
+   uint32_t (*rng_)();
+   std::vector<std::unique_ptr<Client>> clients_;
+diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
+--- a/lib/voicecore/voice_bridge.h	1970-01-01 00:00:00.000000000 +0000
++++ b/lib/voicecore/voice_bridge.h	2026-12-09 05:56:40.730355080 +0000
+@@ -0,0 +1,198 @@
++// Ponte della voce fra i nodi v2 e i nodi V3 dentro il reflector (decisione del 09/12/2026, docs/reflector-v3.md punto 12 del progetto VoLoRa-v3).
++// L'audio e' lo stesso: il modo 4 della v2 (Codec2 3200, 12 frame da 16 byte = 192 byte per pacchetto) e il frame VOCE 14/13 della voce standard V3 (modo 0, 192 byte): il ponte
++// NON ricodifica, cambia solo l'intestazione. Riferimento: tools/voce_ponte.py del progetto V3 (stesse regole, provate contro questo codice).
++//   v2 -> V3: lo START della v2 (nominativo e posizione, senza audio) si ricorda e va nel primo frame V3 con l'audio (seq 0); START ogni 10 pacchetti; la parita' si scarta; END = ultimo;
++//             RELAYED (bit 5 del flag V3) sempre acceso. Un nodo v2 senza posizione: segnaposto AA00aa (non un luogo vero).
++//   V3 -> v2: il primo frame (START) diventa un pacchetto START (nominativo, posizione, senza audio, kFlagNoFec) e poi un pacchetto per frame, senza parita'; l'ultimo con END,
++//             accorciato a un multiplo di 16 byte. Il locatore diventa il suo centro in lat/lon. RELAYED lo mette il reflector.
++// Solo il modo voce 4: con il modo 1 (Codec2 1200) il ponte non si offre.
++#pragma once
++
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++#include "packet.h"
++
++namespace lcr {
++namespace bridge {
++
++constexpr uint8_t kFrame0 = 0x3E, kSubVoce = 13;     // frame V3 VOCE (14/13)
++constexpr uint8_t kVStart = 1, kVLast = 2, kVRelayed = 0x20, kVModeMask = 0x1C;
++constexpr size_t kAudioBytes = 192;
++constexpr size_t kV3StartBytes = 18;                  // nominativo 6 + posizione 7 + rapporto 5
++constexpr size_t kMaxV3Frame = 4 + kV3StartBytes + kAudioBytes;
++constexpr uint32_t kStartEvery = 10;
++
++inline int v3Char(char c) {                           // alfabeto del nominativo compatto V3: "\0" 0-9 A-Z "/" "-"
++  if (c >= '0' && c <= '9') return 1 + (c - '0');
++  if (c >= 'A' && c <= 'Z') return 11 + (c - 'A');
++  if (c == '/') return 37;
++  if (c == '-') return 38;
++  return -1;
++}
++inline bool packCall(const char* cs, uint8_t* out6) {
++  uint64_t v = 0;
++  const size_t n = strlen(cs);
++  if (n < 1 || n > 8) return false;
++  for (size_t i = 0; i < 8; i++) {
++    int k = 0;
++    if (i < n) { k = v3Char(cs[i]); if (k < 0) return false; }
++    v = (v << 6) | static_cast<uint64_t>(k);
++  }
++  for (int i = 0; i < 6; i++) out6[i] = static_cast<uint8_t>(v >> (8 * (5 - i)));
++  return true;
++}
++inline bool unpackCall(const uint8_t* in6, char* out9) {   // false se il carattere non esiste o non e' ammesso dalla v2 (la v2 non ha il '-')
++  static const char kCh[] = "\0" "0123456789" "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "/-";
++  uint64_t v = 0;
++  for (int i = 0; i < 6; i++) v = (v << 8) | in6[i];
++  size_t n = 0;
++  for (int i = 0; i < 8; i++) {
++    const unsigned k = static_cast<unsigned>((v >> (6 * (7 - i))) & 63);
++    if (k == 0) break;
++    if (k > 38) return false;
++    out9[n++] = kCh[k];
++  }
++  out9[n] = 0;
++  return n >= 1 && isValidCallsign(out9);
++}
++
++// Centro di un locatore a 6 caratteri (JN53ab) in decimilionesimi di grado; false se non e' un locatore.
++inline bool locatorCenter(const uint8_t* loc, int32_t* latE7, int32_t* lonE7) {
++  auto up = [](uint8_t c) { return static_cast<int>(c >= 'a' && c <= 'z' ? c - 32 : c); };
++  const int a = up(loc[0]) - 'A', b = up(loc[1]) - 'A', s1 = loc[2] - '0', s2 = loc[3] - '0', c = up(loc[4]) - 'A', d = up(loc[5]) - 'A';
++  if (a < 0 || a > 17 || b < 0 || b > 17 || s1 < 0 || s1 > 9 || s2 < 0 || s2 > 9 || c < 0 || c > 23 || d < 0 || d > 23) return false;
++  const double lon = a * 20.0 + s1 * 2.0 + c / 12.0 + 1 / 24.0 - 180.0, lat = b * 10.0 + s2 + d / 24.0 + 1 / 48.0 - 90.0;
++  *latE7 = static_cast<int32_t>(std::lround(lat * 1e7));
++  *lonE7 = static_cast<int32_t>(std::lround(lon * 1e7));
++  return true;
++}
++
++// Posizione V3 (7 byte: tipo 0 = locatore, tipo 1 = lat/lon) -> Position della v2.
++inline Position posFromV3(const uint8_t* p) {
++  Position out;
++  if (p[0] == 1) {
++    decodePosition(p, out);
++    out.valid = true;
++  } else if (p[0] == 0) {
++    int32_t la, lo;
++    if (locatorCenter(p + 1, &la, &lo)) { out.valid = true; out.fromGps = false; out.latE7 = la; out.lonE7 = lo; }
++  }
++  return out;
++}
++// Posizione v2 -> 7 byte V3 di tipo 1 (lat/lon); il segnaposto AA00aa se non c'e'.
++inline void posToV3(const Position& p, uint8_t* out) {
++  if (p.valid && encodePosition(p, out)) { out[0] = 1; return; }
++  out[0] = 0;
++  memcpy(out + 1, "AA00aa", 6);
++}
++
++class V2ToV3 {
++ public:
++  // Un pacchetto v2 di voce (modo 4, non parita') -> 0 o 1 frame V3 in out (con RELAYED). Ritorna i byte.
++  size_t feed(const Packet& p, uint8_t* out, size_t cap) {
++    if (p.mode != kModeCodec2_3200 || p.isParity() || cap < kMaxV3Frame) return 0;
++    if (!active_ || p.session != session_ || (p.flags & kFlagStart)) {   // un turno nuovo: sessione diversa, o START
++      active_ = true;
++      session_ = p.session;
++      seq_ = 0;
++      haveCall_ = p.hasCallsign();
++      if (haveCall_) { strncpy(call_, p.callsign, sizeof(call_) - 1); call_[sizeof(call_) - 1] = 0; }
++      pos_ = p.position;
++    }
++    const bool last = (p.flags & kFlagEnd) != 0;
++    if ((p.flags & kFlagStart) && !last && p.payloadLen == 0) return 0;   // lo START della v2 non ha audio: i dati vanno nel primo frame V3
++    if (seq_ == 0 && last && p.payloadLen == 0) { active_ = false; return 0; }
++    const bool start = haveCall_ && seq_ % kStartEvery == 0 && packCall(call_, out + 4);
++    size_t o = 4;
++    out[0] = kFrame0; out[1] = kSubVoce;
++    out[2] = static_cast<uint8_t>((start ? kVStart : 0) | (last ? kVLast : 0) | kVRelayed);   // modo 0
++    out[3] = static_cast<uint8_t>(seq_ & 255);
++    if (start) {
++      posToV3(pos_, out + 10);
++      memset(out + 17, 0, 5);                                              // rapporto: il nodo v2 non lo da
++      o = 4 + kV3StartBytes;
++    }
++    if (p.payloadLen) { memcpy(out + o, p.payload, p.payloadLen); o += p.payloadLen; }
++    seq_++;
++    if (last) active_ = false;
++    return o;
++  }
++  void reset() { active_ = false; }
++
++ private:
++  bool active_ = false, haveCall_ = false;
++  uint16_t session_ = 0;
++  uint32_t seq_ = 0;
++  char call_[kMaxCallsign + 1] = {0};
++  Position pos_;
++};
++
++class V3ToV2 {
++ public:
++  explicit V3ToV2(uint32_t seed = 1) : rng_(seed ? seed : 1) {}
++  // Un frame V3 non RELAYED -> 0, 1 o 2 pacchetti v2 (mode 4, senza RELAYED). Ritorna quanti.
++  size_t feed(const uint8_t* b, size_t n, Packet* out) {
++    if (n < 4 || b[0] != kFrame0 || b[1] != kSubVoce) return 0;
++    const uint8_t fl = b[2];
++    if ((fl & 0xC0) || (fl & kVRelayed) || (fl & kVModeMask)) return 0;     // bit riservati, copia gia' ripetuta, altro modo che il 3200
++    const bool start = fl & kVStart, last = fl & kVLast;
++    const uint8_t seq = b[3];
++    size_t o = 4;
++    char call[9] = {0};
++    Position pos;
++    if (start) {
++      if (n < 4 + kV3StartBytes || !unpackCall(b + 4, call)) return 0;
++      pos = posFromV3(b + 10);
++      o = 4 + kV3StartBytes;
++    }
++    size_t k = 0;
++    if (!active_ || (start && seq == 0)) {
++      active_ = true;
++      session_ = nextSession();
++      nextSeq_ = 0;
++      lastV3_ = -1;
++      if (start) {
++        Packet& s = out[k++];
++        s = Packet();
++        s.mode = kModeCodec2_3200;
++        s.session = session_;
++        s.seq = 0;
++        s.flags = static_cast<uint8_t>(kFlagStart | kFlagNoFec);
++        strncpy(s.callsign, call, sizeof(s.callsign) - 1);
++        s.position = pos;
++        nextSeq_ = 1;
++      }
++    }
++    if (static_cast<int>(seq) <= lastV3_) return k;                         // copia doppia
++    lastV3_ = seq;
++    size_t len = n - o;
++    len -= len % kMaxFrameBytes;
++    if (len > kAudioBytes) len = kAudioBytes;
++    if (len || last) {
++      Packet& d = out[k++];
++      d = Packet();
++      d.mode = kModeCodec2_3200;
++      d.session = session_;
++      d.seq = static_cast<uint8_t>(nextSeq_++ & 127);
++      d.flags = static_cast<uint8_t>(kFlagNoFec | (last ? kFlagEnd : 0));
++      d.payloadLen = static_cast<uint8_t>(len);
++      if (len) memcpy(d.payload, b + o, len);
++    }
++    if (last) active_ = false;
++    return k;
++  }
++  void reset() { active_ = false; }
++
++ private:
++  uint16_t nextSession() { rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5; return static_cast<uint16_t>(rng_ >> 8); }
++  uint32_t rng_;
++  bool active_ = false;
++  uint16_t session_ = 0;
++  uint32_t nextSeq_ = 0;
++  int lastV3_ = -1;
++};
++
++}  // namespace bridge
++}  // namespace lcr
+diff -ruN a/tools/vlreflector.cpp b/tools/vlreflector.cpp
+--- a/tools/vlreflector.cpp	2026-12-09 05:55:54.921048387 +0000
++++ b/tools/vlreflector.cpp	2026-12-09 05:55:55.121266408 +0000
 @@ -428,7 +428,7 @@
        const int ei = findEntryById(entries, c.id);
        o << (first ? "" : ",") << "{\"id\":" << c.id << ",\"name\":\"" << jsonEscape(c.name) << "\",\"call\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : c.name)
@@ -371,9 +719,9 @@ diff -u -r a/tools/vlreflector.cpp b/tools/vlreflector.cpp
    logLine(b);
    return 0;
  }
-diff -u -r a/tools/vlreflector_page.h b/tools/vlreflector_page.h
---- a/tools/vlreflector_page.h
-+++ b/tools/vlreflector_page.h
+diff -ruN a/tools/vlreflector_page.h b/tools/vlreflector_page.h
+--- a/tools/vlreflector_page.h	2026-12-09 05:55:54.921141330 +0000
++++ b/tools/vlreflector_page.h	2026-12-09 05:55:55.121404180 +0000
 @@ -72,7 +72,7 @@
      <section>
        <h2>Collegati</h2>

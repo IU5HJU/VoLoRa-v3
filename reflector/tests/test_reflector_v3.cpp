@@ -9,6 +9,7 @@
 
 #include "node_link.h"
 #include "packet.h"
+#include "voice_bridge.h"
 #include "protocol.h"
 #include "reflector_core.h"
 #include "testing.h"
@@ -29,16 +30,17 @@ struct Client {
   uint32_t id;
   Endpoint ep;
   bool v3;
+  uint8_t caps;
   std::unique_ptr<NodeLink> link;
   std::vector<Bytes> raw;  // pacchetti (contenuto) arrivati dal reflector
-  Client(uint32_t id_, Endpoint ep_, bool v3_) : id(id_), ep(ep_), v3(v3_) {
+  Client(uint32_t id_, Endpoint ep_, bool v3_, uint8_t caps_ = kV3CapFrames | kV3CapDirectory) : id(id_), ep(ep_), v3(v3_), caps(caps_) {
     NodeLink::Config c;
     c.nodeId = id;
     c.peerId = kRefId;
     memset(c.key, static_cast<int>(id), sizeof(c.key));
     link.reset(new NodeLink(c, 0xC000 + id, rngFn));
     if (v3) {
-      const uint8_t e[4] = {'V', '3', 1, kV3CapFrames | kV3CapDirectory};
+      const uint8_t e[4] = {'V', '3', 1, caps};
       link->setStatusExtension(e, sizeof(e));
     }
   }
@@ -49,9 +51,9 @@ struct Rig {
   ReflectorCore core;
   std::vector<std::unique_ptr<Client>> cl;
   uint32_t t = 1000;
-  Rig() : core(net, kRefId, kModeCodec2_3200, 0x5000, rngFn) {}
-  Client& add(uint32_t id, bool v3) {
-    cl.emplace_back(new Client(id, 5000 + id, v3));
+  explicit Rig(uint8_t voiceMode = kModeCodec2_3200) : core(net, kRefId, voiceMode, 0x5000, rngFn) {}
+  Client& add(uint32_t id, bool v3, uint8_t caps = kV3CapFrames | kV3CapDirectory) {
+    cl.emplace_back(new Client(id, 5000 + id, v3, caps));
     uint8_t k[kNodeKeyBytes];
     memset(k, static_cast<int>(id), sizeof(k));
     core.addClient(id, k, ("c" + std::to_string(id)).c_str());
@@ -337,7 +339,168 @@ static void testObjectCap() {
   CHECK(r.core.stats().v3TooBig == 2 && r.core.stats().v3Forwarded == 3);
 }
 
+// ---- ponte della voce v2 <-> V3 (09/12/2026, voice_bridge.h): le stesse prove di tests/sim/test_voce_ponte.py del progetto ----------------------------------------------------
+static const uint8_t kFull = kV3CapFrames | kV3CapDirectory | kV3CapVoice;
+static Bytes audioOf(int i, size_t n = 192) {
+  Bytes a(n);
+  for (size_t k = 0; k < n; k++) a[k] = static_cast<uint8_t>(i * 7 + k);
+  return a;
+}
+static Bytes v2wire(uint16_t session, uint8_t seq, uint8_t flags, const char* call, const Position* pos, const Bytes& audio) {
+  Packet p;
+  p.mode = kModeCodec2_3200;
+  p.session = session;
+  p.seq = seq;
+  p.flags = flags;
+  if (call) strncpy(p.callsign, call, kMaxCallsign);
+  if (pos) p.position = *pos;
+  p.payloadLen = static_cast<uint8_t>(audio.size());
+  if (!audio.empty()) memcpy(p.payload, audio.data(), audio.size());
+  uint8_t w[kMaxWireBytes];
+  const size_t n = encodePacket(p, w, sizeof(w));
+  return Bytes(w, w + n);
+}
+static std::vector<Bytes> v3VoiceFrames(const std::vector<Bytes>& raw) {
+  std::vector<Bytes> o;
+  for (const Bytes& b : raw)
+    if (b.size() >= 4 && b[0] == bridge::kFrame0 && b[1] == bridge::kSubVoce) o.push_back(b);
+  return o;
+}
+static std::vector<Packet> v2VoicePackets(const std::vector<Bytes>& raw) {
+  std::vector<Packet> o;
+  for (const Bytes& b : raw) {
+    Packet p;
+    if (!b.empty() && (b[0] >> 4) == 2 && decodePacket(b.data(), b.size(), p) && p.mode == kModeCodec2_3200) o.push_back(p);
+  }
+  return o;
+}
+static Bytes v3frame(uint8_t seq, bool start, bool last, const char* call, const Bytes& audio) {
+  Bytes f = {bridge::kFrame0, bridge::kSubVoce, static_cast<uint8_t>((start ? bridge::kVStart : 0) | (last ? bridge::kVLast : 0)), seq};
+  if (start) {
+    uint8_t c6[6];
+    bridge::packCall(call, c6);
+    f.insert(f.end(), c6, c6 + 6);
+    const uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'a', 'b'};          // locatore JN53ab
+    f.insert(f.end(), pos, pos + 7);
+    f.insert(f.end(), 5, 0);
+  }
+  f.insert(f.end(), audio.begin(), audio.end());
+  return f;
+}
+
+static void testVoiceBridge() {
+  Rig r;
+  Client& v2a = r.add(2, false);
+  Client& v2b = r.add(3, false);
+  Client& v3a = r.add(4, true, kFull);
+  Client& v3b = r.add(5, true, kFull);
+  Client& v3old = r.add(6, true);            // V3 senza la capacita' VOCE
+  r.run(8000);
+  CHECK(r.allUp());
+  CHECK(v3a.link->peerExtensionLen() >= 4 && (v3a.link->peerExtension()[3] & kV3CapVoice));          // il reflector offre il ponte a chi lo chiede
+  CHECK(v3old.link->peerExtensionLen() >= 4 && !(v3old.link->peerExtension()[3] & kV3CapVoice));
+  for (auto* c : {&v2a, &v2b, &v3a, &v3b, &v3old}) c->raw.clear();
+  Position pos;
+  pos.valid = true; pos.fromGps = true; pos.latE7 = 437000000; pos.lonE7 = 112500000;
+  // un turno v2: START senza audio, 8 pacchetti, una parita' dopo il quarto, END sull'ultimo
+  r.send(v2a, v2wire(0x0A0A, 0, kFlagStart | kFlagCallsign | kFlagPosition, "IK5PWR", &pos, Bytes()));
+  ParityAccumulator acc;
+  for (int i = 0; i < 8; i++) {
+    r.send(v2a, v2wire(0x0A0A, static_cast<uint8_t>(i + 1), i == 7 ? kFlagEnd : 0, nullptr, nullptr, audioOf(i)));
+    if (i < 4) {
+      Packet d;
+      d.mode = kModeCodec2_3200;
+      d.payloadLen = 192;
+      memcpy(d.payload, audioOf(i).data(), 192);
+      acc.add(d);
+    }
+    if (i == 3) {                                           // la parita' vera della v2: passa ai nodi v2, il ponte la scarta
+      Packet par;
+      acc.build(par, 0x0A0A, kModeCodec2_3200, 5);
+      par.flags = static_cast<uint8_t>(par.flags | kFlagParity);
+      uint8_t w[kMaxWireBytes];
+      const size_t n = encodePacket(par, w, sizeof(w));
+      r.send(v2a, Bytes(w, w + n));
+    }
+  }
+  const auto fa = v3VoiceFrames(v3a.raw), fb = v3VoiceFrames(v3b.raw);
+  CHECK(fa.size() == 8 && fb.size() == 8);                                                            // niente START senza audio, niente parita'
+  CHECK(v2VoicePackets(v3a.raw).empty() && v2VoicePackets(v3b.raw).empty());                         // i client col ponte non ricevono pacchetti v2 di voce
+  CHECK(v2VoicePackets(v2b.raw).size() == 1 + 8 + 1 && v2VoicePackets(v3old.raw).size() == 1 + 8 + 1);   // gli altri come prima, parita' compresa
+  bool ok = fa.size() == 8;
+  for (size_t i = 0; ok && i < fa.size(); i++) {
+    const Bytes& f = fa[i];
+    ok = ok && f[3] == i && (f[2] & bridge::kVRelayed) && !(f[2] & bridge::kVModeMask) && ((f[2] & bridge::kVStart) != 0) == (i == 0) && ((f[2] & bridge::kVLast) != 0) == (i == 7);
+    const size_t off = i == 0 ? 4 + bridge::kV3StartBytes : 4;
+    ok = ok && f.size() == off + 192 && Bytes(f.begin() + off, f.end()) == audioOf(static_cast<int>(i));
+  }
+  CHECK(ok);                                                                                          // seq, RELAYED, START/ultimo, audio identico byte per byte
+  char cs[9];
+  CHECK(fa.size() == 8 && bridge::unpackCall(&fa[0][4], cs) && std::string(cs) == "IK5PWR" && fa[0][10] == 1);   // nominativo e posizione (tipo 1: lat/lon)
+  Position back = bridge::posFromV3(&fa[0][10]);
+  CHECK(back.valid && std::abs(back.latE7 - pos.latE7) < 2000 && std::abs(back.lonE7 - pos.lonE7) < 3000);
+  CHECK(!r.core.stats().talks || r.core.stats().bridgeV2ToV3 == 16);
+  // un turno V3 da un client col ponte
+  for (auto* c : {&v2a, &v2b, &v3a, &v3b, &v3old}) c->raw.clear();
+  r.t += 5000;
+  for (int i = 0; i < 6; i++) {
+    r.send(v3a, v3frame(static_cast<uint8_t>(i), i % 10 == 0, i == 5, "IU5HJU", i == 5 ? audioOf(i, 100) : audioOf(i)));
+    r.t += 100;
+  }
+  const auto g = v3VoiceFrames(v3b.raw);
+  CHECK(g.size() == 6 && (g[0][2] & bridge::kVRelayed) && (g[5][2] & bridge::kVRelayed));            // V3 -> V3: RELAYED, nessun altro ripetitore li rimanda in aria
+  CHECK(v3VoiceFrames(v3a.raw).empty() && v3VoiceFrames(v2a.raw).empty());                            // mai al mittente; ai v2 niente frame V3
+  const auto p2 = v2VoicePackets(v2a.raw), p3 = v2VoicePackets(v3old.raw);
+  CHECK(p2.size() == 7 && p3.size() == 7);                                                            // START + 6 pacchetti
+  bool ok2 = p2.size() == 7 && (p2[0].flags & kFlagStart) && std::string(p2[0].callsign) == "IU5HJU" && p2[0].payloadLen == 0 && p2[0].position.valid;
+  for (size_t i = 1; ok2 && i < p2.size(); i++) {
+    ok2 = ok2 && (p2[i].flags & kFlagRelayed) && (p2[i].flags & kFlagNoFec) && p2[i].seq == i && p2[i].session == p2[0].session && ((p2[i].flags & kFlagEnd) != 0) == (i == 6);
+    const Bytes want = audioOf(static_cast<int>(i - 1), i == 6 ? 96 : 192);
+    ok2 = ok2 && p2[i].payloadLen == want.size() && memcmp(p2[i].payload, want.data(), want.size()) == 0;
+  }
+  CHECK(ok2);                                                                                         // sessione unica, seq 0..6, audio uguale, ultimo accorciato a 96 byte (multiplo di 16)
+  CHECK(!r.core.stats().voiceBlocked);
+  // un solo canale: mentre parla il nodo v2, la voce V3 si scarta
+  for (auto* c : {&v2a, &v2b, &v3a, &v3b, &v3old}) c->raw.clear();
+  r.t += 5000;
+  r.send(v2a, v2wire(0x0B0B, 0, kFlagStart | kFlagCallsign, "IK5PWR", nullptr, Bytes()));
+  r.send(v2a, v2wire(0x0B0B, 1, 0, nullptr, nullptr, audioOf(1)));
+  r.send(v3a, v3frame(0, true, false, "IU5HJU", audioOf(2)));
+  CHECK(r.core.stats().voiceBlocked == 1 && v2VoicePackets(v2b.raw).size() == 2);
+  r.send(v2a, v2wire(0x0B0B, 2, kFlagEnd, nullptr, nullptr, audioOf(3)));
+  for (auto* c : {&v2a, &v2b, &v3a, &v3b, &v3old}) c->raw.clear();
+  r.send(v3a, v3frame(0, true, true, "IU5HJU", audioOf(4)));                                          // canale libero: ora si puo'
+  CHECK(r.core.stats().voiceBlocked == 1 && v3VoiceFrames(v3b.raw).size() == 1 && v2VoicePackets(v2b.raw).size() == 2);
+  // un client V3 senza la capacita' non puo' inserire frame di voce; un frame RELAYED non si inoltra
+  const uint32_t refused = r.core.stats().v3Refused;
+  r.t += 5000;
+  r.send(v3old, v3frame(0, true, false, "IU5HJU", audioOf(1)));
+  Bytes rel = v3frame(0, true, false, "IU5HJU", audioOf(1));
+  rel[2] |= bridge::kVRelayed;
+  r.send(v3a, rel);
+  CHECK(r.core.stats().v3Refused == refused + 2);
+}
+
+static void testVoiceBridgeOff() {
+  Rig r(kModeCodec2_1200);                                  // modo voce 1: il ponte non si offre
+  r.add(2, false);
+  Client& v3 = r.add(4, true, kFull);
+  r.run(8000);
+  CHECK(v3.link->peerExtensionLen() >= 4 && !(v3.link->peerExtension()[3] & kV3CapVoice));
+  Rig q;                                                    // ponte spento dall'opzione: come prima
+  q.core.setVoiceBridge(false);
+  Client& a = q.add(2, false);
+  Client& b = q.add(4, true, kFull);
+  q.run(8000);
+  b.raw.clear();
+  q.send(a, v2wire(1, 0, kFlagStart | kFlagCallsign, "IK5PWR", nullptr, Bytes()));
+  q.send(a, v2wire(1, 1, kFlagEnd, nullptr, nullptr, audioOf(0)));
+  CHECK(v2VoicePackets(b.raw).size() == 2 && v3VoiceFrames(b.raw).empty() && !(b.link->peerExtension()[3] & kV3CapVoice));
+}
+
 int main() {
+  testVoiceBridge();
+  testVoiceBridgeOff();
   testDeclaration();
   testV2ClientCannotInject();
   testDirectoryAndRouting();
