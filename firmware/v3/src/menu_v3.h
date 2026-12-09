@@ -186,14 +186,13 @@ class MenuSystem {
   static uint8_t powerId(int dbm) { for (size_t i = 0; i < kPowerStepCount; i++) if (kPowerSteps[i] == dbm) return static_cast<uint8_t>(kPowerBaseId + i); return 255; }
   void buildPower(const MenuCaps& c) {
     nPower_ = 0;
+    powerItems_[nPower_++] = {"20 dBm BOOST", kPowerBoostId, true};          // ESTREMO: in cima, appena prima dei 17 dBm; l'avviso con conferma lo precede
     for (size_t i = 0; i < kPowerStepCount; i++) {
       if (kPowerSteps[i] < c.minPowerDbm) continue;
       std::snprintf(powerLabels_[nPower_], sizeof(powerLabels_[0]), "%d dBm%s", kPowerSteps[i], kPowerSteps[i] == 17 ? " (massima)" : kPowerSteps[i] == c.minPowerDbm ? " (minima)" : "");
       powerItems_[nPower_] = {powerLabels_[nPower_], static_cast<uint8_t>(kPowerBaseId + i), true};
       nPower_++;
     }
-    powerItems_[nPower_] = {"20 dBm BOOST", kPowerBoostId, true};          // ESTREMO: l'avviso con conferma lo precede
-    nPower_++;
     powerItems_[nPower_] = {"Indietro", kPowerBackId, true};
     nPower_++;
     power_ = Menu(powerItems_, nPower_);
