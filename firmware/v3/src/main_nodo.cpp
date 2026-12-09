@@ -414,7 +414,7 @@ static bool nodeCommand(char* line) {
         char names[4][10]; const int nc = repStation->conflicts(nowS(), names, 4);
         Serial.printf(" | pacchetti ripetuti %u, sentiti %u, doppi %u, persi %u, identificazioni %u, conflitti di frequenza %d", static_cast<unsigned>(repStation->relayedPackets()), static_cast<unsigned>(repStation->rxPackets()), static_cast<unsigned>(repStation->dupPackets()), static_cast<unsigned>(repStation->lostPackets()), static_cast<unsigned>(repStation->identifications()), nc);
         for (int i = 0; i < nc; i++) Serial.printf(" %s", names[i]);
-        Serial.printf(" | letture spurie scartate %u, trasmessi da Internet %u, mandati in rete %u", static_cast<unsigned>(radio.spuriousRx()), static_cast<unsigned>(repStation->downSent()), static_cast<unsigned>(repStation->uplinked()));
+        Serial.printf(" | letture spurie scartate %u, da Internet arrivati %u, trasmessi %u, scartati %u (ultimo motivo %d: 1 si ascolta un turno in aria, 2 pacchetto in coda, 3 canale occupato), mandati in rete %u", static_cast<unsigned>(radio.spuriousRx()), static_cast<unsigned>(repStation->netReceived()), static_cast<unsigned>(repStation->downSent()), static_cast<unsigned>(repStation->downDropped()), repStation->dropWhy(), static_cast<unsigned>(repStation->uplinked()));
       }
       Serial.println();
       return true;
@@ -564,6 +564,14 @@ static void updateOled() {
   const uint32_t ms = millis();
   if (ms - lastCheck < 100) return;
   lastCheck = ms;
+  if (repStation) {                                                    // traccia del flusso da Internet verso la radio: una riga al massimo ogni secondo, solo se qualcosa e' cambiato
+    static uint32_t lRx = 0, lTx = 0, lDr = 0, lUp = 0, lAt = 0;
+    const uint32_t rx = repStation->netReceived(), tx = repStation->downSent(), dr = repStation->downDropped(), up = repStation->uplinked();
+    if ((rx != lRx || tx != lTx || dr != lDr || up != lUp) && ms - lAt >= 1000) {
+      Serial.printf("[voce] da Internet: arrivati %u, trasmessi in radio %u, scartati %u (ultimo motivo %d: 1 turno in aria, 2 coda, 3 canale occupato) | mandati in rete %u | sentiti in aria %u\n", static_cast<unsigned>(rx), static_cast<unsigned>(tx), static_cast<unsigned>(dr), repStation->dropWhy(), static_cast<unsigned>(up), static_cast<unsigned>(repStation->rxPackets()));
+      lRx = rx; lTx = tx; lDr = dr; lUp = up; lAt = ms;
+    }
+  }
   v3::nodeui::Info in;
   snprintf(in.call, sizeof(in.call), "%s", call);
   in.freqMhz = radio.frequencyKhz() / 1000.0; in.radioOk = radioOk; in.sdOk = sdOk; in.net = nodeNet ? nodeNet->online() : benchNet.netUp;
@@ -576,7 +584,7 @@ static void updateOled() {
   in.repState = repMode ? 2 : 0; in.iso = isoMode;
   if (repStation) {
     const double nw = nowS();
-    in.radioTurn = repStation->radioTurn(nw); in.netTurn = repStation->netTurn(nw);
+    in.radioTurn = repStation->radioTurn(nw); in.netTurn = repStation->netTurn(nw); in.netDropWhy = repStation->dropWhy();
     snprintf(in.rxCall, sizeof(in.rxCall), "%s", repStation->rxCall()); snprintf(in.netCall, sizeof(in.netCall), "%s", repStation->netCall()); snprintf(in.txCall, sizeof(in.txCall), "%s", repStation->txCall(nw));
   }
   const bool crit = v3::nodeui::critical(in);

@@ -72,9 +72,15 @@ class Repeater {
   void downlink(const uint8_t* f, size_t n, double now) {
     Frame fr;
     if (!radio_ || !dec(f, n, &fr) || !fr.relayed) return;
-    if (rxOpen(now) || pendingValid_ || radio_->busy()) { dlDrop_++; return; }
-    if (fr.v.start && fr.v.si.call[0]) snprintf(netCall_, sizeof netCall_, "%.9s", fr.v.si.call);     // chi parla, da Internet (il nominativo c'e' nei pacchetti START)
-    if (!dlOpen_ && !fr.v.start) netCall_[0] = 0;                                                     // un turno nuovo senza START ancora sentito: nominativo ignoto
+    const bool newTurn = now - netAt_ > kGapS;                                                       // primo pacchetto di un turno da Internet
+    netAt_ = now;
+    if (fr.v.start && fr.v.si.call[0]) snprintf(netCall_, sizeof netCall_, "%.9s", fr.v.si.call);   // chi parla, da Internet (il nominativo c'e' nei pacchetti START)
+    else if (newTurn && !fr.v.start) netCall_[0] = 0;                                                // un turno nuovo senza START ancora sentito: nominativo ignoto
+    netRx_++;
+    if (rxOpen(now)) { dlDrop_++; dropWhy_ = 1; return; }                                            // si sta ascoltando un turno in aria: la radio ha la precedenza
+    if (pendingValid_) { dlDrop_++; dropWhy_ = 2; return; }                                          // il nodo sta per ripetere un pacchetto
+    if (radio_->busy()) { dlDrop_++; dropWhy_ = 3; return; }                                         // canale occupato
+    dropWhy_ = 0;
     radio_->send(f, n);
     dlSent_++; dlLastT_ = now; dlOpen_ = !fr.v.last;
     if (fr.v.last) idn_.turnEnded(now);
@@ -82,9 +88,12 @@ class Repeater {
   const char* rxCall() const { return rx_.call(); }
   // Per l'OLED del nodo (09/12/2026): da dove arriva la voce e che cosa sta ripetendo il nodo
   bool radioTurn(double now) const { return rxOpen(now); }                                       // un turno sentito in aria
-  bool netTurn(double now) const { return dlOpen_ && now - dlLastT_ <= kGapS; }                  // un turno arrivato da Internet
+  bool netTurn(double now) const { return now - netAt_ <= kGapS; }                                // un turno arrivato da Internet (anche se poi non si e' potuto trasmettere)
+  bool netSending(double now) const { return dlOpen_ && now - dlLastT_ <= kGapS; }               // e il nodo lo sta trasmettendo in radio
+  uint32_t netReceived() const { return netRx_; }                                                // pacchetti arrivati da Internet
+  int dropWhy() const { return dropWhy_; }                                                       // perche' l'ultimo pacchetto da Internet non e' stato trasmesso: 1 si ascolta un turno in aria, 2 un pacchetto in coda, 3 canale occupato
   const char* netCall() const { return netCall_; }                                               // l'ultimo che ha parlato da Internet
-  const char* txCall(double now) const { return owner_ ? rx_.call() : (netTurn(now) ? netCall_ : ""); }   // il turno che il nodo sta trasmettendo (ripetuto dall'aria o da Internet)
+  const char* txCall(double now) const { return owner_ ? rx_.call() : (netSending(now) ? netCall_ : ""); }   // il turno che il nodo sta trasmettendo (ripetuto dall'aria o da Internet)
   double lastRssi() const { return lastRssi_; }
   uint32_t rxPackets() const { return rxPackets_; }
   uint32_t dupPackets() const { return dupPackets_; }
@@ -193,6 +202,7 @@ class Repeater {
   uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
   double dlLastT_ = -1e9, niDue_ = -1;
   bool dlOpen_ = false, relayOn_ = true, idOn_ = true;
+  double netAt_ = -1e9; uint32_t netRx_ = 0; int dropWhy_ = 0;
   char netCall_[10] = "";
   long freqHz_ = 0;
   char call_[10] = "";

@@ -34,6 +34,7 @@ struct Info {
   // voce standard (09/12/2026): il nodo ascolta SEMPRE la voce V3 (se c'e' il nominativo). repState: 0 voce ferma (manca il nominativo), 2 in ascolto; `iso` = ripetitore isofrequenza acceso in piu'
   bool iso = false;                          // il ripetitore isofrequenza e' acceso (in piu': ripete in aria la voce sentita in aria)
   int repState = 0;
+  int netDropWhy = 0;                        // 0 il pacchetto da Internet si trasmette; 1 si ascolta un turno in aria; 2 pacchetto in coda; 3 canale occupato
   bool radioTurn = false, netTurn = false;   // un turno in corso sentito in aria / arrivato da Internet
   char rxCall[10] = "", netCall[10] = "", txCall[10] = "";   // RX: ultimo sentito in aria; NET: ultimo da Internet; TX: il turno che il nodo sta trasmettendo (vuoto = niente)
 };
@@ -60,7 +61,9 @@ inline void build(const Info& i, disp::Screen* s) {
   else if (i.repState == 2 && (i.radioTurn || i.netTurn) && i.phase == nodedlg::Phase::Voice) {      // voce in corso: da dove viene (RX = radio, NET = Internet) e che cosa ripete il nodo (TX)
     std::snprintf(s->big, sizeof(s->big), i.radioTurn ? "RX %.9s" : "NET %.9s", i.radioTurn ? (i.rxCall[0] ? i.rxCall : "?") : (i.netCall[0] ? i.netCall : "?"));
     std::snprintf(b, sizeof(b), "TX %.9s", i.txCall[0] ? i.txCall : "-"); disp::put(s->l38, sizeof(s->l38), b);
-    disp::put(s->l47, sizeof(s->l47), i.radioTurn ? (i.txCall[0] ? "dalla radio, ripeto" : (i.net ? "dalla radio, in rete" : "dalla radio")) : "da Internet in aria");
+    if (i.radioTurn) disp::put(s->l47, sizeof(s->l47), i.txCall[0] ? "dalla radio, ripeto" : (i.net ? "dalla radio, in rete" : "dalla radio"));
+    else if (i.txCall[0]) disp::put(s->l47, sizeof(s->l47), "da Internet in aria");
+    else disp::put(s->l47, sizeof(s->l47), i.netDropWhy == 3 ? "NET: canale occupato" : i.netDropWhy ? "NET: radio in ascolto" : "NET: non trasmesso");
   }
   else if (i.phase != nodedlg::Phase::Voice) {
     std::snprintf(s->big, sizeof(s->big), "RICEVO");

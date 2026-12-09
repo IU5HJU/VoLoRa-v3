@@ -27,6 +27,8 @@ static void voiceScreens() {
   CHECK(std::string(s.l38) == "TX -" && "sentito ma non ancora ripetuto: TX -");
   i = base(); i.netTurn = true; std::snprintf(i.netCall, sizeof(i.netCall), "IK5ZZZ"); std::snprintf(i.txCall, sizeof(i.txCall), "IK5ZZZ"); build(i, &s);
   CHECK(std::string(s.big) == "NET IK5ZZZ" && std::string(s.l38) == "TX IK5ZZZ" && std::string(s.l47) == "da Internet in aria" && fits(s) && "da Internet: NET nominativo e TX in aria");
+  i = base(); i.netTurn = true; std::snprintf(i.netCall, sizeof(i.netCall), "IK5PWR"); i.netDropWhy = 3; build(i, &s);
+  CHECK(std::string(s.big) == "NET IK5PWR" && std::string(s.l38) == "TX -" && std::string(s.l47) == "NET: canale occupato" && fits(s) && "da Internet ma non trasmesso: l'OLED dice perche'");
   i = base(); std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); std::snprintf(i.netCall, sizeof(i.netCall), "IK5ZZZ"); build(i, &s);
   CHECK(std::string(s.big) == "ASCOLTO" && std::string(s.l38) == "RX  IZ5FSN" && std::string(s.l47) == "NET IK5ZZZ" && "a riposo: ultimo RX e ultimo NET");
   i = base(); i.radioTurn = true; i.rxCall[0] = 0; build(i, &s);
