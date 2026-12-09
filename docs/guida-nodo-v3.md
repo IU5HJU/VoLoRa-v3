@@ -168,3 +168,13 @@ Il guscio (§9) parla con la radio attraverso `Ports`. Ora le porte radio ci son
 
 ## Primo avvio: perché il nodo «non riceve» (09/12/2026)
 Il guscio, la radio e il ripetitore nascono **solo all'avvio e solo con il nominativo impostato**: un nodo appena caricato, senza `CALL`, **non ascolta niente** (lo dice ora una riga all'avvio). Sequenza: `CALL <nominativo>` (il nodo si riavvia da solo), `LOC <locatore>`, `RIPETITORE ON` (si riavvia da solo), poi `RIPETITORE STATO`. Prima della correzione dopo `CALL` il nodo restava sordo finché non lo si riavviava a mano (trovato nella prima prova su scheda, 09/12/2026).
+
+## Collegare il nodo al reflector per la prova (09/12/2026)
+**Sul server (reflector V3, modo voce 4, aggiornato con `reflector/aggiorna-reflector-v3.sh`):** nel file dei client (`--config`, la stessa riga della v2: `id  chiave(32 cifre esadecimali)  nominativo [nome]`) aggiungi il nodo, per esempio `21 <chiave> IU5HJU/N nodoT3` (la chiave: `openssl rand -hex 16`; l'id è un numero diverso dall'id del reflector, di base 1000, e dagli altri client). Riavvia il servizio o ricarica i client dalla pagina di amministrazione. La porta UDP del reflector (di base 5400) deve essere raggiungibile dal Wi-Fi del nodo.
+**Sul nodo (una volta sola, tutto salvato):**
+1. `WIFI <ssid> <password>` (senza spazi nel nome o nella password): lo dice con IP e RSSI; se «NON collegato» ricontrolla.
+2. `REFLETTORE <host> <porta> <id> <chiave>` (stesso id e stessa chiave del file dei client; l'id del reflector è fisso a 1000): il nodo si riavvia da solo.
+3. Dopo il riavvio: `REFLETTORE STATO` dice Wi-Fi, collegamento (**ATTIVO** dopo qualche secondo), se il reflector è V3 e i contatori (firme errate = chiave sbagliata; datagrammi mandati ma nessuno ricevuto = porta o firewall).
+4. Sul reflector: nel registro compare «client … collegato» e «dichiara il V3»; sulla mappa il nodo (con la sua posizione) è **arancione**.
+5. `RIPETITORE STATO` ora mostra anche «mandati in rete» e «trasmessi da Internet» (il ponte della voce); con due nodi collegati allo stesso reflector si prova P2.
+Non provato su schede né su un server vero.

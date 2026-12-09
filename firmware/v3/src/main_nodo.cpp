@@ -328,10 +328,21 @@ static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strncasecmp(line, "REFLETTORE", 10)) {                            // REFLETTORE <host> <porta> <idnodo> <chiave 32 cifre esadecimali>: il collegamento al reflector V3 (stesso file dei client della v2); poi riavviare
     char h[48] = "", k[40] = ""; unsigned pt = 0, id = 0;
-    if (line[10] == 0) { Serial.printf("reflettore: %s\n", reflHost[0] ? reflHost : "(non configurato)"); return true; }
+    if (line[10] == 0 || !strcasecmp(line + 10, " STATO")) {                // REFLETTORE [STATO]: la configurazione e lo stato del collegamento
+      Serial.printf("reflettore: %s", reflHost[0] ? reflHost : "(non configurato)");
+      if (reflHost[0]) Serial.printf(":%u, id nodo %u, Wi-Fi %s", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), WiFi.status() == WL_CONNECTED ? "collegato" : "NON collegato");
+      if (nodeNet) {
+        const v3::refl::ReflClient& c = nodeNet->client();
+        Serial.printf(" | collegamento %s, reflector %s (capacita' %u), datagrammi mandati %u, ricevuti %u, firme errate %u, ripetuti %u, scartati in uscita %u", c.linkUp(millis()) ? "ATTIVO" : "giu'", c.reflectorIsV3() ? "V3" : "non dichiarato (v2 o ancora nessun keepalive)", static_cast<unsigned>(c.reflectorCaps()),
+                      static_cast<unsigned>(c.stats().sent), static_cast<unsigned>(c.stats().received), static_cast<unsigned>(c.stats().badSignature), static_cast<unsigned>(c.stats().replays), static_cast<unsigned>(c.dropped()));
+      } else if (reflHost[0]) Serial.print(" | il guscio non e' partito (serve CALL)");
+      Serial.println();
+      return true;
+    }
     if (sscanf(line + 10, "%47s %u %u %39s", h, &pt, &id, k) != 4 || pt == 0 || pt > 65535 || id == 0 || strlen(k) != 32) { Serial.println("ERR REFLETTORE <host> <porta> <idnodo> <chiave di 32 cifre esadecimali>"); return true; }
     prefs.putString("rhost", h); prefs.putUInt("rport", pt); prefs.putUInt("rnid", id); prefs.putString("rkey", k);
-    Serial.println("OK reflector salvato: riavvia il nodo per attivarlo (e imposta il Wi-Fi con WIFI <ssid> <password>)");
+    Serial.println("OK reflector salvato: riavvio per attivarlo (il Wi-Fi si imposta con WIFI <ssid> <password>, una volta sola)");
+    restartSoon();
     return true;
   }
   if (!strncasecmp(line, "LOC ", 4)) {                                    // la posizione del nodo (regola fissa del progetto: va in ogni OFFER): locatore a 6 caratteri, per esempio JN53ab
