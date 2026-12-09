@@ -240,7 +240,7 @@ static void distanceText(const uint8_t* mine, bool haveMine, const uint8_t* peer
 static bool posBlock7(uint8_t out[7]) {
   if (bridge && bridge->hasPosition()) { memcpy(out, bridge->positionBlock(), 7); return true; }
   v3::Position p;
-  if (fixedLoc[0] && v3::locatorToPosition(fixedLoc, p) && v3::encodePosition(p, out)) return true;
+  if (fixedLoc[0] && v3::locatorBlock(fixedLoc, out)) return true;                 // tipo 0: le 6 lettere del locatore
   out[0] = 0; for (int i = 1; i < 7; i++) out[i] = ' ';
   return false;
 }

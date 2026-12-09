@@ -309,6 +309,20 @@ int main() {
     vd::RxAudio a; int i = 0; bool same = false; while (rx.popAudio(&a)) { if (i == 2) same = a.n == 192 && memcmp(a.data, want, 192) == 0; i++; }
     CHECK(i == 4 && same, "l'audio rifatto e' identico a quello perso");
   }
+  // 17) START con la posizione da locatore fisso (LOC): si legge (09/12/2026: prima usciva binaria col tipo 0 e il nominativo non arrivava mai)
+  {
+    uint8_t blk[7]; v3::Position pos;
+    CHECK(v3::locatorBlock("JN53ml", blk) && blk[0] == 0 && std::memcmp(blk + 1, "JN53ml", 6) == 0 && v3::positionFromBlock(blk, pos), "il blocco del locatore fisso e' tipo 0 con le 6 lettere, e si rilegge");
+    vd::Session tx, rx; tx.begin("IU5HJU", blk, true); rx.begin("IZ5FSN", kPos, true);
+    uint8_t audio[192] = {1}, f[vd::kMaxFrame]; tx.startOver(0.0, false);
+    const size_t n = tx.txPacket(audio, 192, false, f, sizeof f, 0.0);
+    rx.onFrame(f, n, -90, 5, 5, 1.0);
+    CHECK(rx.startBad() == 0 && std::strcmp(rx.peer(), "IU5HJU") == 0 && rx.havePeerPos(), "il START col locatore fisso si legge: nominativo e posizione arrivano");
+    uint8_t bin[7] = {0, 0xBE, 0x4F, 0xA5, 0x87, 0xBB, 0xBC};            // quello che usciva prima
+    vd::Session tx2, rx2; tx2.begin("IU5HJU", bin, true); rx2.begin("IZ5FSN", kPos, true); tx2.startOver(0.0, false);
+    const size_t n2 = tx2.txPacket(audio, 192, false, f, sizeof f, 0.0); rx2.onFrame(f, n2, -90, 5, 5, 1.0);
+    CHECK(rx2.startBad() == 1 && vd::startWhy(f, n2) == 2, "il blocco binario col tipo 0 e' proprio il caso che falliva (motivo 2)");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

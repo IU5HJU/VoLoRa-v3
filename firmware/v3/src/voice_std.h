@@ -47,7 +47,7 @@ inline bool dec(const uint8_t* b, size_t n, Frame* f) {
   memcpy(f->buf, b, n);
   f->radioOnly = (b[2] & vd::kFlagRadioOnly) != 0;
   f->buf[2] = static_cast<uint8_t>(f->buf[2] & ~(kRelayedBit | vd::kFlagRadioOnly));
-  if (!vd::decVoce(f->buf, n, &f->v)) return false;
+  if (!vd::decVoce(f->buf, n, &f->v) && !vd::decVoceLoose(f->buf, n, &f->v)) return false;      // un START con l'intestazione illeggibile si ripete lo stesso (nominativo ignoto)
   return f->v.mode == kMode;
 }
 // la copia che un ripetitore ritrasmette: stessa lunghezza, RELAYED acceso; 0 se non va ripetuta (non e' voce standard o e' gia' RELAYED)

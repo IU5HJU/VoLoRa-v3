@@ -114,3 +114,9 @@ Una scheda mobile nuova o cancellata (nessun modo ancora scelto) **parte in Voce
 1. **START illeggibile ≠ pacchetto perso:** se l'intestazione del START (nominativo, posizione, rapporto) non si legge, l'audio si ascolta lo stesso (`decVoceLoose`); `VSTD` stampa «START illeggibili N, scartati M». Se dopo la correzione i «persi» restano 7 e «START illeggibili» è 0, i START **non arrivano proprio**: allora il difetto è nella radio (trasmissione o ricezione dei pacchetti più lunghi, 214 byte contro 196).
 2. **Scorta di ascolto (prebuffer):** a inizio turno si aspettano 2 pacchetti (o al massimo 0,9 s) prima di riprodurre, come la v2 (25 frame); prima si riproduceva subito, a cadenza esatta, e ogni piccolo ritardo di un pacchetto era un buco.
 3. **Parità XOR ogni 4 pacchetti** come la v2: inserita il 09/12/2026 (vedi §4). Il nodo non la ripete.
+
+## 11. Causa trovata dei START illeggibili (09/12/2026)
+
+Prova su due schede vere: tutti i START arrivavano illeggibili (sentiti 47, START illeggibili 3, persi 0). La riga di diagnostica di `VSTD` ha dato motivo 2 (posizione) e il blocco `00 BE 4F A5 87 BB BC`: tipo 0 («locatore a lettere») ma con coordinate binarie.
+Causa: con `LOC` impostato, `posBlock7` (main_mobile.cpp) usava `encodePosition`, che con `fromGps = false` scrive tipo 0 + coordinate binarie; tutto il resto (positionFromBlock, START della voce) vuole tipo 0 + 6 lettere. Il ricevitore scartava la posizione, e il nodo scartava l'intero START («RX ?»). La mobile senza `LOC` manda spazi e si leggeva: per questo solo una delle due.
+Corretto con `locatorBlock` (position.h, provato in `test_voice_repeater.cpp` caso 17) e con la tolleranza del nodo (`vs::dec` usa `decVoceLoose`). Mai visto sul PC perché i test non usavano il percorso del locatore fisso: errore mio.

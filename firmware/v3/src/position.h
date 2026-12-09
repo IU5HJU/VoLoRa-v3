@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 namespace v3 {
 
@@ -149,6 +150,15 @@ inline bool locatorToPosition(const char* loc, Position& out) {
 // Ricava la posizione da qualunque dei due. false se non e' valido.
 // Segnaposto del ponte del reflector (09/12/2026, docs/reflector-v3.md punto 12): un nodo v2 che non trasmette la posizione arriva con il locatore AA00aa. Non e' un luogo vero: niente distanza.
 inline bool isNoPositionBlock(const uint8_t* p) { return p[0] == 0 && p[1] == 'A' && p[2] == 'A' && p[3] == '0' && p[4] == '0' && (p[5] | 0x20) == 'a' && (p[6] | 0x20) == 'a'; }
+// Blocco posizione di tipo 0 da un locatore fisso (6 caratteri, per esempio JN53ml): byte 0 = 0, poi le 6 lettere. NON coordinate binarie: positionFromBlock e il START della voce (posValid) leggono cosi'
+// (errore del 09/12/2026: con LOC impostato la mobile mandava coordinate binarie col tipo 0 e il START non si leggeva).
+inline bool locatorBlock(const char* loc, uint8_t out[7]) {
+  Position p;
+  if (!loc || std::strlen(loc) != 6 || !locatorToPosition(loc, p)) return false;
+  out[0] = 0;
+  for (int i = 0; i < 6; i++) out[1 + i] = static_cast<uint8_t>(loc[i]);
+  return true;
+}
 inline bool positionFromBlock(const uint8_t* b, Position& out) {
   if (b[0] == 1) { decodePosition(b, out); out.fromGps = true; return true; }
   if (b[0] != 0) return false;
