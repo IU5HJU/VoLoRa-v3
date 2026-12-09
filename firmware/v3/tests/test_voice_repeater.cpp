@@ -150,7 +150,7 @@ int main() {
     uint8_t audio[192] = {0}, f[vd::kMaxFrame]; int starts = 0;
     CHECK(loc.startOver(0.0, true) == false && loc.startOver(0.0, false), "PTT: rifiutato a canale occupato, accettato a canale libero");
     for (int i = 0; i < 25; i++) { const size_t n = loc.txPacket(audio, 192, false, f, sizeof f, i * 0.48); vs::Frame fr; if (n && vs::dec(f, n, &fr) && fr.v.start) starts++; }
-    CHECK(starts == 3, "START nei pacchetti 0, 10 e 20 (%d)", starts);
+    CHECK(starts == 4, "START nei pacchetti 0, 1, 10 e 20 (%d)", starts);               // il pacchetto 0 senza START piccolo qui: tutti con audio
     uint8_t rel[vd::kMaxFrame]; const size_t n = loc.txPacket(audio, 192, false, f, sizeof f, 99.0);
     memcpy(rel, f, n); rel[2] = static_cast<uint8_t>(rel[2] | vd::kFlagRelayed);
     vd::Session rx; rx.begin("IZ5ABC", kPos, true); rx.onFrame(rel, n, -100, 5, 5, 1.0);
@@ -347,7 +347,7 @@ int main() {
     for (int i = 0; i < 3; i++) {
       const bool last = i == 2;
       const size_t n = tx.txPacket(audio, 192, last, f, sizeof f, 0.48 * i);
-      CHECK(((f[2] & vd::kFlagStart) != 0) == (i == 0 || last), "pacchetto %d: START %s (il primo e l'ultimo portano il nominativo)", i, (f[2] & vd::kFlagStart) ? "si" : "no");
+      CHECK(((f[2] & vd::kFlagStart) != 0) == (i == 0 || i == 1 || last), "pacchetto %d: START %s (il primo, il secondo e l'ultimo portano il nominativo)", i, (f[2] & vd::kFlagStart) ? "si" : "no");
       if (i != 0) rx.onFrame(f, n, -90, 5, 5, 1.0 + 0.48 * i);           // il primo si perde
     }
     rx.tick(3.0);
@@ -365,7 +365,7 @@ int main() {
     for (int i = 1; i <= 3; i++) {
       for (int k = 0; k < 192; k++) a[i][k] = static_cast<uint8_t>(i * 17 + k);
       len[i] = tx.txPacket(a[i], 192, false, f, sizeof f, 0.5 * i);
-      CHECK(!(f[2] & vd::kFlagStart) && f[3] == i, "pacchetto %d: audio, niente START", i);
+      CHECK(((f[2] & vd::kFlagStart) != 0) == (i == 1) && f[3] == i, "pacchetto %d: audio, START solo nel 1 (il primo di audio)", i);
       if (i == 2) { tx.parityPending(); continue; }                         // il 2 si perde
       rx.onFrame(f, len[i], -90, 5, 5, 1.0 + 0.5 * i);
     }
@@ -380,7 +380,7 @@ int main() {
     for (int i = 1; i <= 3; i++) { const size_t l = tx2.txPacket(a[1], 192, false, f, sizeof f, 0.5 * i); rx2.onFrame(f, l, -90, 5, 5, 1.0 + 0.5 * i); }
     const size_t pl2 = tx2.parityFrame(pf, sizeof pf); rx2.onFrame(pf, pl2, -90, 5, 5, 3.0);
     int got2 = 0; while (rx2.popAudio(&ra)) got2++;
-    CHECK(got2 == 3 && rx2.lostPackets() == 0 && !rx2.peer()[0], "START perso: l'audio passa intero, il nominativo no (arrivera' dal START del pacchetto 10 o dall'ultimo)");
+    CHECK(got2 == 3 && rx2.lostPackets() == 0 && std::strcmp(rx2.peer(), "IU5HJU") == 0, "START piccolo perso: l'audio passa intero e il nominativo arriva dal pacchetto 1 (non dopo 5 s)");
     // pacchetti 10 e ultimo: di nuovo con il nominativo
     vd::Session tx3; tx3.begin("IU5HJU", kPos, true); tx3.startOver(0.0, false);
     bool okStart = true;
@@ -388,9 +388,9 @@ int main() {
       const bool last = i == 11;
       const size_t l = i == 0 ? tx3.txStartOnly(f, sizeof f, 0.0) : tx3.txPacket(a[1], 192, last, f, sizeof f, 0.5 * i);
       (void)l;
-      if (((f[2] & vd::kFlagStart) != 0) != (i == 0 || i == 10 || last)) okStart = false;
+      if (((f[2] & vd::kFlagStart) != 0) != (i == 0 || i == 1 || i == 10 || last)) okStart = false;
     }
-    CHECK(okStart, "il nominativo e' nei pacchetti 0, 10 e nell'ultimo");
+    CHECK(okStart, "il nominativo e' nei pacchetti 0, 1, 10 e nell'ultimo");
   }
   // 21) un START senza audio non rovina la voce diretta (stesso formato, nessun START di questo tipo viene mai mandato in diretta)
   {

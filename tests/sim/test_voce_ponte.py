@@ -55,7 +55,7 @@ for p in v2_turn(0x1234, "IK5PWR", pos7, 9):
 d = [vs.dec(f) for f in frames]
 check(len(frames) == 10 and all(x is not None for x in d), "v2 -> V3: lo START senza audio diventa uno START V3 senza audio (22 byte), la parita' non fa frame: 1 + 9 frame")
 check(len(frames[0]) == 22 and d[0]["payload"] == b"", "il pacchetto 0 e' lo START piccolo, senza audio (come nella v2)")
-check([x["seq"] for x in d] == list(range(10)) and [i for i, x in enumerate(d) if x["start"]] == [0, 9] and d[-1]["last"] and not any(x["last"] for x in d[:-1]), "sequenza 0..9, START nel pacchetto 0 e nell'ultimo (il nominativo anche nel END, come la v2), ultimo solo nell'ultimo")
+check([x["seq"] for x in d] == list(range(10)) and [i for i, x in enumerate(d) if x["start"]] == [0, 1, 9] and d[-1]["last"] and not any(x["last"] for x in d[:-1]), "sequenza 0..9, START nei pacchetti 0, 1 (il primo di audio) e nell'ultimo (il nominativo anche nel END, come la v2), ultimo solo nell'ultimo")
 check(d[0]["call"] == "IK5PWR" and abs(d[0]["pos"]["lat"] - 43.7) < 1e-4 and abs(d[0]["pos"]["lon"] - 11.25) < 1e-4, "nominativo e posizione del nodo v2 nel primo frame V3")
 check(all(x["payload"] == audio(i - 1) for i, x in enumerate(d) if i > 0) and all(x["relayed"] for x in d) and all(x["mode"] == 0 for x in d), "l'audio e' identico byte per byte (nessuna ricodifica), RELAYED acceso, modo 0 (3200 a R5)")
 t = vp.V2ToV3()
@@ -63,7 +63,7 @@ fr = []
 for p in v2_turn(7, "IZ5ABC", pos7, 25):
     fr += t.feed(p)
 dd = [vs.dec(f) for f in fr]
-check([i for i, x in enumerate(dd) if x["start"]] == [0, 10, 20, 25] and dd[10]["call"] == "IZ5ABC" and dd[25]["call"] == "IZ5ABC", "START nel pacchetto 0, ogni 10 (come la voce standard) e nell'ultimo, con il nominativo")
+check([i for i, x in enumerate(dd) if x["start"]] == [0, 1, 10, 20, 25] and dd[10]["call"] == "IZ5ABC" and dd[25]["call"] == "IZ5ABC", "START nel pacchetto 0, nel 1, ogni 10 (come la voce standard) e nell'ultimo, con il nominativo")
 # nodo v2 senza posizione (posizione spenta di base nella v2)
 t = vp.V2ToV3()
 fr = t.feed(vp.enc_v2_voice(5, 0, vp.FLAG_START | vp.FLAG_CALLSIGN, call="IW5XYZ")) + t.feed(vp.enc_v2_voice(5, 1, vp.FLAG_END, audio(0)))

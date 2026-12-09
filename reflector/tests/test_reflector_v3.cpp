@@ -467,7 +467,7 @@ static void testVoiceBridge() {
   bool ok = fa.size() == 9;
   for (size_t i = 0; ok && i < fa.size(); i++) {
     const Bytes& f = fa[i];
-    const bool last = i == 8, startFlag = i == 0 || last;                                            // START senza audio, e il nominativo di nuovo nell'ultimo
+    const bool last = i == 8, startFlag = i == 0 || i == 1 || last;                              // START senza audio, il nominativo di nuovo nel primo di audio (1) e nell'ultimo
     ok = ok && f[3] == i && (f[2] & bridge::kVRelayed) && !(f[2] & bridge::kVModeMask) && ((f[2] & bridge::kVStart) != 0) == startFlag && ((f[2] & bridge::kVLast) != 0) == last;
     if (i == 0) { ok = ok && f.size() == 4 + bridge::kV3StartBytes; continue; }
     const size_t off = startFlag ? 4 + bridge::kV3StartBytes : 4;

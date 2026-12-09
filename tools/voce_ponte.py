@@ -119,7 +119,7 @@ class V2ToV3:
         if self.seq == 0 and last and not d["audio"]:
             self.session = None
             return []                                  # fine di un turno mai iniziato
-        start = self.call is not None and (not self.call_sent or self.seq % vs.START_EVERY == 0 or last)       # nominativo: nel primo frame se non e' ancora uscito, ogni 10 e nell'ultimo
+        start = self.call is not None and (not self.call_sent or self.seq == 1 or self.seq % vs.START_EVERY == 0 or last)       # nominativo: nel primo frame se non e' ancora uscito, ogni 10 e nell'ultimo
         if start:
             self.call_sent = True
         b = bytearray(fm.enc_voce(vs.MODE, self.seq & 255, d["audio"], start=start, last=last, call=self.call, pos=pos))

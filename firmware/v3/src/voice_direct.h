@@ -312,7 +312,7 @@ class Session {
   size_t txPacket(const uint8_t* audio, size_t n, bool last, uint8_t* out, size_t cap, double now = -1) {
     if (!txOver_ || n != static_cast<size_t>(modeInfo(mode_).audioBytes)) return 0;
     if (locked_ && txSeq_ + 1 >= kStdMaxPackets) { last = true; limitHit_ = true; }           // turno massimo (30 s): l'ultimo pacchetto esce da solo con il flag di fine
-    const bool start = locked_ ? (txSeq_ % kStdStartEvery == 0 || last) : txSeq_ == 0;      // voce standard: nominativo, posizione e rapporto ogni 10 pacchetti e SEMPRE nell'ultimo (come la v2: il END porta il nominativo), cosi' anche un turno di 1 s lo mostra se il primo si perde
+    const bool start = locked_ ? (txSeq_ % kStdStartEvery == 0 || txSeq_ == 1 || last) : txSeq_ == 0;      // voce standard: nominativo, posizione e rapporto nel pacchetto 0 (START piccolo), nel 1 (il primo di audio: sulle schede il primo pacchetto dopo il silenzio non veniva usato, il nominativo compariva dopo 5 s), ogni 10 e SEMPRE nell'ultimo (come la v2: il END porta il nominativo), cosi' anche un turno di 1 s lo mostra se il primo si perde
     StartInfo si;
     snprintf(si.call, sizeof(si.call), "%s", me_);
     memcpy(si.pos, pos_, 7);

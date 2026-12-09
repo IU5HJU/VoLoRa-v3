@@ -636,7 +636,7 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 +      return 4 + kV3StartBytes;
 +    }
 +    if (seq_ == 0 && last && p.payloadLen == 0) { active_ = false; return 0; }
-+    const bool start = haveCall_ && (!callSent_ || seq_ % kStartEvery == 0 || last) && packCall(call_, out + 4);     // nominativo: nel primo frame se non e' ancora uscito, ogni 10 e nell'ultimo
++    const bool start = haveCall_ && (!callSent_ || seq_ == 1 || seq_ % kStartEvery == 0 || last) && packCall(call_, out + 4);     // nominativo: nel primo frame se non e' ancora uscito, nel 1 (il primo di audio: il primo pacchetto dopo il silenzio puo' non essere usato), ogni 10 e nell'ultimo
 +    if (start) callSent_ = true;
 +    size_t o = 4;
 +    out[0] = kFrame0; out[1] = kSubVoce;
