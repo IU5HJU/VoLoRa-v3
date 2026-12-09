@@ -290,6 +290,14 @@ static v3::node::FsStore* nodeFsStore = nullptr;
 static v3::node::NodeData* nodeData = nullptr;
 static uint8_t nodePos[7] = {0};
 static bool nodeHasPos = false;
+// Identificativo a mano: ritorna il messaggio per chi l'ha chiesto (la pagina web e la seriale dicono la stessa cosa)
+static const char* identifyNow(bool* ok) {
+  *ok = false;
+  if (!repStation) return "La voce V3 e' ferma: manca il nominativo del nodo.";
+  if (!nodeHasPos) return "L'identificativo dice anche la posizione: imposta prima il locatore del nodo.";
+  repStation->requestIdentify(); *ok = true;
+  return "Identificativo in coda: parte appena il canale e' libero, poi esce anche il frame NODO con la frequenza.";
+}
 // La presentazione del nodo al reflector (mappa, distanza, APRS): posizione da LOC, frequenza di lavoro, SSID APRS (di base 11, NODOSSID per cambiarlo) e un testo.
 // Il testo del nodo su APRS (facoltativo, fino a 40 caratteri ASCII stampabili): di base «Nodo VoLoRa V3»
 static const char* nodeText() { static char t[48]; const String s = prefs.getString("ntext", ""); snprintf(t, sizeof(t), "%s", s.length() ? s.c_str() : "Nodo VoLoRa V3"); return t; }
@@ -650,14 +658,6 @@ static void radioLoop() {
 // «[web]» all'avvio). Stesse impostazioni della pagina USB, un solo riavvio. Il server gira nel task di rete (ESPAsyncWebServer, come la v2): qui si valida, e il salvataggio lo fa il ciclo principale.
 static v3::nodoweb::Plan webPending; static volatile bool webPendingFlag = false;
 static volatile bool idNowFlag = false;                                   // identificativo a mano richiesto dalla pagina web (si esegue nel ciclo principale)
-// Identificativo a mano: ritorna il messaggio per chi l'ha chiesto (la pagina web e la seriale dicono la stessa cosa)
-static const char* identifyNow(bool* ok) {
-  *ok = false;
-  if (!repStation) return "La voce V3 e' ferma: manca il nominativo del nodo.";
-  if (!nodeHasPos) return "L'identificativo dice anche la posizione: imposta prima il locatore del nodo.";
-  repStation->requestIdentify(); *ok = true;
-  return "Identificativo in coda: parte appena il canale e' libero, poi esce anche il frame NODO con la frequenza.";
-}
 static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   v3::nodoweb::Current c;
   locS = prefs.getString("loc", ""); wsS = prefs.getString("wssid", "");
