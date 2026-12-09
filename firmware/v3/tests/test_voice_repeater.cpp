@@ -340,6 +340,19 @@ int main() {
     n.downlink(f, len, r.w.now); r.run(0.5);
     CHECK(n.downSent() == 1 && c.got.size() == 1 && strcmp(n.netCall(), "IK5ZZZ") == 0, "da Internet il nodo trasmette in radio anche senza ripetitore (%zu, NET %s)", c.got.size(), n.netCall());
   }
+  // 19) turno di 1 s: il START iniziale si perde, il nominativo arriva dall'ultimo pacchetto (come il END della v2)
+  {
+    vd::Session tx, rx; tx.begin("IU5HJU", kPos, true); rx.begin("IZ5FSN", kPos, true);
+    uint8_t audio[192] = {3}, f[vd::kMaxFrame]; tx.startOver(0.0, false);
+    for (int i = 0; i < 3; i++) {
+      const bool last = i == 2;
+      const size_t n = tx.txPacket(audio, 192, last, f, sizeof f, 0.48 * i);
+      CHECK(((f[2] & vd::kFlagStart) != 0) == (i == 0 || last), "pacchetto %d: START %s (il primo e l'ultimo portano il nominativo)", i, (f[2] & vd::kFlagStart) ? "si" : "no");
+      if (i != 0) rx.onFrame(f, n, -90, 5, 5, 1.0 + 0.48 * i);           // il primo si perde
+    }
+    rx.tick(3.0);
+    CHECK(std::strcmp(rx.peer(), "IU5HJU") == 0 && rx.havePeerPos(), "turno corto con il START perso: il nominativo arriva dall'ultimo pacchetto (%s)", rx.peer());
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

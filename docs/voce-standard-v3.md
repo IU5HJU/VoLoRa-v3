@@ -130,3 +130,7 @@ Regola dell'autore: il nodo V3 si comporta come il nodo v2 collegato a Internet,
 - L'identificazione col nominativo /N e la posizione si dicono solo se il nodo ha il locatore (`LOC`).
 - OLED: «VOCE V3 FERMA» solo se manca il nominativo; altrimenti RX/NET/TX come descritto.
 - Provato sul PC (`test_voice_repeater.cpp` caso 18, `test_node_display.cpp`), non su schede.
+
+## 13. Il nominativo anche nell'ultimo pacchetto (09/12/2026)
+
+Prova su schede: START leggibili, ma «ultimo: -» in un turno di 10 pacchetti (un solo START, il numero 0, forse perso: la parità rifà l'audio ma non l'intestazione). La v2 lo evitava: il pacchetto END porta sempre il nominativo («anche con 0 frame», tx_session.cpp), e un turno di 1 s lo mostrava. Ora anche in V3: START ogni 10 pacchetti **e nell'ultimo** del turno. Costa 22 byte in un solo pacchetto. Provato sul PC (caso 19), non su schede.
