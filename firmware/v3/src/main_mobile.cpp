@@ -778,8 +778,8 @@ static void handleLine(char* line) {
     if (curMode != kVoiceStd || !hub || !hub->ok()) Serial.println("ERR VSTD: serve il modo Voce standard (MODO VSTD) con l'audio partito");
     else {
       const v3::vd::Session& se = hub->session();
-      Serial.printf("[voce std] 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u, ripetuti dal nodo %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
-                    static_cast<unsigned>(hub->txPackets()), static_cast<unsigned>(se.rxPackets()), static_cast<unsigned>(se.dupPackets()), static_cast<unsigned>(se.lostPackets()), static_cast<unsigned>(se.relayedHeard()), se.peer()[0] ? se.peer() : "-", se.rxRssi(), se.rxSnr(),
+      Serial.printf("[voce std] 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u, ripetuti dal nodo %u | START illeggibili %u, scartati %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
+                    static_cast<unsigned>(hub->txPackets()), static_cast<unsigned>(se.rxPackets()), static_cast<unsigned>(se.dupPackets()), static_cast<unsigned>(se.lostPackets()), static_cast<unsigned>(se.relayedHeard()), static_cast<unsigned>(se.startBad()), static_cast<unsigned>(se.rejected()), se.peer()[0] ? se.peer() : "-", se.rxRssi(), se.rxSnr(),
                     static_cast<unsigned>(hub->encodeMaxUs()), static_cast<unsigned>(hub->decodeMaxUs()), static_cast<unsigned>(ESP.getFreeHeap()));
     }
   } else if (!strncasecmp(line, "VCALL", 5)) {                     // VCALL <nominativo>: chiama (modo Voce diretta)

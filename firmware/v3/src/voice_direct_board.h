@@ -87,7 +87,7 @@ class Board {
     if (!ok_ || (sub != kSubStd && sub != kSubDirect)) return false;
     if (sub == sub_) return true;
     if (talking_) audio_->mic().stop();
-    talking_ = lastPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0;
+    talking_ = lastPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0; pre_ = true; preAt_ = 0;
     sub_ = sub;
     sess_.begin(call_, pos_, sub == kSubStd);
     rung_ = -1;
@@ -117,7 +117,7 @@ class Board {
     // 4) il PTT
     handlePtt(pttDown, now);
     // 5) la voce ricevuta
-    playback();
+    playback(now);
   }
 
  private:
@@ -146,7 +146,7 @@ class Board {
     if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
       pttHeld_ = true;
       if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode() && sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
-        talking_ = true; nFrames_ = 0; playing_ = false; haveRx_ = false;
+        talking_ = true; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;
         audio_->mic().start();
         Serial.println("[voce] PTT: parlo");
       } else Serial.println("[voce] PTT ignorato (non collegato, canale occupato o l'altra mobile sta parlando)");
@@ -186,11 +186,21 @@ class Board {
       Serial.printf("[voce] PTT rilasciato: %u pacchetti trasmessi\n", static_cast<unsigned>(txPackets_));
     }
   }
-  void playback() {
+  // Nell'ascolto si parte con un po' di scorta (come la v2, che aspettava 25 frame): a inizio turno si aspettano 2 pacchetti, o al massimo 0,9 s dal primo, poi si va a cadenza. Senza scorta ogni piccolo ritardo
+  // di un pacchetto lasciava un buco (prima prova su due schede, 09/12/2026).
+  void playback(double now) {
     if (talking_) return;
     if (!playing_) {
+      if (pre_) {
+        const size_t q = sess_.audioQueued();
+        if (q == 0) { preAt_ = 0; return; }
+        if (preAt_ == 0) preAt_ = now;
+        if (q < kPreBuffer && now - preAt_ < kPreBufferMaxS) return;
+        pre_ = false; preAt_ = 0;
+      }
       vd::RxAudio ra;
       if (!sess_.popAudio(&ra)) return;
+      if (ra.last) pre_ = true;                                            // fine del turno: il prossimo riparte con la sua scorta
       if (codec_->mode() != sess_.mode()) return;
       const int m = sess_.mode();
       if (m == 2) vd::unpack700c(ra.data, rx_); else memcpy(rx_, ra.data, ra.n);
@@ -218,6 +228,10 @@ class Board {
   vd::Session sess_;
   int sub_ = 0;
   int rung_ = -1;
+  static constexpr size_t kPreBuffer = 2;
+  static constexpr double kPreBufferMaxS = 0.9;
+  bool pre_ = true;
+  double preAt_ = 0;
   bool talking_ = false, pttHeld_ = false, playing_ = false, haveRx_ = false, lastPending_ = false;
   double lastDue_ = 0;
   int nFrames_ = 0, idx_ = 0, lostFrames_ = 0;

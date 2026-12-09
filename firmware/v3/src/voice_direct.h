@@ -110,6 +110,14 @@ inline bool posValid(const uint8_t* p) {
   if (p[0] == 0) for (int i = 1; i < 7; i++) if (p[i] > 0x7F) return false;
   return true;
 }
+// Come decVoce, ma di un pacchetto START con i campi illeggibili (nominativo, posizione o rapporto non validi) si tiene l'AUDIO e si butta solo l'intestazione: un pacchetto di voce non si perde per colpa del nominativo
+// (prima prova su due schede, 09/12/2026: i pacchetti START, uno ogni 10, non arrivavano e lasciavano buchi nell'ascolto). false se non e' proprio un pacchetto di voce.
+inline bool decVoceLoose(const uint8_t* b, size_t n, VoceFrame* v) {
+  if (n < 4 + 18 || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubVoce || (b[2] & 0xE0) || !(b[2] & kFlagStart)) return false;
+  v->start = true; v->last = b[2] & kFlagLast; v->mode = (b[2] >> kModeShift) & 7; v->seq = b[3];
+  v->si = StartInfo(); v->audio = b + 22; v->audioLen = n - 22;
+  return true;                                                         // si.call vuoto: nessun nominativo da questo pacchetto
+}
 inline bool decVoce(const uint8_t* b, size_t n, VoceFrame* v) {
   if (n < 4 || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubVoce) return false;
   const uint8_t fl = b[2];
@@ -211,6 +219,9 @@ class Session {
   bool turnLimit() const { return limitHit_; }
   uint32_t rxPackets() const { return rxN_; }
   uint32_t dupPackets() const { return dupN_; }
+  uint32_t startBad() const { return startBadN_; }          // pacchetti START con l'intestazione illeggibile (l'audio si e' ascoltato)
+  uint32_t rejected() const { return rejectedN_; }          // frame di voce scartati del tutto
+  size_t audioQueued() const { return static_cast<size_t>(qn_); }
   uint32_t lostPackets() const { return lostTot_; }
   uint32_t relayedHeard() const { return relayedN_; }
   double rxRssi() const { return rxRssi_; }
@@ -378,9 +389,10 @@ class Session {
     const bool relayed = (t[2] & kFlagRelayed) != 0;
     t[2] = static_cast<uint8_t>(t[2] & ~(kFlagRelayed | kFlagRadioOnly));
     VoceFrame v;
-    if (!decVoce(t, n, &v) || v.mode != 0 || v.audioLen > static_cast<size_t>(kMaxAudio) || v.audioLen % 16 != 0) return;
+    if (!decVoce(t, n, &v)) { if (!decVoceLoose(t, n, &v)) { rejectedN_++; return; } startBadN_++; }       // START illeggibile: si ascolta lo stesso
+    if (v.mode != 0 || v.audioLen > static_cast<size_t>(kMaxAudio) || v.audioLen % 16 != 0) { rejectedN_++; return; }
     const bool dupOfTurnStart = v.start && v.seq == 0 && seen_[0] && now - lastRx_ < 0.3;      // la copia ripetuta del pacchetto 0, non un turno nuovo
-    const bool newOver = !rxOver_ || (v.start && v.seq == 0 && seen_[0] && !dupOfTurnStart) || (v.start && peer_[0] && !sameCall(v.si.call, peer_));
+    const bool newOver = !rxOver_ || (v.start && v.seq == 0 && seen_[0] && !dupOfTurnStart) || (v.start && v.si.call[0] && peer_[0] && !sameCall(v.si.call, peer_));
     if (newOver) {
       if (rxOver_) endRxOver();
       rxOver_ = true; memset(seen_, 0, sizeof(seen_)); maxSeq_ = -1; lastSeq_ = -1; heardN_ = 0; lostN_ = 0; overRssi_ = 0; overSnr_ = 0; overN_ = 0; peer_[0] = 0; havePeer_ = false;
@@ -392,7 +404,7 @@ class Session {
     overRssi_ += rssi; overSnr_ += snr; overN_++;
     rxRssi_ = overRssi_ / overN_; rxSnr_ = overSnr_ / overN_; level_ = v3::levelDbm(rxRssi_, rxSnr_, modeInfo(0).rung);
     lastRx_ = now;
-    if (v.start) {
+    if (v.start && v.si.call[0]) {
       snprintf(peer_, sizeof(peer_), "%s", v.si.call); memcpy(peerPos_, v.si.pos, 7); havePeer_ = true;
       peerLoss_ = v.si.lossPct; havePeerReport_ = true;
     }
@@ -415,6 +427,7 @@ class Session {
   char me_[9] = "", peer_[9] = "";
   uint8_t pos_[7] = {0}, peerPos_[7] = {0};
   bool radioOnly_ = false;
+  uint32_t startBadN_ = 0, rejectedN_ = 0;
   State st_ = State::Listening;
   double t0_ = 0, nextTx_ = 0, tEnd_ = 0, tConn_ = 0, lastRx_ = 0, level_ = -140, rssiHeard_ = 0, snrHeard_ = 0, rxRssi_ = 0, rxSnr_ = 0, overRssi_ = 0, overSnr_ = 0;
   int calls_ = 0, mode_ = 0, proposal_ = 0, confirmLeft_ = 0, exitLeft_ = 0, lastLoss_ = -1, peerLoss_ = 0, lastHeard_ = 0, heardN_ = 0, lostN_ = 0, overN_ = 0;

@@ -248,6 +248,21 @@ int main() {
     for (double t : {0.0, 20.0, 40.0, 55.0}) { def.turnEnded(t); uno.turnEnded(t); fuori.turnEnded(t); }
     CHECK(!def.due(60.0) && uno.due(60.0) && !fuori.due(60.0), "con attivita' continua: ogni 1 minuto si identifica, di base (10) e fuori campo (resta 10) no");
   }
+  // 15) un pacchetto START con l'intestazione illeggibile non si butta: l'audio si ascolta (09/12/2026)
+  {
+    vd::Session tx, rx; tx.begin("IU5HJU", kPos, true); rx.begin("IZ5FSN", kPos, true);
+    uint8_t audio[192] = {1}, f[vd::kMaxFrame];
+    tx.startOver(0.0, false);
+    const size_t n0 = tx.txPacket(audio, 192, false, f, sizeof f, 0.0);                       // seq 0, con START
+    uint8_t bad[vd::kMaxFrame]; memcpy(bad, f, n0); bad[10] = 2;                              // tipo di posizione sconosciuto: l'intestazione non si legge
+    rx.onFrame(bad, n0, -90, 5, 5, 1.0);
+    CHECK(rx.rxPackets() == 1 && rx.startBad() == 1 && rx.rejected() == 0 && !rx.peer()[0] && rx.audioQueued() == 1, "START illeggibile: l'audio c'e', il nominativo no, nessun pacchetto perso");
+    const size_t n1 = tx.txPacket(audio, 192, false, f, sizeof f, 0.48);
+    rx.onFrame(f, n1, -90, 5, 5, 1.5);
+    CHECK(rx.rxPackets() == 2 && rx.lostPackets() == 0 && rx.audioQueued() == 2, "il turno prosegue senza buchi");
+    uint8_t junk[40] = {0x3E, 13, 1, 0}; rx.onFrame(junk, sizeof junk, -90, 5, 5, 2.0);       // un START troppo corto non e' voce
+    CHECK(rx.rejected() == 1, "un frame che non e' voce si scarta e si conta");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};
