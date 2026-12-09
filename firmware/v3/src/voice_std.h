@@ -130,6 +130,13 @@ inline int conflicts(long myFreqHz, const NodoSeen* seen, int n, double now, cha
   return k;
 }
 // quando il nodo si identifica col proprio /N: ogni 10 minuti dall'inizio dell'attivita' (o dall'ultima identificazione) e a fine conversazione (30 s senza turni)
+// La voce che il nodo scambia con il ponte del reflector (09/12/2026): il nodo manda su la voce che sente in aria (mai le copie RELAYED) e trasmette in aria quella che arriva (gia' RELAYED).
+class VoiceUplink {
+ public:
+  virtual ~VoiceUplink() = default;
+  virtual void voiceUp(const uint8_t* f, size_t n) = 0;
+};
+
 class Identification {
  public:
   void turnEnded(double t) { if (!active_) start_ = t; lastTurnEnd_ = t; haveTurn_ = true; active_ = true; }

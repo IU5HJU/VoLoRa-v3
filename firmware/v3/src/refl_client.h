@@ -15,9 +15,10 @@
 namespace v3 {
 namespace refl {
 
+constexpr uint8_t kSubVoceFrame = 13;                    // VOCE 14/13
 constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82;
 constexpr uint8_t kEsitoConsegnato = 0, kEsitoNonTrovato = 1, kEsitoRifiutato = 2;
-constexpr uint8_t kRevision = 1, kCapFrames = 1, kCapDirectory = 2;
+constexpr uint8_t kRevision = 1, kCapFrames = 1, kCapDirectory = 2, kCapVoice = 4;     // kCapVoice (09/12/2026): il nodo scambia la VOCE col ponte del reflector (reflector-v3.md punto 12)
 constexpr size_t kMaxInner = 235;                     // un frame V3 dentro la busta (un datagramma)
 constexpr int kMaxAnnounce = 20;                      // voci di un annuncio
 
@@ -78,7 +79,8 @@ class ReflClient {
  public:
   struct Config { uint32_t nodeId = 0, reflectorId = 0; uint8_t key[lcr::kNodeKeyBytes] = {0}; };
   struct Event {
-    enum Type : uint8_t { None, GotInoltro, GotEsito } type = None;
+    enum Type : uint8_t { None, GotInoltro, GotEsito, GotVoice } type = None;
+    const uint8_t* voice = nullptr; size_t voiceLen = 0;            // GotVoice: un frame VOCE 14/13 (gia' RELAYED dal reflector); valido finche' il buffer resta
     Inoltro inoltro{};                                // valido finche' il buffer del datagramma ricevuto resta (copiare prima di tornare)
     char dest[9] = ""; uint8_t code = 0;              // GotEsito
   };
@@ -97,12 +99,15 @@ class ReflClient {
     return n;
   }
   // ----- i frame da mandare -----
+  bool sendVoice(const uint8_t* f, size_t n) { return voice_ && link_.linkUp(lastMs_) && n >= 4 && queuePacket(f, n); }       // un frame VOCE 14/13 della radio, verso il ponte (solo se il collegamento e' su)
+  void setVoice(bool on) { voice_ = on; }                                                      // dichiara la capacita' VOCE (solo i nodi con la stazione ripetitore)
   bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }
   bool sendInoltro(const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t len) { uint8_t f[15 + kMaxInner]; const size_t k = encInoltro(f, sizeof(f), dest, src, ttl, inner, len); return k && queuePacket(f, k); }
 
   // ----- un datagramma arrivato dal reflector -----
   Event onDatagram(const uint8_t* d, size_t n, uint32_t nowMs) {
     Event ev;
+    lastMs_ = nowMs;
     lcr::NodeLink::Rx& rx = link_.onDatagram(d, n, nowMs);
     for (size_t i = 0; i < rx.nReplies; i++) queue(rx.replies[i].data, rx.replies[i].len);
     if (rx.kind == lcr::NodeLink::Kind::Control && n >= lcr::kNodeHeaderBytes + 4 + lcr::kNodeSigBytes && (d[3] == lcr::kNodeHello || d[3] == lcr::kNodeKeepalive)) {
@@ -110,6 +115,7 @@ class ReflClient {
       if (len >= 13 && d[18 + 9] == 'V' && d[18 + 10] == '3') { peerV3_ = true; peerRev_ = d[18 + 11]; peerCaps_ = d[18 + 12]; }       // il reflector V3 si dichiara nei suoi keepalive
     }
     if (rx.kind != lcr::NodeLink::Kind::Packet || !rx.packet || rx.packetLen < 2) return ev;
+    if (voice_ && rx.packetLen >= 4 && rx.packet[0] == static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh) && rx.packet[1] == kSubVoceFrame) { ev.type = Event::GotVoice; ev.voice = rx.packet; ev.voiceLen = rx.packetLen; return ev; }
     if (decInoltro(rx.packet, rx.packetLen, &ev.inoltro)) { ev.type = Event::GotInoltro; return ev; }
     if (decEsito(rx.packet, rx.packetLen, ev.dest, &ev.code)) { ev.type = Event::GotEsito; return ev; }
     return ev;
@@ -129,7 +135,7 @@ class ReflClient {
     size_t len = d[17];
     if (len < 5 || len > 9) return n;
     while (len < 9) d[lcr::kNodeHeaderBytes + len++] = 0;
-    d[27] = 'V'; d[28] = '3'; d[29] = kRevision; d[30] = static_cast<uint8_t>(kCapFrames | kCapDirectory);
+    d[27] = 'V'; d[28] = '3'; d[29] = kRevision; d[30] = static_cast<uint8_t>(kCapFrames | kCapDirectory | (voice_ ? kCapVoice : 0));
     len = 13; d[17] = static_cast<uint8_t>(len);
     uint8_t mac[lcr::kSha256Bytes];
     lcr::hmacSha256(cfg_.key, lcr::kNodeKeyBytes, d, lcr::kNodeHeaderBytes + len, mac);
@@ -156,7 +162,8 @@ class ReflClient {
   lcr::NodeLink link_;
   Slot q_[kQ]; int qh_ = 0, qn_ = 0;
   bool peerV3_ = false; uint8_t peerRev_ = 0, peerCaps_ = 0;
-  uint32_t dropped_ = 0;
+  uint32_t dropped_ = 0, lastMs_ = 0;
+  bool voice_ = false;
 };
 
 }  // namespace refl

@@ -297,6 +297,7 @@ static v3::node::Shell* ensureShell() {
     repStation = new v3::vs::Repeater();
     repStation->begin(nodeCall(), nodePos, &repPort, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5));
     nodeRadio->setRepeater(repStation);
+    if (nodeNet) nodeNet->setRepeater(repStation);                     // ponte della voce col reflector (CAP_VOICE)
     nodeRadio->setRepeaterPosition(nodePos);
     Serial.printf("[nodo] RIPETITORE della voce standard V3 attivo (%s, %.3f MHz, R5); nessun Codec2 e nessun audio in RAM\n", nodeCall(), radio.frequencyKhz() / 1000.0);
   }

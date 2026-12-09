@@ -16,6 +16,7 @@
 #include "node_data.h"
 #include "node_radio.h"
 #include "refl_client.h"
+#include "voice_repeater.h"
 
 namespace v3 {
 namespace node {
@@ -33,7 +34,7 @@ struct Udp {
   virtual int recv(uint8_t* buf, size_t cap) = 0;          // byte ricevuti, 0 se non c'e' niente
 };
 
-class NodeNet : public NetLink {
+class NodeNet : public NetLink, public vs::VoiceUplink {
  private:
   struct Tx { bool active = false, started = false; Res res = Res::Fail; uint16_t sess = 0, id = 0; uint32_t size = 0, crc = 0, acked = 0, sent = 0; uint8_t kind = 2; char from[13] = "", fin[13] = ""; double lastProgress = 0, lastSend = 0; };
   struct Rx { bool active = false; uint16_t sess = 0, id = 0; uint32_t size = 0, crc = 0, next = 0, runCrc = 0; uint8_t kind = 2; bool radioOnly = false; int chunks = 0; char from[9] = "", fin[9] = "", origin[9] = ""; double lastAct = 0, lastAck = -1e9; };
@@ -44,6 +45,9 @@ class NodeNet : public NetLink {
   NodeNet(const char* nodeCall, const refl::ReflClient::Config& cfg, uint32_t boot, uint32_t (*rng)(), Udp* udp, Fs* fs, NodeEnv* env)
       : udp_(udp), fs_(fs), env_(env), rng_(rng), client_(cfg, boot, rng) { std::snprintf(call_, sizeof(call_), "%.8s", nodeCall); }
   void bind(Shell* sh) { shell_ = sh; }
+  // Il ponte della voce (09/12/2026): la stazione ripetitore manda su la voce sentita in aria e trasmette quella che arriva dal reflector.
+  void setRepeater(vs::Repeater* r) { rep_ = r; client_.setVoice(r != nullptr); if (r) r->setUplink(this); }
+  void voiceUp(const uint8_t* f, size_t n) override { client_.sendVoice(f, n); }
 
   // ----- il giro: da chiamare spesso -----
   void service(double now) {
@@ -89,6 +93,7 @@ class NodeNet : public NetLink {
   // ---- datagrammi ricevuti ----
   void onDatagram(const uint8_t* d, size_t n, double now) {
     const refl::ReflClient::Event ev = client_.onDatagram(d, n, ms_);
+    if (ev.type == refl::ReflClient::Event::GotVoice) { if (rep_) rep_->downlink(ev.voice, ev.voiceLen, now); return; }
     if (ev.type == refl::ReflClient::Event::GotEsito) {
       if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; }
       return;
@@ -217,6 +222,7 @@ class NodeNet : public NetLink {
 
   Udp* udp_; Fs* fs_; NodeEnv* env_; uint32_t (*rng_)();
   refl::ReflClient client_;
+  vs::Repeater* rep_ = nullptr;
   Shell* shell_ = nullptr;
   char call_[13];
   uint32_t ms_ = 0;

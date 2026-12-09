@@ -159,6 +159,51 @@ int main() {
     dir.onFrame(rel, n, -100, 5, 5, 1.0);
     CHECK(!dir.rxOver(), "la sessione diretta scarta i frame RELAYED");
   }
+  // 11) ponte del reflector (09/12/2026): il nodo N1 sente A e manda su la voce; il reflector (qui un filo senza ritardo) la da a N2, che la trasmette in aria con RELAYED per C
+  {
+    struct Wire : vs::VoiceUplink {
+      vs::Repeater* to = nullptr; Rig* rig = nullptr; int sent = 0; bool relayedSeen = false;
+      void voiceUp(const uint8_t* f, size_t n) override {
+        uint8_t c[vd::kMaxFrame]; if (n > sizeof c) return;
+        if (f[2] & vs::kRelayedBit) relayedSeen = true;                                     // il nodo non deve mai mandare su una copia RELAYED
+        memcpy(c, f, n); c[2] = static_cast<uint8_t>(c[2] | vs::kRelayedBit);              // il reflector le da gia' RELAYED
+        sent++; to->downlink(c, n, rig->w.now);
+      }
+    };
+    Rig r; LockedMobile a, c; vs::Repeater n1, n2; Wire up1, up2;
+    mob(a, r, "IU5HJU", 0); mob(c, r, "IZ5ABC", 2); node(n1, r, "IU5HJU/N", 3); node(n2, r, "IK5PWR/N", 4);
+    up1.to = &n2; up1.rig = &r; up2.to = &n1; up2.rig = &r; n1.setUplink(&up1); n2.setUplink(&up2);
+    r.w.link(0, 3, -100); r.w.link(4, 2, -100);                    // A sente N1; C sente solo N2; N1 e N2 non si sentono in aria
+    CHECK(a.pttStart(r.w.now), "PTT");
+    r.talk(a, 10); r.run(1.0);
+    CHECK(up1.sent >= 10 && up1.sent <= 11 && n1.uplinked() == static_cast<uint32_t>(up1.sent), "N1 manda su i pacchetti che sente in aria (%d)", up1.sent);
+    CHECK(c.got.size() >= 10 && c.got.size() <= 11 && strcmp(c.rxCall(), "IU5HJU") == 0, "C, lontano, li sente da N2 una volta sola (%zu) e sa chi parla: %s", c.got.size(), c.rxCall());
+    CHECK(n2.downSent() >= 10 && n2.downDropped() == 0 && n2.uplinked() == 0 && up2.sent == 0, "N2 ha trasmesso %u pacchetti e non ha rimandato su niente", static_cast<unsigned>(n2.downSent()));
+    CHECK(!up1.relayedSeen && !up2.relayedSeen, "nessuna copia RELAYED mandata su: niente giri a vuoto");
+    CHECK(n2.voiceActive(r.w.now), "il turno da Internet e' ancora aperto (il flag di fine non c'e': la mobile ha rilasciato il PTT a pacchetto pieno)");
+    r.run(2.0);
+    CHECK(!n2.voiceActive(r.w.now), "dopo 1,5 s di silenzio il turno da Internet e' chiuso");
+    r.run(31);
+    CHECK(n2.identifications() == 1, "N2 si identifica dopo il turno ricevuto da Internet (%u)", static_cast<unsigned>(n2.identifications()));
+  }
+  // 11b) l'aria ha la precedenza: un frame da Internet mentre N sente un turno in aria o il canale e' occupato si scarta; senza RELAYED (frame non del reflector) non si trasmette
+  {
+    Rig r; LockedMobile a, b; vs::Repeater n; mob(a, r, "IU5HJU", 0); mob(b, r, "IK5PWR", 1); node(n, r, "IZ5ZZZ/N", 3);
+    r.w.link(0, 3, -100); r.w.link(3, 1, -100);
+    uint8_t audio[192] = {1}, f[vd::kMaxFrame];
+    vd::Session loc; loc.begin("IW5AAA", kPos, true); loc.startOver(0.0, false);
+    size_t len = loc.txPacket(audio, 192, false, f, sizeof f, 0.0);
+    CHECK(a.pttStart(r.w.now), "PTT");
+    uint8_t fr[16]; for (int i = 0; i < 12 * 2; i++) { memset(fr, 1, 16); a.micFrame(fr, r.w.now); r.run(0.040); }
+    uint8_t rel[vd::kMaxFrame]; memcpy(rel, f, len); rel[2] = static_cast<uint8_t>(rel[2] | vs::kRelayedBit);
+    n.downlink(rel, len, r.w.now);
+    CHECK(n.downSent() == 0 && n.downDropped() == 1, "turno in aria in corso: il frame da Internet si scarta (%u)", static_cast<unsigned>(n.downDropped()));
+    a.pttEnd(r.w.now); r.run(3.0);
+    n.downlink(f, len, r.w.now);                                   // senza RELAYED: non e' una copia del reflector
+    CHECK(n.downSent() == 0, "un frame non RELAYED dal reflector non si trasmette");
+    n.downlink(rel, len, r.w.now);
+    CHECK(n.downSent() == 1, "a canale libero si trasmette");
+  }
   CHECK(sizeof(vs::Repeater) < 3500, "Repeater occupa %zu byte (nessuna memoria dinamica)", sizeof(vs::Repeater));
   std::printf("firmware/v3 ripetitore della voce standard V3 (voice_repeater.h): %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;

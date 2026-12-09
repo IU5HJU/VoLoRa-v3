@@ -1,5 +1,6 @@
 // Programma di prova del client del reflector (src/refl_client.h) su VERI socket UDP: serve a tests/interop/test_refl_client.py. Non e' firmware.
-//   refl_client_cli --port P --id N --key HEX32 [--reflector-id 1000] [--announce CALL:ETA,CALL:ETA] [--send DEST,SRC,TTL,HEXINNER]... [--wait SECONDI]
+//   refl_client_cli --port P --id N --key HEX32 [--reflector-id 1000] [--announce CALL:ETA,CALL:ETA] [--send DEST,SRC,TTL,HEXINNER]... [--wait SECONDI] [--voice 1] [--send-voice HEX] (ripetibile: un frame VOCE ogni 120 ms dopo 3 s dal collegamento)
+// Con --voice il nodo dichiara la capacita' VOCE (09/12/2026) e stampa "VOCE hex" per ogni frame di voce che il reflector gli da.
 // Stampa una riga per evento: "LINK UP", "V3 1", "INOLTRO dest src ttl hex", "ESITO dest codice".
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -26,11 +27,11 @@ static std::vector<uint8_t> fromHex(const std::string& h) { std::vector<uint8_t>
 static std::string toHex(const uint8_t* d, size_t n) { std::string s; char b[3]; for (size_t i = 0; i < n; i++) { std::snprintf(b, sizeof(b), "%02x", d[i]); s += b; } return s; }
 
 int main(int argc, char** argv) {
-  int port = 0; uint32_t id = 0, rid = 1000; std::string key, announce; std::vector<std::string> sends; double wait = 8;
+  int port = 0; uint32_t id = 0, rid = 1000; std::string key, announce; std::vector<std::string> sends, voices; double wait = 8; bool voiceOn = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i], v = argv[i + 1];
     if (a == "--port") port = std::stoi(v); else if (a == "--id") id = static_cast<uint32_t>(std::stoul(v)); else if (a == "--key") key = v; else if (a == "--reflector-id") rid = static_cast<uint32_t>(std::stoul(v));
-    else if (a == "--announce") announce = v; else if (a == "--send") sends.push_back(v); else if (a == "--wait") wait = std::stod(v);
+    else if (a == "--announce") announce = v; else if (a == "--send") sends.push_back(v); else if (a == "--wait") wait = std::stod(v); else if (a == "--voice") voiceOn = v == "1"; else if (a == "--send-voice") voices.push_back(v);
   }
   srandom(static_cast<unsigned>(getpid()) ^ id);
   ReflClient::Config cfg; cfg.nodeId = id; cfg.reflectorId = rid;
@@ -38,6 +39,8 @@ int main(int argc, char** argv) {
   if (k.size() != 16) { std::printf("ERR chiave\n"); return 2; }
   std::memcpy(cfg.key, k.data(), 16);
   ReflClient c(cfg, rng(), rng);
+  c.setVoice(voiceOn);
+  size_t nextVoice = 0; uint32_t lastVoice = 0;
   const int s = socket(AF_INET, SOCK_DGRAM, 0);
   sockaddr_in dst{}; dst.sin_family = AF_INET; dst.sin_port = htons(static_cast<uint16_t>(port)); inet_pton(AF_INET, "127.0.0.1", &dst.sin_addr);
   bool up = false, v3 = false; uint32_t upAt = 0, lastAnn = 0; bool sentAll = false;
@@ -53,6 +56,7 @@ int main(int argc, char** argv) {
         const ReflClient::Event ev = c.onDatagram(buf, static_cast<size_t>(n), nowMs());
         if (ev.type == ReflClient::Event::GotInoltro) std::printf("INOLTRO %s %s %u %s\n", ev.inoltro.dest, ev.inoltro.src, ev.inoltro.ttl, toHex(ev.inoltro.inner, ev.inoltro.innerLen).c_str());
         else if (ev.type == ReflClient::Event::GotEsito) std::printf("ESITO %s %u\n", ev.dest, ev.code);
+        else if (ev.type == ReflClient::Event::GotVoice) std::printf("VOCE %s\n", toHex(ev.voice, ev.voiceLen).c_str());
       }
     }
     const uint32_t t = nowMs();
@@ -66,6 +70,7 @@ int main(int argc, char** argv) {
         if (f.size() == 4) { const std::vector<uint8_t> in = fromHex(f[3]); c.sendInoltro(f[0].c_str(), f[1].c_str(), static_cast<uint8_t>(std::stoi(f[2])), in.data(), in.size()); }
       }
     }
+    if (up && nextVoice < voices.size() && t - upAt >= 3000 && t - lastVoice >= 120) { lastVoice = t; const std::vector<uint8_t> v = fromHex(voices[nextVoice++]); c.sendVoice(v.data(), v.size()); }
     uint8_t out[lcr::kNodeMaxDatagram];
     size_t n;
     while ((n = c.nextDatagram(out, sizeof(out), t)) > 0) sendto(s, out, n, 0, reinterpret_cast<sockaddr*>(&dst), sizeof(dst));

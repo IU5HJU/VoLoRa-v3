@@ -40,6 +40,7 @@ class Repeater {
   }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
   void setSink(FrameSink* s) { sink_ = s; }
+  void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
   // Un giro del ciclo principale: legge la radio, ripete, si identifica.
   void loop(double now) {
@@ -51,12 +52,25 @@ class Repeater {
     }
     Event ev[2];
     handleEvents(ev, rx_.idle(now, ev, 2), now);                 // turno finito per silenzio (senza flag di fine): si chiude senza aspettare un altro pacchetto
+    if (dlOpen_ && now - dlLastT_ > kGapS) { dlOpen_ = false; idn_.turnEnded(now); }          // il turno da Internet e' finito per silenzio (senza flag di fine)
     firePending(now);
     identify(now);
   }
   // c'e' un turno in corso (si e' sentito un pacchetto negli ultimi 1,5 s) o un pacchetto da ripetere: la voce ha la precedenza su tutto il resto
   bool rxOpen(double now) const { return rx_.open() && now - lastRxT_ <= kGapS; }
-  bool voiceActive(double now) const { return rxOpen(now) || pendingValid_; }
+  bool voiceActive(double now) const { return rxOpen(now) || pendingValid_ || (dlOpen_ && now - dlLastT_ <= kGapS); }
+  uint32_t uplinked() const { return uplinked_; }
+  uint32_t downSent() const { return dlSent_; }
+  uint32_t downDropped() const { return dlDrop_; }
+  // Un frame VOCE arrivato dal reflector (gia' RELAYED): si trasmette cosi' com'e', solo se l'aria e' libera: la radio ha la precedenza, Internet non e' affidabile.
+  void downlink(const uint8_t* f, size_t n, double now) {
+    Frame fr;
+    if (!radio_ || !dec(f, n, &fr) || !fr.relayed) return;
+    if (rxOpen(now) || pendingValid_ || radio_->busy()) { dlDrop_++; return; }
+    radio_->send(f, n);
+    dlSent_++; dlLastT_ = now; dlOpen_ = !fr.v.last;
+    if (fr.v.last) idn_.turnEnded(now);
+  }
   const char* rxCall() const { return rx_.call(); }
   double lastRssi() const { return lastRssi_; }
   uint32_t rxPackets() const { return rxPackets_; }
@@ -89,6 +103,7 @@ class Repeater {
     Event ev[4];
     const int k = rx_.feed(b, n, now, ev, 4);
     const bool dup = handleEvents(ev, k, now);
+    if (!dup && !fr.relayed && up_) { up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte; le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
     if (!dup) nodeRelay(fr, b, n, rssi, now);
     lastRxT_ = now;
   }
@@ -148,6 +163,10 @@ class Repeater {
 
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
+  VoiceUplink* up_ = nullptr;
+  uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
+  double dlLastT_ = -1e9;
+  bool dlOpen_ = false;
   long freqHz_ = 0;
   char call_[10] = "";
   uint8_t pos_[7] = {0};
