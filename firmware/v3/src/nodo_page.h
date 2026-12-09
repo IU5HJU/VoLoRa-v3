@@ -38,8 +38,18 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <label for="rid">Id del nodo (scelto nel file dei client del reflector)</label><input id="rid" type="number" min="1">
 <label for="rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label><input id="rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <h2>Ripetitore</h2>
-<label><input id="rep" type="checkbox">Il nodo ripete la voce delle mobili (ripetitore)</label>
-<p class="hint"><strong>Acceso:</strong> quando una scheda mobile parla in <em>Voce standard</em> vicino al nodo, il nodo <strong>ripete la sua voce</strong>, così la sentono anche le mobili che non la sentirebbero direttamente (più portata); con il reflector collegato la porta anche in rete. Il nodo si identifica ogni tanto con il suo nominativo <code>/N</code>. Serve il nominativo e il locatore del nodo (la posizione si trasmette sempre). <strong>Spento:</strong> il nodo non ripete la voce.</p>
+<label><input id="rep" type="checkbox">Ripetitore isofrequenza: il nodo ripete la voce delle mobili</label>
+<strong>Che cosa fa il ripetitore</strong>
+<ul class="hint" style="margin:.3em 0 0 1.2em;padding:0">
+<li>Il nodo è un <strong>ripetitore isofrequenza</strong>: riceve e ritrasmette sulla <strong>stessa frequenza</strong>. Non usa due frequenze come i ripetitori FM.</li>
+<li>Lavora a <strong>turni molto veloci</strong>: prima ascolta (RX), poi trasmette (TX), poi torna ad ascoltare. Non fa le due cose insieme.</li>
+<li>Una scheda mobile parla in <strong>Voce standard</strong> vicino al nodo. Il nodo ripete la sua voce subito dopo, con un ritardo di una frazione di secondo.</li>
+<li>Così la sentono anche le mobili che non la sentirebbero direttamente: <strong>più portata</strong>, come con un ripetitore su un colle.</li>
+<li>Con il <strong>reflector</strong> collegato, il nodo porta la stessa voce anche in rete.</li>
+<li>Ogni tanto il nodo dice il suo nominativo, con il <code>/N</code> in fondo.</li>
+<li>Due nodi che si sentono fra loro vanno messi su <strong>frequenze diverse</strong>.</li>
+<li>Per accenderlo servono il nominativo e il locatore del nodo.</li>
+</ul>
 <label for="nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label><input id="nssid" type="number" min="1" max="15" value="11">
 <button type="submit" id="save">Salva e riavvia il nodo</button>
 <p class="hint">Si salva tutto insieme e il nodo si riavvia una sola volta (se qualcosa è cambiato). Le impostazioni restano nella scheda anche dopo un aggiornamento del firmware.</p>
