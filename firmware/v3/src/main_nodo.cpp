@@ -376,6 +376,20 @@ static bool nodeCommand(char* line) {
     restartSoon();
     return true;
   }
+  if (!strncasecmp(line, "VOCETEST", 8)) {                              // VOCETEST [pacchetti]: manda al reflector un turno di voce finto (silenzio, nominativo e posizione del nodo), senza radio: prova il solo percorso nodo -> reflector -> altri nodi/v2
+    unsigned pk = 8; if (line[8]) sscanf(line + 8, "%u", &pk); if (pk < 1) pk = 1; if (pk > 40) pk = 40;
+    if (!nodeNet || !repStation || !nodeNet->client().linkUp(millis())) { Serial.println("ERR VOCETEST: serve il reflector collegato (REFLETTORE STATO) e il ripetitore acceso"); return true; }
+    v3::vd::StartInfo si; snprintf(si.call, sizeof(si.call), "%.8s", call); memcpy(si.pos, nodePos, 7);
+    uint8_t audio[192] = {0}, f[v3::vd::kMaxFrame];
+    for (unsigned i = 0; i < pk; i++) {
+      const size_t n = v3::vs::enc(f, sizeof(f), static_cast<uint8_t>(i), audio, sizeof(audio), &si, i + 1 == pk, false);
+      if (n) nodeNet->voiceUp(f, n);
+      const uint32_t t0 = millis();
+      while (millis() - t0 < 480) { nodeNet->service(nowS()); delay(5); }      // un pacchetto ogni 0,48 s come la voce vera
+    }
+    Serial.printf("[ripetitore] VOCETEST: mandati %u pacchetti di voce finta al reflector (sul reflector deve comparire «parla (voce V3)» e «fine trasmissione»)\n", pk);
+    return true;
+  }
   if (!strncasecmp(line, "NODOVISTO ", 10)) {                            // NODOVISTO <nominativo/N> <kHz>: prova del controllo dei conflitti (finche' il frame NODO non arriva dalla radio)
     char c[11] = ""; unsigned long khz = 0;
     if (!repStation || sscanf(line + 10, "%10s %lu", c, &khz) != 2 || !khz) { Serial.println("ERR NODOVISTO <nominativo/N> <kHz> (con il ripetitore acceso)"); return true; }

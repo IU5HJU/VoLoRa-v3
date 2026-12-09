@@ -178,3 +178,5 @@ Il guscio, la radio e il ripetitore nascono **solo all'avvio e solo con il nomin
 4. Sul reflector: nel registro compare «client … collegato» e «dichiara il V3»; sulla mappa il nodo (con la sua posizione) è **arancione**.
 5. `RIPETITORE STATO` ora mostra anche «mandati in rete» e «trasmessi da Internet» (il ponte della voce); con due nodi collegati allo stesso reflector si prova P2.
 Non provato su schede né su un server vero.
+
+**Prova del solo percorso nodo → reflector (senza radio, 09/12/2026):** `VOCETEST [pacchetti]` (di base 8, al massimo 40) manda al reflector un turno di voce finto (silenzio, nominativo e posizione del nodo, un pacchetto ogni 0,48 s); serve il collegamento ATTIVO e il ripetitore acceso. Sul reflector deve comparire «parla (voce V3)» e «fine trasmissione»; un altro nodo V3 collegato lo trasmette in aria, un client v2 lo riceve tradotto. Se qui non succede niente, il problema è fra il nodo e il reflector (versione del reflector, modo voce, rete), non la radio.
