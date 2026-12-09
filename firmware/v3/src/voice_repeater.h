@@ -41,6 +41,10 @@ class Repeater {
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); }
   void setSink(FrameSink* s) { sink_ = s; }
   void setIdMinutes(int m) { idn_.setEveryMinutes(m); }
+  // Ripetizione radio->radio (ripetitore isofrequenza): e' una funzione IN PIU', spenta o accesa. Spenta, il nodo ascolta sempre la voce V3, la manda in rete e trasmette in radio quello che arriva da Internet (09/12/2026).
+  void setRelay(bool on) { relayOn_ = on; if (!on) pendingValid_ = false; }
+  bool relay() const { return relayOn_; }
+  void setIdentify(bool on) { idOn_ = on; }                          // l'identificazione dice anche la posizione: senza posizione del nodo non si fa
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
   // Un giro del ciclo principale: legge la radio, ripete, si identifica.
@@ -117,7 +121,7 @@ class Repeater {
     const int k = rx_.feed(b, n, now, ev, 4);
     const bool dup = handleEvents(ev, k, now);
     if (!dup && !fr.relayed && !fr.radioOnly && up_) { up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte (salvo «solo radio»); le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
-    if (!dup) nodeRelay(fr, b, n, rssi, now);
+    if (!dup && relayOn_) nodeRelay(fr, b, n, rssi, now);
     lastRxT_ = now;
   }
   // gli eventi del ricevitore di turni; ritorna true se il pacchetto era una copia doppia
@@ -174,7 +178,7 @@ class Repeater {
   }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
-    if (!idn_.due(now) || voiceActive(now) || radio_->busy()) return;
+    if (!idOn_ || !idn_.due(now) || voiceActive(now) || radio_->busy()) return;
     uint8_t f[200];
     const size_t len = mesh::encTesto(f, sizeof f, call_, pos_, static_cast<uint8_t>(idCount_ & 0xFF), "NODO", 4);
     if (!len) return;
@@ -188,7 +192,7 @@ class Repeater {
   VoiceUplink* up_ = nullptr;
   uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
   double dlLastT_ = -1e9, niDue_ = -1;
-  bool dlOpen_ = false;
+  bool dlOpen_ = false, relayOn_ = true, idOn_ = true;
   char netCall_[10] = "";
   long freqHz_ = 0;
   char call_[10] = "";

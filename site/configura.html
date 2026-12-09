@@ -147,9 +147,10 @@
     <label for="n_idint">Identificazione ogni (minuti, 1-10)</label>
     <input id="n_idint" type="number" min="1" max="10" value="10">
     <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
-    <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore isofrequenza: il nodo ripete la voce delle mobili</label>
+    <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore isofrequenza (in più): il nodo ripete in aria la voce che sente in aria</label>
     <strong>Che cosa fa il ripetitore</strong>
 <ul class="hint" style="margin:.3em 0 0 1.2em;padding:0">
+<li><strong>Anche con la spunta spenta</strong> il nodo ascolta sempre la voce V3, la manda in Internet (reflector) e trasmette in radio quello che arriva da Internet. La spunta aggiunge solo la ripetizione radio → radio.</li>
 <li>Il nodo è un <strong>ripetitore isofrequenza</strong>: riceve e ritrasmette sulla <strong>stessa frequenza</strong>. Non usa due frequenze come i ripetitori FM.</li>
 <li>Lavora a <strong>turni molto veloci</strong>: prima ascolta (RX), poi trasmette (TX), poi torna ad ascoltare. Non fa le due cose insieme.</li>
 <li>Una scheda mobile parla in <strong>Voce standard</strong> vicino al nodo. Il nodo ripete la sua voce subito dopo, con un ritardo di una frazione di secondo.</li>

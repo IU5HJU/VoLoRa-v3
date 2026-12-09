@@ -323,6 +323,23 @@ int main() {
     const size_t n2 = tx2.txPacket(audio, 192, false, f, sizeof f, 0.0); rx2.onFrame(f, n2, -90, 5, 5, 1.0);
     CHECK(rx2.startBad() == 1 && vd::startWhy(f, n2) == 2, "il blocco binario col tipo 0 e' proprio il caso che falliva (motivo 2)");
   }
+  // 18) ripetitore isofrequenza SPENTO (09/12/2026): il nodo ascolta lo stesso, manda in rete, e trasmette in radio cio' che arriva da Internet; non ripete radio->radio
+  {
+    struct Count : vs::VoiceUplink { int n = 0; void voiceUp(const uint8_t*, size_t) override { n++; } };
+    Rig r; LockedMobile a, c; vs::Repeater n; Count up; mob(a, r, "IU5HJU", 0); mob(c, r, "IZ5ABC", 2); node(n, r, "IU5HJU/N", 3);
+    n.setUplink(&up); n.setRelay(false);
+    r.w.link(0, 3, -100); r.w.link(3, 2, -100);
+    CHECK(a.pttStart(r.w.now), "PTT");
+    r.talk(a, 6); r.run(1.0);
+    CHECK(up.n >= 6 && n.relayedPackets() == 0 && c.got.empty(), "senza ripetitore: i pacchetti sentiti vanno in rete (%d), niente copia in aria (%u), C non li sente (%zu)", up.n, static_cast<unsigned>(n.relayedPackets()), c.got.size());
+    CHECK(strcmp(n.rxCall(), "IU5HJU") == 0 && n.rxPackets() >= 6, "il nodo ascolta e sa chi parla: %s", n.rxCall());
+    vd::Session loc; loc.begin("IK5ZZZ", kPos, true); loc.setRadioOnly(false); loc.startOver(0.0, false);
+    uint8_t audio[192] = {2}, f[vd::kMaxFrame]; const size_t len = loc.txPacket(audio, 192, false, f, sizeof f, 0.0);
+    f[2] = static_cast<uint8_t>(f[2] | vd::kFlagRelayed);
+    r.run(2.0);                                                          // il turno di A e' finito: la radio ha la precedenza, poi si trasmette
+    n.downlink(f, len, r.w.now); r.run(0.5);
+    CHECK(n.downSent() == 1 && c.got.size() == 1 && strcmp(n.netCall(), "IK5ZZZ") == 0, "da Internet il nodo trasmette in radio anche senza ripetitore (%zu, NET %s)", c.got.size(), n.netCall());
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

@@ -18,9 +18,9 @@ static bool fits(const disp::Screen& s) {
 static void voiceScreens() {
   disp::Screen s; Info i = base();
   i.repState = 0; build(i, &s);
-  CHECK(std::string(s.l38) == "RIPETITORE SPENTO" && "ripetitore spento: lo dice l'OLED");
-  i.repState = 1; build(i, &s);
-  CHECK(std::string(s.l38) == "RIPETITORE FERMO" && fits(s) && "acceso ma senza nominativo o posizione: lo dice l'OLED");
+  CHECK(std::string(s.l38) == "VOCE V3 FERMA" && std::string(s.l47) == "manca il nominativo" && fits(s) && "senza nominativo la voce e' ferma: lo dice l'OLED");
+  i = base(); i.iso = false; i.radioTurn = true; i.net = true; std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); build(i, &s);
+  CHECK(std::string(s.big) == "RX IZ5FSN" && std::string(s.l38) == "TX -" && std::string(s.l47) == "dalla radio, in rete" && fits(s) && "ripetitore isofrequenza spento: il nodo ascolta lo stesso e manda in rete");
   i = base(); i.radioTurn = true; std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); std::snprintf(i.txCall, sizeof(i.txCall), "IZ5FSN"); build(i, &s);
   CHECK(std::string(s.big) == "RX IZ5FSN" && std::string(s.l38) == "TX IZ5FSN" && fits(s) && "dalla radio: RX nominativo, e TX di cio' che il nodo ripete");
   i = base(); i.radioTurn = true; std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); build(i, &s);

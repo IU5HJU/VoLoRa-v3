@@ -120,3 +120,13 @@ Una scheda mobile nuova o cancellata (nessun modo ancora scelto) **parte in Voce
 Prova su due schede vere: tutti i START arrivavano illeggibili (sentiti 47, START illeggibili 3, persi 0). La riga di diagnostica di `VSTD` ha dato motivo 2 (posizione) e il blocco `00 BE 4F A5 87 BB BC`: tipo 0 («locatore a lettere») ma con coordinate binarie.
 Causa: con `LOC` impostato, `posBlock7` (main_mobile.cpp) usava `encodePosition`, che con `fromGps = false` scrive tipo 0 + coordinate binarie; tutto il resto (positionFromBlock, START della voce) vuole tipo 0 + 6 lettere. Il ricevitore scartava la posizione, e il nodo scartava l'intero START («RX ?»). La mobile senza `LOC` manda spazi e si leggeva: per questo solo una delle due.
 Corretto con `locatorBlock` (position.h, provato in `test_voice_repeater.cpp` caso 17) e con la tolleranza del nodo (`vs::dec` usa `decVoceLoose`). Mai visto sul PC perché i test non usavano il percorso del locatore fisso: errore mio.
+
+## 12. Il nodo ascolta sempre; il ripetitore isofrequenza è in più (decisione 09/12/2026)
+
+Regola dell'autore: il nodo V3 si comporta come il nodo v2 collegato a Internet, con in più il ripetitore isofrequenza **attivabile a bisogno**. La spunta **non blocca niente**.
+- **Sempre** (basta il nominativo): il nodo ascolta la voce standard V3 (R5), la manda in rete (reflector, salvo il bit «solo radio») e trasmette in radio i flussi che arrivano da Internet (la radio ha la precedenza).
+- **Con la spunta «Ripetitore isofrequenza»**, in più: ripete in aria la voce sentita in aria (copia con RELAYED, elezione, identificazione /N).
+- Prima del 09/12/2026 la spunta spenta lasciava il nodo senza voce V3: era sbagliato, ed era la ragione per cui «sembrava non ricevere».
+- L'identificazione col nominativo /N e la posizione si dicono solo se il nodo ha il locatore (`LOC`).
+- OLED: «VOCE V3 FERMA» solo se manca il nominativo; altrimenti RX/NET/TX come descritto.
+- Provato sul PC (`test_voice_repeater.cpp` caso 18, `test_node_display.cpp`), non su schede.
