@@ -4,6 +4,7 @@
 #include <cstring>
 #include <vector>
 
+#include "../src/position.h"
 #include "sim_voice_world.h"
 
 using namespace v3;
@@ -203,6 +204,11 @@ int main() {
     CHECK(n.downSent() == 0, "un frame non RELAYED dal reflector non si trasmette");
     n.downlink(rel, len, r.w.now);
     CHECK(n.downSent() == 1, "a canale libero si trasmette");
+  }
+  // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
+  {
+    const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};
+    CHECK(isNoPositionBlock(no) && isNoPositionBlock(no2) && !isNoPositionBlock(loc) && !isNoPositionBlock(gps), "segnaposto AA00aa riconosciuto, un locatore vero e un GPS no");
   }
   CHECK(sizeof(vs::Repeater) < 3500, "Repeater occupa %zu byte (nessuna memoria dinamica)", sizeof(vs::Repeater));
   std::printf("firmware/v3 ripetitore della voce standard V3 (voice_repeater.h): %d controlli, %d falliti\n", g_checks, g_fails);

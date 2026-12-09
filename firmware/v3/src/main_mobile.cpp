@@ -232,7 +232,7 @@ static uint8_t menuIds[16];
 static void distanceText(const uint8_t* mine, bool haveMine, const uint8_t* peer, bool havePeer, char* out, size_t cap) {
   out[0] = 0;
   v3::Position a, b;
-  if (haveMine && havePeer && v3::positionFromBlock(mine, a) && v3::positionFromBlock(peer, b)) v3::formatDistance(out, cap, v3::distanceKm(a, b));
+  if (haveMine && havePeer && !v3::isNoPositionBlock(peer) && v3::positionFromBlock(mine, a) && v3::positionFromBlock(peer, b)) v3::formatDistance(out, cap, v3::distanceKm(a, b));
 }
 
 // il GPS della scheda (T-Beam) va al ponte: con un fix la posizione dell'OFFER e' il GPS, senza torna quella del telefono
@@ -429,7 +429,7 @@ static void updateDisplay(double now) {
     }
     if (se.havePeerPos() && se.state() != vd::State::Listening) {
       const uint8_t* pp = se.peerPos();
-      if (pp[0] == 0) { memcpy(in.voiceLoc, pp + 1, 6); in.voiceLoc[6] = 0; }
+      if (pp[0] == 0 && !v3::isNoPositionBlock(pp)) { memcpy(in.voiceLoc, pp + 1, 6); in.voiceLoc[6] = 0; }
       distanceText(mine, haveMine, pp, true, in.voiceDist, sizeof(in.voiceDist));
     }
   }

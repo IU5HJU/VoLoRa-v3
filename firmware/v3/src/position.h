@@ -147,6 +147,8 @@ inline bool locatorToPosition(const char* loc, Position& out) {
 
 // Blocco di 7 byte del V3 (OFFER, BLE POSITION): tipo 0 = locatore (byte 1-6 ASCII), tipo 1 = GPS assoluto (byte 1-3 latitudine, 4-6 longitudine a 24 bit, come la v2).
 // Ricava la posizione da qualunque dei due. false se non e' valido.
+// Segnaposto del ponte del reflector (09/12/2026, docs/reflector-v3.md punto 12): un nodo v2 che non trasmette la posizione arriva con il locatore AA00aa. Non e' un luogo vero: niente distanza.
+inline bool isNoPositionBlock(const uint8_t* p) { return p[0] == 0 && p[1] == 'A' && p[2] == 'A' && p[3] == '0' && p[4] == '0' && (p[5] | 0x20) == 'a' && (p[6] | 0x20) == 'a'; }
 inline bool positionFromBlock(const uint8_t* b, Position& out) {
   if (b[0] == 1) { decodePosition(b, out); out.fromGps = true; return true; }
   if (b[0] != 0) return false;
