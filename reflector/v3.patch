@@ -513,9 +513,9 @@ diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
    uint32_t (*rng_)();
    std::vector<std::unique_ptr<Client>> clients_;
 diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
---- a/lib/voicecore/voice_bridge.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/lib/voicecore/voice_bridge.h	2026-12-09 05:56:40.730355080 +0000
-@@ -0,0 +1,198 @@
+--- a/lib/voicecore/voice_bridge.h
++++ b/lib/voicecore/voice_bridge.h
+@@ -0,0 +1,200 @@
 +// Ponte della voce fra i nodi v2 e i nodi V3 dentro il reflector (decisione del 09/12/2026, docs/reflector-v3.md punto 12 del progetto VoLoRa-v3).
 +// L'audio e' lo stesso: il modo 4 della v2 (Codec2 3200, 12 frame da 16 byte = 192 byte per pacchetto) e il frame VOCE 14/13 della voce standard V3 (modo 0, 192 byte): il ponte
 +// NON ricodifica, cambia solo l'intestazione. Riferimento: tools/voce_ponte.py del progetto V3 (stesse regole, provate contro questo codice).
@@ -682,6 +682,7 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 +        s.position = pos;
 +        nextSeq_ = 1;
 +      }
++      callSent_ = start;                                                      // il nominativo e' gia' uscito nel pacchetto START iniziale
 +    }
 +    if (static_cast<int>(seq) <= lastV3_) return k;                         // copia doppia
 +    lastV3_ = seq;
@@ -695,6 +696,7 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 +      d.session = session_;
 +      d.seq = static_cast<uint8_t>(nextSeq_++ & 127);
 +      d.flags = static_cast<uint8_t>(kFlagNoFec | (last ? kFlagEnd : 0));
++      if (start && !callSent_) { strncpy(d.callsign, call, sizeof(d.callsign) - 1); d.position = pos; callSent_ = true; }     // il START iniziale non e' arrivato: il primo START che si sente (anche l'ultimo pacchetto) porta il nominativo alla v2, che lo ripete ogni 10 pacchetti
 +      d.payloadLen = static_cast<uint8_t>(len);
 +      if (len) memcpy(d.payload, b + o, len);
 +    }
@@ -706,7 +708,7 @@ diff -ruN a/lib/voicecore/voice_bridge.h b/lib/voicecore/voice_bridge.h
 + private:
 +  uint16_t nextSession() { rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5; return static_cast<uint16_t>(rng_ >> 8); }
 +  uint32_t rng_;
-+  bool active_ = false;
++  bool active_ = false, callSent_ = false;
 +  uint16_t session_ = 0;
 +  uint32_t nextSeq_ = 0;
 +  int lastV3_ = -1;
@@ -801,3 +803,20 @@ diff -ruN a/tools/vlreflector_page.h b/tools/vlreflector_page.h
        const act = document.createElement('td'); const del = document.createElement('button'); del.className = 'danger'; del.textContent = 'Togli';
        del.addEventListener('click', async () => { if (!confirm('Togliere ' + c.name + ' (id ' + c.id + ')? Il nodo non potrà più collegarsi.')) return; await api('/api/remove', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'id=' + c.id }); refresh(); });
        act.appendChild(del); tr.appendChild(act);
+diff -ruN a/lib/voicecore/aprs_gate.cpp b/lib/voicecore/aprs_gate.cpp
+--- a/lib/voicecore/aprs_gate.cpp
++++ b/lib/voicecore/aprs_gate.cpp
+@@ -344,8 +344,11 @@
+ 
+ std::string AprsGate::decideNode(const std::string& baseCall, const NodeInfo& info, const std::string& netName, uint32_t nowMs) {
+   if (!cfg_.enabled || !cfg_.complete()) return std::string();
+-  const std::string source = baseCall + "-" + std::to_string(static_cast<unsigned>(info.ssid));
+-  if (!info.valid || isPlaceholderCallsign(baseCall.c_str()) || !isValidAprsSource(source)) {
++  // Il nodo V3 si chiama «CALL/N»: l'APRS non ammette la barra, la sorgente e' «CALL-SSID» (09/12/2026)
++  std::string base = baseCall;
++  if (base.size() > 2 && base[base.size() - 2] == '/' && (base.back() == 'N' || base.back() == 'n')) base.resize(base.size() - 2);
++  const std::string source = base + "-" + std::to_string(static_cast<unsigned>(info.ssid));
++  if (!info.valid || isPlaceholderCallsign(base.c_str()) || !isValidAprsSource(source)) {
+     stats_.invalid++;
+     return "nominativo non valido per APRS (" + source + "): non lo pubblico";
+   }

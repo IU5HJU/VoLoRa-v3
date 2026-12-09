@@ -24,7 +24,7 @@ cd "$out"
 make build/vlreflector > /dev/null
 # le prove: il reflector e i suoi moduli (la v2 non deve cambiare comportamento con le patch)
 L=lib/voicecore
-SRC="$L/admin_auth.cpp $L/http_mini.cpp $L/packet.cpp $L/position.cpp $L/reflector_config.cpp $L/reflector_core.cpp $L/node_link.cpp $L/sha256.cpp $L/node_info.cpp $L/quality_report.cpp"
+SRC="$L/admin_auth.cpp $L/http_mini.cpp $L/packet.cpp $L/position.cpp $L/reflector_config.cpp $L/reflector_core.cpp $L/node_link.cpp $L/sha256.cpp $L/node_info.cpp $L/quality_report.cpp $L/aprs_gate.cpp"
 g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/test_reflector_v3 "$here/tests/test_reflector_v3.cpp" $SRC
 for t in test_reflector_core test_node_link; do
   g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/$t tests/$t.cpp $SRC

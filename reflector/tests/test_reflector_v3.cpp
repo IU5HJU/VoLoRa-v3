@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "aprs_gate.h"
 #include "node_link.h"
 #include "packet.h"
 #include "voice_bridge.h"
@@ -388,6 +389,26 @@ static Bytes v3frame(uint8_t seq, bool start, bool last, const char* call, const
   return f;
 }
 
+// Il START iniziale non arriva al ponte: il primo START che si sente (qui l'ultimo pacchetto) porta il nominativo alla v2 (09/12/2026, come il END della v2)
+static void testBridgeStartPersoNominativoDopo() {
+  bridge::V3ToV2 br(7);
+  Packet out[2];
+  Bytes audio(192, 5);
+  size_t calls = 0;
+  std::string call;
+  for (int i = 0; i < 4; i++) {
+    const bool last = i == 3;
+    const Bytes f = v3frame(static_cast<uint8_t>(i + 1), last, last, "IU5HJU", audio);      // seq 1..4: il pacchetto 0 (START) si e' perso; l'ultimo porta il START
+    const size_t k = br.feed(f.data(), f.size(), out);
+    for (size_t j = 0; j < k; j++) if (out[j].hasCallsign()) { calls++; call = out[j].callsign; }
+  }
+  CHECK(calls == 1 && call == "IU5HJU");
+  bridge::V3ToV2 br2(7);                                                                   // senza nessun START: nessun nominativo, ma l'audio passa
+  size_t any = 0, withCall = 0;
+  for (int i = 0; i < 3; i++) { const Bytes f = v3frame(static_cast<uint8_t>(i + 1), false, i == 2, "", audio); const size_t k = br2.feed(f.data(), f.size(), out); any += k; for (size_t j = 0; j < k; j++) withCall += out[j].hasCallsign(); }
+  CHECK(any == 3 && withCall == 0);
+}
+
 static void testVoiceBridge() {
   Rig r;
   Client& v2a = r.add(2, false);
@@ -517,7 +538,24 @@ static void testVoiceBridgeOff() {
   CHECK(v2VoicePackets(b.raw).size() == 2 && v3VoiceFrames(b.raw).empty() && !(b.link->peerExtension()[3] & kV3CapVoice));
 }
 
+// Il nodo V3 si chiama CALL/N: sull'APRS la sorgente e' CALL-SSID (09/12/2026; prima: «nominativo non valido per APRS (IU5HJU/N-10)»)
+static void testAprsNodoV3() {
+  AprsGate g;
+  AprsConfig c; c.enabled = true; c.host = "rotate.aprs2.net"; c.port = 14580; c.login = "N0CALL-10"; c.pass = "-1"; c.minIntervalS = 600;
+  g.setConfig(c); g.setState(AprsGate::State::Verified);
+  NodeInfo i; i.valid = true; i.latE7 = 437696000; i.lonE7 = 108807000; i.freqKhz = 440000; i.mode = 4; i.ssid = 10; strcpy(i.text, "Nodo VoLoRa V3");
+  g.onNodeInfo("IU5HJU/N", i, "rete", 1000);
+  std::string line;
+  CHECK(g.pending() == 1 && g.pop(line) && line.rfind("IU5HJU-10>APZVLR", 0) == 0 && line.find("440.000MHz") != std::string::npos);
+  g.onNodeInfo("IK5PWR/n", i, "rete", 1000);
+  CHECK(g.pending() == 1 && g.pop(line) && line.rfind("IK5PWR-10>", 0) == 0);
+  g.onNodeInfo("/N", i, "rete", 1000);                         // un nome che e' solo «/N» non e' un nominativo
+  CHECK(g.pending() == 0 && g.stats().invalid == 1);
+}
+
 int main() {
+  testAprsNodoV3();
+  testBridgeStartPersoNominativoDopo();
   testVoiceBridge();
   testVoiceBridgeTalk();
   testVoiceBridgeOff();
