@@ -88,7 +88,7 @@ class Board {
     if (!ok_ || (sub != kSubStd && sub != kSubDirect)) return false;
     if (sub == sub_) return true;
     if (talking_) audio_->mic().stop();
-    talking_ = lastPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0; pre_ = true; preAt_ = 0;
+    talking_ = lastPending_ = pttPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0; pre_ = true; preAt_ = 0;
     sub_ = sub;
     sess_.begin(call_, pos_, sub == kSubStd);
     rung_ = -1;
@@ -154,11 +154,18 @@ class Board {
   void handlePtt(bool pttDown, double now) {
     if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
       pttHeld_ = true;
-      if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode() && sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
-        talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;
-        audio_->mic().start();
-        Serial.println("[voce] PTT: parlo");
-      } else Serial.println("[voce] PTT ignorato (non collegato, canale occupato o l'altra mobile sta parlando)");
+      if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode()) { pttPending_ = true; pressAt_ = now; audio_->mic().start(); }       // come la v2: il microfono si bufferizza subito, la trasmissione parte solo se il PTT resta premuto 300 ms
+      else Serial.println("[voce] PTT ignorato (non collegato)");
+    }
+    if (pttPending_) {
+      if (!pttDown) { pttPending_ = false; audio_->mic().stop(); Serial.println("[voce] clic breve sul PTT: non trasmetto"); }          // sotto i 300 ms e' un clic (o il rumore del tasto), non una trasmissione
+      else if (now - pressAt_ >= kPttHoldS) {
+        pttPending_ = false;
+        if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
+          talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;     // il microfono e' gia' in registrazione dalla pressione
+          Serial.println("[voce] PTT: parlo");
+        } else { audio_->mic().stop(); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
+      }
     }
     if (!pttDown) pttHeld_ = false;
     if (!talking_) return;
@@ -238,6 +245,8 @@ class Board {
   int sub_ = 0;
   int rung_ = -1;
   uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0, talkStartS_ = 0;
+  static constexpr double kPttHoldS = 0.300;      // come la v2 (kPttClickMaxMs): una pressione piu' breve e' un clic e non trasmette
+  bool pttPending_ = false; double pressAt_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;
