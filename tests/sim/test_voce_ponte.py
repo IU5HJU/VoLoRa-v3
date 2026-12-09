@@ -53,26 +53,31 @@ frames = []
 for p in v2_turn(0x1234, "IK5PWR", pos7, 9):
     frames += t.feed(p)
 d = [vs.dec(f) for f in frames]
-check(len(frames) == 9 and all(x is not None for x in d), "v2 -> V3: lo START senza audio e la parita' non fanno frame: 9 frame per 9 pacchetti di audio")
-check([x["seq"] for x in d] == list(range(9)) and d[0]["start"] and not any(x["start"] for x in d[1:]) and d[-1]["last"] and not any(x["last"] for x in d[:-1]), "sequenza 0..8, START solo nel primo, ultimo solo nell'ultimo")
+check(len(frames) == 10 and all(x is not None for x in d), "v2 -> V3: lo START senza audio diventa uno START V3 senza audio (22 byte), la parita' non fa frame: 1 + 9 frame")
+check(len(frames[0]) == 22 and d[0]["payload"] == b"", "il pacchetto 0 e' lo START piccolo, senza audio (come nella v2)")
+check([x["seq"] for x in d] == list(range(10)) and [i for i, x in enumerate(d) if x["start"]] == [0, 9] and d[-1]["last"] and not any(x["last"] for x in d[:-1]), "sequenza 0..9, START nel pacchetto 0 e nell'ultimo (il nominativo anche nel END, come la v2), ultimo solo nell'ultimo")
 check(d[0]["call"] == "IK5PWR" and abs(d[0]["pos"]["lat"] - 43.7) < 1e-4 and abs(d[0]["pos"]["lon"] - 11.25) < 1e-4, "nominativo e posizione del nodo v2 nel primo frame V3")
-check(all(x["payload"] == audio(i) for i, x in enumerate(d)) and all(x["relayed"] for x in d) and all(x["mode"] == 0 for x in d), "l'audio e' identico byte per byte (nessuna ricodifica), RELAYED acceso, modo 0 (3200 a R5)")
+check(all(x["payload"] == audio(i - 1) for i, x in enumerate(d) if i > 0) and all(x["relayed"] for x in d) and all(x["mode"] == 0 for x in d), "l'audio e' identico byte per byte (nessuna ricodifica), RELAYED acceso, modo 0 (3200 a R5)")
 t = vp.V2ToV3()
 fr = []
 for p in v2_turn(7, "IZ5ABC", pos7, 25):
     fr += t.feed(p)
 dd = [vs.dec(f) for f in fr]
-check([i for i, x in enumerate(dd) if x["start"]] == [0, 10, 20] and dd[10]["call"] == "IZ5ABC", "START ogni 10 pacchetti (come la voce standard) con il nominativo")
+check([i for i, x in enumerate(dd) if x["start"]] == [0, 10, 20, 25] and dd[10]["call"] == "IZ5ABC" and dd[25]["call"] == "IZ5ABC", "START nel pacchetto 0, ogni 10 (come la voce standard) e nell'ultimo, con il nominativo")
 # nodo v2 senza posizione (posizione spenta di base nella v2)
 t = vp.V2ToV3()
 fr = t.feed(vp.enc_v2_voice(5, 0, vp.FLAG_START | vp.FLAG_CALLSIGN, call="IW5XYZ")) + t.feed(vp.enc_v2_voice(5, 1, vp.FLAG_END, audio(0)))
 x = vs.dec(fr[0]) if fr else None
-check(len(fr) == 1 and x and x["start"] and x["call"] == "IW5XYZ" and x["pos"] == vp.NO_POSITION and x["last"], "senza posizione: il nominativo passa e la posizione e' il segnaposto AA00aa, non un luogo inventato")
+check(len(fr) == 2 and x and x["start"] and x["call"] == "IW5XYZ" and x["pos"] == vp.NO_POSITION and vs.dec(fr[1])["last"], "senza posizione: il nominativo passa e la posizione e' il segnaposto AA00aa, non un luogo inventato")
 # fine senza audio (END con 0 frame) e turno senza START
 t = vp.V2ToV3()
 fr = t.feed(vp.enc_v2_voice(9, 0, vp.FLAG_START | vp.FLAG_CALLSIGN | vp.FLAG_POSITION, call="IK5PWR", pos=pos7)) + t.feed(vp.enc_v2_voice(9, 1, 0, audio(1))) + t.feed(vp.enc_v2_voice(9, 2, vp.FLAG_END))
 dd = [vs.dec(f) for f in fr]
-check(len(fr) == 2 and dd[1]["last"] and dd[1]["payload"] == b"", "END senza audio: ultimo frame V3 vuoto")
+check(len(fr) == 3 and dd[2]["last"] and dd[2]["payload"] == b"" and dd[2]["call"] == "IK5PWR", "END senza audio: ultimo frame V3 vuoto, con il nominativo")
+t = vp.V2ToV3()
+fr = t.feed(vp.enc_v2_voice(12, 1, 0, audio(1))) + t.feed(vp.enc_v2_voice(12, 2, vp.FLAG_CALLSIGN, audio(2), call="IK5PWR")) + t.feed(vp.enc_v2_voice(12, 3, vp.FLAG_END, audio(3)))
+dd = [vs.dec(f) for f in fr]
+check(len(fr) == 3 and not dd[0]["start"] and dd[1]["start"] and dd[1]["call"] == "IK5PWR" and dd[2]["start"] and dd[2]["last"], "START della v2 perso: il nominativo arriva dal primo pacchetto v2 che lo porta (e dal END)")
 t = vp.V2ToV3()
 fr = t.feed(vp.enc_v2_voice(11, 40, 0, audio(2)))
 x = vs.dec(fr[0])
@@ -86,7 +91,7 @@ t = vp.V2ToV3()
 for p in v2_turn(0x2222, "IK5PWR", pos7, 10):
     for f in t.feed(p):
         ev += rx.feed(f, tt); tt += 0.48
-check(("turno", "IK5PWR") in ev and sum(1 for e in ev if e[0] == "audio") == 10 and not [e for e in ev if e[0] == "doppio"], "il ricevitore della voce standard V3 (TurnRx) segue il turno tradotto: nominativo e 10 pacchetti di audio")
+check(("turno", "IK5PWR") in ev and sum(1 for e in ev if e[0] == "audio") == 11 and not [e for e in ev if e[0] == "doppio"], "il ricevitore della voce standard V3 (TurnRx) segue il turno tradotto: nominativo, START piccolo e 10 pacchetti di audio")
 
 # ---------------------------------------------------------------- 2. traduzione V3 -> v2
 t = vp.V3ToV2(random.Random(3))
@@ -193,11 +198,11 @@ r3, r4, r5, r6 = net.take(3), net.take(4), net.take(5), net.take(6)
 check(len(v2voice(r3)) == 8 + 1 + 1 and all(p[4] & rv.FLAG_RELAYED for p in v2voice(r3)), "da un nodo v2 a un altro nodo v2: come prima (pacchetti v2 con RELAYED)")
 check(len(v2voice(r6)) == len(v2voice(r3)) and not v3frames(r6), "un client V3 senza la capacita' VOCE riceve la voce come pacchetti v2, come prima")
 f4, f5 = v3frames(r4), v3frames(r5)
-check(len(f4) == 8 and len(f5) == 8 and not v2voice(r4) and not v2voice(r5), "i nodi V3 col ponte ricevono 8 frame V3 e nessun pacchetto v2")
-check(f4[0]["start"] and f4[0]["call"] == "IK5PWR" and f4[-1]["last"] and all(x["relayed"] for x in f4) and [x["payload"] for x in f4] == [audio(i) for i in range(8)], "frame V3 con nominativo, ultimo, RELAYED e audio identico")
+check(len(f4) == 9 and len(f5) == 9 and not v2voice(r4) and not v2voice(r5), "i nodi V3 col ponte ricevono lo START piccolo e 8 frame V3, nessun pacchetto v2")
+check(f4[0]["start"] and f4[0]["payload"] == b"" and f4[0]["call"] == "IK5PWR" and f4[-1]["last"] and f4[-1]["call"] == "IK5PWR" and all(x["relayed"] for x in f4) and [x["payload"] for x in f4[1:]] == [audio(i) for i in range(8)], "frame V3 con nominativo (START piccolo e ultimo), RELAYED e audio identico")
 check(not net.core.talking, "a fine turno il canale si libera")
 st = net.core.stats
-check(st["bridge_v2_to_v3"] == 16, "contati 16 frame V3 consegnati (8 a ciascuno dei due nodi)")
+check(st["bridge_v2_to_v3"] == 18, "contati 18 frame V3 consegnati (9 a ciascuno dei due nodi)")
 
 # da un nodo V3 agli altri
 for f in v3_turn("IU5HJU", {"loc": "JN53ab"}, 6):

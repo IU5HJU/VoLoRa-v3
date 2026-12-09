@@ -91,6 +91,7 @@ class V2ToV3:
         self.call = None
         self.pos = None
         self.seq = 0
+        self.call_sent = False
 
     def feed(self, p):
         d = parse_v2_voice(p)
@@ -101,14 +102,26 @@ class V2ToV3:
             self.session, self.seq = d["session"], 0
             self.call = d["call"] or None
             self.pos = pos_v2_to_v3(d["pos"]) if d["pos"] else None
+            self.call_sent = False
+        if d["call"] and self.call is None:            # il START e' andato perso: il nominativo arriva da un altro pacchetto della v2 (ogni 10, o il END)
+            self.call = d["call"]
+            if d["pos"]:
+                self.pos = pos_v2_to_v3(d["pos"])
+        pos = self.pos if self.pos is not None else NO_POSITION     # posizione spenta sul nodo v2: il frame V3 la vuole, si mette il segnaposto
         if fl & FLAG_START and not fl & FLAG_END and not d["audio"]:
-            return []                                  # lo START della v2 non ha audio: i dati vanno nel primo frame V3
+            if self.call is None:
+                return []
+            b = bytearray(fm.enc_voce(vs.MODE, 0, b"", start=True, last=False, call=self.call, pos=pos))   # lo START della v2 (senza audio) diventa uno START V3 senza audio (22 byte), pacchetto 0
+            b[2] |= vs.RELAYED_BIT
+            self.seq, self.call_sent = 1, True
+            return [bytes(b)]
         last = bool(fl & FLAG_END)
         if self.seq == 0 and last and not d["audio"]:
             self.session = None
             return []                                  # fine di un turno mai iniziato
-        start = self.call is not None and self.seq % vs.START_EVERY == 0
-        pos = self.pos if self.pos is not None else NO_POSITION     # posizione spenta sul nodo v2: il frame V3 la vuole, si mette il segnaposto
+        start = self.call is not None and (not self.call_sent or self.seq % vs.START_EVERY == 0 or last)       # nominativo: nel primo frame se non e' ancora uscito, ogni 10 e nell'ultimo
+        if start:
+            self.call_sent = True
         b = bytearray(fm.enc_voce(vs.MODE, self.seq & 255, d["audio"], start=start, last=last, call=self.call, pos=pos))
         b[2] |= vs.RELAYED_BIT
         self.seq += 1

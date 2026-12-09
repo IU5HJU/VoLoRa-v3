@@ -134,3 +134,19 @@ Regola dell'autore: il nodo V3 si comporta come il nodo v2 collegato a Internet,
 ## 13. Il nominativo anche nell'ultimo pacchetto (09/12/2026)
 
 Prova su schede: START leggibili, ma «ultimo: -» in un turno di 10 pacchetti (un solo START, il numero 0, forse perso: la parità rifà l'audio ma non l'intestazione). La v2 lo evitava: il pacchetto END porta sempre il nominativo («anche con 0 frame», tx_session.cpp), e un turno di 1 s lo mostrava. Ora anche in V3: START ogni 10 pacchetti **e nell'ultimo** del turno. Costa 22 byte in un solo pacchetto. Provato sul PC (caso 19), non su schede.
+
+## 14. START dedicato, come nella v2 (decisione 09/12/2026)
+
+**Perché.** Prove su schede: il nominativo non compariva. La v2, letta nel codice (`tx_session.cpp`, `rx_stream.cpp`): il pacchetto 0 è un START **piccolo, senza audio**, con nominativo e posizione, che parte subito; il nominativo si ripete ogni 10 pacchetti e **sempre nel END**; chi ascolta lo prende da **qualunque** pacchetto che lo porta. Nella V3 il nominativo stava nel primo pacchetto di audio (214 byte, il più lungo): se si perdeva, per tutto il turno non si sapeva chi parlava.
+
+**Cosa fa ora la voce standard:**
+- **Pacchetto 0 = START senza audio** (22 byte: intestazione, nominativo, posizione, rapporto), trasmesso subito all'avvio della trasmissione (`Session::txStartOnly`). L'audio parte dal pacchetto 1.
+- **Nominativo anche** nei pacchetti 10, 20, … e **nell'ultimo** del turno (con l'audio).
+- **Parità:** il START conta nel gruppo da 4 come audio tutto a zero. Se si perde, la parità rifà il posto ma non il nominativo (arriva dal pacchetto 10 o dall'ultimo).
+- **Ricezione:** un frame senza audio mostra subito nominativo e posizione, non entra nella coda audio, non è un buco.
+- **Turno massimo:** 62 pacchetti = START + 61 di audio (circa 29 s).
+- **Nodo:** ripete e porta in rete il START piccolo come ogni altro frame. Un nodo che sente la **copia ripetuta** di un pacchetto che ha già sentito in originale tace (prima taceva per caso, perché il canale era occupato; con un pacchetto da 30 ms non lo era più).
+- **Reflector (ponte):** V3→v2: il START V3 senza audio diventa il START v2; V2→V3: il START v2 diventa un START V3 senza audio. Il nominativo si prende dal primo START **o dal primo pacchetto v2 che lo porta** (ogni 10, END).
+- **Voce diretta e dati:** invariati. La voce diretta non manda mai questo START e ne ignora uno sentito; i dati hanno altri tipi di frame.
+- Provato sul PC (`test_voice_repeater.cpp` casi 20-21, `test_reflector_v3.cpp`, `test_voce_ponte.py`); su schede non ancora.
+
