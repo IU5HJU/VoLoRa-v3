@@ -67,7 +67,7 @@ function render(st) {
   const nodes = (st.clients || []).filter(has), talk = st.talking, pts = [], info = [];
   const byCall = {}; nodes.forEach(n => { byCall[n.call] = n; });
   let rxNode = null;
-  nodes.forEach(n => { mk(n, nn(n.call), (n.rx ? 'rx' : n.tx ? 'tx' : '') + (n.v3 ? ' v3' : '')).addTo(layer); if (n.rx) rxNode = n; });
+  nodes.forEach(n => { mk(n, nn(n.call) + (n.freqKhz ? ' · ' + (n.freqKhz / 1000).toFixed(3) + ' MHz' : ''), (n.rx ? 'rx' : n.tx ? 'tx' : '') + (n.v3 ? ' v3' : '')).addTo(layer); if (n.rx) rxNode = n; });
   const chip = document.getElementById('stato');
   if (talk) {
     chip.textContent = 'IN TRASMISSIONE'; chip.className = 'chip live';

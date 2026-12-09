@@ -1,27 +1,26 @@
-diff -u -r a/lib/voicecore/reflector_core.cpp c/lib/voicecore/reflector_core.cpp
 --- a/lib/voicecore/reflector_core.cpp
 +++ b/lib/voicecore/reflector_core.cpp
-@@ -584,6 +584,7 @@
+@@ -694,6 +694,8 @@
      i.v3 = c->v3;
      i.v3Caps = c->v3Caps;
      i.declaredAddr = c->link->peerPublicAddress();
++    if (c->info.valid && c->info.freqKhz) i.freqKhz = c->info.freqKhz;
 +    if (c->info.valid && isValidCoordinate(c->info.latE7, c->info.lonE7)) { i.posValid = true; i.latE7 = c->info.latE7; i.lonE7 = c->info.lonE7; }
      v.push_back(i);
    }
    return v;
-diff -u -r a/lib/voicecore/reflector_core.h c/lib/voicecore/reflector_core.h
 --- a/lib/voicecore/reflector_core.h
 +++ b/lib/voicecore/reflector_core.h
-@@ -147,6 +147,8 @@
+@@ -151,6 +151,9 @@
      uint32_t rxDatagrams = 0;   // datagrammi del nodo accettati
      uint32_t upSinceMs = 0;     // da quando il collegamento e' attivo senza interruzioni (valido se up)
      uint32_t downs = 0;         // quante volte il collegamento e' caduto da quando il reflector e' acceso (nodo che non risponde piu' o collegamento non piu' attivo)
 +    bool posValid = false;      // il nodo ha dichiarato la sua posizione (NODESSID e QTH): per la mappa pubblica (07/12/2026)
 +    int32_t latE7 = 0, lonE7 = 0;
++    uint32_t freqKhz = 0;       // la frequenza di lavoro che il nodo dichiara nella presentazione (0 = non la dice): per la mappa pubblica (09/12/2026)
      uint32_t declaredAddr = 0;  // l'indirizzo pubblico che il nodo dice di avere (a<<24|b<<16|c<<8|d), 0 = non lo dice; non verificato
    };
  
-diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
 --- a/tools/vlreflector.cpp
 +++ b/tools/vlreflector.cpp
 @@ -55,6 +55,7 @@
@@ -41,7 +40,7 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
    AdminAuth auth;  // password (o vecchio token) della pagina di amministrazione
    uint32_t reflectorId = 1000;
    int voiceMode = 4, port = 5400;
-@@ -392,6 +393,19 @@
+@@ -392,6 +393,20 @@
    }
  
    // La distanza fra la stazione e il nodo da cui passa, come pezzo di JSON: ,"distanceKm":12.3 (un decimale) oppure null se non si puo' dire.
@@ -53,15 +52,16 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
 +    return b;
 +  }
 +  static std::string nodePosJson(const ReflectorCore::ClientInfo& c) {
-+    if (!c.posValid) return std::string();
++    std::string s;
 +    char b[64];
-+    snprintf(b, sizeof(b), ",\"lat\":%.5f,\"lon\":%.5f", c.latE7 / 1e7, c.lonE7 / 1e7);
-+    return b;
++    if (c.posValid) { snprintf(b, sizeof(b), ",\"lat\":%.5f,\"lon\":%.5f", c.latE7 / 1e7, c.lonE7 / 1e7); s = b; }
++    if (c.freqKhz) { snprintf(b, sizeof(b), ",\"freqKhz\":%u", static_cast<unsigned>(c.freqKhz)); s += b; }       // la frequenza del nodo: chi la cambia per un disturbo locale si vede in mappa
++    return s;
 +  }
    std::string distanceJson(const ReflectorCore::Talk& t) const {
      double km = 0;
      const ReflectorCore::DistanceStatus ds = core->distanceStatus(t, km);
-@@ -456,10 +470,10 @@
+@@ -456,10 +471,10 @@
    std::string publicStatusJson(uint32_t now) const {
      std::ostringstream o;
      o << "{\"reflector\":{\"name\":\"" << jsonEscape(publicName) << "\",\"mode\":\"" << (voiceMode == 4 ? "standard" : "range") << "\",\"uptimeS\":" << (now - startMs) / 1000
@@ -74,7 +74,7 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
      else o << "\"talking\":null,";
      o << "\"clients\":[";
      bool first = true;
-@@ -468,7 +482,7 @@
+@@ -468,7 +483,7 @@
        const int ei = findEntryById(entries, c.id);
        o << (first ? "" : ",") << "{\"call\":\"" << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].name : c.name) << "\",\"label\":\""
          << jsonEscape(ei >= 0 ? entries[static_cast<size_t>(ei)].label : "") << "\",\"seenS\":" << (now - c.lastSeenMs) / 1000 << ",\"upS\":" << (now - c.upSinceMs) / 1000
@@ -83,7 +83,7 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
          // durante una trasmissione: RX = il nodo da cui la voce entra in rete (riceve il segnale radio), TX = gli altri nodi collegati, a cui il reflector manda la voce da trasmettere
          << ",\"rx\":" << (talk && c.id == t.clientId ? "true" : "false") << ",\"tx\":" << (talk && c.id != t.clientId ? "true" : "false") << "}";
        first = false;
-@@ -479,7 +493,7 @@
+@@ -479,7 +494,7 @@
      for (const auto& r : core->recentTalks()) {
        if (n++ >= 10) break;
        o << (first ? "" : ",") << "{\"callsign\":\"" << jsonEscape(r.callsign) << "\",\"agoS\":" << (now - r.lastMs) / 1000 << ",\"durationS\":" << (r.lastMs - r.startMs) / 1000
@@ -92,7 +92,7 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
        first = false;
      }
      // I messaggi di testo: chi li ha mandati e da quale nodo, MAI il contenuto
-@@ -534,6 +548,10 @@
+@@ -534,6 +549,10 @@
      const char* csp = "Content-Security-Policy: default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'\r\nCache-Control: no-store\r\n";
      if (req.path == "/" || req.path == "/index.html") return httpResponse(200, "text/html; charset=utf-8", kPublicPage, csp);
      if (req.path == "/status.json") return httpResponse(200, "application/json; charset=utf-8", publicStatusJson(now), "Cache-Control: no-store\r\n");
@@ -103,7 +103,7 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
      return fail(404, "non trovato");
    }
  
-@@ -826,6 +844,7 @@
+@@ -827,6 +846,7 @@
      else if (a == "--admin-token-file") tokenFile = next();
      else if (a == "--set-password") setPassword = true;
      else if (a == "--public-name") adm.publicName = next();
@@ -111,8 +111,8 @@ diff -u -r a/tools/vlreflector.cpp c/tools/vlreflector.cpp
      else if (a == "--aprs-file") adm.aprsPath = next();
      else if (a == "--listen-file") adm.listenPath = next();
      else if (a == "--listen-history-max") listenHistoryMax = atol(next());  // per le prove: dimensione oltre la quale lo storico degli ascolti si ruota (di base 262144 byte)
---- a/tools/vlreflector_public.h	2026-12-07 20:32:44.830806016 +0000
-+++ b/tools/vlreflector_public.h	2026-12-07 20:33:15.980143251 +0000
+--- a/tools/vlreflector_public.h
++++ b/tools/vlreflector_public.h
 @@ -17,12 +17,12 @@
    :root[data-theme="dark"] { --bg:#07111f; --card:#0d1a2b; --fg:#edf5ff; --muted:#9db2c9; --line:rgba(116,151,190,.22); --ok:#4de39a; --bad:#ff5f6d; --warn:#ffb24d; --cyan:#35c8ff; --live:#ff5f6d; color-scheme:dark; }
    .theme { float:right; background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:4px 12px; font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }

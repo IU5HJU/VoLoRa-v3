@@ -72,6 +72,7 @@ try:
         p.terminate()
         p.wait(timeout=10)
     check(got_node is not None and abs(got_node["lat"] - 43.7955) < 1e-3 and abs(got_node["lon"] - 10.8806) < 1e-3 and got_node.get("v3") is True, "il nodo V3 compare sulla mappa con la sua posizione (presentazione) e v3: true")
+    check(got_node is not None and got_node.get("freqKhz") == 433475, "la mappa ha anche la frequenza del nodo (freqKhz 433475): chi la cambia per un disturbo si vede")
     check(mid is not None and mid.get("callsign") == "IU5HJU", "durante il turno di voce V3 la dashboard ha la stazione in TX (nominativo IU5HJU)")
     check(mid is not None and mid.get("distanceKm") is not None, "e la distanza dal nodo (la stazione ha la posizione e il nodo si e' presentato)")
 finally:
