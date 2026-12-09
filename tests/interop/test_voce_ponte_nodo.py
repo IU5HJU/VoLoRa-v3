@@ -106,7 +106,8 @@ try:
         check(sum(1 for d in dec if d and d["payload"] in [audio(i) for i in range(8)]) == 8, f"[{nome}] B (nodo V3) riceve da A gli 8 frame V3 con l'audio uguale")
         check(all(d["relayed"] for d in dec if d), f"[{nome}] tutti i frame dati al nodo sono RELAYED: nessun altro nodo li rimanda su")
         dv2 = [d for d in dec if d and d["payload"] in [audio(50 + i) for i in range(6)]]
-        check(len(dv2) == 6 and dv2[0]["start"] and dv2[0]["call"] == "IZ5V2" and dv2[-1]["last"], f"[{nome}] B riceve il turno del client v2 tradotto: 6 frame V3, nominativo IZ5V2, ultimo")
+        so = [d for d in dec if d and d["start"] and d["payload"] == b"" and d["call"] == "IZ5V2"]
+        check(len(dv2) == 6 and len(so) == 1 and dv2[-1]["last"] and dv2[-1]["call"] == "IZ5V2", f"[{nome}] B riceve il turno del client v2 tradotto: START piccolo senza audio con il nominativo IZ5V2, 6 frame V3 con l'audio, ultimo (con il nominativo)")
 
     py = [sys.executable, os.path.join(ROOT, "tools", "reflector_v3.py")]
     scenario("riferimento Python", lambda port: subprocess.Popen(py + ["--config", conf, "--port", str(port), "--voice-mode", "4", "--duration", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
