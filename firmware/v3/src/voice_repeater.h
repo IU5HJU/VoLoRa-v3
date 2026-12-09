@@ -101,6 +101,7 @@ class Repeater {
   void onFrame(const uint8_t* b, size_t n, double rssi, double snr, double now) {
     Frame fr;
     if (!dec(b, n, &fr)) {
+      if (vd::isParity(b, n)) return;                                     // la parita' XOR (09/12/2026): il nodo NON la ripete e non la porta in rete (l'aria dei ripetitori non basta: 5 pacchetti + 5 copie ogni 1,92 s); la usa chi sente chi parla direttamente
       mesh::NodeInfoFrame ni;
       if (mesh::decodeNodeInfo(b, n, &ni)) { if (strcmp(ni.call, call_) != 0) nodeSeen(ni.call, static_cast<long>(ni.serviceKhz) * 1000L, now); return; }     // un altro nodo si presenta (NODO 14/8): nominativo e frequenza per il controllo dei conflitti
       if (sink_) sink_->onOtherFrame(b, n, rssi, snr, now); return; }      // non e' voce standard (per esempio un TESTO): a chi lo vuole

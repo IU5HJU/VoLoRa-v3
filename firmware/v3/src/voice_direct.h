@@ -24,6 +24,9 @@ namespace vd {
 constexpr uint8_t kSubVoce = 13, kSubSess = 14;
 constexpr uint8_t kFlagStart = 1, kFlagLast = 2;
 constexpr uint8_t kFlagRadioOnly = 0x40;           // bit 6 (09/12/2026, solo voce standard): «solo radio», i nodi ripetono in aria e NON portano questa voce in rete (come NET spento per gli oggetti); la voce diretta lo scarta
+constexpr uint8_t kFlagParity = 0x80;              // bit 7 (09/12/2026, solo voce standard): frame di PARITA' XOR (come la v2): dopo ogni 4 pacchetti dati ne esce uno che e' lo XOR dei 4 audio; chi ne perde UNO del gruppo lo rifa'
+constexpr int kParityGroup = 4;                    // pacchetti dati per ogni pacchetto di parita' (costa il 25% di aria, come nella v2)
+constexpr size_t kParityLen = 4 + 2 + 192;         // intestazione (byte2 = 0x80, byte3 = seq del primo del gruppo) + [quanti nel gruppo][1 se il gruppo contiene l'ultimo] + XOR di 192 byte
 constexpr uint8_t kFlagRelayed = 0x20;             // bit 5: frame ritrasmesso da un ripetitore (solo voce standard: la sessione normale lo scarta)
 constexpr int kStdStartEvery = 10;                 // voce standard: START (nominativo, posizione, rapporto) nei pacchetti 0, 10, 20... perche' chi entra a meta' turno sappia chi parla
 constexpr double kStdLastGuardS = 0.36;            // voce standard: un pacchetto uscito da meno di cosi' ha ancora la copia del ripetitore in aria (0,156 + 0,02 + 0,156 s): l'ultimo pacchetto aspetta la cadenza
@@ -158,6 +161,9 @@ inline bool decSess(const uint8_t* b, size_t n, Sess* s) {
 
 // ------------------------------------------------------------------------------------------------ la sessione
 enum class State : uint8_t { Listening, Calling, Replying, Connected, NoAnswer, Failed };
+inline bool isParity(const uint8_t* b, size_t n) {
+  return n == kParityLen && (b[0] >> 4) == mesh::kVersion && (b[0] & 15) == mesh::kTMesh && b[1] == kSubVoce && (b[2] & kFlagParity) && !(b[2] & 0x1F) && b[4] >= 2 && b[4] <= kParityGroup;
+}
 struct Out { bool tx = false; uint8_t frame[kMaxFrame]; size_t n = 0; int setRung = -1; };
 struct RxAudio { uint8_t data[kMaxAudio]; size_t n = 0; int lostBefore = 0; bool first = false; bool last = false; };
 
@@ -278,7 +284,8 @@ class Session {
   }
   // fine di un over ascoltato per silenzio
   void tick(double now) {
-    if (rxOver_ && now - lastRx_ > kOverSilenceS) endRxOver();
+    if (rxOver_ && locked_) drain(now);
+    if (rxOver_ && now - lastRx_ > kOverSilenceS) { if (locked_) drain(now, true); if (rxOver_) endRxOver(); }
     if ((st_ == State::NoAnswer || st_ == State::Failed) && now - tEnd_ > kEndShownS) toListening(now);       // dopo qualche secondo si torna ad ascoltare (nessun timer verso la V2: si esce a comando)
   }
 
@@ -286,7 +293,7 @@ class Session {
   // channelBusy (CAD): in voce standard il PTT si rifiuta a canale occupato; la voce diretta non lo guarda.
   bool startOver(double now, bool channelBusy = false) {
     if (st_ != State::Connected || confirmLeft_ > 0 || rxOver_ || (locked_ && channelBusy)) return false;
-    txOver_ = true; txSeq_ = 0; limitHit_ = false; (void)now;
+    txOver_ = true; txSeq_ = 0; pCount_ = 0; pReady_ = false; pLast_ = false; limitHit_ = false; (void)now;
     return true;
   }
   // audio = i byte del modo in uso (192 / 72 / 42); l'ultimo pacchetto porta last. Ritorna la lunghezza del frame da trasmettere (0 se non si puo')
@@ -300,11 +307,33 @@ class Session {
     si.rssi = clampS8(rxRssi_); si.snr = clampS8(rxSnr_); si.lossPct = static_cast<uint8_t>(lastLoss_ < 0 ? 0 : lastLoss_); si.proposed = static_cast<uint8_t>(mode_); si.heard = static_cast<uint8_t>(lastHeard_);
     const size_t len = encVoce(out, cap, mode_, txSeq_, start, last, &si, audio, n);
     if (len && locked_ && radioOnly_) out[2] = static_cast<uint8_t>(out[2] | kFlagRadioOnly);
-    if (len) { txSeq_++; if (now >= 0) lastTxAt_ = now; }
+    if (len) {
+      if (locked_ && parityOn_ && n == static_cast<size_t>(kMaxAudio)) {                    // parita' del gruppo: XOR degli audio, il frame esce dopo il pacchetto che chiude il gruppo (o l'ultimo del turno)
+        if (pCount_ == 0) memset(pAcc_, 0, sizeof pAcc_);
+        for (size_t i = 0; i < n; i++) pAcc_[i] = static_cast<uint8_t>(pAcc_[i] ^ audio[i]);
+        pCount_++;
+        if (last) pLast_ = true;
+        if (pCount_ == kParityGroup || last) { if (pCount_ >= 2) { pReady_ = true; pSeq_ = static_cast<uint8_t>(txSeq_ + 1 - pCount_); } else { pCount_ = 0; pLast_ = false; } }
+      }
+      txSeq_++; if (now >= 0) lastTxAt_ = now;
+    }
     if (last) txOver_ = false;
     return len;
   }
   void endOver() { txOver_ = false; }
+  // parita' XOR (voce standard): dopo txPacket, se parityPending() il guscio trasmette anche questo frame
+  bool parityPending() const { return pReady_; }
+  size_t parityFrame(uint8_t* out, size_t cap) {
+    if (!pReady_ || cap < kParityLen) return 0;
+    out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubVoce;
+    out[2] = static_cast<uint8_t>(kFlagParity | (radioOnly_ ? kFlagRadioOnly : 0)); out[3] = pSeq_;
+    out[4] = static_cast<uint8_t>(pCount_); out[5] = pLast_ ? 1 : 0;
+    memcpy(out + 6, pAcc_, kMaxAudio);
+    pReady_ = false; pCount_ = 0; pLast_ = false;
+    return kParityLen;
+  }
+  void setParity(bool on) { parityOn_ = on; }
+  uint32_t recovered() const { return recoveredN_; }                  // pacchetti rifatti con la parita'
   void setRadioOnly(bool on) { radioOnly_ = on; }                     // voce standard: i frame escono col bit «solo radio» (i nodi non li portano in rete)
   bool radioOnly() const { return radioOnly_; }
   // quando puo' uscire l'ultimo pacchetto (voce standard): subito, oppure alla cadenza di 0,48 s se l'ultimo e' uscito da meno di kStdLastGuardS (la copia del ripetitore lo coprirebbe)
@@ -317,7 +346,7 @@ class Session {
   }
 
  private:
-  static constexpr int kQ = 4;
+  static constexpr int kQ = 8;
   void toListening(double now) {
     st_ = State::Listening; peer_[0] = 0; t0_ = now; confirmLeft_ = 0; exitLeft_ = 0; txOver_ = false; rxOver_ = false; mode_ = 0; havePeer_ = false; peerLeft_ = false; qh_ = qn_ = 0;
     lastLoss_ = -1; peerLoss_ = 0; havePeerReport_ = false; lastHeard_ = 0;
@@ -384,6 +413,7 @@ class Session {
   // ---- voce standard: ascolta chiunque; un turno comincia con un pacchetto 0 (o con il primo che si sente: chi entra a meta' turno sente l'audio subito e il nominativo al prossimo START)
   void onFrameLocked(const uint8_t* b, size_t n, double rssi, double snr, double now) {
     if (n < 4 || n > kMaxFrame || txOver_) return;                       // mentre si parla non si ascolta
+    if (isParity(b, n)) { onParity(b, rssi, now); return; }
     uint8_t t[kMaxFrame];
     memcpy(t, b, n);
     const bool relayed = (t[2] & kFlagRelayed) != 0;
@@ -394,8 +424,8 @@ class Session {
     const bool dupOfTurnStart = v.start && v.seq == 0 && seen_[0] && now - lastRx_ < 0.3;      // la copia ripetuta del pacchetto 0, non un turno nuovo
     const bool newOver = !rxOver_ || (v.start && v.seq == 0 && seen_[0] && !dupOfTurnStart) || (v.start && v.si.call[0] && peer_[0] && !sameCall(v.si.call, peer_));
     if (newOver) {
-      if (rxOver_) endRxOver();
-      rxOver_ = true; memset(seen_, 0, sizeof(seen_)); maxSeq_ = -1; lastSeq_ = -1; heardN_ = 0; lostN_ = 0; overRssi_ = 0; overSnr_ = 0; overN_ = 0; peer_[0] = 0; havePeer_ = false;
+      if (rxOver_) { drain(now, true); if (rxOver_) endRxOver(); }
+      rxOver_ = true; resetHold(); memset(seen_, 0, sizeof(seen_)); maxSeq_ = -1; lastSeq_ = -1; heardN_ = 0; lostN_ = 0; overRssi_ = 0; overSnr_ = 0; overN_ = 0; peer_[0] = 0; havePeer_ = false;
     }
     if (relayed) relayedN_++;
     if (seen_[v.seq]) { dupN_++; return; }
@@ -408,13 +438,83 @@ class Session {
       snprintf(peer_, sizeof(peer_), "%s", v.si.call); memcpy(peerPos_, v.si.pos, 7); havePeer_ = true;
       peerLoss_ = v.si.lossPct; havePeerReport_ = true;
     }
-    if (v.seq > lastSeq_ && qn_ < kQ) {                                   // una copia arrivata dopo il pacchetto seguente e' troppo tardi per ascoltarla
-      RxAudio& a = q_[(qh_ + qn_) % kQ];
-      memcpy(a.data, v.audio, v.audioLen); a.n = v.audioLen; a.first = lastSeq_ < 0; a.last = v.last;
-      a.lostBefore = lastSeq_ < 0 ? 0 : v.seq - lastSeq_ - 1; qn_++;
-      lastSeq_ = v.seq;
+    // il pacchetto va in un posto per numero d'ordine: si ascolta in ordine, subito se non manca niente; se manca un pacchetto si aspetta la parita' del gruppo (poi si rinuncia)
+    if (relNext_ < 0) relNext_ = joinSeq_ = v.seq < kParityGroup ? 0 : v.seq;   // nel primo gruppo si parte da 0: se e' il pacchetto START ad essere perso, la parita' lo rifa'
+    if (v.seq < relNext_) return;                                          // una copia arrivata dopo il pacchetto seguente e' troppo tardi per ascoltarla
+    putSlot(v.seq, v.audio, v.audioLen, v.start, v.last);
+    tryGroup(v.seq & ~3);
+    drain(now);
+  }
+  // ---- parita': posti per numero d'ordine, recupero di un solo pacchetto per gruppo, ascolto in ordine
+  struct Slot { bool have = false; int seq = -1; bool start = false, last = false; size_t n = 0; uint8_t data[kMaxAudio]; };
+  struct Par { bool have = false; int g0 = -1, count = 0; bool last = false; uint8_t x[kMaxAudio]; };
+  static constexpr int kSlots = 16;
+  Slot& slotOf(int seq) { return slots_[seq & (kSlots - 1)]; }
+  bool slotHas(int seq) { const Slot& s = slots_[seq & (kSlots - 1)]; return s.have && s.seq == seq; }
+  void resetHold() {
+    for (auto& s : slots_) s.have = false;
+    for (auto& p : par_) p.have = false;
+    relNext_ = -1; joinSeq_ = 0; lostRun_ = 0; emitted_ = false; parityHeard_ = false;
+  }
+  void putSlot(int seq, const uint8_t* a, size_t n, bool start, bool last) {
+    Slot& s = slotOf(seq);
+    memcpy(s.data, a, n); s.n = n; s.seq = seq; s.have = true; s.start = start; s.last = last;
+  }
+  void onParity(const uint8_t* b, double rssi, double now) {
+    (void)rssi;
+    if (!locked_ || !rxOver_) return;
+    const int g0 = b[3], count = b[4];
+    Par& p = par_[(g0 / kParityGroup) & 3];
+    p.have = true; p.g0 = g0; p.count = count; p.last = b[5] != 0; memcpy(p.x, b + 6, kMaxAudio);
+    parityHeard_ = true; lastRx_ = now;
+    tryGroup(g0);
+    drain(now);
+  }
+  // se del gruppo manca UN solo pacchetto e la parita' c'e', lo si rifa': XOR della parita' e degli altri
+  void tryGroup(int g0) {
+    const Par& p = par_[(g0 / kParityGroup) & 3];
+    if (!p.have || p.g0 != g0) return;
+    int miss = -1, nm = 0;
+    for (int k = 0; k < p.count; k++) if (!slotHas(g0 + k)) { miss = g0 + k; nm++; }
+    if (nm != 1 || miss < relNext_) return;
+    uint8_t x[kMaxAudio]; memcpy(x, p.x, kMaxAudio);
+    for (int k = 0; k < p.count; k++) {
+      if (g0 + k == miss) continue;
+      const Slot& o = slotOf(g0 + k);
+      if (o.n != static_cast<size_t>(kMaxAudio)) return;
+      for (int i = 0; i < kMaxAudio; i++) x[i] = static_cast<uint8_t>(x[i] ^ o.data[i]);
     }
-    if (v.last) endRxOver();
+    putSlot(miss, x, kMaxAudio, false, p.last && miss == g0 + p.count - 1);
+    seen_[miss] = true; if (miss > maxSeq_) maxSeq_ = miss;
+    heardN_++; rxN_++; recoveredN_++;
+  }
+  void emit(const Slot& s) {
+    RxAudio& a = q_[(qh_ + qn_) % kQ];
+    memcpy(a.data, s.data, s.n); a.n = s.n; a.first = !emitted_; a.last = s.last; a.lostBefore = emitted_ ? lostRun_ : 0; qn_++;
+    emitted_ = true; lostRun_ = 0; lastSeq_ = s.seq;
+  }
+  // si rinuncia al pacchetto mancante r? con la parita' del suo gruppo che non lo ha rifatto si e' perso; senza parita' si aspetta quella (esce dopo il quarto del gruppo)
+  bool giveUp(int r, double now, bool force) {
+    if (force) return true;
+    const int g0 = r & ~3;
+    const Par& p = par_[(g0 / kParityGroup) & 3];
+    if (p.have && p.g0 == g0) return true;
+    if (!parityHeard_ && maxSeq_ >= joinSeq_ + kParityGroup) return true;   // questo over non ha parita' (voce dal ponte, firmware senza): niente attese
+    if (maxSeq_ >= g0 + kParityGroup) return true;                         // la parita' doveva essere gia' arrivata
+    return now - lastRx_ > 0.5;                                            // il turno e' fermo: la parita' non arrivera'
+  }
+  void drain(double now, bool force = false) {
+    while (rxOver_ && relNext_ >= 0 && qn_ < kQ) {
+      if (slotHas(relNext_)) {
+        const Slot s = slotOf(relNext_);
+        emit(s); relNext_++;
+        if (s.last) { endRxOver(); return; }
+        continue;
+      }
+      if (relNext_ > maxSeq_) break;                                       // niente sentito dopo: non e' ancora un buco
+      if (!giveUp(relNext_, now, force)) break;
+      lostRun_++; relNext_++;
+    }
   }
   void endRxOver() {
     rxOver_ = false;
@@ -435,6 +535,12 @@ class Session {
   double lastTxAt_ = -1e9;
   bool locked_ = false, limitHit_ = false, seen_[256] = {};
   int maxSeq_ = -1, lastSeq_ = -1;
+  Slot slots_[kSlots];
+  Par par_[4];
+  int relNext_ = -1, joinSeq_ = 0, lostRun_ = 0;
+  bool emitted_ = false, parityHeard_ = false, parityOn_ = true, pReady_ = false, pLast_ = false;
+  int pCount_ = 0; uint8_t pSeq_ = 0, pAcc_[kMaxAudio] = {0};
+  uint32_t recoveredN_ = 0;
   uint32_t rxN_ = 0, dupN_ = 0, lostTot_ = 0, relayedN_ = 0;
   bool havePeer_ = false, peerLeft_ = false, havePeerReport_ = false, txOver_ = false, rxOver_ = false;
   RxAudio q_[kQ];

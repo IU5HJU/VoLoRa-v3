@@ -113,6 +113,7 @@ class Board {
     sess_.tick(now);
     applyRung();
     // 3) l'ultimo pacchetto di un turno in voce standard, atteso fino alla cadenza (la copia del ripetitore del pacchetto prima lo coprirebbe)
+    sendParityIfDue(now);
     if (lastPending_ && now >= lastDue_) { lastPending_ = false; sendPacket(true, now); }
     // 4) il PTT
     handlePtt(pttDown, now);
@@ -139,8 +140,15 @@ class Board {
     uint8_t audio[vd::kMaxAudio];
     if (m == 2) vd::pack700c(frames_, audio); else memcpy(audio, frames_, static_cast<size_t>(vd::modeInfo(m).audioBytes));
     uint8_t f[vd::kMaxFrame];
+    sendParityIfDue(1e18);                                                 // una parita' ancora in attesa esce prima del pacchetto seguente
     const size_t len = sess_.txPacket(audio, static_cast<size_t>(vd::modeInfo(m).audioBytes), last, f, sizeof(f), now);
     if (len) { radio_->benchSend(f, len); txPackets_++; }
+    if (len && sess_.parityPending()) {                                    // voce standard: dopo ogni 4 pacchetti (e dopo l'ultimo) esce la parita' XOR, come nella v2; dopo la copia del ripetitore (0,36 s), per non coprirla
+      sess_.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS;
+    }
+  }
+  void sendParityIfDue(double now) {
+    if (parDue_ > 0 && now >= parDue_) { radio_->benchSend(parBuf_, vd::kParityLen); parDue_ = 0; }
   }
   void handlePtt(bool pttDown, double now) {
     if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
@@ -228,6 +236,7 @@ class Board {
   vd::Session sess_;
   int sub_ = 0;
   int rung_ = -1;
+  uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;

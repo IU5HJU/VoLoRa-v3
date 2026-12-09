@@ -95,6 +95,7 @@ struct LockedMobile {
     uint8_t buf[vd::kMaxFrame]; double rssi = 0, snr = 0;
     for (int g = 0; g < 4; g++) { const size_t n = port->poll(buf, sizeof buf, &rssi, &snr); if (!n) break; sess.onFrame(buf, n, rssi, snr, 5, now); }
     sess.tick(now);
+    if (parDue_ > 0 && now >= parDue_) { port->send(parBuf_, vd::kParityLen); parDue_ = 0; }
     if (pending_ && now >= pendDue_) { pending_ = false; send(true, now); }
     vd::RxAudio a; while (sess.popAudio(&a)) got.push_back(a);
   }
@@ -102,10 +103,12 @@ struct LockedMobile {
   bool rxOpen() const { return sess.rxOver(); }
   uint32_t txPackets() const { return txN; }
  private:
+  uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0;
   void send(bool last, double now) {
     uint8_t f[vd::kMaxFrame];
     const size_t len = sess.txPacket(frames_, 192, last, f, sizeof f, now);
     if (len) { port->send(f, len); txN++; }
+    if (len && sess.parityPending()) { sess.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS; }       // la parita' esce dopo la copia del ripetitore, come l'ultimo pacchetto
   }
 };
 

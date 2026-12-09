@@ -263,6 +263,52 @@ int main() {
     uint8_t junk[40] = {0x3E, 13, 1, 0}; rx.onFrame(junk, sizeof junk, -90, 5, 5, 2.0);       // un START troppo corto non e' voce
     CHECK(rx.rejected() == 1, "un frame che non e' voce si scarta e si conta");
   }
+  // 16) parita' XOR (come la v2, 09/12/2026): un pacchetto perso per gruppo si rifa'; due no
+  {
+    auto run = [&](std::vector<int> drop, int npk, uint32_t* rec, uint32_t* lost, int* queued, int* lostBeforeSum) {
+      vd::Session tx, rx; tx.begin("IU5HJU", kPos, true); rx.begin("IZ5FSN", kPos, true);
+      uint8_t f[vd::kMaxFrame], pf[vd::kParityLen]; tx.startOver(0.0, false);
+      double t = 1.0; *queued = 0; *lostBeforeSum = 0; int sentData = 0; (void)sentData;
+      for (int i = 0; i < npk; i++, t += 0.48) {
+        uint8_t audio[192]; for (int k = 0; k < 192; k++) audio[k] = static_cast<uint8_t>(i * 7 + k);
+        const bool last = i == npk - 1;
+        const size_t n = tx.txPacket(audio, 192, last, f, sizeof f, t);
+        bool dropped = false; for (int d : drop) if (d == i) dropped = true;
+        if (!dropped) rx.onFrame(f, n, -90, 5, 5, t);
+        if (tx.parityPending()) { const size_t pl = tx.parityFrame(pf, sizeof pf); rx.onFrame(pf, pl, -90, 5, 5, t + 0.2); }
+        rx.tick(t + 0.2);
+        vd::RxAudio a; while (rx.popAudio(&a)) { (*queued)++; *lostBeforeSum += a.lostBefore; if (a.n == 192 && !a.lostBefore) { /* contenuto controllato sotto */ } }
+      }
+      for (int k = 0; k < 8; k++) { rx.tick(t + 2.0 + k); vd::RxAudio a; while (rx.popAudio(&a)) { (*queued)++; *lostBeforeSum += a.lostBefore; } }
+      *rec = rx.recovered(); *lost = rx.lostPackets();
+    };
+    uint32_t rec, lost; int q, lb;
+    run({}, 8, &rec, &lost, &q, &lb);
+    CHECK(rec == 0 && lost == 0 && q == 8 && lb == 0, "senza perdite: 8 pacchetti, niente da rifare");
+    run({2}, 8, &rec, &lost, &q, &lb);
+    CHECK(rec == 1 && q == 8 && lb == 0, "un pacchetto perso nel gruppo: rifatto con la parita', nessun buco (%u rifatti, %d ascoltati)", rec, q);
+    run({0}, 8, &rec, &lost, &q, &lb);
+    CHECK(rec == 1 && q == 8 && lb == 0, "anche il pacchetto START (il numero 0) si rifa' (senza nominativo)");
+    run({1, 2}, 8, &rec, &lost, &q, &lb);
+    CHECK(rec == 0 && q == 6 && lb == 2, "due persi nello stesso gruppo: non si rifanno, restano 2 buchi (%d ascoltati, %d buchi)", q, lb);
+    run({1, 5}, 8, &rec, &lost, &q, &lb);
+    CHECK(rec == 2 && q == 8 && lb == 0, "uno per gruppo in due gruppi: si rifanno tutti e due");
+    run({5}, 6, &rec, &lost, &q, &lb);                                   // gruppo finale parziale: 4 e 5, il 5 e' l'ultimo e si perde
+    CHECK(rec == 1 && q == 6, "l'ultimo pacchetto del turno, perso, si rifa' dalla parita' del gruppo parziale (%d)", q);
+    // il contenuto rifatto e' identico all'originale
+    vd::Session tx, rx; tx.begin("IU5HJU", kPos, true); rx.begin("IZ5FSN", kPos, true);
+    uint8_t f[vd::kMaxFrame], pf[vd::kParityLen]; tx.startOver(0.0, false); uint8_t want[192];
+    for (int i = 0; i < 4; i++) {
+      uint8_t audio[192]; for (int k = 0; k < 192; k++) audio[k] = static_cast<uint8_t>(i * 31 + k * 3);
+      if (i == 2) memcpy(want, audio, 192);
+      const size_t n = tx.txPacket(audio, 192, false, f, sizeof f, 1.0 + i * 0.48);
+      if (i != 2) rx.onFrame(f, n, -90, 5, 5, 1.0 + i * 0.48);
+    }
+    CHECK(tx.parityPending(), "dopo 4 pacchetti la parita' e' pronta");
+    const size_t pl = tx.parityFrame(pf, sizeof pf); rx.onFrame(pf, pl, -90, 5, 5, 2.6);
+    vd::RxAudio a; int i = 0; bool same = false; while (rx.popAudio(&a)) { if (i == 2) same = a.n == 192 && memcmp(a.data, want, 192) == 0; i++; }
+    CHECK(i == 4 && same, "l'audio rifatto e' identico a quello perso");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};
