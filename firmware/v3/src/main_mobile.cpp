@@ -1062,8 +1062,8 @@ void setup() {
   const String saved = prefs.getString("call", "");
   strncpy(call, saved.c_str(), sizeof(call) - 1);
 #if defined(VL3_VOICE_V2)
-  { int m = prefs.getUChar("vmode", 255);                 // tre modi (08/12/2026): 0 Dati (di base, come il firmware senza voce), 1 Voce standard, 2 Voce diretta. I valori delle versioni con la voce V2 (1 = voce V2, 3 = voce standard
-    if (m == 255) m = 0;                                  // provvisoria) diventano la voce standard
+  { int m = prefs.getUChar("vmode", 255);                 // tre modi (08/12/2026): 0 Dati, 1 Voce standard (di base dal 09/12/2026), 2 Voce diretta. I valori delle versioni con la voce V2 (1 = voce V2, 3 = voce standard
+    if (m == 255) m = kVoiceStd;                          // provvisoria) diventano la voce standard. Mai scelto un modo (scheda nuova o cancellata): si parte in VOCE STANDARD (decisione del 09/12/2026), non nei Dati
     if (m == 3) m = kVoiceStd;
     if (m < 0 || m > 2) m = 0;
     curMode = m;

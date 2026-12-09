@@ -103,3 +103,6 @@ Ripresi da quelli della v2 ([taratura-microfono.md](../third_party/VoLoRa-v2/doc
 
 ## 8. Voce via rete o solo radio (09/12/2026)
 La mobile in voce standard sceglie (`VRETE ON|OFF`, pulsante nell'app) se il nodo che la sente la porta **anche in rete** (di partenza) o la ripete **solo in aria**: bit 6 del flag del frame VOCE 14/13 («solo radio»), la voce diretta lo scarta. Dettagli e prove in [reflector-v3.md](reflector-v3.md) punto 12b.
+
+## 9. Primo avvio in Voce standard (09/12/2026)
+Una scheda mobile nuova o cancellata (nessun modo ancora scelto) **parte in Voce standard**, non nei Dati (decisione dell'autore): è il modo che si usa di più e senza riavvii. Senza nominativo la voce non parte (la scheda mostra «SOLO RX / Imposta il nominativo»): dopo `CALL` o dal «Salva» della pagina di configurazione la scheda si riavvia e la voce parte. Il passaggio ai Dati resta dal menu o dalla pagina (con un riavvio). Una scheda che aveva già un modo salvato lo conserva. Compilato dalla CI; non provato su una scheda.
