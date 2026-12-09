@@ -1194,6 +1194,12 @@ void loop() {
       static uint32_t lastPosMs3 = 0;
       if (millis() - lastPosMs3 >= 1000) { lastPosMs3 = millis(); uint8_t p7[7]; posBlock7(p7); hub->setPosition(p7); }
       hub->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
+      if (curMode == kVoiceDirect) {                                     // voce diretta: il PTT parla solo a sessione collegata. Se non lo e', lo schermo dice perche' (prima restava muto)
+        static bool pttWas = false;
+        const bool pd = pttButton.pressed() && pttArmed && !menuSys.anyOpen();
+        if (pd && !pttWas && hub->session().state() != v3::vd::State::Connected) setNotice(lastPeer[0] ? "NON COLLEGATO: CHIAMA" : "PRIMA CHIAMA: TELEFONO");
+        pttWas = pd;
+      }
       if (curMode == kVoiceStd) {
         static char lastHeardCall[10] = "";
         const char* rc = hub->session().peer();

@@ -204,7 +204,7 @@ inline void buildVoice(const Input& in, Screen* s) {
       else put(s->l47, sizeof(s->l47), "Menu: Voce diretta");
     } else {
       put(s->l38, sizeof(s->l38), "Attendo una chiamata");
-      put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Menu: Voce standard");
+      put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Chiama dal telefono");
     }
   } else if (in.voice == Voice::Connected) {
     std::snprintf(s->head, sizeof(s->head), "%s", title);
