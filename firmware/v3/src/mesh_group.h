@@ -171,6 +171,24 @@ inline bool decodeTesto(const uint8_t* b, size_t len, Testo* t) {
   return true;
 }
 
+// ------------------------------------------------------------------------------------------------ NODO 14/8 (identificazione di un nodo fisso, 14 byte: stesso formato di tools/frame_mesh.py enc_node_info)
+constexpr uint8_t kSubNodeInfo = 8;
+struct NodeInfoFrame { char call[9]; uint8_t nodeId = 0; uint32_t serviceKhz = 0; uint8_t caps = 0; };
+inline size_t encNodeInfo(uint8_t* out, size_t cap, const char* call, uint8_t nodeId, uint32_t serviceKhz, uint8_t caps) {
+  uint8_t c[6];
+  if (cap < 14 || !packCall(call, c)) return 0;
+  out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubNodeInfo;
+  memcpy(out + 2, c, 6); out[8] = nodeId;
+  out[9] = static_cast<uint8_t>(serviceKhz >> 24); out[10] = static_cast<uint8_t>(serviceKhz >> 16); out[11] = static_cast<uint8_t>(serviceKhz >> 8); out[12] = static_cast<uint8_t>(serviceKhz);
+  out[13] = caps;
+  return 14;
+}
+inline bool decodeNodeInfo(const uint8_t* b, size_t len, NodeInfoFrame* o) {
+  if (len != 14 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubNodeInfo || !unpackCall(b + 2, o->call)) return false;
+  o->nodeId = b[8]; o->serviceKhz = (static_cast<uint32_t>(b[9]) << 24) | (static_cast<uint32_t>(b[10]) << 16) | (static_cast<uint32_t>(b[11]) << 8) | b[12]; o->caps = b[13];
+  return true;
+}
+
 // ------------------------------------------------------------------------------------------------ GRUPPO 14/5: 19 + 7 per membro
 struct Member { char call[9]; uint8_t state; uint8_t turn; };          // turno 0-63
 struct Group {

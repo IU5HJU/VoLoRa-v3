@@ -225,6 +225,22 @@ int main() {
     dir.onFrame(f, len, -100, 5, 5, 1.0);
     CHECK(!dir.rxOver(), "la voce diretta scarta un frame con il bit 6 (riservato)");
   }
+  // 13) NODO 14/8: lo stesso frame del riferimento Python, e due nodi sulla stessa frequenza che si sentono si accorgono del conflitto da soli (prima serviva nodeSeen a mano)
+  {
+    uint8_t f[16];
+    const size_t k = mesh::encNodeInfo(f, sizeof f, "IU5HJU/N", 77, 433475, 3);
+    const uint8_t want[14] = {0x3e, 0x08, 0x4d, 0xf1, 0x92, 0x51, 0xf9, 0x58, 0x4d, 0x00, 0x06, 0x9d, 0x43, 0x03};     // tools/frame_mesh.py enc_node_info("IU5HJU/N", 77, 433475, 3)
+    mesh::NodeInfoFrame ni;
+    CHECK(k == 14 && memcmp(f, want, 14) == 0, "frame NODO identico al riferimento Python");
+    CHECK(mesh::decodeNodeInfo(want, 14, &ni) && strcmp(ni.call, "IU5HJU/N") == 0 && ni.nodeId == 77 && ni.serviceKhz == 433475 && ni.caps == 3, "e si rilegge");
+    Rig r; LockedMobile a; vs::Repeater n1, n2; mob(a, r, "IU5HJU", 0); node(n1, r, "IU5HJU/N", 3); node(n2, r, "IK5ZZZ/N", 4);
+    r.w.link(0, 3, -100); r.w.link(3, 4, -100);                    // A sente N1, N1 e N2 si sentono
+    CHECK(a.pttStart(r.w.now), "PTT");
+    r.talk(a, 4); r.run(40);                                       // N1 si identifica 30 s dopo il turno, con il frame NODO
+    char names[4][10];
+    CHECK(n1.identifications() == 1 && n2.conflicts(r.w.now, names, 4) == 1 && strcmp(names[0], "IU5HJU/N") == 0, "N2 sente il frame NODO di N1 e segnala il conflitto (stessa frequenza)");
+    CHECK(n1.conflicts(r.w.now) == 0, "N1 non si segnala conflitto con se' stesso");
+  }
   // 12) il segnaposto del ponte (nodo v2 senza posizione) non e' un luogo
   {
     const uint8_t no[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}, no2[7] = {0, 'A', 'A', '0', '0', 'A', 'A'}, loc[7] = {0, 'J', 'N', '5', '3', 'a', 'b'}, gps[7] = {1, 'A', 'A', '0', '0', 'a', 'a'};

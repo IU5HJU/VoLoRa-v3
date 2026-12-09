@@ -55,6 +55,7 @@ class Repeater {
     if (dlOpen_ && now - dlLastT_ > kGapS) { dlOpen_ = false; idn_.turnEnded(now); }          // il turno da Internet e' finito per silenzio (senza flag di fine)
     firePending(now);
     identify(now);
+    sendNodeInfo(now);
   }
   // c'e' un turno in corso (si e' sentito un pacchetto negli ultimi 1,5 s) o un pacchetto da ripetere: la voce ha la precedenza su tutto il resto
   bool rxOpen(double now) const { return rx_.open() && now - lastRxT_ <= kGapS; }
@@ -98,7 +99,10 @@ class Repeater {
 
   void onFrame(const uint8_t* b, size_t n, double rssi, double snr, double now) {
     Frame fr;
-    if (!dec(b, n, &fr)) { if (sink_) sink_->onOtherFrame(b, n, rssi, snr, now); return; }      // non e' voce standard (per esempio un TESTO): a chi lo vuole
+    if (!dec(b, n, &fr)) {
+      mesh::NodeInfoFrame ni;
+      if (mesh::decodeNodeInfo(b, n, &ni)) { if (strcmp(ni.call, call_) != 0) nodeSeen(ni.call, static_cast<long>(ni.serviceKhz) * 1000L, now); return; }     // un altro nodo si presenta (NODO 14/8): nominativo e frequenza per il controllo dei conflitti
+      if (sink_) sink_->onOtherFrame(b, n, rssi, snr, now); return; }      // non e' voce standard (per esempio un TESTO): a chi lo vuole
     lastRssi_ = rssi;
     Event ev[4];
     const int k = rx_.feed(b, n, now, ev, 4);
@@ -151,6 +155,14 @@ class Repeater {
     radio_->send(pending_.b, pending_.n);
     relayed_++; owner_ = true; pendingValid_ = false;
   }
+  void sendNodeInfo(double now) {
+    if (niDue_ < 0 || now < niDue_ || voiceActive(now) || radio_->busy()) return;
+    niDue_ = -1;
+    uint8_t ni[16];
+    uint8_t h = 0; for (const char* p = call_; *p; p++) h = static_cast<uint8_t>(h * 31 + static_cast<uint8_t>(*p));
+    const size_t nl = mesh::encNodeInfo(ni, sizeof ni, call_, h, static_cast<uint32_t>(freqHz_ / 1000), 0);
+    if (nl) radio_->send(ni, nl);
+  }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
     if (!idn_.due(now) || voiceActive(now) || radio_->busy()) return;
@@ -158,6 +170,7 @@ class Repeater {
     const size_t len = mesh::encTesto(f, sizeof f, call_, pos_, static_cast<uint8_t>(idCount_ & 0xFF), "NODO", 4);
     if (!len) return;
     radio_->send(f, len);
+    niDue_ = now + 0.5;                                            // poco dopo, il frame NODO (14/8) con la frequenza: gli altri nodi controllano se si sovrappone alla loro
     idn_.done(now); idCount_++;
   }
 
@@ -165,7 +178,7 @@ class Repeater {
   FrameSink* sink_ = nullptr;
   VoiceUplink* up_ = nullptr;
   uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
-  double dlLastT_ = -1e9;
+  double dlLastT_ = -1e9, niDue_ = -1;
   bool dlOpen_ = false;
   long freqHz_ = 0;
   char call_[10] = "";
