@@ -48,6 +48,8 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   // Il ponte della voce (09/12/2026): la stazione ripetitore manda su la voce sentita in aria e trasmette quella che arriva dal reflector.
   void setRepeater(vs::Repeater* r) { rep_ = r; client_.setVoice(r != nullptr); if (r) r->setUplink(this); }
   void voiceUp(const uint8_t* f, size_t n) override { client_.sendVoice(f, n); }
+  // La presentazione al reflector (mappa e distanza): si manda 3 s dopo che il collegamento e' su e poi ogni 10 minuti. Senza posizione non parte (la posizione si imposta con LOC).
+  void setInfo(int32_t latE7, int32_t lonE7, uint32_t freqKhz, uint8_t ssid, const char* text) { infoOn_ = true; infoLat_ = latE7; infoLon_ = lonE7; infoKhz_ = freqKhz; infoSsid_ = ssid; std::snprintf(infoText_, sizeof(infoText_), "%.40s", text); infoSent_ = false; }
 
   // ----- il giro: da chiamare spesso -----
   void service(double now) {
@@ -56,6 +58,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     int n;
     while ((n = udp_->recv(buf, sizeof(buf))) > 0) onDatagram(buf, static_cast<size_t>(n), now);
     announce(now);
+    infoPump();
     txPump(now);
     rxTimeout(now);
     deliveredPump(now);
@@ -223,6 +226,14 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   Udp* udp_; Fs* fs_; NodeEnv* env_; uint32_t (*rng_)();
   refl::ReflClient client_;
   vs::Repeater* rep_ = nullptr;
+  bool infoOn_ = false, infoSent_ = false, infoUp_ = false; int32_t infoLat_ = 0, infoLon_ = 0; uint32_t infoKhz_ = 0, infoUpMs_ = 0, infoLastMs_ = 0; uint8_t infoSsid_ = 11; char infoText_[41] = "";
+  void infoPump() {
+    const bool up = online();
+    if (!up) { infoUp_ = false; infoSent_ = false; return; }
+    if (!infoUp_) { infoUp_ = true; infoUpMs_ = ms_; }
+    if (!infoOn_ || ms_ - infoUpMs_ < 3000) return;
+    if (!infoSent_ || ms_ - infoLastMs_ >= 600000) { if (client_.sendNodeInfo(infoLat_, infoLon_, infoKhz_, 4, infoSsid_, infoText_)) { infoSent_ = true; infoLastMs_ = ms_; } }
+  }
   Shell* shell_ = nullptr;
   char call_[13];
   uint32_t ms_ = 0;

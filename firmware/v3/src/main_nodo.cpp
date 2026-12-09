@@ -25,6 +25,7 @@
 #include "node_display.h"
 #include "node_selftest.h"
 #include "node_shell.h"
+#include "position.h"
 #include "radio_board.h"
 #include "sd_layout.h"
 
@@ -279,6 +280,13 @@ static v3::node::FsStore* nodeFsStore = nullptr;
 static v3::node::NodeData* nodeData = nullptr;
 static uint8_t nodePos[7] = {0};
 static bool nodeHasPos = false;
+// La presentazione del nodo al reflector (mappa, distanza, APRS): posizione da LOC, frequenza di lavoro, SSID APRS (di base 11, NODOSSID per cambiarlo) e un testo.
+static void pushNodeInfo() {
+  if (!nodeNet || !nodeHasPos) return;
+  v3::Position p;
+  if (!v3::positionFromBlock(nodePos, p) || !p.valid) return;
+  nodeNet->setInfo(p.latE7, p.lonE7, static_cast<uint32_t>(radio.frequencyKhz() + 0.5), static_cast<uint8_t>(prefs.getUChar("nssid", 11)), "Nodo VoLoRa V3");
+}
 static v3::node::Shell* ensureShell() {
   if (shell) return shell;
   nodeFsStore = new v3::node::FsStore(&sdFs);
@@ -307,7 +315,7 @@ static v3::node::Shell* ensureShell() {
   }
   shell = new v3::node::Shell(nodeCall(), nodeRadio);
   nodeRadio->bind(shell);
-  if (nodeNet) nodeNet->bind(shell);
+  if (nodeNet) { nodeNet->bind(shell); pushNodeInfo(); }
   boardMode.toVoice();                                                    // il nodo sta in voce: ascolta i testi V2
   Serial.printf("[nodo] guscio pronto: %s, radio in modo VOCE\n", nodeCall());
   return shell;
@@ -351,6 +359,7 @@ static bool nodeCommand(char* line) {
       loc[0] = static_cast<char>(toupper(l[0])); loc[1] = static_cast<char>(toupper(l[1])); loc[2] = l[2]; loc[3] = l[3]; loc[4] = static_cast<char>(tolower(l[4])); loc[5] = static_cast<char>(tolower(l[5]));
       nodePos[0] = 0; memcpy(nodePos + 1, loc, 6); nodeHasPos = true; prefs.putString("loc", loc);
       if (nodeData) nodeData->setPosition(nodePos);
+      pushNodeInfo();
       Serial.printf("OK posizione del nodo %s (salvata)\n", loc);
     } else Serial.println("ERR LOC <locatore a 6 caratteri>, per esempio LOC JN53ab");
     return true;
@@ -374,6 +383,13 @@ static bool nodeCommand(char* line) {
     prefs.putBool("rep", on);
     Serial.printf("OK ripetitore %s (salvato): riavvio per applicarlo\n", on ? "ACCESO" : "SPENTO");
     restartSoon();
+    return true;
+  }
+  if (!strncasecmp(line, "NODOSSID", 8)) {                              // NODOSSID <1-15>: l'SSID APRS con cui il reflector pubblica il nodo (di base 11); si applica al riavvio della presentazione
+    const int v = atoi(line + 8);
+    if (v < 1 || v > 15) { Serial.println("ERR NODOSSID <1-15>"); return true; }
+    prefs.putUChar("nssid", static_cast<uint8_t>(v)); pushNodeInfo();
+    Serial.printf("OK SSID APRS del nodo %d (salvato)\n", v);
     return true;
   }
   if (!strncasecmp(line, "VOCETEST", 8)) {                              // VOCETEST [pacchetti]: manda al reflector un turno di voce finto (silenzio, nominativo e posizione del nodo), senza radio: prova il solo percorso nodo -> reflector -> altri nodi/v2

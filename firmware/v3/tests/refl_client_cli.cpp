@@ -1,5 +1,5 @@
 // Programma di prova del client del reflector (src/refl_client.h) su VERI socket UDP: serve a tests/interop/test_refl_client.py. Non e' firmware.
-//   refl_client_cli --port P --id N --key HEX32 [--reflector-id 1000] [--announce CALL:ETA,CALL:ETA] [--send DEST,SRC,TTL,HEXINNER]... [--wait SECONDI] [--voice 1] [--send-voice HEX] (ripetibile: un frame VOCE ogni 120 ms dopo 3 s dal collegamento)
+//   refl_client_cli --port P --id N --key HEX32 [--reflector-id 1000] [--announce CALL:ETA,CALL:ETA] [--send DEST,SRC,TTL,HEXINNER]... [--wait SECONDI] [--info LAT,LON,KHZ,SSID,TESTO] [--voice 1] [--send-voice HEX] (ripetibile: un frame VOCE ogni 120 ms dopo 3 s dal collegamento)
 // Con --voice il nodo dichiara la capacita' VOCE (09/12/2026) e stampa "VOCE hex" per ogni frame di voce che il reflector gli da.
 // Stampa una riga per evento: "LINK UP", "V3 1", "INOLTRO dest src ttl hex", "ESITO dest codice".
 #include <arpa/inet.h>
@@ -27,11 +27,11 @@ static std::vector<uint8_t> fromHex(const std::string& h) { std::vector<uint8_t>
 static std::string toHex(const uint8_t* d, size_t n) { std::string s; char b[3]; for (size_t i = 0; i < n; i++) { std::snprintf(b, sizeof(b), "%02x", d[i]); s += b; } return s; }
 
 int main(int argc, char** argv) {
-  int port = 0; uint32_t id = 0, rid = 1000; std::string key, announce; std::vector<std::string> sends, voices; double wait = 8; bool voiceOn = false;
+  int port = 0; uint32_t id = 0, rid = 1000; std::string key, announce; std::vector<std::string> sends, voices; double wait = 8; bool voiceOn = false; std::string info;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i], v = argv[i + 1];
     if (a == "--port") port = std::stoi(v); else if (a == "--id") id = static_cast<uint32_t>(std::stoul(v)); else if (a == "--key") key = v; else if (a == "--reflector-id") rid = static_cast<uint32_t>(std::stoul(v));
-    else if (a == "--announce") announce = v; else if (a == "--send") sends.push_back(v); else if (a == "--wait") wait = std::stod(v); else if (a == "--voice") voiceOn = v == "1"; else if (a == "--send-voice") voices.push_back(v);
+    else if (a == "--announce") announce = v; else if (a == "--send") sends.push_back(v); else if (a == "--wait") wait = std::stod(v); else if (a == "--voice") voiceOn = v == "1"; else if (a == "--info") info = v; else if (a == "--send-voice") voices.push_back(v);
   }
   srandom(static_cast<unsigned>(getpid()) ^ id);
   ReflClient::Config cfg; cfg.nodeId = id; cfg.reflectorId = rid;
@@ -71,6 +71,11 @@ int main(int argc, char** argv) {
       }
     }
     if (up && nextVoice < voices.size() && t - upAt >= 3000 && t - lastVoice >= 120) { lastVoice = t; const std::vector<uint8_t> v = fromHex(voices[nextVoice++]); c.sendVoice(v.data(), v.size()); }
+    if (up && !info.empty() && t - upAt >= 3000) {         // la presentazione del nodo (mappa e distanza): una volta, 3 s dopo il collegamento
+      double la = 0, lo = 0; unsigned khz = 0, ssid = 0; char txt[64] = "";
+      if (std::sscanf(info.c_str(), "%lf,%lf,%u,%u,%63[^\n]", &la, &lo, &khz, &ssid, txt) >= 4) c.sendNodeInfo(static_cast<int32_t>(la * 1e7), static_cast<int32_t>(lo * 1e7), khz, 4, static_cast<uint8_t>(ssid), txt);
+      info.clear();
+    }
     uint8_t out[lcr::kNodeMaxDatagram];
     size_t n;
     while ((n = c.nextDatagram(out, sizeof(out), t)) > 0) sendto(s, out, n, 0, reinterpret_cast<sockaddr*>(&dst), sizeof(dst));

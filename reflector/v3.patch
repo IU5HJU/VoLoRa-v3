@@ -73,7 +73,7 @@ diff -ruN a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
    uint32_t peerLastCounter_ = 0;
 diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
 --- a/lib/voicecore/reflector_core.cpp	2026-12-09 05:55:54.884997005 +0000
-+++ b/lib/voicecore/reflector_core.cpp	2026-12-09 05:57:18.075915882 +0000
++++ b/lib/voicecore/reflector_core.cpp	2026-12-09 11:36:55.823526225 +0000
 @@ -14,7 +14,10 @@
  }  // namespace
  
@@ -132,7 +132,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
      uint8_t out[kNodeMaxDatagram];
      const size_t k = o->link->makePacket(wire, len, out, sizeof(out));
      if (!k) continue;
-@@ -357,6 +371,227 @@
+@@ -357,6 +371,254 @@
    }
  }
  
@@ -219,12 +219,39 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
 +  }
 +  if (!hanging || talkerId_ != c.id) {
 +    endTalk();
++    posReported_ = false;
 +    stats_.talks++;
++    cur_ = Talk();                      // anche la voce V3 e' una trasmissione per la dashboard e la mappa (chi parla, da quale nodo, la posizione)
++    cur_.active = true;
++    cur_.clientId = c.id;
++    cur_.client = c.name;
++    cur_.callsign = "-";
++    cur_.startMs = nowMs;
++    cur_.lostAtStart = c.link->stats().lost;
 +    say(std::string("parla (voce V3) ") + c.name);
 +  }
 +  talking_ = true;
 +  talkerId_ = c.id;
 +  talkLastMs_ = nowMs;
++  cur_.lastMs = nowMs;
++  cur_.packets++;
++  if ((d[2] & bridge::kVStart) && n >= 4 + bridge::kV3StartBytes && !posReported_) {   // il frame START porta nominativo e posizione (come lo START v2): una volta per trasmissione
++    char cs[9];
++    if (bridge::unpackCall(d + 4, cs)) {
++      posReported_ = true;
++      cur_.callsign = cs;
++      const bool noPos = d[10] == 0 && memcmp(d + 11, "AA00aa", 6) == 0;       // il segnaposto del ponte non e' un luogo
++      const Position pos = noPos ? Position() : bridge::posFromV3(d + 10);
++      if (pos.valid) { cur_.haveStationPos = true; cur_.stationLatE7 = pos.latE7; cur_.stationLonE7 = pos.lonE7; }
++      if (onPosition_) onPosition_(cs, pos, nowMs, c.id, kModeCodec2_3200);
++      double km = 0;
++      const DistanceStatus ds = distanceStatus(cur_, km);
++      char db[200];
++      if (ds == DistanceStatus::Ok) snprintf(db, sizeof(db), "distanza %s dal nodo %s: %.1f km", cs, c.name.c_str(), km);
++      else snprintf(db, sizeof(db), "distanza %s: %s", cs, ds == DistanceStatus::NoStationPosition ? "la stazione non manda la posizione" : "il nodo non ha dichiarato la sua posizione (la presentazione arriva dopo il collegamento)");
++      say(db);
++    }
++  }
 +  uint8_t copy[bridge::kMaxV3Frame];
 +  memcpy(copy, d, n);
 +  copy[2] = static_cast<uint8_t>(copy[2] | bridge::kVRelayed);
@@ -360,7 +387,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
  void ReflectorCore::tick(uint32_t nowMs) {
    for (auto& c : clients_) {
      if (!c->haveEndpoint) continue;
-@@ -382,6 +617,8 @@
+@@ -382,6 +644,8 @@
    }
    if (talking_ && nowMs - talkLastMs_ > kTalkHangMs) {
      talking_ = false;
@@ -369,7 +396,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
      endTalk();
      say("trasmissione finita (nessun pacchetto)");
    }
-@@ -427,6 +664,8 @@
+@@ -427,6 +691,8 @@
      i.packetsOut = c->packetsOut;
      i.lostDatagrams = c->link->stats().lost;
      i.rxDatagrams = c->link->stats().received;

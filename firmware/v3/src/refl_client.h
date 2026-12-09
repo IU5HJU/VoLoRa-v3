@@ -100,6 +100,18 @@ class ReflClient {
   }
   // ----- i frame da mandare -----
   bool sendVoice(const uint8_t* f, size_t n) { return voice_ && link_.linkUp(lastMs_) && n >= 4 && queuePacket(f, n); }       // un frame VOCE 14/13 della radio, verso il ponte (solo se il collegamento e' su)
+  // La presentazione del nodo al reflector (stesso formato di lib/voicecore/node_info.h, NodeMsg kNodeInfo): posizione, frequenza, modo voce, SSID APRS e un testo (al massimo 40 caratteri).
+  // Senza, il reflector non ha ne' la mappa ne' la distanza del nodo (e puo' usare una presentazione vecchia della cache). Scritta qui per non portare node_info.cpp nel firmware.
+  bool sendNodeInfo(int32_t latE7, int32_t lonE7, uint32_t freqKhz, uint8_t mode, uint8_t ssid, const char* text) {
+    uint8_t b[16 + 40]; size_t n = std::strlen(text ? text : ""); if (n > 40) n = 40;
+    b[0] = 1;
+    for (int i = 0; i < 4; i++) { b[1 + i] = static_cast<uint8_t>(static_cast<uint32_t>(latE7) >> (24 - 8 * i)); b[5 + i] = static_cast<uint8_t>(static_cast<uint32_t>(lonE7) >> (24 - 8 * i)); b[9 + i] = static_cast<uint8_t>(freqKhz >> (24 - 8 * i)); }
+    b[13] = mode; b[14] = ssid; b[15] = static_cast<uint8_t>(n);
+    if (n) std::memcpy(b + 16, text, n);
+    uint8_t d[lcr::kNodeMaxDatagram];
+    const size_t k = link_.makeInfo(b, 16 + n, d, sizeof(d));
+    return k && queue(d, k);
+  }
   void setVoice(bool on) { voice_ = on; }                                                      // dichiara la capacita' VOCE (solo i nodi con la stazione ripetitore)
   bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }
   bool sendInoltro(const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t len) { uint8_t f[15 + kMaxInner]; const size_t k = encInoltro(f, sizeof(f), dest, src, ttl, inner, len); return k && queuePacket(f, k); }

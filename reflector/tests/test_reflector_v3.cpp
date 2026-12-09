@@ -485,6 +485,21 @@ static void testVoiceBridge() {
   CHECK(r.core.stats().v3Refused == refused + 3);
 }
 
+// la voce V3 e' una trasmissione anche per la dashboard e la mappa: chi parla, dal nodo, con la posizione (09/12/2026)
+static void testVoiceBridgeTalk() {
+  Rig r;
+  Client& v3a = r.add(4, true, kFull);
+  r.add(5, true, kFull);
+  r.run(8000);
+  v3a.raw.clear();
+  r.send(v3a, v3frame(0, true, false, "IU5HJU", audioOf(1)));
+  const ReflectorCore::Talk t = r.core.currentTalk(r.t);
+  CHECK(t.active && t.callsign == "IU5HJU" && t.clientId == 4 && t.packets == 1);
+  CHECK(r.core.talker(r.t) == 4);
+  r.send(v3a, v3frame(1, false, true, "IU5HJU", audioOf(2)));
+  CHECK(!r.core.currentTalk(r.t).active);
+}
+
 static void testVoiceBridgeOff() {
   Rig r(kModeCodec2_1200);                                  // modo voce 1: il ponte non si offre
   r.add(2, false);
@@ -504,6 +519,7 @@ static void testVoiceBridgeOff() {
 
 int main() {
   testVoiceBridge();
+  testVoiceBridgeTalk();
   testVoiceBridgeOff();
   testDeclaration();
   testV2ClientCannotInject();
