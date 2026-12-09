@@ -18,6 +18,11 @@ La pagina della mobile aveva quattro pulsanti «Imposta» (nominativo, locatore,
 ## Frequenza e potenza del nodo (09/12/2026)
 Mancavano nelle due pagine del nodo (USB e rete di casa): ora ci sono, come nella mobile. Il nodo risponde a `FREQ [MHz]` (campo di sintonia del chip; si salva e si applica **al riavvio**) e `POWER [dBm]` (da `pmin` a +17 dBm, si applica subito e si salva), li rilegge all'avvio, e `CFG` stampa `freq=`, `power=`, `pmin=`, `pmax=`. Le pagine salvano tutto con lo stesso unico «Salva e riavvia». Provato sul PC: `test_nodo_web.cpp`, `run_scheda_nodo.js`, `run_nodo_rete.js`; **non su schede** (`main_nodo.cpp` si compila solo in CI).
 
+## Fondo del microfono e volume ritoccabili a mano (09/12/2026)
+La pagina V3 sapeva solo **misurare** il fondo del microfono: mancava il ritocco a mano che la v2 ha (campo con − e +, da −80 a −36 dBFS, ogni modifica salvata e subito valida, con il testo che spiega più alto/più basso). Il firmware ha il comando `VMIC` e `VOL` da sempre; ora la pagina (sezione «Verifica audio») ha il **fondo del microfono** e il **volume** con − e +, che si salvano e valgono subito e restano accoppiati alla misura automatica. Servono i modi Voce (in Dati i campi sono spenti). Aggiunto anche il **GPS** (T-Beam) nel «Salva» della mobile.
+
+**Confronto con la pagina v2 (campi che la v2 ha e il V3 ancora no):** testo del sysop del nodo su APRS (`NODETEXT`), intervallo dell'identificazione (`IDINT`, nel V3 è fisso: 30 s a fine conversazione e 10 minuti), nome facoltativo del nodo, MeshCom/testi predefiniti (nell'app), Sysop (nell'app), e i campi che nel V3 non hanno senso (profili, shift, Morse FM). Da decidere con l'autore quali portare nella pagina.
+
 ## Il reflector di partenza (09/12/2026)
 Nelle due pagine di configurazione del nodo il campo del reflector parte con **`iu5hju.ddns.net`** (porta 5400): è l'unico reflector V3 per ora; il campo resta modificabile. Se il nodo non ha ancora un reflector e nel modulo ci sono solo l'indirizzo e la porta di partenza (niente id del nodo né chiave), il reflector **non si tocca** e non è un errore: servono id e chiave per collegarsi.
 

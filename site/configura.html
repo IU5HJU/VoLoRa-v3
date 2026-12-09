@@ -105,6 +105,7 @@
     <input id="freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475">
     <label for="pow">Potenza (dBm)</label>
     <select id="pow"></select>
+    <div id="m_gpsrow" hidden><label class="inline" style="margin-top:1em"><input id="m_gps" type="checkbox"> GPS della scheda acceso (serve il cielo aperto: il primo fix può richiedere alcuni minuti)</label></div>
     <div style="margin-top:1em"><button type="button" id="m_save">Salva</button></div>
     <p class="hint">Un solo pulsante per tutto: si salvano solo i campi cambiati e la scheda si riavvia <strong>una volta sola, e solo se cambia il nominativo</strong> (per annunciare il nome Bluetooth).</p>
     <p id="msg" class="muted" role="status"></p>
@@ -170,6 +171,14 @@
     <h2>Verifica audio</h2>
     <p class="hint">Serve la scheda in modo Voce con microfono e altoparlante montati. <span id="modenote"></span></p>
     <button type="button" id="tovoice" class="sec" hidden>Passa alla Voce standard (riavvio)</button>
+    <label for="v_mic">Fondo del microfono (dBFS)</label>
+    <p class="hint"><strong>Per misurarlo: resta in silenzio, non toccare il microfono e premi &laquo;Misura il fondo&raquo;</strong> (3 secondi). Il valore trovato viene salvato e vale subito. Poi lo puoi correggere a mano con &minus; e +:
+      <strong>pi&ugrave; alto</strong> = l&rsquo;AGC taglia pi&ugrave; rumore (ma pu&ograve; tagliare la voce debole), <strong>pi&ugrave; basso</strong> = pi&ugrave; sensibile (ma amplifica il fondo).
+      Di partenza &minus;60 dBFS (stanza silenziosa); in auto o all&rsquo;aperto il fondo sar&agrave; pi&ugrave; alto. Da &minus;80 a &minus;36. Ogni modifica si salva e vale subito.</p>
+    <div class="row" style="max-width:16rem"><button type="button" class="sec" id="v_micdn" aria-label="Abbassa il fondo di 1 dB">&minus;</button><input id="v_mic" type="number" min="-80" max="-36" step="1" placeholder="-60"><button type="button" class="sec" id="v_micup" aria-label="Alza il fondo di 1 dB">+</button></div>
+    <label for="v_vol">Volume dell&rsquo;altoparlante (1-10)</label>
+    <div class="row" style="max-width:16rem"><button type="button" class="sec" id="v_voldn" aria-label="Abbassa il volume">&minus;</button><input id="v_vol" type="number" min="1" max="10" step="1" placeholder="6"><button type="button" class="sec" id="v_volup" aria-label="Alza il volume">+</button></div>
+    <p id="v_msg" class="muted" role="status"></p>
     <div><button type="button" id="a_floor">Misura il fondo</button><button type="button" id="a_mic">Prova il microfono</button><button type="button" id="a_tones">Suona i toni</button><button type="button" id="a_codec">Prova Codec2</button></div>
     <p class="hint">Fondo: 3 s di silenzio, il valore misurato si imposta (VMIC). Microfono: 3 s di silenzio e 3 s di voce. Toni: tre toni dall&rsquo;altoparlante, poi gli stessi mentre la scheda trasmette (serve l&rsquo;antenna). Codec2: parli 3 s e la scheda riproduce due volte.</p>
     <div id="a_out" class="muted" role="status"></div>
@@ -309,6 +318,7 @@ function fill() {
   $('callwarn').hidden = !noCall;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
   set('call', noCall ? '' : c.call); set('loc', c.loc === '-' ? '' : c.loc); set('freq', c.freq);
+  $('m_gpsrow').hidden = c.gpsok !== '1'; if (document.activeElement !== $('m_gps')) $('m_gps').checked = c.gps === '1';
   const sel = $('pow'), pmin = +c.pmin, pmax = +c.pmax;
   const want = POWERS.filter(v => v >= pmin && v <= pmax);
   if (sel.options.length !== want.length) { sel.innerHTML = ''; for (const v of want) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' dBm'; sel.appendChild(o); } }
@@ -316,6 +326,11 @@ function fill() {
   const mode = +c.mode;
   $('modenote').textContent = mode === 0 ? 'Ora la scheda è in modo Dati: passa alla Voce per provare l\'audio.' : 'La scheda è in modo Voce.';
   $('tovoice').hidden = mode !== 0;
+  for (const i of ['v_mic', 'v_micdn', 'v_micup', 'v_vol', 'v_voldn', 'v_volup']) $(i).disabled = mode === 0;       // il fondo e il volume servono con l'audio partito (modi Voce)
+  if (!audioPendenti) {                                                       // mentre ci sono tocchi in coda il campo non si sovrascrive
+    if (document.activeElement !== $('v_mic') && c.vmic !== undefined) $('v_mic').value = c.vmic;
+    if (document.activeElement !== $('v_vol') && c.vvol !== undefined) $('v_vol').value = c.vvol;
+  }
   $('info').textContent = `Scheda ${c.chip}, firmware ${c.fw}, nominativo ${noCall ? '(non impostato)' : c.call}, ${c.freq} MHz, ${c.power} dBm.`; $('info').hidden = false;
 }
 // ---------------------------------------------------------------- il nodo: tutte le impostazioni insieme, un solo riavvio
@@ -399,6 +414,24 @@ function restoreNodo(txt) {
   put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_nssid', f.nssid || 11); $('n_rep').checked = !!f.rep;
   nmsg('Impostazioni caricate dal file: controllale e premi «Salva e riavvia il nodo».', 'ok');
 }
+// Fondo del microfono e volume: si ritoccano a mano (come nella v2), ogni modifica si salva e vale subito.
+function vmsg(t, cls) { $('v_msg').textContent = t; $('v_msg').className = cls || 'muted'; }
+let audioCoda = Promise.resolve(), audioPendenti = 0;                       // i comandi alla scheda uno alla volta, anche se si preme «+» o «−» di seguito
+function setAudio(cmdName, v, lo, hi, nome, unita) {
+  v = Math.round(Number(v));
+  if (!Number.isInteger(v) || v < lo || v > hi) { vmsg(`${nome}: un numero intero da ${lo} a ${hi}${unita}.`, 'err'); audioCoda = audioCoda.then(() => S.cfg && fill()); return audioCoda; }
+  $(cmdName === 'VMIC' ? 'v_mic' : 'v_vol').value = v;      // il campo segue subito: due tocchi di fila sommano
+  audioPendenti++;
+  audioCoda = audioCoda.then(() => setAudioOra(cmdName, v, nome, unita)).finally(() => { audioPendenti--; });
+  return audioCoda;
+}
+async function setAudioOra(cmdName, v, nome, unita) {
+  try {
+    const r = (await cmd(cmdName + ' ' + v, 4000, null)).trim();
+    if (/^ERR/m.test(r)) { vmsg(r.split('\n').find(l => /^ERR/.test(l)), 'err'); await loadCfg(); return; }
+    await loadCfg(); vmsg(`${nome} ${v}${unita}: salvato (vale subito).`, 'ok');
+  } catch (e) { vmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
+}
 function showBt() { if (!S.bt) return; $('btname').textContent = S.bt.nome || '-'; $('btcode').textContent = S.bt.codice || '------'; }
 // attende che la scheda sia ripartita (riga «BLE acceso. Codice di accoppiamento»)
 function waitBoot(ms) { return new Promise(res => { const t = setTimeout(() => { S.boot = null; res(false); }, ms); S.boot = () => { clearTimeout(t); S.boot = null; res(true); }; }); }
@@ -422,6 +455,7 @@ async function saveMobile() {
   const loc = $('loc').value.trim(); if (loc && loc !== (c.loc === '-' ? '' : c.loc)) { if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(loc)) bad.push('Il locatore ha 6 caratteri, per esempio AA00aa.'); else cmds.push('LOC ' + loc); }
   const fr = $('freq').value.trim().replace(',', '.'); if (fr && !(+fr === +c.freq)) { if (!(+fr > 0)) bad.push('Scrivi la frequenza in MHz, per esempio 433.475.'); else cmds.push('FREQ ' + fr); }
   const pw = $('pow').value; if (pw !== '' && +pw !== +c.power) cmds.push('POWER ' + pw);
+  if (c.gpsok === '1' && $('m_gps').checked !== (c.gps === '1')) cmds.push('GPS ' + ($('m_gps').checked ? 'ON' : 'OFF'));
   const call = $('call').value.trim().toUpperCase().replace(/[^A-Z0-9/\-]/g, ''); const oggi = c.call === '-' ? '' : c.call;
   if (call && call !== oggi) { if (call.length < 3) bad.push('Il nominativo ha da 3 a 8 caratteri.'); else cmds.push('CALL ' + call); }
   if (bad.length) { msg(bad.join(' '), 'err'); return; }
@@ -473,6 +507,12 @@ function init() {
   $('m_save').addEventListener('click', saveMobile);
   $('btnew').addEventListener('click', () => { if (!confirm('Il codice cambia e gli abbinamenti della scheda si cancellano: poi vanno tolti dal Bluetooth del telefono e rifatti. Continuare?')) return; setCmd('BTCODICE NUOVO', true); });
   $('tovoice').addEventListener('click', () => setCmd('MODO VSTD', true));
+  $('v_mic').addEventListener('change', () => setAudio('VMIC', $('v_mic').value, -80, -36, 'Fondo del microfono', ' dBFS'));
+  $('v_micdn').addEventListener('click', () => setAudio('VMIC', Number($('v_mic').value || -60) - 1, -80, -36, 'Fondo del microfono', ' dBFS'));
+  $('v_micup').addEventListener('click', () => setAudio('VMIC', Number($('v_mic').value || -60) + 1, -80, -36, 'Fondo del microfono', ' dBFS'));
+  $('v_vol').addEventListener('change', () => setAudio('VOL', $('v_vol').value, 1, 10, 'Volume', ''));
+  $('v_voldn').addEventListener('click', () => setAudio('VOL', Number($('v_vol').value || 6) - 1, 1, 10, 'Volume', ''));
+  $('v_volup').addEventListener('click', () => setAudio('VOL', Number($('v_vol').value || 6) + 1, 1, 10, 'Volume', ''));
   $('n_webpass').addEventListener('click', async () => { const l = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(x => /^CFG SEGRETI /.test(x)) || ''; const m = /webpass=(\S+)/.exec(l); $('n_webpass').textContent = m && m[1] !== '-' ? m[1] : 'non ancora generata'; });
   $('n_save').addEventListener('click', saveNodo); $('n_backup').addEventListener('click', backupNodo);
   $('n_restore').addEventListener('click', () => $('n_file').click());
