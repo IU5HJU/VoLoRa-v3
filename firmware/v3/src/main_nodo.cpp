@@ -570,6 +570,12 @@ static void updateOled() {
     snprintf(in.fin, sizeof(in.fin), "%s", shell->currentFin());
     in.objects = shell->store().count();
   }
+  in.repState = repMode ? 2 : (prefs.getBool("rep", false) ? 1 : 0);
+  if (repStation) {
+    const double nw = nowS();
+    in.radioTurn = repStation->radioTurn(nw); in.netTurn = repStation->netTurn(nw);
+    snprintf(in.rxCall, sizeof(in.rxCall), "%s", repStation->rxCall()); snprintf(in.netCall, sizeof(in.netCall), "%s", repStation->netCall()); snprintf(in.txCall, sizeof(in.txCall), "%s", repStation->txCall(nw));
+  }
   const bool crit = v3::nodeui::critical(in);
   if (!crit && sdOk && (!sdMbOk || ms - lastSdMs > 10000)) { sdMb = static_cast<uint32_t>(sdArchiveFree() / (1024ULL * 1024ULL)); sdMbOk = true; lastSdMs = ms; }     // mai I/O sulla SD nelle fasi critiche
   in.sdFreeMb = sdMb;

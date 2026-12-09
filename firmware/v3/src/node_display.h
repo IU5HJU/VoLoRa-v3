@@ -31,6 +31,10 @@ struct Info {
   uint32_t sdFreeMb = 0;
   char lastEvent[22] = "";            // «Consegnato a IK5PWR» ...
   uint32_t lastEventAgoMs = 1u << 30;
+  // voce standard (09/12/2026): da dove arriva e che cosa ripete il nodo. repState: 0 ripetitore spento, 1 acceso ma manca il nominativo o la posizione, 2 attivo
+  int repState = 0;
+  bool radioTurn = false, netTurn = false;   // un turno in corso sentito in aria / arrivato da Internet
+  char rxCall[10] = "", netCall[10] = "", txCall[10] = "";   // RX: ultimo sentito in aria; NET: ultimo da Internet; TX: il turno che il nodo sta trasmettendo (vuoto = niente)
 };
 
 // Vero se la radio e' in una fase critica: sessione dati in corso o in attesa (ricezione), trasmissione dalla SD, inoltro per radio. Qui il disegno puo' farsi solo una volta all'inizio.
@@ -52,6 +56,11 @@ inline void build(const Info& i, disp::Screen* s) {
   std::snprintf(s->batt, sizeof(s->batt), "rete %s", i.net ? "su" : "giu");
   if (!i.radioOk) { std::snprintf(s->big, sizeof(s->big), "ERRORE"); disp::put(s->l38, sizeof(s->l38), "radio"); }
   else if (!i.call[0]) { std::snprintf(s->big, sizeof(s->big), "SOLO RX"); disp::put(s->l38, sizeof(s->l38), "Imposta il nominativo"); disp::put(s->l47, sizeof(s->l47), "dalla pagina web USB"); }
+  else if (i.repState == 2 && (i.radioTurn || i.netTurn) && i.phase == nodedlg::Phase::Voice) {      // voce in corso: da dove viene (RX = radio, NET = Internet) e che cosa ripete il nodo (TX)
+    std::snprintf(s->big, sizeof(s->big), i.radioTurn ? "RX %.9s" : "NET %.9s", i.radioTurn ? (i.rxCall[0] ? i.rxCall : "?") : (i.netCall[0] ? i.netCall : "?"));
+    std::snprintf(b, sizeof(b), "TX %.9s", i.txCall[0] ? i.txCall : "-"); disp::put(s->l38, sizeof(s->l38), b);
+    disp::put(s->l47, sizeof(s->l47), i.radioTurn ? (i.txCall[0] ? "dalla radio, ripeto" : "dalla radio") : "da Internet in aria");
+  }
   else if (i.phase != nodedlg::Phase::Voice) {
     std::snprintf(s->big, sizeof(s->big), "RICEVO");
     std::snprintf(b, sizeof(b), "da %.12s", i.peer[0] ? i.peer : "..."); disp::put(s->l38, sizeof(s->l38), b);
@@ -74,9 +83,16 @@ inline void build(const Info& i, disp::Screen* s) {
     std::snprintf(b, sizeof(b), "%d oggetti in archivio", i.objects); disp::put(s->l47, sizeof(s->l47), b);
   } else {
     std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
-    if (i.lastEvent[0] && i.lastEventAgoMs < kLastEventMs) { disp::put(s->l38, sizeof(s->l38), i.lastEvent); }
+    const bool ev = i.lastEvent[0] && i.lastEventAgoMs < kLastEventMs;
+    if (ev) disp::put(s->l38, sizeof(s->l38), i.lastEvent);
+    else if (i.repState == 0) disp::put(s->l38, sizeof(s->l38), "RIPETITORE SPENTO");
+    else if (i.repState == 1) disp::put(s->l38, sizeof(s->l38), "RIPETITORE FERMO");
+    else if (i.rxCall[0] || i.netCall[0]) { std::snprintf(b, sizeof(b), "RX  %.9s", i.rxCall[0] ? i.rxCall : "-"); disp::put(s->l38, sizeof(s->l38), b); }     // a riposo: chi si e' sentito per ultimo, in aria e da Internet
     else disp::put(s->l38, sizeof(s->l38), i.objects ? "oggetti in attesa" : "archivio vuoto");
-    std::snprintf(b, sizeof(b), "Archivio: %d oggett%s", i.objects, i.objects == 1 ? "o" : "i"); disp::put(s->l47, sizeof(s->l47), b);
+    if (!ev && i.repState == 0) disp::put(s->l47, sizeof(s->l47), "la voce non si ripete");
+    else if (!ev && i.repState == 1) disp::put(s->l47, sizeof(s->l47), "manca nominativo/posiz.");
+    else if (!ev && i.repState == 2 && (i.rxCall[0] || i.netCall[0])) { std::snprintf(b, sizeof(b), "NET %.9s", i.netCall[0] ? i.netCall : "-"); disp::put(s->l47, sizeof(s->l47), b); }
+    else { std::snprintf(b, sizeof(b), "Archivio: %d oggett%s", i.objects, i.objects == 1 ? "o" : "i"); disp::put(s->l47, sizeof(s->l47), b); }
   }
   s->bigFits = std::strlen(s->big) <= static_cast<size_t>(disp::kBigCols);
 }

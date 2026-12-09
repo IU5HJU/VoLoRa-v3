@@ -121,6 +121,16 @@ inline bool decVoceLoose(const uint8_t* b, size_t n, VoceFrame* v) {
   v->si = StartInfo(); v->audio = b + 22; v->audioLen = n - 22;
   return true;                                                         // si.call vuoto: nessun nominativo da questo pacchetto
 }
+// Perche' un pacchetto START non si legge: 1 nominativo, 2 posizione, 3 perdita, 4 modo proposto, 0 si legge (diagnostica, VSTD)
+inline int startWhy(const uint8_t* b, size_t n) {
+  if (n < 4 + 18) return 5;
+  char c[9];
+  if (!mesh::unpackCall(b + 4, c)) return 1;
+  if (!posValid(b + 10)) return 2;
+  if (b[19] > 100) return 3;
+  if (b[20] > 7) return 4;
+  return 0;
+}
 inline bool decVoce(const uint8_t* b, size_t n, VoceFrame* v) {
   if (n < 4 || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubVoce) return false;
   const uint8_t fl = b[2];
@@ -226,6 +236,8 @@ class Session {
   uint32_t rxPackets() const { return rxN_; }
   uint32_t dupPackets() const { return dupN_; }
   uint32_t startBad() const { return startBadN_; }          // pacchetti START con l'intestazione illeggibile (l'audio si e' ascoltato)
+  int startBadWhy() const { return badWhy_; }                  // motivo dell'ultimo START illeggibile (startWhy)
+  const uint8_t* startBadHeader() const { return badHdr_; }    // i suoi primi 22 byte
   uint32_t rejected() const { return rejectedN_; }          // frame di voce scartati del tutto
   size_t audioQueued() const { return static_cast<size_t>(qn_); }
   uint32_t lostPackets() const { return lostTot_; }
@@ -333,7 +345,9 @@ class Session {
     return kParityLen;
   }
   void setParity(bool on) { parityOn_ = on; }
-  uint32_t recovered() const { return recoveredN_; }                  // pacchetti rifatti con la parita'
+  uint32_t recovered() const { return recoveredN_; }
+  int lastOverLost() const { return lostN_; }                         // persi nell'ultimo over ascoltato (dopo la parita')
+  int lastOverRecovered() const { return overRecN_; }                 // rifatti con la parita' nell'ultimo over                  // pacchetti rifatti con la parita'
   void setRadioOnly(bool on) { radioOnly_ = on; }                     // voce standard: i frame escono col bit «solo radio» (i nodi non li portano in rete)
   bool radioOnly() const { return radioOnly_; }
   // quando puo' uscire l'ultimo pacchetto (voce standard): subito, oppure alla cadenza di 0,48 s se l'ultimo e' uscito da meno di kStdLastGuardS (la copia del ripetitore lo coprirebbe)
@@ -419,7 +433,7 @@ class Session {
     const bool relayed = (t[2] & kFlagRelayed) != 0;
     t[2] = static_cast<uint8_t>(t[2] & ~(kFlagRelayed | kFlagRadioOnly));
     VoceFrame v;
-    if (!decVoce(t, n, &v)) { if (!decVoceLoose(t, n, &v)) { rejectedN_++; return; } startBadN_++; }       // START illeggibile: si ascolta lo stesso
+    if (!decVoce(t, n, &v)) { if (!decVoceLoose(t, n, &v)) { rejectedN_++; return; } startBadN_++; badWhy_ = startWhy(t, n); memcpy(badHdr_, t, n < 22 ? n : 22); }       // START illeggibile: si ascolta lo stesso
     if (v.mode != 0 || v.audioLen > static_cast<size_t>(kMaxAudio) || v.audioLen % 16 != 0) { rejectedN_++; return; }
     const bool dupOfTurnStart = v.start && v.seq == 0 && seen_[0] && now - lastRx_ < 0.3;      // la copia ripetuta del pacchetto 0, non un turno nuovo
     const bool newOver = !rxOver_ || (v.start && v.seq == 0 && seen_[0] && !dupOfTurnStart) || (v.start && v.si.call[0] && peer_[0] && !sameCall(v.si.call, peer_));
@@ -454,7 +468,7 @@ class Session {
   void resetHold() {
     for (auto& s : slots_) s.have = false;
     for (auto& p : par_) p.have = false;
-    relNext_ = -1; joinSeq_ = 0; lostRun_ = 0; emitted_ = false; parityHeard_ = false;
+    overRecN_ = 0; relNext_ = -1; joinSeq_ = 0; lostRun_ = 0; emitted_ = false; parityHeard_ = false;
   }
   void putSlot(int seq, const uint8_t* a, size_t n, bool start, bool last) {
     Slot& s = slotOf(seq);
@@ -486,7 +500,7 @@ class Session {
     }
     putSlot(miss, x, kMaxAudio, false, p.last && miss == g0 + p.count - 1);
     seen_[miss] = true; if (miss > maxSeq_) maxSeq_ = miss;
-    heardN_++; rxN_++; recoveredN_++;
+    heardN_++; rxN_++; recoveredN_++; overRecN_++;
   }
   void emit(const Slot& s) {
     RxAudio& a = q_[(qh_ + qn_) % kQ];
@@ -528,6 +542,7 @@ class Session {
   uint8_t pos_[7] = {0}, peerPos_[7] = {0};
   bool radioOnly_ = false;
   uint32_t startBadN_ = 0, rejectedN_ = 0;
+  int badWhy_ = 0; uint8_t badHdr_[22] = {0};
   State st_ = State::Listening;
   double t0_ = 0, nextTx_ = 0, tEnd_ = 0, tConn_ = 0, lastRx_ = 0, level_ = -140, rssiHeard_ = 0, snrHeard_ = 0, rxRssi_ = 0, rxSnr_ = 0, overRssi_ = 0, overSnr_ = 0;
   int calls_ = 0, mode_ = 0, proposal_ = 0, confirmLeft_ = 0, exitLeft_ = 0, lastLoss_ = -1, peerLoss_ = 0, lastHeard_ = 0, heardN_ = 0, lostN_ = 0, overN_ = 0;
@@ -537,7 +552,7 @@ class Session {
   int maxSeq_ = -1, lastSeq_ = -1;
   Slot slots_[kSlots];
   Par par_[4];
-  int relNext_ = -1, joinSeq_ = 0, lostRun_ = 0;
+  int relNext_ = -1, joinSeq_ = 0, lostRun_ = 0, overRecN_ = 0;
   bool emitted_ = false, parityHeard_ = false, parityOn_ = true, pReady_ = false, pLast_ = false;
   int pCount_ = 0; uint8_t pSeq_ = 0, pAcc_[kMaxAudio] = {0};
   uint32_t recoveredN_ = 0;

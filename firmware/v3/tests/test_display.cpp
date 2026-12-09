@@ -248,8 +248,13 @@ int main() {
     CHECK(std::string(sc.head) == "IU5HJU 433.475" && std::string(sc.big) == "ASCOLTO" && std::string(sc.l38) == "Premi PTT per parlare" && std::string(sc.l47) == "Menu: Voce diretta" && sc.badge == 'S' && fits(sc), "voce standard in ascolto: CALL freq, PTT, menu e lettera S");
     v.voicePeer = "IK5PWR"; build(v, &sc); CHECK(std::string(sc.l47) == "Ultimo IK5PWR", "voce standard: l'ultima stazione sentita");
     v.voice = Voice::Connected; v.voiceTalk = 1; v.voiceMarginDb = 12; build(v, &sc); dump("voce standard: parlo", sc);
-    CHECK(std::string(sc.head) == "IU5HJU 433.475" && std::string(sc.big) == "TX IU5HJU" && std::string(sc.l38) == "TX3200 RX3200" && std::string(sc.left) == "STD" && sc.badge == 'S' && fits(sc), "voce standard in trasmissione: CALL freq con la S, nominativo, 3200 e STD (non DIR 00:00)");
-    v.voiceTalk = 2; v.voicePeer = "IZ5ABC"; build(v, &sc); CHECK(std::string(sc.big) == "RX IZ5ABC", "voce standard in ricezione: chi parla");
+    CHECK(std::string(sc.head) == "IU5HJU 433.475" && std::string(sc.big) == "TX IU5HJU" && std::string(sc.l38) == "Trasmissione 0/30 s" && std::string(sc.left) == "STD" && sc.badge == 'S' && fits(sc), "voce standard in trasmissione: CALL freq con la S, nominativo, tempo di trasmissione (non TX3200) e STD");
+    v.voiceTxS = 12; build(v, &sc); CHECK(std::string(sc.l38) == "Trasmissione 12/30 s", "il tempo di trasmissione scorre come nella v2");
+    v.voiceTalk = 2; v.voicePeer = "IZ5ABC"; v.voiceRssi = -97; v.voiceSnr = 7.5; build(v, &sc);
+    CHECK(std::string(sc.big) == "RX IZ5ABC" && std::string(sc.l38) == "Ricevo da IZ5ABC" && std::string(sc.l47) == "RSSI -97  SNR 7.5" && fits(sc), "voce standard in ricezione: chi parla e, nella 4a riga, RSSI e SNR");
+    std::snprintf(v.voiceDist, sizeof(v.voiceDist), "12.3km"); build(v, &sc); CHECK(std::string(sc.l38) == "Distanza 12.3km", "con la posizione dell'altra: la distanza");
+    v.voice = Voice::Idle; v.voiceHaveLast = true; v.voiceLost = 2; v.voiceRecovered = 1; v.voicePeer = "IZ5ABC"; build(v, &sc);
+    CHECK(std::string(sc.l38) == "Ultimo IZ5ABC 12.3km" && std::string(sc.l47) == "persi 2  recup. 1" && fits(sc), "a fine turno: ultimo, distanza, persi e rifatti (come la v2)");
   }
   // volume: senza voce il segnaposto fisso
   {

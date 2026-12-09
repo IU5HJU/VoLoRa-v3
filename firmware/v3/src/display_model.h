@@ -85,6 +85,11 @@ struct Input {
   int voiceSessionS = 0;                  // durata della conversazione
   int voiceSilenceS = 0;                  // secondi dall'ultimo pacchetto sentito
   bool voiceStd = false;                  // voce STANDARD (sessione bloccata a 3200 su R5: niente chiamata ne' durata di sessione) invece della voce diretta
+  // voce standard, qualita' come nella v2 (09/12/2026): in trasmissione il tempo, in ricezione RSSI e SNR (4a riga), a fine turno le perdite
+  int voiceTxS = -1, voiceTxMaxS = 30;    // secondi di trasmissione e turno massimo
+  double voiceRssi = 0, voiceSnr = 0;     // dell'over che si ascolta
+  bool voiceHaveLast = false;             // c'e' un over ascoltato di cui mostrare le perdite
+  int voiceLost = 0, voiceRecovered = 0;  // pacchetti persi e rifatti con la parita' nell'ultimo over
   uint8_t voiceTalk = 0;                  // in conversazione: 0 nessuno parla, 1 parlo io (TX), 2 parla l'altra (RX)
   bool voicePeerLeft = false;             // l'altra mobile ha chiuso (ESCI): resto dove sono finche' non esco io
   int volume = -1;                        // 1-10; -1 = segnaposto fisso (la voce V2 e le sue schermate sono state tolte il 08/12/2026)
@@ -190,7 +195,12 @@ inline void buildVoice(const Input& in, Screen* s) {
     std::snprintf(s->big, sizeof(s->big), "ASCOLTO");
     if (in.voiceStd) {                                          // voce standard: nessuna chiamata, parla chi preme il PTT e tutti ascoltano
       put(s->l38, sizeof(s->l38), "Premi PTT per parlare");
-      if (in.voicePeer[0]) { std::snprintf(b, sizeof(b), "Ultimo %.12s", in.voicePeer); put(s->l47, sizeof(s->l47), b); }
+      if (in.voicePeer[0] && in.voiceHaveLast) {                // come la v2: «Ultimo CALL distanza» e, sotto, quanto si e' perso e quanto si e' rifatto
+        const size_t n = std::strlen(in.voicePeer) < 12 ? std::strlen(in.voicePeer) : 12;
+        if (in.voiceDist[0] && 7 + n + 1 + std::strlen(in.voiceDist) <= 21) std::snprintf(b, sizeof(b), "Ultimo %.12s %s", in.voicePeer, in.voiceDist); else std::snprintf(b, sizeof(b), "Ultimo %.12s", in.voicePeer);
+        put(s->l38, sizeof(s->l38), b);
+        std::snprintf(b, sizeof(b), "persi %d  recup. %d", in.voiceLost, in.voiceRecovered); put(s->l47, sizeof(s->l47), b);
+      } else if (in.voicePeer[0]) { std::snprintf(b, sizeof(b), "Ultimo %.12s", in.voicePeer); put(s->l47, sizeof(s->l47), b); }
       else put(s->l47, sizeof(s->l47), "Menu: Voce diretta");
     } else {
       put(s->l38, sizeof(s->l38), "Attendo una chiamata");
@@ -201,6 +211,17 @@ inline void buildVoice(const Input& in, Screen* s) {
     if (in.voiceTalk == 1) std::snprintf(s->big, sizeof(s->big), "TX %.9s", in.call[0] ? in.call : "-");
     else if (in.voiceTalk == 2) std::snprintf(s->big, sizeof(s->big), "RX %.9s", peer);
     else std::snprintf(s->big, sizeof(s->big), "%.12s", peer);
+    if (in.voiceStd) {                                          // voce standard (sempre 3200): niente TX3200/RX3200; il tempo in trasmissione, la qualita' in ricezione, come la v2
+      if (in.voiceTalk == 1) {
+        std::snprintf(b, sizeof(b), "Trasmissione %d/%d s", in.voiceTxS < 0 ? 0 : in.voiceTxS, in.voiceTxMaxS); put(s->l38, sizeof(s->l38), b);
+      } else {
+        if (in.voiceDist[0]) std::snprintf(b, sizeof(b), "Distanza %.11s", in.voiceDist); else std::snprintf(b, sizeof(b), "Ricevo da %.10s", peer);
+        put(s->l38, sizeof(s->l38), b);
+        std::snprintf(b, sizeof(b), "RSSI %d  SNR %.1f", static_cast<int>(in.voiceRssi), in.voiceSnr); put(s->l47, sizeof(s->l47), b);
+      }
+      std::snprintf(s->left, sizeof(s->left), "STD");
+      return;
+    }
     std::snprintf(b, sizeof(b), "TX%s RX%s", voiceModeName(in.voiceTxMode), voiceModeName(in.voiceRxMode));
     put(s->l38, sizeof(s->l38), b);
     if (in.voicePeerLeft) std::snprintf(b, sizeof(b), "%.8s ha chiuso", peer);

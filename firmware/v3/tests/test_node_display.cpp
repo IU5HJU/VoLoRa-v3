@@ -10,9 +10,27 @@ using namespace v3;
 using namespace v3::nodeui;
 using A = node::Shell::Act;
 
-static Info base() { Info i; std::snprintf(i.call, sizeof(i.call), "IU5HJU/N"); i.freqMhz = 433.475; i.sdFreeMb = 7399; i.objects = 2; return i; }
+static Info base() { Info i; std::snprintf(i.call, sizeof(i.call), "IU5HJU/N"); i.freqMhz = 433.475; i.sdFreeMb = 7399; i.objects = 2; i.repState = 2; return i; }
 static bool fits(const disp::Screen& s) {
   return std::strlen(s.head) <= 21 && std::strlen(s.l38) <= 21 && std::strlen(s.l47) <= 21 && std::strlen(s.left) + std::strlen(s.batt) <= 21 && std::strlen(s.big) <= 24;
+}
+
+static void voiceScreens() {
+  disp::Screen s; Info i = base();
+  i.repState = 0; build(i, &s);
+  CHECK(std::string(s.l38) == "RIPETITORE SPENTO" && "ripetitore spento: lo dice l'OLED");
+  i.repState = 1; build(i, &s);
+  CHECK(std::string(s.l38) == "RIPETITORE FERMO" && fits(s) && "acceso ma senza nominativo o posizione: lo dice l'OLED");
+  i = base(); i.radioTurn = true; std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); std::snprintf(i.txCall, sizeof(i.txCall), "IZ5FSN"); build(i, &s);
+  CHECK(std::string(s.big) == "RX IZ5FSN" && std::string(s.l38) == "TX IZ5FSN" && fits(s) && "dalla radio: RX nominativo, e TX di cio' che il nodo ripete");
+  i = base(); i.radioTurn = true; std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); build(i, &s);
+  CHECK(std::string(s.l38) == "TX -" && "sentito ma non ancora ripetuto: TX -");
+  i = base(); i.netTurn = true; std::snprintf(i.netCall, sizeof(i.netCall), "IK5ZZZ"); std::snprintf(i.txCall, sizeof(i.txCall), "IK5ZZZ"); build(i, &s);
+  CHECK(std::string(s.big) == "NET IK5ZZZ" && std::string(s.l38) == "TX IK5ZZZ" && std::string(s.l47) == "da Internet in aria" && fits(s) && "da Internet: NET nominativo e TX in aria");
+  i = base(); std::snprintf(i.rxCall, sizeof(i.rxCall), "IZ5FSN"); std::snprintf(i.netCall, sizeof(i.netCall), "IK5ZZZ"); build(i, &s);
+  CHECK(std::string(s.big) == "ASCOLTO" && std::string(s.l38) == "RX  IZ5FSN" && std::string(s.l47) == "NET IK5ZZZ" && "a riposo: ultimo RX e ultimo NET");
+  i = base(); i.radioTurn = true; i.rxCall[0] = 0; build(i, &s);
+  CHECK(std::string(s.big) == "RX ?" && "turno sentito ma nominativo ancora ignoto");
 }
 
 static void screens() {
@@ -89,6 +107,6 @@ static void criticalPhases() {
 }
 
 int main() {
-  screens(); gate(); criticalPhases();
+  screens(); voiceScreens(); gate(); criticalPhases();
   TEST_MAIN_END();
 }

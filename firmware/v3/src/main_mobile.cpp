@@ -445,6 +445,11 @@ static void updateDisplay(double now) {
     if (hub->talking()) { in.voice = Voice::Connected; in.voiceTalk = 1; in.voicePeer = call; in.voiceTxMode = in.voiceRxMode = 0; }
     else if (vst.rxOver()) { in.voice = Voice::Connected; in.voiceTalk = 2; in.voiceTxMode = in.voiceRxMode = 0; in.voiceMarginDb = static_cast<int>(vst.rxRssi() - v3::sensitivityDbm(5)); }
     else in.voice = Voice::Idle;
+    in.voiceTxS = hub->talkSeconds(nw); in.voiceTxMaxS = static_cast<int>(v3::vd::kStdMaxPackets * v3::vd::kPacketS + 0.5);
+    in.voiceRssi = vst.rxRssi(); in.voiceSnr = vst.rxSnr();
+    in.voiceHaveLast = vst.peer()[0] && !vst.rxOver();
+    in.voiceLost = vst.lastOverLost(); in.voiceRecovered = vst.lastOverRecovered();
+    if (vst.havePeerPos()) { uint8_t mine7[7]; const bool hm = posBlock7(mine7); distanceText(mine7, hm, vst.peerPos(), true, in.voiceDist, sizeof(in.voiceDist)); }
   }
 #endif
   Screen sc;
@@ -781,6 +786,11 @@ static void handleLine(char* line) {
       Serial.printf("[voce std] 3200 a R5 | trasmessi %u pacchetti | sentiti %u, doppi %u, persi %u, rifatti con la parità %u, ripetuti dal nodo %u | START illeggibili %u, scartati %u | ultimo: %s (RSSI %.0f dBm, SNR %.1f) | codifica max %u us, decodifica max %u us | heap libero %u byte\n",
                     static_cast<unsigned>(hub->txPackets()), static_cast<unsigned>(se.rxPackets()), static_cast<unsigned>(se.dupPackets()), static_cast<unsigned>(se.lostPackets()), static_cast<unsigned>(se.recovered()), static_cast<unsigned>(se.relayedHeard()), static_cast<unsigned>(se.startBad()), static_cast<unsigned>(se.rejected()), se.peer()[0] ? se.peer() : "-", se.rxRssi(), se.rxSnr(),
                     static_cast<unsigned>(hub->encodeMaxUs()), static_cast<unsigned>(hub->decodeMaxUs()), static_cast<unsigned>(ESP.getFreeHeap()));
+      if (se.startBad()) {                                         // diagnostica: perche' il START non si legge (1 nominativo, 2 posizione, 3 perdita, 4 modo) e i suoi byte
+        Serial.printf("[voce std] ultimo START illeggibile, motivo %d, byte:", se.startBadWhy());
+        for (int i = 0; i < 22; i++) Serial.printf(" %02X", se.startBadHeader()[i]);
+        Serial.println();
+      }
     }
   } else if (!strncasecmp(line, "VCALL", 5)) {                     // VCALL <nominativo>: chiama (modo Voce diretta)
     if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VCALL: serve il modo Voce diretta (MODO VDIR) con l'audio partito");

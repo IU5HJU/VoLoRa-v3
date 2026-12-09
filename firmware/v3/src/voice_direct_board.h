@@ -57,6 +57,7 @@ class Board {
   DirectCodec& codec() { return *codec_; }               // per gli strumenti di verifica (audio_tests.h)
   int sub() const { return sub_; }
   bool talking() const { return talking_ || lastPending_; }
+  int talkSeconds(double now) const { return talking_ ? static_cast<int>(now - talkStartS_) : 0; }       // secondi di trasmissione (il turno massimo e' 30 s)
   bool playing() const { return playing_; }
   // il menu non si apre mentre si parla, si ascolta, si chiama o si aspetta la risposta
   bool busy() const { return talking() || playing_ || sess_.rxOver() || sess_.state() == vd::State::Calling; }
@@ -154,7 +155,7 @@ class Board {
     if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
       pttHeld_ = true;
       if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode() && sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
-        talking_ = true; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;
+        talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;
         audio_->mic().start();
         Serial.println("[voce] PTT: parlo");
       } else Serial.println("[voce] PTT ignorato (non collegato, canale occupato o l'altra mobile sta parlando)");
@@ -236,7 +237,7 @@ class Board {
   vd::Session sess_;
   int sub_ = 0;
   int rung_ = -1;
-  uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0;
+  uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0, talkStartS_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;
