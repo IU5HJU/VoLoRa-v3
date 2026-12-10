@@ -152,3 +152,25 @@ Prova su schede: START leggibili, ma «ultimo: -» in un turno di 10 pacchetti (
 
 **Aggiunta del 09/12/2026 (prova su schede con il START unito all'audio).** «sento IU5HJU» compariva sulla seriale della mobile circa **5 s dopo il PTT** (18:16:19 → 18:16:24, 18:40:45 → 18:40:50), cioè dal pacchetto 10; in un turno di 2 s non compariva mai. Il pacchetto 0 non veniva usato da chi ascolta, il 10 sì, con lo stesso formato e la stessa lunghezza: **il primo pacchetto dopo un po' di silenzio non è utilizzabile** (causa fisica non individuata; sul PC non si riproduce). Il START piccolo è anch'esso il primo pacchetto: per questo **il nominativo è anche nel pacchetto 1** (il primo di audio). Pacchetti con nominativo: **0, 1, 10, 20… e l'ultimo**. Costa 22 byte in un solo pacchetto. Una seconda copia del START a 20 ms è stata provata e scartata: si scontra con la copia del ripetitore. In `VSTD` la riga «ultimo over: …» (`.` sentito, `R` rifatto, `X` perso) dirà se il pacchetto 0 risulta perso (`X` in testa) o sentito: la causa si capirà da lì.
 
+## 15. La logica della voce diretta, ritrovata nel repository (10/12/2026)
+
+Fonti: `voce-v2-nel-v3.md` §6l e §6j, `voce-diretta-portata.md` §5-§9, `voice_direct.h`, `voice_direct_board.h`, `menu_v3.h`.
+
+**Scopo.** Comunicazione punto-punto fra **due mobili V3**, con modi più lenti per la portata (3200 a R5, 1200 a R7, 700C a R8). Il «Voce diretta» sostituisce il Range della v2.
+
+**Come funziona, in ordine:**
+1. **Entrambe le mobili in Voce diretta.** A riposo ascoltano a **R10** e il display dice «Attendo una chiamata».
+2. **Una chiama.** «Chiama <ultimo>» dal menu, o `VCALL <nominativo>` (da oggi anche dal campo «Chiama» della pagina del telefono). La chiamata (frame VOCE_SESS 14/14, a R10) esce ogni **5 s** per al massimo **25 s**. Schermo di chi chiama: «CERCO…», tempo che scorre.
+3. **L'altra risponde.** Misura il livello e risponde ogni 2 s (al massimo 10 s) con nominativo, posizione e RSSI/SNR.
+4. **Si sceglie il modo.** Il chiamante lo sceglie dal più debole dei due collegamenti (un solo modo per tutta la sessione, uguale nei due versi) e manda **tre conferme**. Poi **tutte e due passano al gradino del modo**.
+5. **Conversazione.** Solo ora il **PTT** trasmette (e solo se l'altra non sta parlando). Primo pacchetto di ogni over con nominativo, posizione e rapporto di ricezione. **Uscita solo a comando** (`VEXIT` o il menu).
+6. **Nessuna risposta dopo 25 s:** «NESSUNA risposta da X», poi si torna in ascolto.
+
+**Il PTT, quindi, non funziona prima della chiamata: è la regola, non un guasto.**
+
+**Cosa mancava fra progetto e codice:** «Chiama l'ultimo» chiama «l'ultima stazione ascoltata» (§6l), ma il firmware salvava l'«ultimo» solo dopo una chiamata o una sessione già collegata, **mai dalla voce standard**. Chi arrivava dalla voce standard e passava a «Voce diretta» trovava il menu spento. Corretto il 10/12/2026: la stazione sentita in voce standard diventa l'ultimo da chiamare (e si salva).
+
+**Scartato il 08/12/2026:** l'accordo a voce con il testo V2 `V3 A>B VOX` (la voce V2 non c'è più). Oggi si usa la chiamata.
+
+**Mai provato su schede:** chiamata e risposta a R10, passaggio di gradino, PTT in sessione, i riavvii e il tempo fra le due schede.
+

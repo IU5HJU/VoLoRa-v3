@@ -180,7 +180,7 @@ size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 constexpr int kVoiceStd = 1, kVoiceDirect = 2;       // i due modi con la voce (curMode)
 static int curMode = 0;                               // modo in uso (08/12/2026): 0 Dati, 1 Voce standard (V3 bloccata a Codec2 3200), 2 Voce diretta (Codec2 da 3200 a 700C); fra 1 e 2 si passa a caldo, da/verso 0 con il riavvio
-static char lastPeer[10] = "";                        // l'ultima stazione con cui si e' fatta la voce diretta V3 (salvata: "vlast"), per «Chiama»
+static char lastPeer[10] = "";                        // l'ultima stazione sentita in voce standard o con cui si e' fatta la voce diretta V3 (salvata: "vlast"), per «Chiama l'ultimo» (docs/voce-v2-nel-v3.md 6l: la chiamata va «all'ultima stazione ascoltata»)
 #if defined(VL3_VOICE_V2)
 static v3::vdb::Board* hub = nullptr;                  // la voce V3 del mobile: standard (sessione bloccata a 3200 su R5) e diretta, con un solo audio e un solo Codec2 (voice_direct_board.h)
 static char stdPeer[10] = "";                         // l'ultima stazione sentita parlare in voce standard (per lo schermo)
@@ -1203,7 +1203,7 @@ void loop() {
       if (curMode == kVoiceStd) {
         static char lastHeardCall[10] = "";
         const char* rc = hub->session().peer();
-        if (rc[0] && strcmp(rc, lastHeardCall) != 0) { snprintf(lastHeardCall, sizeof(lastHeardCall), "%.9s", rc); Serial.printf("[voce std] sento %s (RSSI %.0f dBm)\n", rc, hub->session().rxRssi()); tlog.addf(nowSec(), "voce std: sento %s", rc); }
+        if (rc[0] && strcmp(rc, lastHeardCall) != 0) { snprintf(lastHeardCall, sizeof(lastHeardCall), "%.9s", rc); snprintf(lastPeer, sizeof(lastPeer), "%.9s", rc); prefs.putString("vlast", lastPeer); Serial.printf("[voce std] sento %s (RSSI %.0f dBm): e' l'ultimo da chiamare in voce diretta\n", rc, hub->session().rxRssi()); tlog.addf(nowSec(), "voce std: sento %s", rc); }
       } else {
         v3::vdb::Board& vb = *hub;
         static v3::vd::State lastSt = v3::vd::State::Listening;
