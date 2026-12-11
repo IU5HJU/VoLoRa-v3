@@ -170,8 +170,12 @@ def run_tx(stream, count, size, interval_s=0.0, stop=None, t0=None, now=time.mon
     return sent, now() - t_start
 
 
-def run_rx(stream, count, window_s, stop=None, idle_s=None, t0=None, now=time.monotonic):
-    """Ascolta fino a `window_s` secondi (o fino a `count` frame validi, o fino a `idle_s` secondi senza dati dopo il primo frame)."""
+def run_rx(stream, count, window_s, stop=None, idle_s=None, t0=None, now=time.monotonic, hard_s=None):
+    """Ascolta almeno `window_s` secondi; poi, se arrivano ancora dati, continua finche' non passano `idle_s` secondi senza dati (tetto `hard_s`, di base
+    10 volte la finestra). Si ferma prima se sono arrivati `count` frame validi. Con i moduli veri la finestra fissa chiudeva troppo presto i frame lunghi
+    (la seriale a 9600 baud porta circa 960 byte/s): 11/12/2026."""
+    if hard_s is None:
+        hard_s = window_s * 10 + 60
     dec = uf.Decoder()
     seen = {}
     bad_content = 0
@@ -179,7 +183,11 @@ def run_rx(stream, count, window_s, stop=None, idle_s=None, t0=None, now=time.mo
     lat = []
     t_start = now()
     last_data = None
-    while now() - t_start < window_s:
+    while True:
+        el = now() - t_start
+        flowing = idle_s is not None and last_data is not None and now() - last_data <= idle_s
+        if not (el < window_s or (flowing and el < hard_s)):
+            break
         if stop is not None and stop.is_set():
             break
         chunk = stream.read(256)
@@ -206,18 +214,29 @@ def run_rx(stream, count, window_s, stop=None, idle_s=None, t0=None, now=time.mo
             "seqs": sorted(seen)}
 
 
-def run_link_test(tx_stream, rx_stream, count, size, interval_s=0.0, wait_s=5.0):
-    """Prova completa con i due moduli collegati a questo computer. Ritorna un dizionario di risultati."""
+def drain(stream, quiet_s=1.0, max_s=30.0, now=time.monotonic):
+    """Legge e butta i byte in arrivo finche' per `quiet_s` secondi non arriva piu' nulla: i frame in ritardo di una prova non finiscono nella successiva."""
+    t_start = last = now()
+    while now() - t_start < max_s and now() - last < quiet_s:
+        if stream.read(256):
+            last = now()
+
+
+def run_link_test(tx_stream, rx_stream, count, size, interval_s=0.0, wait_s=5.0, baud=9600):
+    """Prova completa con i due moduli collegati a questo computer. Ritorna un dizionario di risultati.
+    La finestra di ascolto parte dal tempo che la seriale (`baud`) impiega a portare tutti i frame, e si allunga finche' arrivano dati."""
     t0 = time.monotonic()
     stop = threading.Event()
     res = {}
-    window = count * max(interval_s, 0.001) + wait_s + count * 0.01
+    wire_len = len(uf.encode_frame(make_payload(0, count, size, 0)))
+    window = count * (max(interval_s, 0.001) + wire_len * 10.0 / baud) + wait_s + count * 0.01
     th = threading.Thread(target=lambda: res.update(rx=run_rx(rx_stream, count, window, stop, idle_s=wait_s, t0=t0)), daemon=True)
     th.start()
     time.sleep(0.2)
     t_tx = time.monotonic()
     sent, dur = run_tx(tx_stream, count, size, interval_s, t0=t0)
-    th.join(window + 1.0)
+    th.join(window * 10 + 70.0)
+    drain(rx_stream, quiet_s=min(wait_s, 1.0))
     rx = res.get("rx") or {"ok": 0, "bad_crc": 0, "bad_content": 0, "bytes_ok": 0, "first": None, "last": None, "lat_ms": [], "seqs": []}
     span = (rx["last"] - t_tx) if rx["last"] else None
     wire = len(uf.encode_frame(make_payload(0, count, size, 0)))

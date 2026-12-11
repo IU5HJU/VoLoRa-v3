@@ -68,6 +68,15 @@ check(len(rows) == 2 and rows[0].startswith("tempo;prova;aria") and ";A->B;" in 
 lines.clear()
 pe.main(["--si", "--csv", csvp, "pacchetto", "TX", "RX", "--frame", "5", "--pausa", "0.001", "--attesa", "0.5"])
 check(sum("payload" in x for x in lines) == 14, "pacchetto: 14 lunghezze provate")
+# pacchetto con seriale lenta: nessuna latenza negativa e nessuna perdita finta
+pair2 = ul.FakeModulePair(seed=8, bps=96000)
+pe.opener = lambda port, baud, parity: {"TX": pair2.a, "RX": pair2.b}[port]
+lines.clear()
+pe.main(["--si", "--csv", csvp, "pacchetto", "TX", "RX", "--frame", "20", "--pausa", "0.001", "--attesa", "0.3", "--baud", "115200"])
+righe = [x for x in lines if x.startswith("payload")]
+check(len(righe) == 14 and all("ricevuti=20 " in x for x in righe), "pacchetto con seriale lenta: 20 su 20 a tutte le 14 lunghezze")
+check(all("lat_medio=-" not in x for x in righe), "pacchetto: nessuna latenza media negativa")
+pe.opener = opener
 # giri
 def ask_mode(msg):
     state["mode3"] = "MODO 3" in " ".join(lines[-1:])

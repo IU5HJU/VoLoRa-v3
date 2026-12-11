@@ -2,7 +2,7 @@
 
 > **Principio (24/11/2026): si usa quello che si ha.** I moduli a 2,4 GHz che l'autore ha a disposizione sono gli **Ebyte E28-2G4T27SX** su scheda di prova USB (UART, 27 dBm). Il progetto li usa **così come sono**, in spirito radioamatoriale.
 >
-> **Stato: manuale letto (v1.0 del 19/08/2020, 20 pagine); strumenti scritti e provati sul PC con moduli finti. Nessuna prova con moduli veri.** Le cifre del manuale sono quelle del costruttore; il manuale ha **incongruenze** (punto 6). Tutto ciò che è marcato "da misurare" va provato.
+> **Stato: manuale letto (v1.0 del 19/08/2020, 20 pagine); strumenti scritti e provati sul PC con moduli finti; prime prove con due moduli veri l'11/12/2026 (sezione 10a).** Le cifre del manuale sono quelle del costruttore; il manuale ha **incongruenze** (punto 6). Tutto ciò che è marcato "da misurare" va provato.
 
 ## 1. Cosa dice il manuale
 | Voce | Valore |
@@ -136,7 +136,7 @@ Per 2400-2440 MHz il documento non dice nulla di specifico.
 - Altre bande dello stesso documento, per eventuali profili futuri: 5 cm (5650-5850 MHz, secondario, con segmenti "non assegnati in Italia"), 3 cm (10300-10500 MHz secondario), 1,5 cm (24000-24050 MHz esclusivo), 7 mm (47000-47200 MHz esclusivo). Da rileggere sul piano attuale.
 
 ## 10. Lo strumento da riga di comando per le prove (11/12/2026)
-`tools/prova_e28.py` fa, dal terminale del portatile, le prove della sezione 8 con i moduli veri (stessa logica della scheda dell'app: `uartlink.py`, `ebyte_e28.py`, `uart_frame.py`). Serve `pip install pyserial` e che l'utente sia nel gruppo `dialout` (`sudo usermod -aG dialout $USER`, poi riaccedere). **Provato sul PC con moduli finti (`python3 tests/app/test_prova_e28.py`); NON con moduli veri.**
+`tools/prova_e28.py` fa, dal terminale del portatile, le prove della sezione 8 con i moduli veri (stessa logica della scheda dell'app: `uartlink.py`, `ebyte_e28.py`, `uart_frame.py`). Serve `pip install pyserial` e che l'utente sia nel gruppo `dialout` (`sudo usermod -aG dialout $USER`, poi riaccedere). **Provato sul PC con moduli finti (`python3 tests/app/test_prova_e28.py`) e, per `leggi`, `scrivi`, `prova` e `pacchetto`, con due moduli veri (sezione 10a).**
 
 | Comando | Cosa fa | Sezione 8 |
 |---|---|---|
@@ -150,3 +150,19 @@ Per 2400-2440 MHz il documento non dice nulla di specifico.
 | `… ascolta` / `… invia` | solo ascolto o solo invio, per due computer | – |
 
 Tutti scrivono un CSV (`--csv`). Il cambio di modo (M2 M1 M0) si fa a mano sui ponticelli della scheda di prova: lo strumento lo chiede e aspetta INVIO (`--si` salta l'attesa). Con due adattatori sullo stesso portatile le due porte sono due `ttyUSB`. **Non fatto:** la prova della finestra E2 (10 s), il tempo di cambio di modo con AUX (serve il filo AUX), la portata. In `giri` la potenza di base è 17 dBm (prudenza tecnica per i moduli vicini, sezione 7), e `--potenza 27` si imposta se c'è l'attenuatore.
+
+### 10a. Prime prove con due moduli veri (11/12/2026)
+Due E28 su due schede di prova USB (adattatore CH340), collegati allo stesso portatile, **vicini, 17 dBm, senza attenuatore**, canale 24 (2424 MHz), 10k d'aria, 9600 baud. Ordine seguito: porte, `leggi` sui due moduli, `scrivi` 17 dBm, `prova`, `pacchetto`.
+
+**Provato su moduli veri:**
+- **Ponticelli della scheda di prova:** sulla scheda usata, **ponticello aperto = livello 1, chiuso = 0**. Il modo 3 (1 1 1) si ottiene con **M0 M1 M2 tutti aperti**, il modo 0 (1 0 0) con M2 aperto e M1, M0 chiusi. Con i tre chiusi (modo 4, basso consumo) il modulo **non risponde affatto**: nessun byte, nemmeno cambiando DTR e RTS. Il cambio di modo si fa a modulo spento, poi si riaccende.
+- **Lettura (`leggi`, C1 C1 C1):** entrambi i moduli rispondono `C0 00 00 13 18 04`, cioè **la fabbrica del manuale** (indirizzo 0000, 9600 8N1, 10k, canale 24 = 2424 MHz, 27 dBm, LBT no, trasparente).
+- **Versione (C3 C3 C3):** entrambi `c3 00 47 10 1b 09 01 00` (8 byte; formato non decodificato).
+- **Scrittura (`scrivi`):** 17 dBm scritto e riletto su entrambi (`c0 00 00 13 18 07`).
+- **Prova A->B (`prova`, 50 frame da 100 byte):** 50 su 50, 0 CRC scartati, 6,2 kbit/s, latenza media 630 ms (massima 681 ms), 105 byte sul filo per frame.
+- **Pacchetto:** da 20 a 122 byte sul filo (payload 117): 50 su 50 a ogni lunghezza, latenza da 600 ms a circa 900 ms oltre i 110 byte di payload. A 250 byte di payload (255 sul filo) con finestra lunga (`--attesa 30`): **50 su 50, 0 CRC scartati, 6,7 kbit/s, latenza media 1426 ms**. Un frame da 255 byte sul filo, cioè oltre i 121 dichiarati, **arriva intero**: il limite di 121 byte non è emerso in questa prova.
+- **Permessi:** ogni volta che un adattatore viene riacceso, `/dev/ttyUSB*` resta per qualche secondo `root:root 600` e poi diventa `root:dialout 660`: se `Permission denied`, aspettare 10-20 s.
+
+**Difetto dello strumento trovato con i moduli veri e corretto:** la prima serie di `pacchetto` mostrava perdita crescente da 135 byte sul filo (6 %, 18 %, 32 %, 44 %, 60 %, 96 %) e latenze **negative**. Non era il modulo: la finestra di ascolto era fissa, circa 8 s, mentre la seriale a 9600 baud porta circa 960 byte/s (50 frame da 205 byte richiedono 10,7 s), e i frame in ritardo di una prova finivano nella successiva, con un tempo di invio riferito al vecchio `t0`. Ora (`uartlink.py`) la finestra parte dal tempo della seriale (`baud`), **si allunga finché arrivano dati**, e un `drain` svuota il ricevitore a fine prova. Provato con moduli finti (seriale lenta, frame lunghi, attesa corta). **La serie `pacchetto` con la finestra corretta non è ancora stata rifatta sui moduli veri.**
+
+**Non provato su moduli veri:** `giri` (altre velocità d'aria: 50k, 100k, 1M, 2M), potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo la correzione (manca `xvfb-run` su questo portatile).

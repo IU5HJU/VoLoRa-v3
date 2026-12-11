@@ -38,6 +38,25 @@ check(r["bad_crc"] >= 5 and r["bad_content"] == 0 and r["ok"] + r["bad_crc"] >= 
 pair = ul.FakeModulePair(loss=0.0, seed=4, air_max=60)
 r = ul.run_link_test(pair.a, pair.b, 20, 200, interval_s=0.01, wait_s=1.0)
 check(r["ok"] == 20, "frame piu' lunghi del pacchetto d'aria (60 byte): rimessi insieme dal flusso, 20 su 20")
+# seriale lenta e frame lunghi (moduli veri, 11/12/2026): la finestra di ascolto non deve chiudere prima della fine dell'invio
+pair = ul.FakeModulePair(loss=0.0, seed=5, bps=96000)
+r = ul.run_link_test(pair.a, pair.b, 50, 250, interval_s=0.005, wait_s=0.3, baud=96000)
+check(r["ok"] == 50 and r["bad_crc"] == 0, f"seriale lenta, 50 frame da 250 byte, attesa corta: {r['ok']} su 50 ({ul.summary_line(r)})")
+check(r["lat_mean_ms"] is not None and r["lat_mean_ms"] >= 0, f"latenza mai negativa ({r['lat_mean_ms']:.0f} ms)")
+# frame in ritardo di una prova: lo svuotamento li butta, non finiscono nella successiva
+pair = ul.FakeModulePair(delay_s=0.3, seed=6)
+pair.a.write(b"x" * 100)
+ul.drain(pair.b, quiet_s=0.5)
+check(pair.b.rx.empty() and pair.b.read() == b"", "drain: i byte in ritardo sono letti e buttati")
+# la finestra si allunga finche' arrivano dati (aria piu' lenta della seriale)
+pair = ul.FakeModulePair(loss=0.0, seed=7, bps=96000, delay_s=0.0)
+res = {}
+import threading  # noqa: E402
+th = threading.Thread(target=lambda: res.update(r=ul.run_rx(pair.b, 20, 0.3, idle_s=0.5)), daemon=True)
+th.start()
+ul.run_tx(pair.a, 20, 250, 0.0)
+th.join(30)
+check(res["r"]["ok"] == 20, f"run_rx: finestra minima 0,3 s ma i dati arrivano per piu' tempo: {res['r']['ok']} su 20")
 # configurazione del modulo (finto)
 m = ul.FakeConfigModule()
 c = ul.read_config(m)

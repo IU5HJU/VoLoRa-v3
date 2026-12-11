@@ -129,7 +129,7 @@ def row_from(r, prova, aria="", canale="", baud="", note=""):
 def one_test(tx_port, rx_port, baud, count, size, pause, wait):
     tx, rx = opener(tx_port, baud, "N"), opener(rx_port, baud, "N")
     try:
-        return ul.run_link_test(tx, rx, count, size, interval_s=pause, wait_s=wait)
+        return ul.run_link_test(tx, rx, count, size, interval_s=pause, wait_s=wait, baud=baud)
     finally:
         tx.close()
         rx.close()
