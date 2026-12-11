@@ -348,6 +348,30 @@ int main() {
       r2.run(500.0); CHECK(n2.timeBeacons() == 1, "poi niente per 10 minuti (%u)", static_cast<unsigned>(n2.timeBeacons()));
       r2.run(120.0); CHECK(n2.timeBeacons() == 2, "e uno dopo 10 minuti (%u)", static_cast<unsigned>(n2.timeBeacons()));
       n2.setTimeEvery(0); r2.run(1300.0); CHECK(n2.timeBeacons() == 2, "con 0 minuti e' spento"); }
+    // a R10 (11/12/2026): dopo ogni BEACON a R5 ne segue UNO a R10 con ritardo casuale (5-60 s), a canale libero; le mobili a R10 lo sentono, quelle a R5 no
+    { Rig r3; vs::Repeater n3; Clk c3; c3.now = &r3.w.now; node(n3, r3, "IU5HJU/N", 3); n3.setTimeSource(&c3, 600.0);
+      r3.w.link(3, 1, -90); r3.w.link(3, 2, -90); r3.w.ports[2].listen = 10;                // la 1 ascolta a R5, la 2 a R10 (voce diretta a riposo)
+      auto take = [&](int port, std::vector<std::vector<uint8_t>>* out) { uint8_t b[300]; double rs, sn; size_t k; while ((k = r3.w.ports[port].poll(b, sizeof b, &rs, &sn)) > 0) out->emplace_back(b, b + k); };
+      std::vector<std::vector<uint8_t>> g5, g10;
+      r3.run(30.0); take(1, &g5); take(2, &g10);
+      CHECK(n3.timeBeacons() == 1 && g5.size() == 1, "a R5 il primo BEACON entro 30 s");
+      CHECK(n3.timeBeacons10() <= 1, "quello a R10 viene dopo");
+      r3.run(80.0); take(1, &g5); take(2, &g10);
+      mesh::BeaconTime b10;
+      CHECK(n3.timeBeacons10() == 1 && g10.size() == 1 && g5.size() == 1, "dopo ogni beacon R5 ne arriva UNO a R10 (R5 %zu, R10 %zu), e quelli a R5 non sentono il R10", g5.size(), g10.size());
+      CHECK(!g10.empty() && mesh::decodeBeaconTime(g10[0].data(), g10[0].size(), &b10) && b10.hasTime && !strcmp(b10.call, "IU5HJU/N") && b10.sigmaMs == 120, "il BEACON a R10 e' lo stesso formato con l'ora");
+      CHECK(r3.w.ports[3].rung == 5, "dopo il R10 il nodo e' tornato al gradino della voce");
+      r3.run(500.0); take(1, &g5); take(2, &g10);
+      CHECK(n3.timeBeacons() == 1 && n3.timeBeacons10() == 1, "poi niente per 10 minuti: due beacon in tutto per ciclo");
+      r3.run(120.0); take(1, &g5); take(2, &g10);
+      CHECK(n3.timeBeacons() == 2 && n3.timeBeacons10() == 2, "nel ciclo dopo ancora uno a R5 e uno a R10 (%u, %u)", static_cast<unsigned>(n3.timeBeacons()), static_cast<unsigned>(n3.timeBeacons10())); }
+    // a R10 occupato: ritenta e, dopo 4 volte, lascia il ciclo; se non esce a R10, il R5 non ne risente
+    { Rig r4; vs::Repeater n4; Clk c4; c4.now = &r4.w.now; node(n4, r4, "IU5HJU/N", 3); n4.setTimeSource(&c4, 600.0);
+      r4.w.link(3, 2, -90); r4.w.ports[2].listen = 10; r4.w.ports[3].r10busy = true;
+      r4.run(300.0);
+      CHECK(n4.timeBeacons() == 1 && n4.timeBeacons10() == 0 && n4.timeBeacons10Busy() == 4, "R10 occupato: 4 tentativi (%u), nessun beacon a R10 (%u)", static_cast<unsigned>(n4.timeBeacons10Busy()), static_cast<unsigned>(n4.timeBeacons10()));
+      r4.w.ports[3].r10busy = false; r4.run(500.0);
+      CHECK(n4.timeBeacons10() == 1, "libero al ciclo dopo: esce (%u)", static_cast<unsigned>(n4.timeBeacons10())); }
     // con un turno in corso non esce: la voce ha la precedenza
     LockedMobile a; mob(a, r, "IK5PWR", 0); r.w.link(0, 3, -100);
     got.clear(); const uint32_t before = n.timeBeacons();

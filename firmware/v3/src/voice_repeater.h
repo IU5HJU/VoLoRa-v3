@@ -18,12 +18,19 @@ constexpr double kRelayOwnerDelayS = 0.020;           // il ripetitore del turno
 constexpr double kRelayCadRetryS = 0.100;             // oltre, se il canale e' ancora occupato il pacchetto non si ripete
 constexpr int kMaxSeen = 16;
 
+constexpr int kTime10Rung = 10;                       // il gradino di ascolto delle mobili in voce diretta a riposo
+constexpr double kTime10MinS = 5.0, kTime10MaxS = 60.0;   // ritardo casuale del BEACON a R10 dopo quello a R5
+
 class RadioPort {
  public:
   virtual ~RadioPort() = default;
   virtual bool send(const uint8_t* f, size_t n) = 0;                                  // trasmette (di solito bloccante)
   virtual size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) = 0;       // un frame ricevuto, 0 se non ce ne sono
   virtual bool busy() = 0;                                                            // CAD: canale occupato
+  // Un frame su un altro gradino (il BEACON con l'ora a R10 per le mobili in voce diretta a riposo, 11/12/2026): enterRung porta la radio al gradino e fa il CAD li';
+  // -1 non supportato, 0 canale occupato (la radio e' gia' tornata al gradino della voce), 1 pronto: si trasmette con send() e si torna con leaveRung(). In quel tempo il nodo e' sordo alla voce.
+  virtual int enterRung(int rung) { (void)rung; return -1; }
+  virtual void leaveRung() {}
   virtual uint32_t crcErrors() { return 0; }                                          // errori CRC totali della radio (per il rapporto di qualita')
 };
 
@@ -62,8 +69,10 @@ class Repeater {
   void setTimeSource(TimeSource* t, double everyS = 600.0) {
     time_ = t; timeEveryS_ = everyS;
     uint32_t h = 7; for (const char* p = call_; *p; p++) h = h * 31 + static_cast<uint8_t>(*p);
-    timeDue_ = 5.0 + static_cast<double>(h % 20000u) / 1000.0;
+    timeDue_ = 5.0 + static_cast<double>(h % 20000u) / 1000.0; rndS_ = h * 2654435761u + 1;
   }
+  uint32_t timeBeacons10() const { return time10Sent_; }                    // quelli a R10
+  uint32_t timeBeacons10Busy() const { return time10Busy_; }
   void setTimeEvery(double everyS) { timeEveryS_ = everyS; if (everyS > 0 && timeDue_ > everyS + 30.0) timeDue_ = everyS; }
   double timeEvery() const { return timeEveryS_; }
   uint32_t timeBeacons() const { return timeSent_; }
@@ -85,6 +94,7 @@ class Repeater {
     identify(now);
     sendNodeInfo(now);
     sendTimeBeacon(now);
+    sendTimeBeacon10(now);
   }
   // c'e' un turno in corso (si e' sentito un pacchetto negli ultimi 1,5 s) o un pacchetto da ripetere: la voce ha la precedenza su tutto il resto
   bool rxOpen(double now) const { return rx_.open() && now - lastRxT_ <= kGapS; }
@@ -224,7 +234,21 @@ class Repeater {
     if (!n) return;
     radio_->send(f, n);
     timeSent_++; timeDue_ = now + timeEveryS_;
+    t10Pending_ = true; t10Tries_ = 0; t10Due_ = now + kTime10MinS + rnd01() * (kTime10MaxS - kTime10MinS);        // dopo di questo, uno a R10 dopo un ritardo casuale
   }
+  // Il BEACON con l'ora a R10, una volta dopo ogni quello a R5, con ritardo casuale (5-60 s): le mobili in voce diretta a riposo ascoltano a R10 e non sentono il R5. Solo a canale libero
+  // (R5 e, dopo il cambio di gradino, anche R10), mai con la voce in corso; se R10 e' occupato si ritenta con ritardo casuale al massimo 4 volte, poi si lascia (il prossimo ciclo ci riprova).
+  void sendTimeBeacon10(double now) {
+    if (!time_ || timeEveryS_ <= 0 || !t10Pending_ || now < t10Due_ || voiceActive(now) || radio_->busy()) return;
+    const int e = radio_->enterRung(kTime10Rung);
+    if (e < 0) { t10Pending_ = false; return; }                          // la radio non cambia gradino: niente beacon a R10
+    if (e == 0) { if (++t10Tries_ >= 4) t10Pending_ = false; else t10Due_ = now + 5.0 + rnd01() * 15.0; time10Busy_++; return; }
+    uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0; uint8_t f[18];
+    if (time_->timeNow(&u, &sg, &hp)) { const size_t n = mesh::encBeaconTime(f, sizeof f, call_, u, sg, hp); if (n) { radio_->send(f, n); time10Sent_++; } }       // l'ora si legge dopo il CAD: e' quella dell'inizio della trasmissione
+    radio_->leaveRung();
+    t10Pending_ = false;
+  }
+  double rnd01() { rndS_ = rndS_ * 1664525u + 1013904223u; return static_cast<double>(rndS_ >> 8) / 16777216.0; }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
     if (forceId_) idWhy_ = !idOn_ ? 1 : voiceActive(now) ? 2 : radio_->busy() ? 3 : 0;         // perche' l'identificativo a mano non esce (per il log del nodo)
@@ -237,7 +261,7 @@ class Repeater {
     idn_.done(now); idCount_++; forceId_ = false;
   }
 
-  TimeSource* time_ = nullptr; double timeEveryS_ = 600.0, timeDue_ = 0; uint32_t timeSent_ = 0;
+  TimeSource* time_ = nullptr; double timeEveryS_ = 600.0, timeDue_ = 0, t10Due_ = 0; uint32_t timeSent_ = 0, time10Sent_ = 0, time10Busy_ = 0, rndS_ = 12345; bool t10Pending_ = false; int t10Tries_ = 0;
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
   VoiceUplink* up_ = nullptr;

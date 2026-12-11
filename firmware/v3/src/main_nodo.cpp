@@ -263,6 +263,13 @@ struct RepPort : v3::vs::RadioPort {
   size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override { return radio.benchPollRx(buf, cap, rssi, snr); }
   bool busy() override { return radio.channelBusyV2(); }
   uint32_t crcErrors() override { return radio.rxErrors(); }
+  // BEACON con l'ora a R10 (voice_repeater.h, sendTimeBeacon10): si cambia gradino, si fa il CAD a R10 e, se e' libero, si trasmette; leaveRung torna al gradino della voce (R5)
+  int enterRung(int rung) override {
+    if (!radio.benchSetRung(rung)) { radio.benchSetRung(5); return -1; }
+    if (radio.channelBusyV2()) { radio.benchSetRung(5); return 0; }
+    return 1;
+  }
+  void leaveRung() override { radio.benchSetRung(5); }
 };
 static RepPort repPort;
 struct BoardMode : v3::node::RadioMode {
@@ -519,7 +526,7 @@ static bool nodeCommand(char* line) {
   if (!strcasecmp(line, "ORA")) {                                       // ORA: la sorgente dell'ora UTC del nodo, l'incertezza e i BEACON con l'ora mandati
     const uint32_t nm = millis();
     if (!utcClock.valid()) Serial.printf("ora UTC: nessuna (%s); BEACON con l'ora mandati %u\n", WiFi.status() == WL_CONNECTED ? "NTP non ancora sincronizzato" : "serve il Wi-Fi per NTP", repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u);
-    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati %u (uno ogni %.0f minuti)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u, repStation ? repStation->timeEvery() / 60.0 : 0.0);
+    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati a R5 %u e a R10 %u (uno di ciascuno ogni %.0f minuti)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u, repStation ? static_cast<unsigned>(repStation->timeBeacons10()) : 0u, repStation ? repStation->timeEvery() / 60.0 : 0.0);
     return true;
   }
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
