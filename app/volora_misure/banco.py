@@ -19,6 +19,7 @@ from . import core
 pi = core.pi
 
 RX_RE = re.compile(r"\[banco\] R(\d+): ricevuti (\d+) interi su (\d+) attesi \((\d+)%\), corrotti (\d+), doppi (\d+), primo dopo (\d+) ms")
+QUAL_RE = re.compile(r"\[banco\] qualita' R(\d+): rssi_medio (-?\d+) rssi_min (-?\d+) snr_medio (-?[\d.]+|-) snr_min (-?[\d.]+|-)")
 LOST_RE = re.compile(r"\[banco\] persi:(.*?)\((\d+)\)\s*$")
 TX_RE = re.compile(r"\[banco\] inviati (\d+) frame in (\d+) ms")
 
@@ -35,7 +36,7 @@ PRESETS = {
 }
 
 COLUMNS = ["tempo", "tx", "rx", "gradino", "tipo", "frame", "pausa_ms", "impostazione", "inviati", "ricevuti", "attesi", "ricevuti_pct", "corrotti", "doppi",
-           "primo_ms", "persi_n", "persi_max_di_fila", "schema_perdite", "persi"]
+           "primo_ms", "persi_n", "persi_max_di_fila", "schema_perdite", "persi", "rssi_medio", "rssi_min", "snr_medio", "snr_min"]
 
 
 class BenchError(Exception):
@@ -285,10 +286,16 @@ def run_step(tx, rx, step, log, stop=None):
         m = TX_RE.search(txl)
         sent = int(m.group(1)) if m else 0
     # ricevente: la riga dell'esito e poi l'elenco dei persi (puo' mancare se non c'e' niente da elencare)
-    rxl = _wait_any(rx_w, ("[banco] R", "ERR"), window + 15, drop=False)
+    rxl = _wait_any(rx_w, ("[banco] qualita'", "[banco] R", "ERR"), window + 15, drop=False)
+    qual = None
+    if rxl and rxl.startswith("[banco] qualita'"):                 # il rapporto di qualita' del ricevente (firmware nuovo) precede la riga dell'esito
+        qual = QUAL_RE.search(rxl)
+        rxl = _wait_any(rx_w, ("[banco] R", "ERR"), 5.0, drop=False)
     row = dict(tempo=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), tx=tx.name, rx=rx.name, gradino=step.rung, tipo=rung_kind(step.rung), frame=step.count,
                pausa_ms=step.gap_ms, impostazione=step.preset, inviati=sent, ricevuti=0, attesi=step.count, ricevuti_pct=0, corrotti=0, doppi=0, primo_ms="",
-               persi_n=step.count, persi_max_di_fila=step.count, schema_perdite="", persi="")
+               persi_n=step.count, persi_max_di_fila=step.count, schema_perdite="", persi="", rssi_medio="", rssi_min="", snr_medio="", snr_min="")
+    if qual:
+        row.update(rssi_medio=int(qual.group(2)), rssi_min=int(qual.group(3)), snr_medio="" if qual.group(4) == "-" else float(qual.group(4)), snr_min="" if qual.group(5) == "-" else float(qual.group(5)))
     if rxl is None or rxl.startswith("ERR"):
         rx_w.board._drop(rx_w.q)
         log.write("BANCO", f"{rx.name}: nessun esito ({rxl or 'nessuna risposta'})")
@@ -310,7 +317,7 @@ def run_step(tx, rx, step, log, stop=None):
     total = lost_total or (expected - got)
     row.update(ricevuti=got, attesi=expected, ricevuti_pct=pct, corrotti=bad, doppi=dup, primo_ms=first, persi_n=total, persi_max_di_fila=longest_run(lost),
                schema_perdite=loss_pattern(lost, total), persi=" ".join(str(x) for x in lost))
-    log.write("BANCO", f"esito: {got}/{expected} ({pct}%), persi {total}, schema: {row['schema_perdite']}")
+    log.write("BANCO", f"esito: {got}/{expected} ({pct}%), persi {total}, schema: {row['schema_perdite']}" + (f", RSSI {row['rssi_medio']} dBm (min {row['rssi_min']})" + (f", SNR {row['snr_medio']} dB (min {row['snr_min']})" if row['snr_medio'] != "" else "") if qual else ""))
     return row
 
 

@@ -713,11 +713,17 @@ static void benchRx(const char* args) {
   if (!radio.benchSetRung(r)) { Serial.printf("ERR gradino R%d non disponibile su questo chip\n", r); benchBack(); return; }
   static uint8_t got[1024 / 8]; memset(got, 0, sizeof(got));
   uint32_t ok = 0, bad = 0, dup = 0, tot = 0, maxSeq = 0, first = 0; bool any = false;
+  double rssiSum = 0, snrSum = 0, rssiMin = 0, snrMin = 0; uint32_t qn = 0;                      // rapporto di qualita' di ricezione (come quello del nodo verso il reflector, rx_quality.h)
   Serial.printf("[banco] ascolto a R%d (%s) per %d s...\n", r, kRungs[r].lora ? "LoRa" : "FSK", sec);
   const uint32_t t0 = millis();
   while (millis() - t0 < static_cast<uint32_t>(sec) * 1000u) {
-    uint8_t b[64]; const size_t n = radio.benchPoll(b, sizeof(b));
+    uint8_t b[64]; double rssi = 0, snr = 0; const size_t n = radio.benchPollRx(b, sizeof(b), &rssi, &snr);
     if (n) {
+      if (n == 32 && b[0] == 0xB7 && benchCrc(b, 30) == static_cast<uint16_t>((b[30] << 8) | b[31])) {       // RSSI e SNR dei soli frame interi
+        if (qn == 0 || rssi < rssiMin) rssiMin = rssi;
+        if (qn == 0 || snr < snrMin) snrMin = snr;
+        rssiSum += rssi; snrSum += snr; qn++;
+      }
       if (n != 32 || b[0] != 0xB7 || benchCrc(b, 30) != static_cast<uint16_t>((b[30] << 8) | b[31])) { bad++; continue; }
       const uint32_t seq = (b[1] << 8) | b[2]; tot = (b[3] << 8) | b[4];
       if (seq >= 1024) { bad++; continue; }
@@ -726,6 +732,10 @@ static void benchRx(const char* args) {
       if (seq > maxSeq) maxSeq = seq;
     }
     delay(0);
+  }
+  if (qn) {
+    if (kRungs[r].lora) Serial.printf("[banco] qualita' R%d: rssi_medio %.0f rssi_min %.0f snr_medio %.1f snr_min %.1f (su %u frame interi)\n", r, rssiSum / qn, rssiMin, snrSum / qn, snrMin, static_cast<unsigned>(qn));
+    else Serial.printf("[banco] qualita' R%d: rssi_medio %.0f rssi_min %.0f snr_medio - snr_min - (su %u frame interi)\n", r, rssiSum / qn, rssiMin, static_cast<unsigned>(qn));
   }
   Serial.printf("[banco] R%d: ricevuti %u interi su %u attesi (%.0f%%), corrotti %u, doppi %u, primo dopo %u ms\n", r, static_cast<unsigned>(ok), static_cast<unsigned>(tot ? tot : maxSeq + 1), tot ? 100.0 * ok / tot : 0.0, static_cast<unsigned>(bad), static_cast<unsigned>(dup), static_cast<unsigned>(first));
   if (tot) {

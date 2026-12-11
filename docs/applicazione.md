@@ -112,3 +112,6 @@ Per ogni scheda: `STATO` → `CALL` (solo se diverso; la scheda si riavvia e l'a
 
 **Provato:** con le schede finte dell'app (test `tests/app/test_banco.py`, `tests/app/test_gui.py`). **Non provato su schede vere:** tempi reali di riavvio dopo `CALL`/`MODO` e le risposte reali del firmware ai comandi.
 
+
+## Banco radio V3: rapporto di qualità della ricevente (11/12/2026)
+Come il nodo manda al reflector il rapporto di qualità della sua ricezione (`docs/reflector-v3.md` 12h), la scheda **ricevente** del banco (`FSKRX`) stampa ora, prima della riga dell'esito, `[banco] qualita' R<n>: rssi_medio … rssi_min … snr_medio … snr_min … (su N frame interi)`: RSSI e SNR medi e minimi dei soli frame arrivati interi (SNR solo per i gradini LoRa, «-» in FSK). Il banco dell'app li legge e li aggiunge al CSV (colonne `rssi_medio`, `rssi_min`, `snr_medio`, `snr_min`) e al registro. Un firmware vecchio, senza la riga, lascia le colonne vuote. **Provato sul PC con le schede finte (`tests/app/test_banco.py`); il firmware della scheda va compilato dalla CI e provato su schede vere.**

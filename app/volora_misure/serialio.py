@@ -366,6 +366,10 @@ class FakeBoard(BoardBase):
             if self.link.bench_done and not self._bench_pkts:
                 break
         pct = int(100 * len(got) / tot) if tot else 0
+        if got:                                                        # rapporto di qualita' come il firmware (valori del modello finto)
+            snr = "%.1f" % (6.0 - 0.5 * (rung - 3)) if rung > 2 else "-"
+            smin = "%.1f" % (4.0 - 0.5 * (rung - 3)) if rung > 2 else "-"
+            self._emit(f"[banco] qualita' R{rung}: rssi_medio -41 rssi_min -44 snr_medio {snr} snr_min {smin} (su {len(got)} frame interi)")
         self._emit(f"[banco] R{rung}: ricevuti {len(got)} interi su {tot} attesi ({pct}%), corrotti 0, doppi 0, primo dopo {first or 0} ms")
         if tot:
             lost = [i for i in range(tot) if i not in got]
