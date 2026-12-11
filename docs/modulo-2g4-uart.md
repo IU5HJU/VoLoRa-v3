@@ -135,3 +135,18 @@ Per 2400-2440 MHz il documento non dice nulla di specifico.
 - Con velocità d'aria alta (50k e 100k: passo di 2 MHz; 1M: 3 MHz; 2M: 5 MHz) i canali sono più radi: **CHAN 12 a 2 MHz = 2424 MHz**, **CHAN 8 a 3 MHz = 2424 MHz**, **CHAN 5 a 5 MHz = 2425 MHz**. La larghezza di banda occupata dal modulo a 1M e 2M non è nel manuale: a 2 Mbps può superare i 2 MHz, e uno spazio fra due canali Wi-Fi da 5 MHz potrebbe non bastare.
 - Altre bande dello stesso documento, per eventuali profili futuri: 5 cm (5650-5850 MHz, secondario, con segmenti "non assegnati in Italia"), 3 cm (10300-10500 MHz secondario), 1,5 cm (24000-24050 MHz esclusivo), 7 mm (47000-47200 MHz esclusivo). Da rileggere sul piano attuale.
 
+## 10. Lo strumento da riga di comando per le prove (11/12/2026)
+`tools/prova_e28.py` fa, dal terminale del portatile, le prove della sezione 8 con i moduli veri (stessa logica della scheda dell'app: `uartlink.py`, `ebyte_e28.py`, `uart_frame.py`). Serve `pip install pyserial` e che l'utente sia nel gruppo `dialout` (`sudo usermod -aG dialout $USER`, poi riaccedere). **Provato sul PC con moduli finti (`python3 tests/app/test_prova_e28.py`); NON con moduli veri.**
+
+| Comando | Cosa fa | Sezione 8 |
+|---|---|---|
+| `python3 tools/prova_e28.py porte` | elenca le porte seriali | – |
+| `… leggi /dev/ttyUSB0` | (modo 3) legge C1 e C3, confronta con la fabbrica, mostra la versione in byte grezzi (formato da capire) | 1 |
+| `… scrivi /dev/ttyUSB0 --canale 20 --aria 4 --potenza 17` | (modo 3) scrive e rilegge; **rifiuta i canali fuori da 2400-2450 MHz** (`--fuori-banda` solo per prove a banco) | – |
+| `… prova /dev/ttyUSB0 /dev/ttyUSB1 --frame 50 --byte 100` | (modo 0) A→B con i due moduli sul portatile: ricevuti, CRC, kbit/s, latenza | 2 |
+| `… pacchetto /dev/ttyUSB0 /dev/ttyUSB1` | frame da 20 a 400 byte: dove il modulo spezza il pacchetto d'aria (limite dichiarato 121) | 3 |
+| `… giri /dev/ttyUSB0 /dev/ttyUSB1 --aria-lista 3,4,5,6,7` | guidata: per ogni velocità riconfigura i due moduli (modo 3), poi prova (modo 0): 10k, 50k, 100k, 1M, 2M | 2 |
+| `… rssi /dev/ttyUSB0 --secondi 10` | (modo 1) byte grezzi dell'RSSI del canale | 5 |
+| `… ascolta` / `… invia` | solo ascolto o solo invio, per due computer | – |
+
+Tutti scrivono un CSV (`--csv`). Il cambio di modo (M2 M1 M0) si fa a mano sui ponticelli della scheda di prova: lo strumento lo chiede e aspetta INVIO (`--si` salta l'attesa). Con due adattatori sullo stesso portatile le due porte sono due `ttyUSB`. **Non fatto:** la prova della finestra E2 (10 s), il tempo di cambio di modo con AUX (serve il filo AUX), la portata. In `giri` la potenza di base è 17 dBm (prudenza tecnica per i moduli vicini, sezione 7), e `--potenza 27` si imposta se c'è l'attenuatore.

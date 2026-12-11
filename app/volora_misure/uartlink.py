@@ -111,6 +111,9 @@ class FakeConfigModule:
             if self._buf.startswith(eb.CMD_READ):
                 self._out += self.cfg
                 del self._buf[:3]
+            elif self._buf.startswith(eb.CMD_VERSION):
+                self._out += b"\xc3\x00\x00\x00"                      # formato inventato per le prove: quello vero va letto da un modulo vero
+                del self._buf[:3]
             elif self._buf[:1] in (b"\xc0", b"\xc2") and len(self._buf) >= 6:
                 eb.parse_config(bytes(self._buf[:6]))
                 self.cfg = bytes(self._buf[:6])
