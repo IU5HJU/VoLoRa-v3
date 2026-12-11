@@ -161,7 +161,7 @@ class Board {
     if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
       pttHeld_ = true;
       if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode()) { pttPending_ = true; pressAt_ = now; audio_->mic().start(); }       // come la v2: il microfono si bufferizza subito, la trasmissione parte solo se il PTT resta premuto 300 ms
-      else Serial.println("[voce] PTT ignorato (non collegato)");
+      else { Serial.println("[voce] PTT ignorato (non collegato)"); audio_->beep(300, 150); }       // come la v2 (ui.cpp, pttDenied): bip grave, 300 Hz 150 ms, quando il PTT e' rifiutato
     }
     if (pttPending_) {
       if (!pttDown) { pttPending_ = false; audio_->mic().stop(); Serial.println("[voce] clic breve sul PTT: non trasmetto"); }          // sotto i 300 ms e' un clic (o il rumore del tasto), non una trasmissione
@@ -171,7 +171,7 @@ class Board {
           talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;     // il microfono e' gia' in registrazione dalla pressione
           if (sess_.locked()) sendStartOnly(now);                                                                         // come la v2: il pacchetto 0 e' un START piccolo (nominativo, posizione, rapporto), senza audio, subito
           Serial.println("[voce] PTT: parlo");
-        } else { audio_->mic().stop(); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
+        } else { audio_->mic().stop(); audio_->beep(300, 150); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
       }
     }
     if (!pttDown) pttHeld_ = false;

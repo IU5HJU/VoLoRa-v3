@@ -191,3 +191,5 @@ Richiesta dell'autore. Dalla v2 (`src/ui.cpp`, `src/audio_io.cpp`): due bip, ent
 - Volume dei bip: quello del volume impostato, **senza amplificazione** (`AudioIo::beep`, con la dissolvenza di 5 ms contro i clic); muto con il volume a 0.
 - Nel V3: in `voice_direct_board.h`, in voce standard **e** in voce diretta. Il bip di fine trasmissione parte dopo lo stop del microfono, quindi non finisce nel parlato. Compilato solo in CI; non provato su schede.
 
+
+**Il terzo bip (11/12/2026):** PTT rifiutato = bip grave **300 Hz, 150 ms** (v2: `ui.cpp`, `pttDenied`). Nel V3 suona quando il PTT non parte: voce diretta non collegata, canale occupato (CAD) o l'altra mobile sta parlando. Con i due precedenti sono i tre bip della v2 per la voce: fine mia trasmissione 1000/50, fine ricevuta 800/40, rifiutato 300/150. Non portati: i bip dei menu, del Sysop e dei messaggi (altre funzioni). **Provato solo sul PC (compila e i test passano); i suoni non sono provati su schede.**
