@@ -88,7 +88,7 @@ class Board {
     if (!ok_ || (sub != kSubStd && sub != kSubDirect)) return false;
     if (sub == sub_) return true;
     if (talking_) audio_->mic().stop();
-    talking_ = lastPending_ = pttPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0; pre_ = true; preAt_ = 0;
+    rxHeard_ = false; talking_ = lastPending_ = pttPending_ = pttHeld_ = playing_ = haveRx_ = false; nFrames_ = 0; idx_ = 0; lostFrames_ = 0; pre_ = true; preAt_ = 0;
     sub_ = sub;
     sess_.begin(call_, pos_, sub == kSubStd);
     rung_ = -1;
@@ -144,6 +144,7 @@ class Board {
     sendParityIfDue(1e18);                                                 // una parita' ancora in attesa esce prima del pacchetto seguente
     const size_t len = sess_.txPacket(audio, static_cast<size_t>(vd::modeInfo(m).audioBytes), last, f, sizeof(f), now);
     if (len) { radio_->benchSend(f, len); txPackets_++; }
+    if (len && !sess_.txOver()) audio_->beep(1000, 50);                    // «roger» come la v2 (ui.cpp, txEnded): 1000 Hz, 50 ms a fine trasmissione; qui l'ultimo pacchetto e' appena uscito (anche per il limite del turno)
     if (len && sess_.parityPending()) {                                    // voce standard: dopo ogni 4 pacchetti (e dopo l'ultimo) esce la parita' XOR, come nella v2; dopo la copia del ripetitore (0,36 s), per non coprirla
       sess_.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS;
     }
@@ -202,7 +203,7 @@ class Board {
           const double at = sess_.lastReadyAt(now);
           if (at > now) { lastPending_ = true; lastDue_ = at; }      // voce standard: l'ultimo pacchetto aspetta la cadenza
           else sendPacket(true, now);
-        } else sess_.endOver();                                       // niente da mandare (pacchetto gia' uscito): l'over finisce senza il flag; chi ascolta chiude per silenzio
+        } else { sess_.endOver(); audio_->beep(1000, 50); }               // niente da mandare (pacchetto gia' uscito): comunque il «roger» di fine trasmissione                                       // niente da mandare (pacchetto gia' uscito): l'over finisce senza il flag; chi ascolta chiude per silenzio
       }
       talking_ = false;
       Serial.printf("[voce] PTT rilasciato: %u pacchetti trasmessi\n", static_cast<unsigned>(txPackets_));
@@ -212,6 +213,7 @@ class Board {
   // di un pacchetto lasciava un buco (prima prova su due schede, 09/12/2026).
   void playback(double now) {
     if (talking_) return;
+    if (rxHeard_ && !playing_ && !sess_.rxOver() && sess_.audioQueued() == 0) { rxHeard_ = false; audio_->beep(800, 40); return; }      // fine della trasmissione ricevuta (OVER), come la v2 (ui.cpp, rxEnded): 800 Hz, 40 ms, dopo l'ultimo audio
     if (!playing_) {
       if (pre_) {
         const size_t q = sess_.audioQueued();
@@ -222,6 +224,7 @@ class Board {
       }
       vd::RxAudio ra;
       if (!sess_.popAudio(&ra)) return;
+      rxHeard_ = true;
       if (ra.last) pre_ = true;                                            // fine del turno: il prossimo riparte con la sua scorta
       if (codec_->mode() != sess_.mode()) return;
       const int m = sess_.mode();
@@ -252,7 +255,7 @@ class Board {
   int rung_ = -1;
   uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0, talkStartS_ = 0;
   static constexpr double kPttHoldS = 0.300;      // come la v2 (kPttClickMaxMs): una pressione piu' breve e' un clic e non trasmette
-  bool pttPending_ = false; double pressAt_ = 0;
+  bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;

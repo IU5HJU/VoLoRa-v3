@@ -182,3 +182,12 @@ Fonti: `voce-v2-nel-v3.md` §6l e §6j, `voce-diretta-portata.md` §5-§9, `voic
 **Perché la mobile non lo vedeva:** fra il CAD del PTT e il primo pacchetto passava mezzo secondo di giri di radio, che azzerava il segnale; il START piccolo, invece, parte subito dopo il CAD, quindi ne era colpito.
 **Non provato su schede:** va verificato con l'identificativo a mano e con un flusso da Internet.
 
+## 17. I bip di fine trasmissione, come la v2 (11/12/2026)
+
+Richiesta dell'autore. Dalla v2 (`src/ui.cpp`, `src/audio_io.cpp`): due bip, entrambi sul **segnale locale**, nessuno in aria.
+- **Fine della MIA trasmissione («roger»):** **1000 Hz, 50 ms**, appena l'ultimo pacchetto è uscito (`UiNotifier::txEnded`). Anche se il turno finisce per il limite dei 30 s.
+- **Fine della trasmissione RICEVUTA (OVER):** **800 Hz, 40 ms**, **dopo** che l'ultimo audio è stato riprodotto (`UiNotifier::rxEnded`).
+- (La v2 ha anche un bip grave, 300 Hz per 150 ms, quando il PTT viene rifiutato: nel V3 c'è l'avviso sullo schermo, il bip non c'è ancora.)
+- Volume dei bip: quello del volume impostato, **senza amplificazione** (`AudioIo::beep`, con la dissolvenza di 5 ms contro i clic); muto con il volume a 0.
+- Nel V3: in `voice_direct_board.h`, in voce standard **e** in voce diretta. Il bip di fine trasmissione parte dopo lo stop del microfono, quindi non finisce nel parlato. Compilato solo in CI; non provato su schede.
+
