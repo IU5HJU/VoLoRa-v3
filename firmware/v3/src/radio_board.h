@@ -220,17 +220,25 @@ class BoardRadio : public Radio {
   }
   uint32_t spuriousRx() const { return spuriousRx_; }
   bool benchSend(const uint8_t* f, size_t n) {
+    const bool stale = vl3Irq;                                         // il segnale di fine era gia' alzato prima di partire: la trasmissione verrebbe chiusa subito
+    if (stale) txStale_++;
     if (!transmit(f, n)) { txFail_++; if (txFail_ <= 3) Serial.printf("[radio] TRASMISSIONE NON PARTITA (%u byte): %s\n", static_cast<unsigned>(n), ok_ ? "startTransmit ha dato errore" : "radio non configurata (ok_ falso): ricezione forse viva, trasmissione no"); return false; }
     const uint32_t t0 = millis();
     while (!vl3Irq && millis() - t0 < 3000) delay(0);
+    const uint32_t took = millis() - t0;
+    if (took >= 3000) txTimeout_++;                                    // la fine trasmissione non e' mai arrivata (radio ferma o interrupt perso)
+    if (took > txMaxMs_) txMaxMs_ = took;
     vl3Irq = false; txBusy_ = false;
     vl3Radio.finishTransmit(); vl3Radio.startReceive();
     vl3Irq = false; txSinceRx_ = true;                      // un interrupt spurio al ritorno in ricezione non deve far rileggere il registro
     return true;
   }
   uint32_t rxErrors() const { return rxErrors_; }
+  uint32_t txStale() const { return txStale_; }                // trasmissioni partite con il segnale di fine gia' alzato (chiuse subito)
+  uint32_t txTimeouts() const { return txTimeout_; }           // trasmissioni la cui fine non e' mai arrivata (3 s)
+  uint32_t txMaxMs() const { return txMaxMs_; }                // durata massima in aria misurata dall'interrupt (ms)
   uint32_t txFailures() const { return txFail_; }              // trasmissioni che non sono partite (benchSend): se cresce, il nodo conta pacchetti «trasmessi» che non sono mai usciti
-  uint32_t txFail_ = 0;
+  uint32_t txFail_ = 0, txStale_ = 0, txTimeout_ = 0, txMaxMs_ = 0;
   bool txSinceRx_ = false;
   uint8_t lastRx_[256]; size_t lastRxLen_ = 0; uint32_t spuriousRx_ = 0;
 #if !defined(RADIO_SX1262)
