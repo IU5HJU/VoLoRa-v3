@@ -365,7 +365,7 @@ static v3::node::Shell* ensureShell() {
     repStation->setRelay(isoMode);
     repStation->setIdentify(nodeHasPos);
     repStation->setTimeSource(&nodeTime, prefs.getUChar("tbint", 10) * 60.0);
-    repStation->setTime10(prefs.getBool("tb10", true));                                  // il BEACON con l'ora anche a R10 (flag: ORA R10 ON|OFF, pagine di configurazione)         // minuti fra due BEACON con l'ora (di base 10; 0 = spento): ORA <minuti>
+    repStation->setTime10(prefs.getBool("tb10", true)); repStation->setTime10Skip(prefs.getUChar("tb10n", 3));                                  // il BEACON con l'ora anche a R10 (flag: ORA R10 ON|OFF, pagine di configurazione)         // minuti fra due BEACON con l'ora (di base 10; 0 = spento): ORA <minuti>
     nodeRadio->setRepeater(repStation);
     if (nodeNet) nodeNet->setRepeater(repStation);                     // ponte della voce col reflector (CAP_VOICE)
     nodeRadio->setRepeaterPosition(nodePos);
@@ -394,8 +394,8 @@ static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strcasecmp(line, "CFG")) {                                        // una riga leggibile da una macchina (come il mobile): la pagina di configurazione la chiede al collegamento e dopo ogni comando
     const String loc = prefs.getString("loc", ""), ws = prefs.getString("wssid", "");
-    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d ora10=%d tbint=%u nssid=%u idint=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
-                  WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0, prefs.getBool("tb10", true) ? 1 : 0, static_cast<unsigned>(prefs.getUChar("tbint", 10)),
+    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d ora10=%d ora10n=%u tbint=%u nssid=%u idint=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
+                  WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0, prefs.getBool("tb10", true) ? 1 : 0, static_cast<unsigned>(prefs.getUChar("tb10n", 3)), static_cast<unsigned>(prefs.getUChar("tbint", 10)),
                   static_cast<unsigned>(prefs.getUChar("nssid", 11)), static_cast<unsigned>(prefs.getUChar("idint", 10)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, webServer ? 1 : 0, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", VL3_CHIP, LCR_VERSION);
     return true;
   }
@@ -518,7 +518,15 @@ static bool nodeCommand(char* line) {
   }
   if (!strncasecmp(line, "ORA R10", 7)) {                               // ORA R10 ON | OFF: il BEACON con l'ora anche a R10 (per le mobili in voce diretta a riposo); salvato
     const char* a = line + 7; while (*a == ' ') a++;
-    if (!*a) { Serial.printf("BEACON con l'ora a R10: %s\n", prefs.getBool("tb10", true) ? "ACCESO" : "SPENTO"); return true; }
+    if (!*a) { Serial.printf("BEACON con l'ora a R10: %s; regola automatica: si salta con almeno %u turni di voce nel periodo (0 = mai); saltati finora %u\n", prefs.getBool("tb10", true) ? "ACCESO" : "SPENTO", static_cast<unsigned>(prefs.getUChar("tb10n", 3)), repStation ? static_cast<unsigned>(repStation->timeBeacons10Skipped()) : 0u); return true; }
+    if (!strncasecmp(a, "SALTA", 5)) {                                // ORA R10 SALTA <turni>: la regola automatica (0 = non saltare mai, 1-50)
+      const char* n = a + 5; while (*n == ' ') n++;
+      const int v = atoi(n);
+      if (!*n || v < 0 || v > 50) { Serial.println("ERR ORA R10 SALTA <turni 0-50>: si salta il beacon a R10 se nel periodo ci sono almeno questi turni di voce (0 = non saltare mai)"); return true; }
+      prefs.putUChar("tb10n", static_cast<uint8_t>(v)); if (repStation) repStation->setTime10Skip(static_cast<unsigned>(v));
+      if (v) Serial.printf("OK beacon a R10 saltato con almeno %d turni di voce nel periodo (salvato)\n", v); else Serial.println("OK la regola automatica e' spenta: il beacon a R10 non si salta mai (salvato)");
+      return true;
+    }
     const bool on = !strcasecmp(a, "ON");
     if (!on && strcasecmp(a, "OFF")) { Serial.println("ERR ORA R10 ON | OFF"); return true; }
     prefs.putBool("tb10", on); if (repStation) repStation->setTime10(on);
@@ -536,7 +544,7 @@ static bool nodeCommand(char* line) {
   if (!strcasecmp(line, "ORA")) {                                       // ORA: la sorgente dell'ora UTC del nodo, l'incertezza e i BEACON con l'ora mandati
     const uint32_t nm = millis();
     if (!utcClock.valid()) Serial.printf("ora UTC: nessuna (%s); BEACON con l'ora mandati %u\n", WiFi.status() == WL_CONNECTED ? "NTP non ancora sincronizzato" : "serve il Wi-Fi per NTP", repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u);
-    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati a R5 %u e a R10 %u (R10 %s; uno di ciascuno ogni %.0f minuti)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u, repStation ? static_cast<unsigned>(repStation->timeBeacons10()) : 0u, prefs.getBool("tb10", true) ? "acceso" : "spento", repStation ? repStation->timeEvery() / 60.0 : 0.0);
+    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati a R5 %u e a R10 %u (R10 %s, saltati %u, turni nel periodo %u; uno di ciascuno ogni %.0f minuti)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u, repStation ? static_cast<unsigned>(repStation->timeBeacons10()) : 0u, prefs.getBool("tb10", true) ? "acceso" : "spento", repStation ? static_cast<unsigned>(repStation->timeBeacons10Skipped()) : 0u, repStation ? repStation->recentTurns(nowS()) : 0u, repStation ? repStation->timeEvery() / 60.0 : 0.0);
     return true;
   }
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
@@ -735,7 +743,7 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   c.call = call; c.loc = locS.c_str(); c.wssid = wsS.c_str(); c.rhost = reflHost; c.rport = reflPort; c.rid = reflNodeId;
   c.freqMhz = radio.frequencyKhz() / 1000.0; c.power = radio.basePowerDbm(); c.pmin = radio.boostState().minDbm(); c.pmax = v3::boost::kNormalDbm; c.sx1262 = kBoardSx1262;
   static String nt; nt = prefs.getString("ntext", ""); c.ntext = nt.c_str(); c.idint = prefs.getUChar("idint", 10);
-  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
+  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
 static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", webPass)) return true; r->requestAuthentication(); return false; }
@@ -751,6 +759,7 @@ static void webApply() {                                               // dal ci
   if (p.wifi) { prefs.putString("wssid", p.wssid); if (p.wpass[0]) prefs.putString("wpass", p.wpass); Serial.printf("[web] Wi-Fi %s\n", p.wssid); }
   if (p.refl) { prefs.putString("rhost", p.rhost); prefs.putUInt("rport", p.rport); prefs.putUInt("rnid", p.rid); if (p.rkey[0]) prefs.putString("rkey", p.rkey); Serial.printf("[web] reflector %s:%u id %u\n", p.rhost, p.rport, p.rid); }
   if (p.rep) { prefs.putBool("rep", p.repOn); Serial.printf("[web] ripetitore %s\n", p.repOn ? "ACCESO" : "SPENTO"); }
+  if (p.ora10n) { prefs.putUChar("tb10n", static_cast<uint8_t>(p.ora10nOut)); Serial.printf("[web] BEACON R10: si salta con almeno %u turni di voce nel periodo\n", p.ora10nOut); }
   if (p.ora10) { prefs.putBool("tb10", p.ora10On); Serial.printf("[web] BEACON con l'ora a R10 %s\n", p.ora10On ? "ACCESO" : "SPENTO"); }
   if (p.nssid) { prefs.putUChar("nssid", static_cast<uint8_t>(p.nssidOut)); Serial.printf("[web] SSID APRS %u\n", p.nssidOut); }
   Serial.println("[web] impostazioni salvate dalla pagina: riavvio");
@@ -781,7 +790,7 @@ static void webStart() {
     v3::nodoweb::Form f;
     auto get = [&](const char* k, char* dst, size_t cap) { if (r->hasParam(k, true)) snprintf(dst, cap, "%s", r->getParam(k, true)->value().c_str()); };
     f.ntextSet = r->hasParam("ntext", true); get("ntext", f.ntext, sizeof(f.ntext)); get("idint", f.idint, sizeof(f.idint)); get("freq", f.freq, sizeof(f.freq)); get("pow", f.pow, sizeof(f.pow)); get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
-    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("ora10", f.ora10, sizeof(f.ora10)); get("nssid", f.nssid, sizeof(f.nssid));
+    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("ora10", f.ora10, sizeof(f.ora10)); get("ora10n", f.ora10n, sizeof(f.ora10n)); get("nssid", f.nssid, sizeof(f.nssid));
     String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
     v3::nodoweb::Plan p; char err[160];
     if (webPendingFlag) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un salvataggio e' gia' in corso.\"}"); return; }

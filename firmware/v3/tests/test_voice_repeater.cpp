@@ -368,6 +368,26 @@ int main() {
       bool apart = true; for (int slot = 0; slot < vd::kSearchSlots; slot++) apart = apart && (slot * vd::kSearchSlotS + vd::kSearchStartS + frameAirtimeS(10, static_cast<int>(vd::kSessCqTimeLen)) <= vd::kNodeWindowS + 0.15);
       CHECK(apart && vd::kNodeWindowS == vd::kSearchSlots * vd::kSearchSlotS, "i CQ delle mobili (4 slot, partenza nei primi 0,2 s, 1,8 s in aria) finiscono entro l'inizio della finestra dei nodi");
       CHECK(m.searchSlot() >= 0 && m.searchSlot() < vd::kSearchSlots && n.timeSlotHash() != 0, "lo slot della mobile e' fra 0 e 3 e il nodo usa un altro hash"); }
+    // REGOLA AUTOMATICA: con almeno 3 turni di voce nel periodo precedente il BEACON a R10 si salta (le mobili sentono gia' il R5); con meno si manda; 0 = non salta mai
+    { Rig r6; vs::Repeater n6; Clk c6; c6.now = &r6.w.now; node(n6, r6, "IU5HJU/N", 3); n6.setTimeSource(&c6, 600.0);
+      LockedMobile m6; mob(m6, r6, "IK5PWR", 0); r6.w.link(0, 3, -100); r6.w.link(3, 2, -90); r6.w.ports[2].listen = 10;
+      CHECK(n6.time10Skip() == 3, "di base si salta con 3 turni nel periodo");
+      const double slot = static_cast<double>(n6.timeSlotHash() % 60u) * 10.0 + 8.4;              // l'istante del nodo dentro il periodo (finestra 8,1-8,4 s)
+      auto upTo = [&](double t) { if (t > r6.w.now) r6.run(t - r6.w.now); };
+      upTo(slot + 5.0);                                                                            // periodo 1: nessun turno
+      CHECK(n6.timeBeacons10() == 1 && n6.timeBeacons10Skipped() == 0, "periodo senza voce: il R10 esce (%u, saltati %u)", static_cast<unsigned>(n6.timeBeacons10()), static_cast<unsigned>(n6.timeBeacons10Skipped()));
+      for (int k = 0; k < 3; k++) { upTo(600.0 + slot - 120.0 + 20.0 * k); CHECK(m6.pttStart(r6.w.now), "PTT %d", k); r6.talk(m6, 3); }       // tre turni poco prima dello slot del periodo 2
+      upTo(600.0 + slot + 5.0);
+      CHECK(n6.recentTurns(r6.w.now) >= 3 && n6.timeBeacons10() == 1 && n6.timeBeacons10Skipped() == 1, "periodo con 3 turni: il R10 e' saltato (turni %u, R10 %u, saltati %u)", n6.recentTurns(r6.w.now), static_cast<unsigned>(n6.timeBeacons10()), static_cast<unsigned>(n6.timeBeacons10Skipped()));
+      CHECK(n6.timeBeacons() >= 2, "il R5 esce comunque");
+      upTo(1200.0 + slot + 5.0);
+      CHECK(n6.timeBeacons10() == 2 && n6.timeBeacons10Skipped() == 1, "periodo dopo, tornato calmo: il R10 esce di nuovo (%u)", static_cast<unsigned>(n6.timeBeacons10())); }
+    { Rig r7; vs::Repeater n7; Clk c7; c7.now = &r7.w.now; node(n7, r7, "IU5HJU/N", 3); n7.setTimeSource(&c7, 600.0); n7.setTime10Skip(0);
+      LockedMobile m7; mob(m7, r7, "IK5PWR", 0); r7.w.link(0, 3, -100); r7.w.link(3, 2, -90); r7.w.ports[2].listen = 10;
+      const double slot = static_cast<double>(n7.timeSlotHash() % 60u) * 10.0 + 8.4;
+      for (int k = 0; k < 5; k++) { if (600.0 + slot - 200.0 + 20.0 * k > r7.w.now) r7.run(600.0 + slot - 200.0 + 20.0 * k - r7.w.now); m7.pttStart(r7.w.now); r7.talk(m7, 3); }
+      r7.run(600.0 + slot + 5.0 - r7.w.now);
+      CHECK(n7.timeBeacons10Skipped() == 0 && n7.timeBeacons10() == 2, "con 0 la regola e' spenta: esce sempre (%u)", static_cast<unsigned>(n7.timeBeacons10())); }
     // flag spento: nessun beacon a R10, quello a R5 resta
     { Rig r5; vs::Repeater n5; Clk c5; c5.now = &r5.w.now; node(n5, r5, "IU5HJU/N", 3); n5.setTimeSource(&c5, 600.0); n5.setTime10(false);
       r5.w.link(3, 2, -90); r5.w.ports[2].listen = 10; r5.run(1300.0);

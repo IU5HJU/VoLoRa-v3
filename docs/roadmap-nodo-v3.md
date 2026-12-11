@@ -254,3 +254,5 @@ Per chi realizza un nodo: la sintesi operativa è in [guida-nodo-v3.md](guida-no
 
 ### Ora UTC del nodo (11/12/2026)
 Il nodo ha un orologio UTC da **NTP** (incertezza 100 ms dichiarata, da misurare) e manda alle mobili un **BEACON con l'ora ogni 10 minuti** a R5 (`ORA <minuti>`, 0 = spento), **seguito da uno a R10** con ritardo casuale di 5-60 s a canale libero (per le mobili in voce diretta a riposo) a canale libero, sul gradino della voce (R5): vedi [coordinamento-orario.md](coordinamento-orario.md) §9. Comando `ORA` sul nodo. Chiude in parte il punto aperto «nodo con NTP come sorgente e nodo come riferimento fisso della zona». **Solo PC; non provato su schede.**
+
+**Beacon a R10 e traffico (11/12/2026):** con la spunta accesa, il beacon a R10 si salta nei periodi con almeno 3 turni di voce (`ORA R10 SALTA <turni>`, 0 = mai): un nodo in altura trafficato non perde ascolto per un beacon che serve a poche mobili. Vedi [coordinamento-orario.md](coordinamento-orario.md) §9. Solo PC.

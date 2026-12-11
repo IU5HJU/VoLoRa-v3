@@ -71,6 +71,12 @@ class Repeater {
     uint32_t h = 7; for (const char* p = call_; *p; p++) h = h * 31 + static_cast<uint8_t>(*p);
     timeDue_ = 5.0 + static_cast<double>(h % 20000u) / 1000.0;
   }
+  // REGOLA AUTOMATICA (11/12/2026): in un nodo molto trafficato (in altura) le mobili si sincronizzano gia' con il BEACON a R5 che sentono di continuo, e il R10 toglie alla voce circa 1,3 s di
+  // sordita'. Se nel periodo precedente (di base 10 minuti) il nodo ha sentito o trasmesso almeno `n` turni di voce, quello a R10 di questo periodo si salta. 0 = non saltare mai.
+  void setTime10Skip(unsigned n) { t10SkipTurns_ = n; }
+  unsigned time10Skip() const { return t10SkipTurns_; }
+  uint32_t timeBeacons10Skipped() const { return time10Skipped_; }
+  unsigned recentTurns(double now) const { unsigned k = 0; const double w = timeEveryS_ > 0 ? timeEveryS_ : 600.0; for (int i = 0; i < kTurnLog; i++) if (turnAt_[i] > 0 && now - turnAt_[i] <= w) k++; return k; }
   void setTime10(bool on) { time10On_ = on; }                              // il flag: il BEACON a R10 si manda (di base si')
   bool time10() const { return time10On_; }
   uint32_t timeSlotHash() const { return nodeHash(); }                     // l'hash del nominativo del nodo (non e' quello delle mobili)
@@ -119,6 +125,7 @@ class Repeater {
     if (radio_->busy()) { dlDrop_++; dropWhy_ = 3; return; }                                         // canale occupato
     dropWhy_ = 0;
     radio_->send(f, n);
+    if (!dlOpen_) noteTurn(now);                                            // un turno da Internet che comincia
     dlSent_++; dlLastT_ = now; dlOpen_ = !fr.v.last;
     if (fr.v.last) idn_.turnEnded(now);
   }
@@ -178,7 +185,7 @@ class Repeater {
     bool dup = false;
     for (int i = 0; i < k; i++) {
       switch (ev[i].type) {
-        case EvType::Turn: silent_ = false; owner_ = false; pendingValid_ = false; relayedAtTurnStart_ = relayed_; break;
+        case EvType::Turn: noteTurn(now); silent_ = false; owner_ = false; pendingValid_ = false; relayedAtTurnStart_ = relayed_; break;
         case EvType::Audio: rxPackets_++; break;
         case EvType::Dup: dup = true; dupPackets_++; break;
         case EvType::End:
@@ -243,6 +250,7 @@ class Repeater {
   // il nodo parte solo negli ULTIMI 2 s di un ciclo da 10 s, nel ciclo del periodo scelto dall'hash del SUO nominativo (con «/N» e un sale) e a un istante della finestra anch'esso
   // dal nominativo. Cosi' «IU5HJU/N» e la mobile «IU5HJU» non si sovrappongono mai, anche se i loro slot vengono dallo stesso nominativo; due nodi si sovrappongono solo con lo stesso hash.
   // Serve un'ora valida (il BEACON la porta). Canale a R10 occupato: ritenta nella finestra del ciclo dopo, al massimo 4 volte.
+  void noteTurn(double now) { turnAt_[turnN_++ % kTurnLog] = now > 0 ? now : 1e-3; }          // gli ultimi kTurnLog inizi di turno (radio o Internet)
   void sendTimeBeacon10(double now) {
     if (!time_ || !time10On_ || timeEveryS_ <= 0 || voiceActive(now) || radio_->busy()) return;
     uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0;
@@ -250,7 +258,10 @@ class Repeater {
     const uint64_t cyc = u / 10000u; const double ph = static_cast<double>(u % 10000u) / 1000.0;
     const uint32_t cycles = timeEveryS_ >= 10.0 ? static_cast<uint32_t>(timeEveryS_ / 10.0) : 1u;
     const uint32_t h = nodeHash();
-    if (cyc % cycles == h % cycles && cyc != t10Armed_) { t10Armed_ = cyc; t10Want_ = true; t10Tries_ = 0; }     // e' il ciclo di questo nodo: da qui si prova
+    if (cyc % cycles == h % cycles && cyc != t10Armed_) {                                                         // e' il ciclo di questo nodo: da qui si prova
+      t10Armed_ = cyc; t10Want_ = true; t10Tries_ = 0;
+      if (t10SkipTurns_ > 0 && recentTurns(now) >= t10SkipTurns_) { t10Want_ = false; time10Skipped_++; }     // molta voce nel periodo: le mobili sentono gia' il R5, il R10 si salta
+    }
     const double off = vd::kNodeWindowS + 0.1 + static_cast<double>((h >> 8) % 4u) * 0.1;                        // 8,1-8,4 s dentro il ciclo
     if (!t10Want_ || cyc == t10Last_ || ph < off || ph >= off + kTime10TxWindowS) return;
     t10Last_ = cyc;
@@ -275,6 +286,8 @@ class Repeater {
     idn_.done(now); idCount_++; forceId_ = false;
   }
 
+  static constexpr int kTurnLog = 64;
+  double turnAt_[kTurnLog] = {0}; uint32_t turnN_ = 0, time10Skipped_ = 0; unsigned t10SkipTurns_ = 3;
   TimeSource* time_ = nullptr; double timeEveryS_ = 600.0, timeDue_ = 0; uint32_t timeSent_ = 0, time10Sent_ = 0, time10Busy_ = 0, t10Tries_ = 0; uint64_t t10Armed_ = 0, t10Last_ = 0; bool t10Want_ = false, time10On_ = true;
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
