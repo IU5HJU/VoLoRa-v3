@@ -15,7 +15,7 @@ Comandi:
   scrivi PORTA [--canale N] [--aria CODICE] [--potenza dBm] [--baud B] [--lbt] ...   (modo 3) scrive e rilegge
   prova PORTA_TX PORTA_RX [--frame N] [--byte N] [--pausa s] [--baud B]    (modo 0) A->B con i due moduli su questo computer: ricevuti, CRC, kbit/s, latenza
   pacchetto PORTA_TX PORTA_RX        (modo 0) frame di 20..400 byte: da quale lunghezza il modulo spezza il pacchetto d'aria (limite dichiarato 121)
-  giri PORTA_TX PORTA_RX --aria-lista 3,4,5,6,7   guidata: per ogni velocita' d'aria riconfigura i due moduli (modo 3), poi prova (modo 0); salva il CSV
+  giri PORTA_TX PORTA_RX --aria-lista 3,4,5,6,7 [--mhz 2430]   guidata (stessa frequenza a ogni velocita', il canale si calcola; rifiuta frequenze fuori banda o fuori griglia): per ogni velocita' d'aria riconfigura i due moduli (modo 3), poi prova (modo 0); salva il CSV
   rssi PORTA [--secondi S]           (modo 1) mostra i byte grezzi dell'RSSI del canale (il formato va capito con una lettura vera)
   ascolta PORTA / invia PORTA        solo ascolto o solo invio, per due computer diversi
 Tutti i risultati sono anche scritti in un CSV (--csv FILE, di base prova_e28_<data>.csv)."""
@@ -165,16 +165,33 @@ def cmd_pacchetto(a):
     return 0
 
 
+def chan_for_mhz(mhz, code, baud):
+    """(CHAN, errore): il canale che da' esattamente `mhz` a questa velocita' d'aria, oppure il motivo per cui non c'e'."""
+    if not 2400 <= mhz <= 2450:
+        return None, f"{mhz} MHz e' fuori dalla banda dei radioamatori (2400-2450 MHz)"
+    step = eb.channel_step_mhz(code, baud)
+    chan = round((mhz - 2400) / step)
+    if abs(2400 + chan * step - mhz) > 1e-6:
+        near = [2400 + c * step for c in (chan - 1, chan, chan + 1) if 0 <= 2400 + c * step <= 2450]
+        return None, f"a {eb.AIR_NAMES[code]} la griglia e' di {step:g} MHz: {mhz} MHz non c'e' (vicine: {', '.join(f'{x:g}' for x in near)} MHz)"
+    return chan, None
+
+
 def cmd_giri(a):
     rows = []
-    for code in [int(x) for x in a.aria_lista.split(",")]:
+    codes = [int(x) for x in a.aria_lista.split(",")]
+    plan = []
+    for code in codes:
         if not 1 <= code <= 7:
             out(f"ERR velocita' d'aria {code}: valida 1-7")
             return 2
-        chan = a.canale
-        if chan > eb.max_channel(code, a.baud):
-            chan = eb.max_channel(code, a.baud)
-        wait_mode(f"-- velocita' {eb.AIR_NAMES[code]}: metti i DUE moduli in MODO 3 per riconfigurarli (canale {chan} = {eb.channel_mhz(chan, code, a.baud)} MHz).", a.si)
+        chan, err = chan_for_mhz(a.mhz, code, a.baud)
+        if err:
+            out(f"ERR {err}")
+            return 2
+        plan.append((code, chan))
+    for code, chan in plan:
+        wait_mode(f"-- velocita' {eb.AIR_NAMES[code]}: metti i DUE moduli in MODO 3 per riconfigurarli ({eb.channel_mhz(chan, code, a.baud):g} MHz, canale {chan}).", a.si)
         for port in (a.porta_tx, a.porta_rx):
             s = opener(port, 9600, "N")
             try:
@@ -185,7 +202,7 @@ def cmd_giri(a):
         wait_mode("   ora i DUE moduli in MODO 0 (trasmissione).", a.si)
         r = one_test(a.porta_tx, a.porta_rx, a.baud, a.frame, a.byte, a.pausa, a.attesa)
         out(f"   {eb.AIR_NAMES[code]}: {ul.summary_line(r)}")
-        rows.append(row_from(r, "giro", aria=eb.AIR_NAMES[code], canale=chan, baud=a.baud))
+        rows.append(row_from(r, "giro", aria=eb.AIR_NAMES[code], canale=chan, baud=a.baud, note=f"{a.mhz:g} MHz"))
     save_csv(a.csv, rows)
     return 0
 
@@ -252,7 +269,7 @@ def build_parser():
     for name, fn in (("prova", cmd_prova), ("pacchetto", cmd_pacchetto)):
         p = sub.add_parser(name); p.add_argument("porta_tx"); p.add_argument("porta_rx"); common(p); p.set_defaults(f=fn)       # noqa: E702
     p = sub.add_parser("giri"); p.add_argument("porta_tx"); p.add_argument("porta_rx"); common(p)                                  # noqa: E702
-    p.add_argument("--aria-lista", default="3,4,5,6,7", dest="aria_lista"); p.add_argument("--canale", type=int, default=0x18)    # noqa: E702
+    p.add_argument("--aria-lista", default="3,4,5,6,7", dest="aria_lista"); p.add_argument("--mhz", type=float, default=2430.0, help="frequenza in MHz (2430): il canale si calcola per ogni velocita'")    # noqa: E702
     p.add_argument("--potenza", type=int, default=17, choices=eb.POWERS_DBM); p.add_argument("--lbt", action="store_true"); p.set_defaults(f=cmd_giri)   # noqa: E702
     p = sub.add_parser("rssi"); p.add_argument("porta"); p.add_argument("--secondi", type=float, default=10.0); p.add_argument("--baud", type=int, default=9600)   # noqa: E702
     p.set_defaults(f=cmd_rssi)

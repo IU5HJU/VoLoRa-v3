@@ -84,11 +84,22 @@ def ask_mode(msg):
 
 pe.ask = ask_mode
 lines.clear()
-rc = pe.main(["--csv", csvp, "giri", "TX", "RX", "--frame", "10", "--pausa", "0.002", "--attesa", "0.5", "--aria-lista", "3,7"])
+rc = pe.main(["--csv", csvp, "giri", "TX", "RX", "--frame", "10", "--pausa", "0.002", "--attesa", "0.5", "--aria-lista", "3,7", "--mhz", "2430"])
 check(rc == 0 and sum(x.startswith("   2M") or x.startswith("   10k") or "UARTSUM" in x for x in lines) >= 2, "giri: due velocita' provate con riconfigurazione")
 check(eb.parse_config(cfgmods["C2"].cfg)["air_code"] == 7 and eb.parse_config(cfgmods["C2"].cfg)["power_dbm"] == 17, "giri: i due moduli sono rimasti a 2M e 17 dBm")
+check(eb.channel_mhz(eb.parse_config(cfgmods["C2"].cfg)["chan"], 7, 9600) == 2430, "giri: e a 2430 MHz")
 lines.clear()
 check(pe.main(["giri", "TX", "RX", "--aria-lista", "0"]) == 2, "giri: velocita' 0 rifiutata")
+# giri a frequenza fissa: stessa frequenza a ogni velocita', mai fuori banda
+for code, step in ((3, 1), (4, 2), (5, 2), (6, 3), (7, 5)):
+    chan, err = pe.chan_for_mhz(2430, code, 9600)
+    check(err is None and eb.channel_mhz(chan, code, 9600) == 2430, f"giri: 2430 MHz a {eb.AIR_NAMES[code]} -> canale {chan} (passo {step} MHz)")
+lines.clear()
+check(pe.main(["giri", "TX", "RX", "--aria-lista", "3,7", "--mhz", "2455"]) == 2 and any("fuori dalla banda" in x for x in lines), "giri: 2455 MHz fuori banda rifiutata prima di toccare i moduli")
+lines.clear()
+check(pe.main(["giri", "TX", "RX", "--aria-lista", "3,7", "--mhz", "2431"]) == 2 and any("griglia" in x for x in lines), "giri: 2431 MHz non e' sulla griglia a 2M (passo 5 MHz): rifiutata prima di toccare i moduli")
+lines.clear()
+check(pe.main(["giri", "TX", "RX", "--aria-lista", "3", "--mhz", "2424.5"]) == 2, "giri: 2424,5 MHz non e' sulla griglia a 10k: rifiutata")
 # rssi
 class Rssi:
     def __init__(self): self.n = 0

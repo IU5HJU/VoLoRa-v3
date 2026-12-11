@@ -145,7 +145,7 @@ Per 2400-2440 MHz il documento non dice nulla di specifico.
 | `… scrivi /dev/ttyUSB0 --canale 20 --aria 4 --potenza 17` | (modo 3) scrive e rilegge; **rifiuta i canali fuori da 2400-2450 MHz** (`--fuori-banda` solo per prove a banco) | – |
 | `… prova /dev/ttyUSB0 /dev/ttyUSB1 --frame 50 --byte 100` | (modo 0) A→B con i due moduli sul portatile: ricevuti, CRC, kbit/s, latenza | 2 |
 | `… pacchetto /dev/ttyUSB0 /dev/ttyUSB1` | frame da 20 a 400 byte: dove il modulo spezza il pacchetto d'aria (limite dichiarato 121) | 3 |
-| `… giri /dev/ttyUSB0 /dev/ttyUSB1 --aria-lista 3,4,5,6,7` | guidata: per ogni velocità riconfigura i due moduli (modo 3), poi prova (modo 0): 10k, 50k, 100k, 1M, 2M | 2 |
+| `… giri /dev/ttyUSB0 /dev/ttyUSB1 --aria-lista 3,4,5,6,7 --mhz 2430` | guidata: per ogni velocità riconfigura i due moduli (modo 3), poi prova (modo 0): 10k, 50k, 100k, 1M, 2M. **Si ragiona in MHz**: la stessa frequenza a ogni velocità, il canale si calcola dal passo; **rifiuta, prima di toccare i moduli**, le frequenze fuori da 2400-2450 MHz o fuori dalla griglia (a 2M solo multipli di 5 MHz, a 1M di 3, a 50k e 100k di 2) | 2 |
 | `… rssi /dev/ttyUSB0 --secondi 10` | (modo 1) byte grezzi dell'RSSI del canale | 5 |
 | `… ascolta` / `… invia` | solo ascolto o solo invio, per due computer | – |
 
@@ -164,5 +164,7 @@ Due E28 su due schede di prova USB (adattatore CH340), collegati allo stesso por
 - **Permessi:** ogni volta che un adattatore viene riacceso, `/dev/ttyUSB*` resta per qualche secondo `root:root 600` e poi diventa `root:dialout 660`: se `Permission denied`, aspettare 10-20 s.
 
 **Difetto dello strumento trovato con i moduli veri e corretto:** la prima serie di `pacchetto` mostrava perdita crescente da 135 byte sul filo (6 %, 18 %, 32 %, 44 %, 60 %, 96 %) e latenze **negative**. Non era il modulo: la finestra di ascolto era fissa, circa 8 s, mentre la seriale a 9600 baud porta circa 960 byte/s (50 frame da 205 byte richiedono 10,7 s), e i frame in ritardo di una prova finivano nella successiva, con un tempo di invio riferito al vecchio `t0`. Ora (`uartlink.py`) la finestra parte dal tempo della seriale (`baud`), **si allunga finché arrivano dati**, e un `drain` svuota il ricevitore a fine prova. Provato con moduli finti (seriale lenta, frame lunghi, attesa corta). **La serie `pacchetto` con la finestra corretta non è ancora stata rifatta sui moduli veri.**
+
+**Difetto di `giri` corretto il 11/12/2026 prima di usarlo:** usava un solo numero di canale per tutte le velocità, e con CHAN 24 o 30 a 1M e 2M usciva dalla banda dei radioamatori (2472 e 2520 MHz). Ora si dà la frequenza (`--mhz`, di base 2430) e il canale si calcola per ogni velocità.
 
 **Non provato su moduli veri:** `giri` (altre velocità d'aria: 50k, 100k, 1M, 2M), potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo la correzione (manca `xvfb-run` su questo portatile).
