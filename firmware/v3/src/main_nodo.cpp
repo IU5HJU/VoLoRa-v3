@@ -754,7 +754,7 @@ static void wifiWatchReasons() {
   WiFi.onEvent([](WiFiEvent_t ev, WiFiEventInfo_t info) { if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) gWifiLastReason = info.wifi_sta_disconnected.reason; });
 }
 static void wifiRetryNow(bool hard) {
-  if (hard) { WiFi.disconnect(true, false); WiFi.mode(WIFI_OFF); delay(100); WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true); }
+  if (hard) { WiFi.disconnect(true, false); WiFi.mode(WIFI_OFF); delay(100); WiFi.mode(WIFI_STA); WiFi.setSleep(true); WiFi.setAutoReconnect(true); }       // con il Bluetooth acceso il modem sleep deve restare attivo (setSleep(false) fa abort: la v2 non ha il Bluetooth)
   else WiFi.disconnect(false, false);
   const String ss = prefs.getString("wssid", ""), pw = prefs.getString("wpass", "");
   WiFi.begin(ss.c_str(), pw.length() ? pw.c_str() : nullptr);          // come la v2: rete aperta = senza password
@@ -772,7 +772,7 @@ static void wifiWatch() {
   if (!wifiOn) return;
   static lcr::WifiRetrySchedule sched;
   static bool wasUp = false, hooked = false;
-  if (!hooked) { hooked = true; wifiWatchReasons(); WiFi.setSleep(false); WiFi.setAutoReconnect(true); }
+  if (!hooked) { hooked = true; wifiWatchReasons(); WiFi.setSleep(true); WiFi.setAutoReconnect(true); }
   const bool up = WiFi.status() == WL_CONNECTED;
   if (!up && !prefs.getString("wssid", "").length()) return;           // nessuna rete impostata: il Wi-Fi e' acceso solo per le misure
   if (up && !wasUp) Serial.printf("[wifi] collegato a %s, IP %s, RSSI %d dBm\n", prefs.getString("wssid", "").c_str(), WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI()));
