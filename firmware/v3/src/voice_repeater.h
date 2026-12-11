@@ -46,6 +46,7 @@ class Repeater {
   bool relay() const { return relayOn_; }
   void requestIdentify() { forceId_ = true; }                         // identificativo a mano (comando IDENTIFICA o pulsante nella pagina): esce appena il canale e' libero
   bool identifyPending() const { return forceId_; }
+  int identifyWhy() const { return idWhy_; }                           // 0 libero, 1 senza posizione, 2 c'e' voce in corso, 3 canale occupato (CAD)
   void setIdentify(bool on) { idOn_ = on; }                          // l'identificazione dice anche la posizione: senza posizione del nodo non si fa
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
@@ -189,6 +190,7 @@ class Repeater {
   }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
+    if (forceId_) idWhy_ = !idOn_ ? 1 : voiceActive(now) ? 2 : radio_->busy() ? 3 : 0;         // perche' l'identificativo a mano non esce (per il log del nodo)
     if (!idOn_ || (!forceId_ && !idn_.due(now)) || voiceActive(now) || radio_->busy()) return;
     uint8_t f[200];
     const size_t len = mesh::encTesto(f, sizeof f, call_, pos_, static_cast<uint8_t>(idCount_ & 0xFF), "NODO", 4);
@@ -204,6 +206,7 @@ class Repeater {
   uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
   double dlLastT_ = -1e9, niDue_ = -1;
   bool dlOpen_ = false, relayOn_ = true, idOn_ = true, forceId_ = false;
+  int idWhy_ = 0;
   double netAt_ = -1e9; uint32_t netRx_ = 0; int dropWhy_ = 0;
   char netCall_[10] = "";
   long freqHz_ = 0;

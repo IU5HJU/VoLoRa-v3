@@ -573,6 +573,19 @@ static void updateOled() {
   const uint32_t ms = millis();
   if (ms - lastCheck < 100) return;
   lastCheck = ms;
+  if (repStation) {                                                    // identificativo: dice quando e' uscito, e se aspetta perche'
+    static uint32_t lastIds = 0, waitSince = 0, lastWaitMsg = 0;
+    const uint32_t ids = repStation->identifications();
+    if (ids != lastIds) { lastIds = ids; waitSince = 0; Serial.printf("[nodo] identificativo TRASMESSO (%u): TESTO con il nominativo, poi il frame NODO con la frequenza | trasmissioni partite senza errori, durata massima %u ms\n", static_cast<unsigned>(ids), static_cast<unsigned>(radio.txMaxMs())); }
+    if (repStation->identifyPending()) {
+      if (!waitSince) waitSince = ms;
+      if (ms - waitSince >= 3000 && ms - lastWaitMsg >= 5000) {
+        lastWaitMsg = ms;
+        const int w = repStation->identifyWhy();
+        Serial.printf("[nodo] identificativo IN ATTESA da %u s: %s | radio in modo %s\n", static_cast<unsigned>((ms - waitSince) / 1000), w == 1 ? "manca il locatore" : w == 2 ? "c'e' voce in corso" : w == 3 ? "il canale risulta OCCUPATO (rilevatore di preambolo): disturbo sul canale?" : "nessun ostacolo noto: il ciclo della radio non gira?", (nodeRadio && nodeRadio->inDataMode()) ? "DATI (il ripetitore e' sordo e muto)" : "VOCE");
+      }
+    } else waitSince = 0;
+  }
   if (repStation) {                                                    // traccia del flusso da Internet verso la radio: una riga al massimo ogni secondo, solo se qualcosa e' cambiato
     static uint32_t lRx = 0, lTx = 0, lDr = 0, lUp = 0, lAt = 0;
     const uint32_t rx = repStation->netReceived(), tx = repStation->downSent(), dr = repStation->downDropped(), up = repStation->uplinked();
