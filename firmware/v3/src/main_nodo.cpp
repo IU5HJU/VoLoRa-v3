@@ -23,6 +23,7 @@
 #include "display_oled.h"
 #include "node_data.h"
 #include "node_net.h"
+#include "wifi_retry.h"
 #include "node_radio.h"
 #include "node_display.h"
 #include "node_selftest.h"
@@ -744,24 +745,43 @@ static void webTick() {
   if (idNowFlag) { idNowFlag = false; bool ok; Serial.printf("[web] identificativo a mano: %s\n", identifyNow(&ok)); }
 }
 
-// Wi-Fi: se non e' collegato lo dice (con il motivo) e riprova da solo, invece di restare muto e senza rete (16:35 dell'11/12/2026: nessun collegamento a «IU5HJU_mobile», nessuna riga nel log)
+// Wi-Fi: la logica della v2, copiata (lib/voicecore/wifi_retry.h, repeater_node.cpp; docs/prove.md della v2, 23/11/2026): un solo WiFi.begin() all'avvio e setAutoReconnect non bastano quando una rete
+// manca all'avvio o sparisce e torna (hotspot del telefono: canale diverso, stato bloccato). Dopo 20 s dalla perdita (o dall'avvio, se non si e' mai collegato) e poi ogni 20 s si richiama begin() con le
+// stesse credenziali; ogni 4 tentativi si spegne e riaccende anche la radio Wi-Fi. Non si smette mai. (11/12/2026: il nodo restava senza rete e senza dirlo.)
+static volatile uint8_t gWifiLastReason = 0;
+static void wifiWatchReasons() {
+  WiFi.onEvent([](WiFiEvent_t ev, WiFiEventInfo_t info) { if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) gWifiLastReason = info.wifi_sta_disconnected.reason; });
+}
+static void wifiRetryNow(bool hard) {
+  if (hard) { WiFi.disconnect(true, false); WiFi.mode(WIFI_OFF); delay(100); WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true); }
+  else WiFi.disconnect(false, false);
+  const String ss = prefs.getString("wssid", ""), pw = prefs.getString("wpass", "");
+  WiFi.begin(ss.c_str(), pw.length() ? pw.c_str() : nullptr);          // come la v2: rete aperta = senza password
+}
+static const char* wifiReasonText(uint8_t r) {
+  switch (r) {
+    case 201: return "rete NON TROVATA (nome sbagliato, fuori portata, hotspot spento, o solo 5 GHz)";
+    case 202: case 15: case 204: case 2: return "password RIFIUTATA";
+    case 205: return "collegamento non riuscito";
+    case 8: case 3: return "scollegato dal punto di accesso";
+    default: return "";
+  }
+}
 static void wifiWatch() {
   if (!wifiOn) return;
-  static uint32_t downSince = 0, lastLog = 0, lastRetry = 0;
-  const uint32_t ms = millis();
-  if (WiFi.status() == WL_CONNECTED) { if (downSince) { Serial.printf("[wifi] collegato a %s, IP %s, RSSI %d dBm\n", prefs.getString("wssid", "").c_str(), WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI())); downSince = 0; } return; }
-  if (!prefs.getString("wssid", "").length()) return;                  // nessuna rete impostata: il Wi-Fi e' acceso solo per le misure
-  if (!downSince) downSince = ms ? ms : 1;
-  const wl_status_t st = WiFi.status();
-  if (ms - downSince >= 10000 && ms - lastLog >= 15000) {
-    lastLog = ms;
-    Serial.printf("[wifi] NON collegato a \"%s\" da %u s: %s | senza Wi-Fi il nodo non raggiunge il reflector (OLED: rete giu')\n", prefs.getString("wssid", "").c_str(), static_cast<unsigned>((ms - downSince) / 1000),
-                  st == WL_NO_SSID_AVAIL ? "rete NON TROVATA (nome sbagliato, fuori portata, hotspot spento, o solo 5 GHz)" : st == WL_CONNECT_FAILED ? "password RIFIUTATA o accesso negato" : st == WL_CONNECTION_LOST ? "collegamento perso" : st == WL_IDLE_STATUS ? "in attesa" : "scollegato");
-  }
-  if (ms - downSince >= 30000 && ms - lastRetry >= 30000) {
-    lastRetry = ms;
-    WiFi.disconnect(false); WiFi.begin(prefs.getString("wssid", "").c_str(), prefs.getString("wpass", "").c_str());
-    Serial.println("[wifi] riprovo a collegarmi");
+  static lcr::WifiRetrySchedule sched;
+  static bool wasUp = false, hooked = false;
+  if (!hooked) { hooked = true; wifiWatchReasons(); WiFi.setSleep(false); WiFi.setAutoReconnect(true); }
+  const bool up = WiFi.status() == WL_CONNECTED;
+  if (!up && !prefs.getString("wssid", "").length()) return;           // nessuna rete impostata: il Wi-Fi e' acceso solo per le misure
+  if (up && !wasUp) Serial.printf("[wifi] collegato a %s, IP %s, RSSI %d dBm\n", prefs.getString("wssid", "").c_str(), WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI()));
+  if (!up && wasUp) Serial.printf("[wifi] PERSO (motivo %u): riprovo fra 20 s\n", static_cast<unsigned>(gWifiLastReason));
+  wasUp = up;
+  const lcr::WifiRetryAction wa = sched.tick(millis(), up);
+  if (wa != lcr::WifiRetryAction::None) {
+    Serial.printf("[wifi] ancora giu' da %u tentativi (ultimo motivo %u: %s): riprovo%s\n", sched.attempts(), static_cast<unsigned>(gWifiLastReason), wifiReasonText(gWifiLastReason)[0] ? wifiReasonText(gWifiLastReason) : "vedi il codice",
+                  wa == lcr::WifiRetryAction::HardReset ? " dopo aver riavviato la radio Wi-Fi" : "");
+    wifiRetryNow(wa == lcr::WifiRetryAction::HardReset);
   }
 }
 

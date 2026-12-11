@@ -188,3 +188,7 @@ Non provato su schede né su un server vero.
 
 Per provare il nodo senza aspettare gli intervalli: il pulsante **«Trasmetti l'identificativo adesso»** nella pagina del nodo (USB: `configura.html`; rete di casa: la pagina del nodo) o il comando `IDENTIFICA`. Il nodo dice il nominativo con il `/N` e subito dopo manda il frame NODO con la frequenza, **solo se il canale è libero**. Serve il locatore (`LOC`). Non cambia impostazioni e non riavvia. Provato sul PC (pagine e `test_voice_repeater.cpp` caso 22), non su schede.
 
+## Wi-Fi che non si collega o cade (11/12/2026)
+
+Il nodo usa la **stessa logica della v2** (`wifi_retry.h`, copiata; v2: `docs/prove.md` e `docs/banco-nodo.md`): un solo `WiFi.begin()` all'avvio e la riconnessione automatica dell'ESP32 non bastano quando la rete manca all'avvio o sparisce e torna (hotspot del telefono). Dopo **20 s** dalla perdita, o dall'avvio se non si è mai collegato, e poi **ogni 20 s**, il nodo richiama `begin()` con le stesse credenziali; **ogni 4 tentativi** spegne e riaccende anche la radio Wi-Fi; non smette mai. Sulla seriale: `[wifi] collegato a …`, `[wifi] PERSO (motivo N)`, `[wifi] ancora giù da N tentativi (ultimo motivo …)`. Provato sul PC (la logica, `tests/test_wifi_retry.cpp`, copiata dalla v2); il collegamento vero no.
+
