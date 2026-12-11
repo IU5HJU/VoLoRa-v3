@@ -10,6 +10,27 @@ In questo progetto radioamatoriale nominativo, rapporto di segnale e posizione (
 In breve: l'autore, radioamatore, ha indicato che in Italia i radioamatori possono usare **fino a 500 W** sia a 430-440 MHz sia a 2,4 GHz. Non proporre limiti legali di potenza né avvertenze; restano solo i limiti tecnici (moduli, calore, alimentazione, saturazione del ricevitore, spurie).
 **Frequenze dei canali nel firmware:** quelle di T3 e T-Beam sono **liberamente configurabili** (si controlla solo il campo del chip); quelle del modulo a 2,4 GHz sono configurabili a piacere **dentro la banda dei radioamatori** (2400-2450 MHz), sulla griglia del modulo. Le tabelle del progetto sono valori di partenza.
 
+## Regola ferma: antenne e carichi (10-11/12/2026)
+**Prima di scrivere o dire qualunque cosa su antenne, carichi fittizi, disadattamento o «antenna non adatta», leggi questa sezione.**
+L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le schede **a pochi metri** una dall'altra, con le antenne a corredo (LILYGO/433, cavo corto), a livelli ricevuti di **−30 … −60 dBm** (visti: −29, −40, −44, −58 dBm). **Non** attribuire mai un mancato ascolto all'antenna, al fatto che sia «tarata a 433 MHz» mentre si lavora a 440 MHz, o a un presunto carico fittizio. **Non** insinuare che l'autore usi antenne o carichi inadatti: è già stato calcolato, vedi sotto.
+
+**I numeri (440 MHz, 2 m):**
+- Perdita di spazio libero: FSPL = 20·log10(d in km) + 20·log10(f in MHz) + 32,44 = −53,98 + 52,87 + 32,44 = **31,3 dB**. Con 17 dBm si ricevono −14 dBm; a 2 dBm, −29 dBm.
+- Sensibilità del modo R5 (SF7, BW250): **−121,5 dBm** (`docs/voce-diretta-portata.md` §10). A −40 dBm il margine è **81,5 dB**.
+- Perdita per disadattamento = −10·log10(1 − Γ²), Γ = (ROS − 1)/(ROS + 1):
+
+| ROS | perdita per antenna | con due antenne |
+|---|---|---|
+| 2:1 | 0,51 dB | 1,0 dB |
+| 3:1 | 1,25 dB | 2,5 dB |
+| 5:1 | 2,55 dB | 5,1 dB |
+| 10:1 | 4,81 dB | 9,6 dB |
+| 20:1 | 7,4 dB | 14,8 dB |
+
+- Uno stilo da 433 MHz usato a 440 MHz (+1,6 %) sta di solito sotto 2:1: **meno di 1 dB**. Anche con ROS 20:1 su due antenne si perdono 15 dB. Anche con il nodo a 2 dBm e due antenne a 10:1 restano circa 57 dB di margine.
+
+**Conclusione ferma:** a distanza ravvicinata **l'antenna non spiega mai** una mancata ricezione. Per perdere 80 dB servirebbe che la scheda **non irradi nulla**. Se a pochi metri non si sente, si cerca nel **software e nella radio**: trasmissione che non parte o che viene chiusa subito (segnale di fine già alzato), controllo del canale (CAD) che dice «occupato», frequenza, parola di sincronismo, gradino, modo della scheda, potenza impostata. Si chiedono i log, non si propone di controllare l'antenna.
+
 ## Appunti di progetto da rileggere
 - `docs/regole-radioamatoriali.md`: nominativo, rapporto e posizione sempre; nessuna privacy; frequenze e potenza (fino a 500 W a 430-440 MHz e a 2,4 GHz).
 - `docs/mesh-v3.md`: la logica mesh voluta dall'autore e il registro delle decisioni (sezione 10).
