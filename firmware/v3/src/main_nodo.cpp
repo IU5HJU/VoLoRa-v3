@@ -590,7 +590,7 @@ static void updateOled() {
   if (repStation) {                                                    // traccia del flusso da Internet verso la radio: una riga al massimo ogni secondo, solo se qualcosa e' cambiato
     static uint32_t lRx = 0, lTx = 0, lDr = 0, lUp = 0, lAt = 0;
     const uint32_t rx = repStation->netReceived(), tx = repStation->downSent(), dr = repStation->downDropped(), up = repStation->uplinked();
-    if ((rx != lRx || tx != lTx || dr != lDr || up != lUp) && ms - lAt >= 1000) {
+    if ((rx != lRx || tx != lTx || dr != lDr || up != lUp) && ms - lAt >= 5000) {            // al massimo una riga ogni 5 s: con un flusso lungo era una riga al secondo
       Serial.printf("[voce] da Internet: arrivati %u, trasmessi in radio %u, scartati %u (ultimo motivo %d: 1 turno in aria, 2 coda, 3 canale occupato) | mandati in rete %u (accettati dal collegamento %u) | sentiti in aria %u | ripetuti in aria %u | trasmissioni NON partite %u, con segnale di fine gia' alzato %u, senza fine %u, durata massima %u ms | potenza %d dBm, %.3f MHz\n", static_cast<unsigned>(rx), static_cast<unsigned>(tx), static_cast<unsigned>(dr), repStation->dropWhy(), static_cast<unsigned>(up), static_cast<unsigned>(nodeNet ? nodeNet->uplinkAccepted() : 0), static_cast<unsigned>(repStation->rxPackets()), static_cast<unsigned>(repStation->relayedPackets()), static_cast<unsigned>(radio.txFailures()), static_cast<unsigned>(radio.txStale()), static_cast<unsigned>(radio.txTimeouts()), static_cast<unsigned>(radio.txMaxMs()), radio.basePowerDbm(), radio.frequencyKhz() / 1000.0);
       lRx = rx; lTx = tx; lDr = dr; lUp = up; lAt = ms;
     }
