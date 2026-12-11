@@ -590,7 +590,7 @@ static void updateOled() {
     static uint32_t lRx = 0, lTx = 0, lDr = 0, lUp = 0, lAt = 0;
     const uint32_t rx = repStation->netReceived(), tx = repStation->downSent(), dr = repStation->downDropped(), up = repStation->uplinked();
     if ((rx != lRx || tx != lTx || dr != lDr || up != lUp) && ms - lAt >= 1000) {
-      Serial.printf("[voce] da Internet: arrivati %u, trasmessi in radio %u, scartati %u (ultimo motivo %d: 1 turno in aria, 2 coda, 3 canale occupato) | mandati in rete %u | sentiti in aria %u | ripetuti in aria %u | trasmissioni NON partite %u, con segnale di fine gia' alzato %u, senza fine %u, durata massima %u ms | potenza %d dBm, %.3f MHz\n", static_cast<unsigned>(rx), static_cast<unsigned>(tx), static_cast<unsigned>(dr), repStation->dropWhy(), static_cast<unsigned>(up), static_cast<unsigned>(repStation->rxPackets()), static_cast<unsigned>(repStation->relayedPackets()), static_cast<unsigned>(radio.txFailures()), static_cast<unsigned>(radio.txStale()), static_cast<unsigned>(radio.txTimeouts()), static_cast<unsigned>(radio.txMaxMs()), radio.basePowerDbm(), radio.frequencyKhz() / 1000.0);
+      Serial.printf("[voce] da Internet: arrivati %u, trasmessi in radio %u, scartati %u (ultimo motivo %d: 1 turno in aria, 2 coda, 3 canale occupato) | mandati in rete %u (accettati dal collegamento %u) | sentiti in aria %u | ripetuti in aria %u | trasmissioni NON partite %u, con segnale di fine gia' alzato %u, senza fine %u, durata massima %u ms | potenza %d dBm, %.3f MHz\n", static_cast<unsigned>(rx), static_cast<unsigned>(tx), static_cast<unsigned>(dr), repStation->dropWhy(), static_cast<unsigned>(up), static_cast<unsigned>(nodeNet ? nodeNet->uplinkAccepted() : 0), static_cast<unsigned>(repStation->rxPackets()), static_cast<unsigned>(repStation->relayedPackets()), static_cast<unsigned>(radio.txFailures()), static_cast<unsigned>(radio.txStale()), static_cast<unsigned>(radio.txTimeouts()), static_cast<unsigned>(radio.txMaxMs()), radio.basePowerDbm(), radio.frequencyKhz() / 1000.0);
       lRx = rx; lTx = tx; lDr = dr; lUp = up; lAt = ms;
     }
   }
@@ -744,6 +744,27 @@ static void webTick() {
   if (idNowFlag) { idNowFlag = false; bool ok; Serial.printf("[web] identificativo a mano: %s\n", identifyNow(&ok)); }
 }
 
+// Wi-Fi: se non e' collegato lo dice (con il motivo) e riprova da solo, invece di restare muto e senza rete (16:35 dell'11/12/2026: nessun collegamento a «IU5HJU_mobile», nessuna riga nel log)
+static void wifiWatch() {
+  if (!wifiOn) return;
+  static uint32_t downSince = 0, lastLog = 0, lastRetry = 0;
+  const uint32_t ms = millis();
+  if (WiFi.status() == WL_CONNECTED) { if (downSince) { Serial.printf("[wifi] collegato a %s, IP %s, RSSI %d dBm\n", prefs.getString("wssid", "").c_str(), WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI())); downSince = 0; } return; }
+  if (!prefs.getString("wssid", "").length()) return;                  // nessuna rete impostata: il Wi-Fi e' acceso solo per le misure
+  if (!downSince) downSince = ms ? ms : 1;
+  const wl_status_t st = WiFi.status();
+  if (ms - downSince >= 10000 && ms - lastLog >= 15000) {
+    lastLog = ms;
+    Serial.printf("[wifi] NON collegato a \"%s\" da %u s: %s | senza Wi-Fi il nodo non raggiunge il reflector (OLED: rete giu')\n", prefs.getString("wssid", "").c_str(), static_cast<unsigned>((ms - downSince) / 1000),
+                  st == WL_NO_SSID_AVAIL ? "rete NON TROVATA (nome sbagliato, fuori portata, hotspot spento, o solo 5 GHz)" : st == WL_CONNECT_FAILED ? "password RIFIUTATA o accesso negato" : st == WL_CONNECTION_LOST ? "collegamento perso" : st == WL_IDLE_STATUS ? "in attesa" : "scollegato");
+  }
+  if (ms - downSince >= 30000 && ms - lastRetry >= 30000) {
+    lastRetry = ms;
+    WiFi.disconnect(false); WiFi.begin(prefs.getString("wssid", "").c_str(), prefs.getString("wpass", "").c_str());
+    Serial.println("[wifi] riprovo a collegarmi");
+  }
+}
+
 void loop() {
   static char line[256];
   static int n = 0;
@@ -754,6 +775,7 @@ void loop() {
   }
   if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) { Serial.flush(); ESP.restart(); }
   radioLoop();
+  wifiWatch();
   webTick();
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();

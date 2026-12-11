@@ -47,7 +47,8 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   void bind(Shell* sh) { shell_ = sh; }
   // Il ponte della voce (09/12/2026): la stazione ripetitore manda su la voce sentita in aria e trasmette quella che arriva dal reflector.
   void setRepeater(vs::Repeater* r) { rep_ = r; client_.setVoice(r != nullptr); if (r) r->setUplink(this); }
-  void voiceUp(const uint8_t* f, size_t n) override { client_.sendVoice(f, n); }
+  void voiceUp(const uint8_t* f, size_t n) override { if (client_.sendVoice(f, n)) upOk_++; }
+  uint32_t uplinkAccepted() const { return upOk_; }                      // pacchetti di voce che il collegamento col reflector ha davvero accettato (il contatore del ripetitore conta anche i tentativi a collegamento giu')
   // La presentazione al reflector (mappa e distanza): si manda 3 s dopo che il collegamento e' su e poi ogni 10 minuti. Senza posizione non parte (la posizione si imposta con LOC).
   void setInfo(int32_t latE7, int32_t lonE7, uint32_t freqKhz, uint8_t ssid, const char* text) { infoOn_ = true; infoLat_ = latE7; infoLon_ = lonE7; infoKhz_ = freqKhz; infoSsid_ = ssid; std::snprintf(infoText_, sizeof(infoText_), "%.40s", text); infoSent_ = false; }
 
@@ -226,6 +227,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   Udp* udp_; Fs* fs_; NodeEnv* env_; uint32_t (*rng_)();
   refl::ReflClient client_;
   vs::Repeater* rep_ = nullptr;
+  uint32_t upOk_ = 0;
   bool infoOn_ = false, infoSent_ = false, infoUp_ = false; int32_t infoLat_ = 0, infoLon_ = 0; uint32_t infoKhz_ = 0, infoUpMs_ = 0, infoLastMs_ = 0; uint8_t infoSsid_ = 11; char infoText_[41] = "";
   void infoPump() {
     const bool up = online();
