@@ -16,6 +16,7 @@
 
 #include "battery_board.h"
 #include "clock.h"
+#include "beacon_time.h"                         // ora dai BEACON e dai CQ della voce diretta (onTimeRef)
 #include "display_oled.h"
 #include "freq.h"
 #include "gps_board.h"
@@ -202,6 +203,26 @@ static uint32_t loopMaxUs = 0;                       // durata massima di un gir
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
+#if defined(VL3_VOICE_V2)
+// L'ora sentita in radio nei modi Voce (11/12/2026): un BEACON con l'ora del nodo (o di un'altra stazione) e il CQ della voce diretta con l'ora di chi si annuncia. Come nei Dati:
+// vince l'incertezza minore, +10 ms per salto, al massimo 4 salti (beacon_time.h). Fuori dai Dati nessuna Station ascolta i BEACON: senza questo l'ora arrivava solo dal GPS o dal telefono.
+struct MobTimeSink : v3::vdb::Board::TimeSink {
+  bool onBeaconFrame(const uint8_t* f, size_t n, int rung) override {
+    v3::mesh::BeaconTime bt;
+    if (n < 1 || (f[0] >> 4) != v3::mesh::kVersion || (f[0] & 15) != v3::mesh::kTBeacon) return false;
+    if (v3::mesh::decodeBeaconTime(f, n, &bt) && bt.hasTime) {
+      const bool had = utcClock.valid();
+      if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis())) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
+    }
+    return true;
+  }
+  void onTimeRef(const v3::vd::TimeRef& t) override {
+    const bool had = utcClock.valid();
+    if (v3::onTimeRef(utcClock, t.utcMs, t.sigmaMs, t.hops, v3::frameAirtimeS(t.rung, static_cast<int>(t.len)) * 1000.0, millis())) Serial.printf("[ora] CQ sentito: ora adottata, %u salti, incertezza %u ms%s\n", static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)");
+  }
+};
+static MobTimeSink mobTimeSink;
+#endif
 
 // Nome Bluetooth: "VoLoRa-V3 <NOMINATIVO>", cosi' si riconoscono piu' schede (senza nominativo: "VoLoRa-V3"). Cambia con CALL: la scheda si riavvia per annunciarlo.
 static String bleName() { return call[0] ? String("VoLoRa-V3 ") + call : String("VoLoRa-V3"); }
@@ -1199,6 +1220,7 @@ void setup() {
   if (curMode != 0) {                                      // modi Voce: audio, Codec2 e radio (niente immagini); le due voci (standard e diretta) si scambiano a caldo
     if (call[0] && radioOk) {
       hub = new (std::nothrow) v3::vdb::Board();
+      if (hub) hub->setTimeSink(&mobTimeSink);
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
@@ -1259,7 +1281,8 @@ void loop() {
     if (hub && hub->ok()) {
       static uint32_t lastPosMs3 = 0;
       if (millis() - lastPosMs3 >= 1000) { lastPosMs3 = millis(); uint8_t p7[7]; posBlock7(p7); hub->setPosition(p7); }
-      hub->setUtc(utcClock.valid(), utcClock.valid() ? static_cast<double>(utcClock.utcMs(millis())) / 1000.0 : 0.0);         // l'ora UTC per gli slot della ricerca (GPS, telefono)
+      { uint64_t cu = 0; uint16_t cs = 1; uint8_t ch = 0; const bool cok = v3::beaconTimeToSend(utcClock, millis(), &cu, &cs, &ch);       // l'ora per gli slot della ricerca e per il CQ: solo se abbastanza buona (<= 1000 ms, <= 4 salti)
+        hub->setClock(cok, cok ? cu : 0, cs, ch); }
       hub->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
       if (curMode == kVoiceDirect) {                                    // ricerca: si scrive nel registro quando l'elenco cambia
         static char lastSet[80] = ""; static uint32_t lastChk = 0;

@@ -29,6 +29,9 @@
 #include "node_selftest.h"
 #include "node_shell.h"
 #include "freq.h"
+#include "beacon_time.h"                                  // l'ora UTC del nodo (NTP) e il BEACON con l'ora per le mobili
+#include "clock.h"
+#include <sys/time.h>
 #include "nodo_page.h"
 #include "nodo_web.h"
 #include "position.h"
@@ -234,6 +237,27 @@ static bool isoMode = false;                                              // in 
 static bool repVoiceNow = false;                                          // la radio e' sulla voce standard (R5) adesso
 static bool repTxDonePending = false;
 static v3::vs::Repeater* repStation = nullptr;
+// L'ora UTC del nodo (11/12/2026): da NTP via Wi-Fi (SNTP), incertezza dichiarata 100 ms (prudente). E' il riferimento d'ora per le mobili: il ripetitore manda un BEACON con l'ora ogni minuto
+// (voice_repeater.h, sendTimeBeacon) sul gradino della voce e le mobili lo adottano con le regole dei BEACON (beacon_time.h). Senza Wi-Fi o senza NTP il nodo non manda nessuna ora.
+static v3::UtcClock utcClock;
+struct NodeTimeSource : v3::vs::TimeSource {
+  bool timeNow(uint64_t* u, uint16_t* sg, uint8_t* hp) override { return v3::beaconTimeToSend(utcClock, millis(), u, sg, hp); }
+};
+static NodeTimeSource nodeTime;
+static uint32_t ntpLastSetMs = 0; static bool ntpStarted = false, ntpEverSet = false;
+static void ntpWatch() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!ntpStarted) { ntpStarted = true; configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com"); Serial.println("[ora] NTP avviato (pool.ntp.org, time.google.com, time.cloudflare.com)"); }
+  if (time(nullptr) < 1700000000) return;                                // non ancora sincronizzato
+  if (ntpEverSet && millis() - ntpLastSetMs < 600000UL) return;          // l'ora si rinnova ogni 10 minuti (l'incertezza cresce di 12 ms in 10 minuti)
+  struct timeval tv; gettimeofday(&tv, nullptr);
+  const uint64_t u = static_cast<uint64_t>(tv.tv_sec) * 1000ULL + static_cast<uint64_t>(tv.tv_usec / 1000);
+  ntpLastSetMs = millis();
+  if (utcClock.set(u, v3::ClockSource::Ntp, v3::kClockSigmaNtpMs, millis())) {
+    if (!ntpEverSet) Serial.printf("[ora] NTP sincronizzato: UTC %llu ms Unix, incertezza %u ms: il nodo manda l'ora alle mobili con un BEACON ogni minuto\n", static_cast<unsigned long long>(u), static_cast<unsigned>(v3::kClockSigmaNtpMs));
+    ntpEverSet = true;
+  }
+}
 struct RepPort : v3::vs::RadioPort {
   bool send(const uint8_t* f, size_t n) override { return radio.benchSend(f, n); }
   size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override { return radio.benchPollRx(buf, cap, rssi, snr); }
@@ -333,6 +357,7 @@ static v3::node::Shell* ensureShell() {
     repStation->setIdMinutes(prefs.getUChar("idint", 10));
     repStation->setRelay(isoMode);
     repStation->setIdentify(nodeHasPos);
+    repStation->setTimeSource(&nodeTime, 60.0);
     nodeRadio->setRepeater(repStation);
     if (nodeNet) nodeNet->setRepeater(repStation);                     // ponte della voce col reflector (CAP_VOICE)
     nodeRadio->setRepeaterPosition(nodePos);
@@ -483,6 +508,12 @@ static bool nodeCommand(char* line) {
     Serial.printf("[ripetitore] nodo %s su %lu kHz annotato (conflitti: %d)\n", c, khz, repStation->conflicts(nowS()));
     return true;
   }
+  if (!strcasecmp(line, "ORA")) {                                       // ORA: la sorgente dell'ora UTC del nodo, l'incertezza e i BEACON con l'ora mandati
+    const uint32_t nm = millis();
+    if (!utcClock.valid()) Serial.printf("ora UTC: nessuna (%s); BEACON con l'ora mandati %u\n", WiFi.status() == WL_CONNECTED ? "NTP non ancora sincronizzato" : "serve il Wi-Fi per NTP", repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u);
+    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati %u (uno al minuto)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u);
+    return true;
+  }
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
   if (!strncasecmp(line, "DISPLAY ", 8)) { const bool on = line[8] != '0'; oledGate.enable(on); oled.enable(on); Serial.printf("display %s\n", on ? "acceso" : "spento"); return true; }
   static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO", "IDENTIFICA"};       // i comandi di questo gruppo: gli altri non passano da qui (IDENTIFICA mancava: la pagina riceveva l'elenco dei comandi)
@@ -564,7 +595,7 @@ static void handleLine(char* line) {
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
   } else if (nodeCommand(line)) {
-  } else if (line[0]) Serial.println("comandi: IDENTIFICA | REFLETTORE <host> <porta> <idnodo> <chiave> | LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+  } else if (line[0]) Serial.println("comandi: IDENTIFICA | ORA | REFLETTORE <host> <porta> <idnodo> <chiave> | LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
 }
 
 // OLED: si costruisce la schermata a ogni giro (costa microsecondi) e la si disegna solo se la regola (node_display.h) lo permette: una volta sola all'ingresso in una fase critica, poi niente fino a 0,6 s dopo l'ultimo frame.
@@ -797,6 +828,7 @@ void loop() {
   if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) { Serial.flush(); ESP.restart(); }
   radioLoop();
   wifiWatch();
+  ntpWatch();
   webTick();
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();

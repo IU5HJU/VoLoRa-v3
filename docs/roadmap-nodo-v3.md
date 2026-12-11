@@ -251,3 +251,6 @@ Per chi realizza un nodo: la sintesi operativa è in [guida-nodo-v3.md](guida-no
 - Con Internet o radio disponibili la consegna avviene in minuti, comandata dalla presenza di B e non dai ritentativi.
 - Il costo del calendario a scalare è solo ritardo dopo un ripristino **silenzioso**: con Internet giù 3 giorni la mediana sale a 3,8 giorni se non c'è il tentativo immediato al ritorno di Internet, 3,0 con il tentativo (come ogni 10 minuti, ma con 21 tentativi invece di 433).
 - Se i nodi non si sentono e B non passa sotto NA, nessuna regola di ritentativo consegna: serve un transito (da qui la scelta «B può sempre chiedere al nodo»).
+
+### Ora UTC del nodo (11/12/2026)
+Il nodo ha un orologio UTC da **NTP** (incertezza 100 ms dichiarata, da misurare) e manda alle mobili un **BEACON con l'ora ogni minuto** a canale libero, sul gradino della voce (R5): vedi [coordinamento-orario.md](coordinamento-orario.md) §9. Comando `ORA` sul nodo. Chiude in parte il punto aperto «nodo con NTP come sorgente e nodo come riferimento fisso della zona». **Solo PC; non provato su schede.**

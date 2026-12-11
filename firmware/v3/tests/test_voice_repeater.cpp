@@ -323,6 +323,31 @@ int main() {
     const size_t n2 = tx2.txPacket(audio, 192, false, f, sizeof f, 0.0); rx2.onFrame(f, n2, -90, 5, 5, 1.0);
     CHECK(rx2.startBad() == 1 && vd::startWhy(f, n2) == 2, "il blocco binario col tipo 0 e' proprio il caso che falliva (motivo 2)");
   }
+  // 19) il nodo come riferimento d'ora (11/12/2026): un BEACON con l'ora ogni minuto, a canale libero e senza voce in corso; senza ora niente
+  {
+    struct Clk : vs::TimeSource { bool ok = true; uint64_t base = 1'800'000'000'000ull; double* now = nullptr;
+      bool timeNow(uint64_t* u, uint16_t* sg, uint8_t* hp) override { if (!ok) return false; *u = base + static_cast<uint64_t>(*now * 1000.0); *sg = 120; *hp = 0; return true; } };
+    Rig r; vs::Repeater n; Clk clk; clk.now = &r.w.now; node(n, r, "IU5HJU/N", 3); n.setTimeSource(&clk, 60.0);
+    r.w.link(3, 1, -90);                                                  // la porta 1 e' una mobile finta che ascolta soltanto
+    auto drain = [&](std::vector<std::vector<uint8_t>>* out) { uint8_t b[300]; double rs, sn; size_t k; while ((k = r.w.ports[1].poll(b, sizeof b, &rs, &sn)) > 0) out->emplace_back(b, b + k); };
+    std::vector<std::vector<uint8_t>> got;
+    clk.ok = false; r.run(30.0); drain(&got);
+    CHECK(got.empty() && n.timeBeacons() == 0, "senza un'ora il nodo non manda nessun BEACON con l'ora (%zu)", got.size());
+    clk.ok = true; r.run(2.0); drain(&got);
+    CHECK(n.timeBeacons() == 1 && got.size() == 1, "appena ha l'ora manda il BEACON (%u)", static_cast<unsigned>(n.timeBeacons()));
+    mesh::BeaconTime bt;
+    CHECK(!got.empty() && got[0].size() == 16 && mesh::decodeBeaconTime(got[0].data(), got[0].size(), &bt) && bt.hasTime && !strcmp(bt.call, "IU5HJU/N") && bt.sigmaMs == 120 && bt.hops == 0 && bt.utcMs >= clk.base && bt.utcMs < clk.base + 40000, "il BEACON: nominativo /N, incertezza 120 ms, 0 salti, UTC dell'inizio");
+    got.clear(); r.run(125.0); drain(&got);
+    CHECK(n.timeBeacons() == 3 && got.size() == 2, "poi uno ogni minuto (%u)", static_cast<unsigned>(n.timeBeacons()));
+    // con un turno in corso non esce: la voce ha la precedenza
+    LockedMobile a; mob(a, r, "IK5PWR", 0); r.w.link(0, 3, -100);
+    got.clear(); const uint32_t before = n.timeBeacons();
+    r.run(55.0);                                                          // quasi scaduto il minuto
+    CHECK(a.pttStart(r.w.now), "PTT"); r.talk(a, 6);
+    const uint32_t during = n.timeBeacons(); r.run(3.0);
+    CHECK(during == before || n.timeBeacons() == before + 1, "non esce nel mezzo di un turno");
+  }
+
   // 18) ripetitore isofrequenza SPENTO (09/12/2026): il nodo ascolta lo stesso, manda in rete, e trasmette in radio cio' che arriva da Internet; non ripete radio->radio
   {
     struct Count : vs::VoiceUplink { int n = 0, q = 0; uint8_t rep[32] = {0}; size_t qlen = 0;

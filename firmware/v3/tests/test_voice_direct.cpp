@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/beacon_time.h"
 #include "../src/voice_direct.h"
 
 using namespace v3;
@@ -21,7 +22,7 @@ static void vectors(const std::string& dir) {
   std::ifstream f(dir + "/vocediretta.txt");
   if (!f) { std::printf("manca vocediretta.txt\n"); g_fails++; return; }
   std::string line;
-  int nenc = 0, ndec = 0, nsenc = 0, nsdec = 0, np = 0, nb = 0, ng = 0;
+  int nenc = 0, ndec = 0, nsenc = 0, nsdec = 0, np = 0, nb = 0, ng = 0, ncqt = 0, ncqtd = 0;
   while (std::getline(f, line)) {
     std::istringstream is(line);
     std::string kind, id; is >> kind >> id;
@@ -67,6 +68,22 @@ static void vectors(const std::string& dir) {
         CHECK(s.kind == k && frm == s.frm && to == s.to && hex(s.pos, 7) == pos && s.rssi == rssi && s.snr == snr && s.mode == mode, "SDEC %s: campi", id.c_str());
       }
       nsdec++;
+    } else if (kind == "CQT") {                                                       // annuncio CQ con l'ora: codifica
+      std::string frm, pos, eq, h; unsigned long long utc; unsigned sigma, hops; is >> frm >> pos >> utc >> sigma >> hops >> eq >> h;
+      const auto p = unhex(pos); uint8_t b[64];
+      const size_t n = encSessCq(b, sizeof b, frm.c_str(), p.data(), true, utc, static_cast<uint16_t>(sigma), static_cast<uint8_t>(hops));
+      CHECK(hex(b, n) == h && n == kSessCqTimeLen, "CQT %s: %s", id.c_str(), hex(b, n).c_str());
+      ncqt++;
+    } else if (kind == "CQTD") {                                                      // ... e decodifica, anche dei frame rovinati
+      std::string h, eq; int ok; is >> h >> eq >> ok;
+      const auto b = unhex(h); Sess s;
+      const bool got = decSess(b.data(), b.size(), &s);
+      CHECK(got == (ok != 0), "CQTD %s: ok %d atteso %d", id.c_str(), got, ok);
+      if (got && ok) {
+        std::string frm, pos; long long utc; unsigned sigma, hops; is >> frm >> pos >> utc >> sigma >> hops;
+        CHECK(s.kind == kSessCq && frm == s.frm && hex(s.pos, 7) == pos && s.hasTime == (utc >= 0) && (utc < 0 || s.utcMs == static_cast<uint64_t>(utc)) && s.sigmaMs == sigma && s.hops == hops, "CQTD %s: campi", id.c_str());
+      }
+      ncqtd++;
     } else if (kind == "P700") {
       std::string frames, eq, packed; is >> frames >> eq >> packed;
       const auto fr = unhex(frames);
@@ -86,7 +103,7 @@ static void vectors(const std::string& dir) {
       ng++;
     }
   }
-  CHECK(nenc == 80 && ndec == 320 && nsenc == 60 && nsdec == 180 && np == 40 && nb > 100 && ng > 50, "numero di vettori letti: %d %d %d %d %d %d %d", nenc, ndec, nsenc, nsdec, np, nb, ng);
+  CHECK(nenc == 80 && ndec == 320 && nsenc == 60 && nsdec == 180 && np == 40 && nb > 100 && ng > 50 && ncqt == 40 && ncqtd == 160, "numero di vettori letti: %d %d %d %d %d %d %d", nenc, ndec, nsenc, nsdec, np, nb, ng);
 }
 
 // ------------------------------------------------------------------------------------------------ due mobili che si parlano
@@ -346,6 +363,30 @@ static void searchTests() {
     CHECK(o.announce && t < 2.0, "il primo annuncio esce presto (%.2f s)", t);
     s.deferAnnounce(t); double t2 = t; bool again = false; while (t2 < t + 20) { t2 += 0.05; if (s.poll(t2, &o) && o.tx) { again = true; break; } }
     CHECK(again && t2 - t >= 0.4 && t2 - t < 2.5, "rimandato: riprova dopo %.2f s", t2 - t); }
+
+  // 7) l'ora nel CQ (11/12/2026): chi ha un'ora buona la manda, chi non ce l'ha la prende dal primo annuncio sentito (+10 ms e un salto)
+  { World2 w(-95, -95); UtcClock clkB; bool adopted = false; uint32_t endMs = 0; const uint64_t t0 = 1'800'000'000'000ull;
+    for (double t = 0; t < 30.0 && !adopted; t += 0.05) {
+      w.a.s.setClock(true, t0 + static_cast<uint64_t>(w.now * 1000.0), 100, 0, w.now);          // A: ora NTP, incertezza 100 ms
+      w.b.s.setClock(false, 0, 1, 0, w.now);                                                    // B: nessuna ora
+      w.step(0.05);
+      TimeRef tr;
+      if (w.b.s.takeTime(&tr)) {
+        const double air = frameAirtimeS(tr.rung, static_cast<int>(tr.len)) * 1000.0;
+        endMs = static_cast<uint32_t>(w.now * 1000.0 + air);                                   // il mondo di prova consegna il frame subito: la fine della ricezione e' dopo la durata in aria
+        adopted = onTimeRef(clkB, tr.utcMs, tr.sigmaMs, tr.hops, air, endMs);
+      }
+    }
+    CHECK(adopted && clkB.valid() && clkB.hops() == 1 && clkB.sigmaMs(endMs) >= 110 && clkB.sigmaMs(endMs) < 120, "B prende l'ora dal CQ di A: salti 1, incertezza 110 ms (%u)", clkB.sigmaMs(endMs));
+    const double err = std::fabs(static_cast<double>(clkB.utcMs(endMs)) - static_cast<double>(t0) - static_cast<double>(endMs));
+    CHECK(err < 50.0, "l'ora di B coincide con quella di A (errore %.0f ms)", err);
+    // senza ora il CQ ha 25 byte e nessun riferimento; con l'ora 34
+    Session s; s.begin("IU5HJU", posA()); s.setClock(true, t0, 100, 0, 0.0); Out o; double tt = 0; while (!(s.poll(tt, &o) && o.tx) && tt < 20) tt += 0.05;
+    CHECK(o.announce && o.n == kSessCqTimeLen, "il CQ con l'ora e' di %zu byte", o.n);
+    Session u; u.begin("IU5HJU", posA()); u.setClock(false, 0, 1, 0, 0.0); tt = 0; while (!(u.poll(tt, &o) && o.tx) && tt < 20) tt += 0.05;
+    CHECK(o.announce && o.n == kSessLen, "il CQ senza ora e' di %zu byte", o.n);
+    // un'ora troppo vecchia di salti non si adotta: 4 salti gia' fatti
+    UtcClock far; CHECK(!onTimeRef(far, t0, 50, 4, 100.0, 1000) && !far.valid(), "oltre 4 salti l'ora non si adotta"); }
 }
 
 int main(int argc, char** argv) {

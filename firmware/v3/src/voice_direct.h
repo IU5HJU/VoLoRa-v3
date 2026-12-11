@@ -156,8 +156,10 @@ inline bool decVoce(const uint8_t* b, size_t n, VoceFrame* v) {
 
 // ------------------------------------------------------------------------------------------------ frame VOCE_SESS 14/14 (23 byte di corpo)
 enum SessKind : uint8_t { kSessCall = 1, kSessReply = 2, kSessConfirm = 3, kSessExit = 4, kSessCq = 5 };
-struct Sess { uint8_t kind = 0; char frm[9] = "", to[9] = ""; uint8_t pos[7] = {0, 0, 0, 0, 0, 0, 0}; int8_t rssi = 0, snr = 0; uint8_t mode = 0; };
+struct Sess { uint8_t kind = 0; char frm[9] = "", to[9] = ""; uint8_t pos[7] = {0, 0, 0, 0, 0, 0, 0}; int8_t rssi = 0, snr = 0; uint8_t mode = 0;
+             bool hasTime = false; uint64_t utcMs = 0; uint16_t sigmaMs = 0; uint8_t hops = 0; };      // il CQ puo' portare un'ora di riferimento (11/12/2026)
 constexpr size_t kSessLen = 2 + 23;
+constexpr size_t kSessTimeLen = 9, kSessCqTimeLen = kSessLen + kSessTimeLen;       // CQ con l'ora: secondi Unix (4), millisecondi (2), incertezza in ms (2), salti (1): come nel BEACON con l'ora
 inline size_t encSess(uint8_t* out, size_t cap, uint8_t kind, const char* frm, const char* to, const uint8_t* pos7, int8_t rssi, int8_t snr, uint8_t mode) {
   if (cap < kSessLen || kind < 1 || kind > 5 || mode > 7) return 0;
   out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubSess; out[2] = kind;
@@ -166,11 +168,28 @@ inline size_t encSess(uint8_t* out, size_t cap, uint8_t kind, const char* frm, c
   out[22] = static_cast<uint8_t>(rssi); out[23] = static_cast<uint8_t>(snr); out[24] = mode;
   return kSessLen;
 }
+// L'annuncio CQ della ricerca, con l'ora UTC dell'inizio della trasmissione se chi lo manda ne ha una buona (stesse regole del BEACON con l'ora: incertezza al massimo 1000 ms, al massimo 4 salti).
+inline size_t encSessCq(uint8_t* out, size_t cap, const char* frm, const uint8_t* pos7, bool hasTime, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops) {
+  if (hasTime && (cap < kSessCqTimeLen || sigmaMs == 0 || utcMs >= (1ull << 32) * 1000ull)) return 0;
+  const size_t n = encSess(out, cap, kSessCq, frm, "CQ", pos7, 0, 0, 0);
+  if (!n || !hasTime) return n;
+  const uint32_t sec = static_cast<uint32_t>(utcMs / 1000); const uint16_t ms = static_cast<uint16_t>(utcMs % 1000);
+  out[25] = static_cast<uint8_t>(sec >> 24); out[26] = static_cast<uint8_t>(sec >> 16); out[27] = static_cast<uint8_t>(sec >> 8); out[28] = static_cast<uint8_t>(sec);
+  out[29] = static_cast<uint8_t>(ms >> 8); out[30] = static_cast<uint8_t>(ms); out[31] = static_cast<uint8_t>(sigmaMs >> 8); out[32] = static_cast<uint8_t>(sigmaMs); out[33] = hops;
+  return kSessCqTimeLen;
+}
 inline bool decSess(const uint8_t* b, size_t n, Sess* s) {
-  if (n != kSessLen || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubSess) return false;
+  if (n < kSessLen || (n != kSessLen && !(n == kSessCqTimeLen && b[2] == kSessCq)) || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubSess) return false;
   if (b[2] < 1 || b[2] > 5 || b[24] > 7) return false;
   if (!mesh::unpackCall(b + 3, s->frm) || !mesh::unpackCall(b + 9, s->to) || !posValid(b + 15)) return false;
   s->kind = b[2]; memcpy(s->pos, b + 15, 7); s->rssi = static_cast<int8_t>(b[22]); s->snr = static_cast<int8_t>(b[23]); s->mode = b[24];
+  s->hasTime = false;
+  if (n == kSessCqTimeLen) {
+    const uint32_t sec = (static_cast<uint32_t>(b[25]) << 24) | (static_cast<uint32_t>(b[26]) << 16) | (static_cast<uint32_t>(b[27]) << 8) | b[28];
+    const uint16_t ms = static_cast<uint16_t>((b[29] << 8) | b[30]), sg = static_cast<uint16_t>((b[31] << 8) | b[32]);
+    if (ms > 999 || sg == 0) return false;
+    s->hasTime = true; s->utcMs = static_cast<uint64_t>(sec) * 1000u + ms; s->sigmaMs = sg; s->hops = b[33];
+  }
   return true;
 }
 
@@ -179,6 +198,7 @@ enum class State : uint8_t { Listening, Calling, Replying, Connected, NoAnswer, 
 inline bool isParity(const uint8_t* b, size_t n) {
   return n == kParityLen && (b[0] >> 4) == mesh::kVersion && (b[0] & 15) == mesh::kTMesh && b[1] == kSubVoce && (b[2] & kFlagParity) && !(b[2] & 0x1F) && b[4] >= 2 && b[4] <= kParityGroup;
 }
+struct TimeRef { uint64_t utcMs = 0; uint16_t sigmaMs = 0; uint8_t hops = 0; size_t len = 0; int rung = 0; };      // un riferimento d'ora sentito in un annuncio (inizio della trasmissione, come scritto dal mittente)
 struct Found { char call[9] = ""; uint8_t pos[7] = {0}; int8_t rssi = 0, snr = 0; double level = -140, at = 0; };
 struct Out { bool announce = false; bool tx = false; uint8_t frame[kMaxFrame]; size_t n = 0; int setRung = -1; };
 struct RxAudio { uint8_t data[kMaxAudio]; size_t n = 0; int lostBefore = 0; bool first = false; bool last = false; };
@@ -279,7 +299,7 @@ class Session {
             const double s0 = static_cast<double>(searchSlot()) * kSearchSlotS;
             if (cyc != lastCycle_ && ph >= s0 && ph < s0 + kSearchSlotS * 0.5) { lastCycle_ = cyc; go = true; }
           } else if (now >= nextAnn_) { annN_++; nextAnn_ = now + kSearchCycleS + static_cast<double>((callHash() + annN_ * 7919u) % 3000u) / 1000.0; go = true; }      // senza ora: ogni 10 s piu' 0-3 s casuali
-          if (go) { out->n = encSess(out->frame, sizeof(out->frame), kSessCq, me_, "CQ", pos_, 0, 0, 0); out->tx = out->announce = out->n > 0; return out->tx; }
+          if (go) { out->n = encSessCq(out->frame, sizeof(out->frame), me_, pos_, utcValid_, static_cast<uint64_t>((now + utcOff_) * 1000.0), clkSigma_ < 1 ? 1 : clkSigma_, clkHops_); out->tx = out->announce = out->n > 0; return out->tx; }
         }
         break;
       case State::Calling:
@@ -315,7 +335,11 @@ class Session {
   void setSearch(bool on) { search_ = on; }
   bool searching() const { return search_ && !locked_ && st_ == State::Listening; }
   // l'ora UTC (secondi) in questo istante `now`; senza ora valida gli annunci escono a tempo con ritardo casuale
-  void setUtc(bool valid, double utcSec, double now) { utcValid_ = valid; utcOff_ = utcSec - now; }
+  void setUtc(bool valid, double utcSec, double now) { setClock(valid, static_cast<uint64_t>(utcSec > 0 ? utcSec * 1000.0 : 0), 50, 0, now); }
+  // l'orologio della scheda in questo istante (`valid` solo se abbastanza buono per mandarlo: incertezza <= 1000 ms, salti <= 4): serve agli slot e va nel CQ
+  void setClock(bool valid, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops, double now) { utcValid_ = valid; utcOff_ = static_cast<double>(utcMs) / 1000.0 - now; clkSigma_ = sigmaMs; clkHops_ = hops; }
+  // un riferimento d'ora arrivato in un CQ: una sola volta
+  bool takeTime(TimeRef* t) { if (!rxTimeValid_) return false; *t = rxTime_; rxTimeValid_ = false; return true; }
   bool utcValid() const { return utcValid_; }
   // il guscio trova il canale occupato (CAD): l'annuncio non e' uscito, si riprova fra poco (ritardo casuale)
   void deferAnnounce(double now) { holdUntil_ = now + 0.4 + static_cast<double>((callHash() + ++annN_ * 31u) % 1500u) / 1000.0; lastCycle_ = -1; nextAnn_ = now; }
@@ -444,7 +468,10 @@ class Session {
     const double lvl = v3::levelDbm(rssi, snr, rung);
     switch (s.kind) {
       case kSessCq:
-        if (rung == kCallRung && sameCall(s.to, "CQ")) addFound(s, rssi, snr, lvl, now);
+        if (rung == kCallRung && sameCall(s.to, "CQ")) {
+          addFound(s, rssi, snr, lvl, now);
+          if (s.hasTime) { rxTime_.utcMs = s.utcMs; rxTime_.sigmaMs = s.sigmaMs; rxTime_.hops = s.hops; rxTime_.len = kSessCqTimeLen; rxTime_.rung = rung; rxTimeValid_ = true; }
+        }
         break;
       case kSessCall:
         if (st_ != State::Listening && st_ != State::NoAnswer && st_ != State::Failed) { if (st_ == State::Replying && sameCall(s.frm, peer_)) { /* ritentativo del chiamante: si risponde al prossimo giro */ } return; }
@@ -617,7 +644,7 @@ class Session {
     lastHeard_ = heardN_ > 255 ? 255 : heardN_;
   }
 
-  bool search_ = true, utcValid_ = false;
+  bool search_ = true, utcValid_ = false, rxTimeValid_ = false; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeRef rxTime_;
   double utcOff_ = 0, nextAnn_ = 0, holdUntil_ = 0; long lastCycle_ = -1; uint32_t annN_ = 0;
   Found found_[kMaxFound];
   char me_[9] = "", peer_[9] = "";

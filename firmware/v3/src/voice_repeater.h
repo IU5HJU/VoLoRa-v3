@@ -27,6 +27,13 @@ class RadioPort {
   virtual uint32_t crcErrors() { return 0; }                                          // errori CRC totali della radio (per il rapporto di qualita')
 };
 
+// L'ora UTC del nodo (NTP, GPS...) per il BEACON con l'ora: false se non ce n'e' una abbastanza buona (incertezza <= 1000 ms, <= 4 salti).
+class TimeSource {
+ public:
+  virtual ~TimeSource() = default;
+  virtual bool timeNow(uint64_t* utcMs, uint16_t* sigmaMs, uint8_t* hops) = 0;
+};
+
 // I frame V3 che non sono pacchetti della voce standard (per esempio i TESTO 14/12) vanno a chi li vuole.
 class FrameSink {
  public:
@@ -50,6 +57,8 @@ class Repeater {
   bool identifyPending() const { return forceId_; }
   int identifyWhy() const { return idWhy_; }                           // 0 libero, 1 senza posizione, 2 c'e' voce in corso, 3 canale occupato (CAD)
   void setIdentify(bool on) { idOn_ = on; }                          // l'identificazione dice anche la posizione: senza posizione del nodo non si fa
+  void setTimeSource(TimeSource* t, double everyS = 60.0) { time_ = t; timeEveryS_ = everyS; }       // il nodo come riferimento d'ora (11/12/2026): un BEACON con l'ora ogni minuto, a canale libero
+  uint32_t timeBeacons() const { return timeSent_; }
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
   // Un giro del ciclo principale: legge la radio, ripete, si identifica.
@@ -67,6 +76,7 @@ class Repeater {
     { rq::Report qr; uint8_t qb[rq::kBytes]; if (up_ && qual_.poll(now, &qr)) { const size_t qn = rq::encode(qr, qb, sizeof qb); if (qn) up_->qualityUp(qb, qn); } }       // a fine turno
     identify(now);
     sendNodeInfo(now);
+    sendTimeBeacon(now);
   }
   // c'e' un turno in corso (si e' sentito un pacchetto negli ultimi 1,5 s) o un pacchetto da ripetere: la voce ha la precedenza su tutto il resto
   bool rxOpen(double now) const { return rx_.open() && now - lastRxT_ <= kGapS; }
@@ -194,6 +204,19 @@ class Repeater {
     const size_t nl = mesh::encNodeInfo(ni, sizeof ni, call_, h, static_cast<uint32_t>(freqHz_ / 1000), 0);
     if (nl) radio_->send(ni, nl);
   }
+  // BEACON con l'ora (mesh_group.h, 16 byte): l'UTC dell'inizio della trasmissione, l'incertezza e i salti dalla sorgente. Le mobili in ascolto sul gradino della voce lo adottano
+  // con le regole dei BEACON (beacon_time.h). Non esce con un turno aperto o un pacchetto da ripetere, ne' a canale occupato; si ritenta al giro dopo.
+  void sendTimeBeacon(double now) {
+    if (!time_ || now < timeDue_ || voiceActive(now) || radio_->busy()) return;
+    uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0;
+    timeDue_ = now + 1.0;                                                // se non c'e' un'ora si riguarda fra poco
+    if (!time_->timeNow(&u, &sg, &hp)) return;
+    uint8_t f[18];
+    const size_t n = mesh::encBeaconTime(f, sizeof f, call_, u, sg, hp);
+    if (!n) return;
+    radio_->send(f, n);
+    timeSent_++; timeDue_ = now + timeEveryS_;
+  }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
     if (forceId_) idWhy_ = !idOn_ ? 1 : voiceActive(now) ? 2 : radio_->busy() ? 3 : 0;         // perche' l'identificativo a mano non esce (per il log del nodo)
@@ -206,6 +229,7 @@ class Repeater {
     idn_.done(now); idCount_++; forceId_ = false;
   }
 
+  TimeSource* time_ = nullptr; double timeEveryS_ = 60.0, timeDue_ = 0; uint32_t timeSent_ = 0;
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
   VoiceUplink* up_ = nullptr;

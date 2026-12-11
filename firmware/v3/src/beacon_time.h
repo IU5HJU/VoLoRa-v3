@@ -22,11 +22,16 @@ inline bool beaconTimeToSend(const UtcClock& c, uint32_t nowMs, uint64_t* utcMs,
   return true;
 }
 
+// Un riferimento d'ora sentito in un frame qualunque (BEACON, annuncio CQ della voce diretta): `utcMs` = UTC dell'inizio della trasmissione scritto dal mittente.
+inline bool onTimeRef(UtcClock& c, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops, double airtimeMs, uint32_t nowMs) {
+  if (static_cast<uint32_t>(hops) + 1 > kBeaconMaxHops || sigmaMs == 0) return false;
+  return c.set(utcMs + static_cast<uint64_t>(ceil(airtimeMs)), ClockSource::Beacon, static_cast<uint32_t>(sigmaMs) + kBeaconHopMs, nowMs, static_cast<uint8_t>(hops + 1));
+}
+
 // Un BEACON sentito: `airtimeMs` = durata del frame in aria, `nowMs` = fine ricezione sull'orologio locale. true se l'ora e' stata adottata.
 inline bool onBeaconTime(UtcClock& c, const mesh::BeaconTime& b, double airtimeMs, uint32_t nowMs) {
-  if (!b.hasTime || static_cast<uint32_t>(b.hops) + 1 > kBeaconMaxHops) return false;
-  const uint64_t utcAtEnd = b.utcMs + static_cast<uint64_t>(ceil(airtimeMs));
-  return c.set(utcAtEnd, ClockSource::Beacon, static_cast<uint32_t>(b.sigmaMs) + kBeaconHopMs, nowMs, static_cast<uint8_t>(b.hops + 1));
+  if (!b.hasTime) return false;
+  return onTimeRef(c, b.utcMs, b.sigmaMs, b.hops, airtimeMs, nowMs);
 }
 
 }  // namespace v3

@@ -642,6 +642,25 @@ def genera_voce_diretta(out):
                 L.append("SDEC %d.%d %s = 1 %d %s %s %s %d %d %d" % (i, k, bytes(b).hex(), d["kind"], d["frm"], d["to"], fmesh.pack_pos(d["pos"]).hex(), d["rssi"], d["snr"], d["mode"]))
             else:
                 L.append("SDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    # annuncio CQ con l'ora (11/12/2026): codifica e decodifica, con i frame rovinati (troncati, ms oltre 999, incertezza 0)
+    for i in range(40):
+        frm = r.choice(calls); pos = rnd_pos()
+        utc = r.randrange(1_700_000_000_000, 1_900_000_000_000); sigma = r.randrange(1, 1001); hops = r.randrange(0, 5)
+        raw = fmesh.enc_voce_cq(frm, pos, utc, sigma, hops)
+        L.append("CQT %d %s %s %d %d %d = %s" % (i, frm, fmesh.pack_pos(pos).hex(), utc, sigma, hops, raw.hex()))
+        for k in range(4):
+            b = bytearray(raw)
+            if k == 1:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[29] = 0x03; b[30] = 0xE8                      # millisecondi 1000
+            elif k == 3:
+                b[31] = 0; b[32] = 0                            # incertezza 0
+            d = fmesh.decode(bytes(b))
+            if d and d.get("nome") == "VOCE_SESS" and d["kind"] == 5:
+                L.append("CQTD %d.%d %s = 1 %s %s %d %d %d" % (i, k, bytes(b).hex(), d["frm"], fmesh.pack_pos(d["pos"]).hex(), d["utc_ms"] if d["utc_ms"] is not None else -1, d["sigma_ms"], d["hops"]))
+            else:
+                L.append("CQTD %d.%d %s = 0" % (i, k, bytes(b).hex()))
     for i in range(40):
         fr = [bytes([r.randrange(256) for _ in range(3)] + [r.randrange(256) & 0xF0]) for _ in range(12)]
         packed = vd.pack_700c(fr)
