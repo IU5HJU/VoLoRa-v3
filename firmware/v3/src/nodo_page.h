@@ -44,6 +44,9 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.5rem 0 0;padding-top:.6rem;bord
 <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
 <button type="button" id="idnow">Trasmetti l'identificativo adesso</button>
 <p class="hint" id="idnowmsg">Per provare il nodo: dice il nominativo con il <code>/N</code> e la frequenza, solo se il canale è libero. Non cambia nessuna impostazione.</p>
+<h2>L'ora per le mobili</h2>
+<label><input id="ora10" type="checkbox" checked>BEACON con l'ora anche a R10 (per le mobili in voce diretta a riposo)</label>
+<p class="hint">Il nodo prende l'ora da NTP e la manda alle mobili con un BEACON ogni 10 minuti a R5 (voce standard). Con questa spunta ne manda anche uno a <strong>R10</strong>, per le mobili ferme in voce diretta che ascoltano a R10. Il beacon a R10 esce in una <strong>finestra riservata ai nodi</strong> (gli ultimi 2 s del ciclo da 10 s, che le mobili non usano), scelta dal nominativo: una mobile con lo stesso nominativo base non si sovrappone mai. A R10 il frame dura circa 1,3 s e in quel tempo il nodo non sente la voce a R5. Serve il Wi-Fi (NTP).</p>
 <h2>Ripetitore</h2>
 <label><input id="rep" type="checkbox">Ripetitore isofrequenza (in più): il nodo ripete in aria la voce che sente in aria</label>
 <strong>Che cosa fa il ripetitore</strong>
@@ -79,6 +82,7 @@ async function load() {
   set('ntext', c.ntext || ''); set('idint', c.idint || 10);
   set('call', (c.call || '').replace(/\/N$/i, '')); set('loc', c.loc || ''); set('wssid', c.wssid || ''); set('rhost', c.rhost || 'iu5hju.ddns.net'); set('rport', c.rport || 5400); set('rid', c.rid || ''); set('nssid', c.nssid || 11);
   if (first || document.activeElement !== $('rep')) $('rep').checked = !!c.rep;
+  if (first || document.activeElement !== $('ora10')) $('ora10').checked = c.ora10 !== false;
   $('wpass').placeholder = c.wpass ? 'salvata' : ''; $('rkey').placeholder = c.rkey ? 'salvata' : '';
   $('stato').textContent = 'Nodo ' + c.chip + ', firmware ' + c.fw + ' · ' + (c.call ? 'nominativo ' + c.call : 'NOMINATIVO NON IMPOSTATO (la radio non ascolta)') + ' · Wi-Fi ' + (c.wifi ? 'collegato (' + c.ip + ')' : 'non collegato') +
     ' · reflector ' + (c.rhost ? (c.link ? 'collegamento ATTIVO' + (c.v3 ? ' (V3)' : '') : 'collegamento giù') : 'non configurato') + ' · ripetitore ' + (c.rep ? 'acceso' : 'spento');
@@ -88,7 +92,7 @@ $('f').addEventListener('submit', async ev => {
   ev.preventDefault(); $('save').disabled = true; say('Salvo…', 'wait');
   const b = new URLSearchParams();
   for (const id of ['ntext', 'idint', 'freq', 'pow', 'call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
-  b.set('rep', $('rep').checked ? '1' : '0');
+  b.set('rep', $('rep').checked ? '1' : '0'); b.set('ora10', $('ora10').checked ? '1' : '0');
   try {
     const r = await fetch('/api/salva', { method: 'POST', body: b });
     const j = await r.json();

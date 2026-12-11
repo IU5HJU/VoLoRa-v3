@@ -5,7 +5,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '../..');
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
-const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
+const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, ora10: true, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
 const log = { salva: [], cfg: 0 };
 let downUntil = 0;
 const server = http.createServer((req, res) => {
@@ -20,6 +20,7 @@ const server = http.createServer((req, res) => {
       if (f.loc && !/^[A-Ra-r]{2}\d\d[A-Xa-x]{2}$/.test(f.loc)) return j({ ok: false, msg: 'Il locatore ha 6 caratteri, per esempio JN53kt.' });
       if (f.rep === '1' && !(f.call || nodo.call) ) return j({ ok: false, msg: 'Il ripetitore trasmette nominativo e posizione (sempre): imposta prima il nominativo e il locatore.' });
       let changed = false;
+      if (f.ora10 !== undefined && (f.ora10 === '1') !== nodo.ora10) { nodo.ora10 = f.ora10 === '1'; changed = true; }
       if (f.ntext !== undefined && f.ntext !== nodo.ntext) { nodo.ntext = f.ntext; changed = true; }
       if (f.idint && +f.idint !== nodo.idint) { nodo.idint = +f.idint; changed = true; }
       if (f.freq && Number(f.freq.replace(',', '.')) !== nodo.freq) { nodo.freq = Number(f.freq.replace(',', '.')); changed = true; }
@@ -58,6 +59,9 @@ const server = http.createServer((req, res) => {
   check(nodo.ntext === 'Nodo ARI Vinci' && nodo.idint === 5 && await page.inputValue('#ntext') === 'Nodo ARI Vinci' && nodo.freq === 433.6 && nodo.power === 10 && await page.inputValue('#freq') === '433.600' && await page.inputValue('#pow') === '10', 'frequenza e potenza salvate con lo stesso salvataggio e rilette');
   check(s.call === 'iu5hju' && s.loc === 'JN53kt' && s.rid === '7' && s.rep === '1' && s.wpass === 'segreta123', 'il modulo manda tutti i campi in una sola richiesta');
   check(log.salva.filter(x => x.loc === 'JN53kt').length === 1, 'una sola richiesta di salvataggio per tutto');
+  check(s.ora10 === '1' && nodo.ora10 === true && await page.isChecked('#ora10'), 'il flag del BEACON a R10 e\' acceso di base e il modulo lo manda');
+  await page.uncheck('#ora10'); await page.fill('#ntext', 'Nodo ARI Vinci 2'); await page.click('#save');
+  check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('st').textContent), 20000) && nodo.ora10 === false && !(await page.isChecked('#ora10')), 'spento dalla pagina: il nodo lo salva e la pagina lo rilegge spento');
   check(await page.inputValue('#wpass') === '' && await page.inputValue('#rkey') === '' && await page.getAttribute('#wpass', 'placeholder') === 'salvata' && await page.getAttribute('#rkey', 'placeholder') === 'salvata', 'password e chiave non restano nei campi: «salvata»');
   check(/nominativo IU5HJU\/N/.test(await page.textContent('#stato')) && /ripetitore acceso/.test(await page.textContent('#stato')), 'lo stato mostra le nuove impostazioni');
   // niente da salvare: nessun riavvio

@@ -300,7 +300,7 @@ static void searchTests() {
       w.step(0.05);
       if (w.a.sent.size() > na) {
         na = w.a.sent.size(); const double ph = std::fmod(1000000.0 + w.now, kSearchCycleS), s0 = w.a.s.searchSlot() * kSearchSlotS;
-        if (!(ph >= s0 && ph <= s0 + kSearchSlotS)) bad++;
+        if (!(ph >= s0 && ph <= s0 + kSearchSlotS) || ph >= kNodeWindowS) bad++;         // dentro il proprio slot e mai nella finestra riservata ai nodi (8-10 s)
         if (w.now - lastA < 9.0) bad++;
         lastA = w.now; cycles++;
       }

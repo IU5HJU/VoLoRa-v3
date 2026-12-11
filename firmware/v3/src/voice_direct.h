@@ -41,9 +41,12 @@ constexpr int kCallRung = 10;                      // la sessione si fa a R10, c
 constexpr double kCallEveryS = 5.0, kCallTimeoutS = 25.0, kReplyEveryS = 2.0, kReplyTimeoutS = 10.0;
 // RICERCA AUTOMATICA (11/12/2026, richiesta dell'autore): appena si e' in Voce diretta, a riposo, ogni mobile si annuncia a R10 («CQ diretto»: nominativo e posizione) e ascolta gli
 // annunci degli altri; chi si sente va nell'elenco «stazioni trovate», da cui l'operatore sceglie con chi collegarsi. Con un'ora UTC valida l'annuncio esce in uno slot del
-// ciclo (10 s, 5 slot da 2 s, lo slot viene dal nominativo): niente tentativi a caso; senza ora, CAD e ritardo casuale.
+// ciclo (10 s, 4 slot da 2 s per le mobili e 2 s riservati ai nodi, lo slot viene dal nominativo): niente tentativi a caso; senza ora, CAD e ritardo casuale.
 constexpr double kSearchCycleS = 10.0, kSearchSlotS = 2.0, kFoundTtlS = 35.0;
-constexpr int kSearchSlots = 5, kMaxFound = 8;
+constexpr int kSearchSlots = 4, kMaxFound = 8;
+// Nel ciclo da 10 s le mobili usano i primi 8 s (4 slot da 2 s, il CQ parte nei primi 0,3 s dello slot e dura al piu' 1,8 s); gli ultimi 2 s sono RISERVATI ai nodi (BEACON con l'ora a R10:
+// voice_repeater.h), che hanno una regola di tempo a parte: un nodo «IU5HJU/N» e la mobile «IU5HJU» (o due nominativi con lo stesso slot) non finiscono mai uno sull'altra.
+constexpr double kNodeWindowS = kSearchSlots * kSearchSlotS, kSearchStartS = 0.2;
 constexpr double kEndShownS = 4.0;                 // quanto resta sullo schermo «nessuna risposta»
 constexpr double kOverSilenceS = 1.5;              // senza pacchetti per tanto un over e' finito
 constexpr int kMaxAudio = 192;
@@ -297,7 +300,7 @@ class Session {
           if (utcValid_) {                                                   // slot dall'orologio: ciclo da 10 s, lo slot dal nominativo
             const double u = now + utcOff_; const long cyc = static_cast<long>(u / kSearchCycleS); const double ph = u - static_cast<double>(cyc) * kSearchCycleS;
             const double s0 = static_cast<double>(searchSlot()) * kSearchSlotS;
-            if (cyc != lastCycle_ && ph >= s0 && ph < s0 + kSearchSlotS * 0.5) { lastCycle_ = cyc; go = true; }
+            if (cyc != lastCycle_ && ph >= s0 && ph < s0 + kSearchStartS) { lastCycle_ = cyc; go = true; }
           } else if (now >= nextAnn_) { annN_++; nextAnn_ = now + kSearchCycleS + static_cast<double>((callHash() + annN_ * 7919u) % 3000u) / 1000.0; go = true; }      // senza ora: ogni 10 s piu' 0-3 s casuali
           if (go) { out->n = encSessCq(out->frame, sizeof(out->frame), me_, pos_, utcValid_, static_cast<uint64_t>((now + utcOff_) * 1000.0), clkSigma_ < 1 ? 1 : clkSigma_, clkHops_); out->tx = out->announce = out->n > 0; return out->tx; }
         }

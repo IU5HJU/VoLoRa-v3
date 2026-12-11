@@ -1,6 +1,7 @@
 // Ripetitore della voce standard V3 nel nodo (src/voice_repeater.h) con un mezzo radio simulato. Le mobili sono la sessione BLOCCATA di voice_direct.h (la stessa del firmware): mobile e nodi che si sentono
 // o no, collisioni, CAD, elezione per qualita', conflitti di frequenza, identificazione, turno massimo, pacchetti persi.
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -348,30 +349,36 @@ int main() {
       r2.run(500.0); CHECK(n2.timeBeacons() == 1, "poi niente per 10 minuti (%u)", static_cast<unsigned>(n2.timeBeacons()));
       r2.run(120.0); CHECK(n2.timeBeacons() == 2, "e uno dopo 10 minuti (%u)", static_cast<unsigned>(n2.timeBeacons()));
       n2.setTimeEvery(0); r2.run(1300.0); CHECK(n2.timeBeacons() == 2, "con 0 minuti e' spento"); }
-    // a R10 (11/12/2026): dopo ogni BEACON a R5 ne segue UNO a R10 con ritardo casuale (5-60 s), a canale libero; le mobili a R10 lo sentono, quelle a R5 no
+    // a R10 (11/12/2026): una volta per periodo, a un istante dettato dall'orologio e dal nominativo, nella finestra RISERVATA ai nodi (8,1-8,4 s del ciclo da 10 s, che le mobili non usano)
     { Rig r3; vs::Repeater n3; Clk c3; c3.now = &r3.w.now; node(n3, r3, "IU5HJU/N", 3); n3.setTimeSource(&c3, 600.0);
       r3.w.link(3, 1, -90); r3.w.link(3, 2, -90); r3.w.ports[2].listen = 10;                // la 1 ascolta a R5, la 2 a R10 (voce diretta a riposo)
       auto take = [&](int port, std::vector<std::vector<uint8_t>>* out) { uint8_t b[300]; double rs, sn; size_t k; while ((k = r3.w.ports[port].poll(b, sizeof b, &rs, &sn)) > 0) out->emplace_back(b, b + k); };
-      std::vector<std::vector<uint8_t>> g5, g10;
-      r3.run(30.0); take(1, &g5); take(2, &g10);
-      CHECK(n3.timeBeacons() == 1 && g5.size() == 1, "a R5 il primo BEACON entro 30 s");
-      CHECK(n3.timeBeacons10() <= 1, "quello a R10 viene dopo");
-      r3.run(80.0); take(1, &g5); take(2, &g10);
+      std::vector<std::vector<uint8_t>> g5, g10; std::vector<double> at10;
+      for (int t = 0; t < 1250 * 10; t++) { r3.run(0.1); take(1, &g5); const size_t before = g10.size(); take(2, &g10); if (g10.size() > before) at10.push_back(r3.w.now); }
       mesh::BeaconTime b10;
-      CHECK(n3.timeBeacons10() == 1 && g10.size() == 1 && g5.size() == 1, "dopo ogni beacon R5 ne arriva UNO a R10 (R5 %zu, R10 %zu), e quelli a R5 non sentono il R10", g5.size(), g10.size());
+      CHECK(n3.timeBeacons() == 3 && n3.timeBeacons10() == 2 && g10.size() == 2 && at10.size() == 2, "in 1250 s: 3 beacon a R5 (primo dopo l'avvio) e 2 a R10, uno per periodo (%u, %u)", static_cast<unsigned>(n3.timeBeacons()), static_cast<unsigned>(n3.timeBeacons10()));
+      CHECK(g5.size() == 3, "quelli a R10 non li sentono le mobili a R5 (%zu)", g5.size());
       CHECK(!g10.empty() && mesh::decodeBeaconTime(g10[0].data(), g10[0].size(), &b10) && b10.hasTime && !strcmp(b10.call, "IU5HJU/N") && b10.sigmaMs == 120, "il BEACON a R10 e' lo stesso formato con l'ora");
-      CHECK(r3.w.ports[3].rung == 5, "dopo il R10 il nodo e' tornato al gradino della voce");
-      r3.run(500.0); take(1, &g5); take(2, &g10);
-      CHECK(n3.timeBeacons() == 1 && n3.timeBeacons10() == 1, "poi niente per 10 minuti: due beacon in tutto per ciclo");
-      r3.run(120.0); take(1, &g5); take(2, &g10);
-      CHECK(n3.timeBeacons() == 2 && n3.timeBeacons10() == 2, "nel ciclo dopo ancora uno a R5 e uno a R10 (%u, %u)", static_cast<unsigned>(n3.timeBeacons()), static_cast<unsigned>(n3.timeBeacons10())); }
-    // a R10 occupato: ritenta e, dopo 4 volte, lascia il ciclo; se non esce a R10, il R5 non ne risente
+      bool inWin = !at10.empty(); for (double t : at10) { const double ph = std::fmod(t, 10.0) - frameAirtimeS(10, 16); inWin = inWin && ph >= 8.0 && ph < 8.7; }       // l'istante di partenza (t = fine trasmissione nel mondo di prova)
+      CHECK(inWin, "il BEACON a R10 parte sempre nella finestra riservata ai nodi (8,0-8,7 s del ciclo da 10 s)");
+      CHECK(at10.size() == 2 && std::fabs((at10[1] - at10[0]) - 600.0) < 0.5, "e a distanza di un periodo (600 s): %.1f", at10.size() == 2 ? at10[1] - at10[0] : 0.0);
+      CHECK(r3.w.ports[3].rung == 5, "dopo il R10 il nodo e' tornato al gradino della voce"); }
+    // un nodo e una mobile con lo stesso nominativo base (IU5HJU e IU5HJU/N): la finestra dei nodi non e' mai quella delle mobili, qualunque sia lo slot della mobile
+    { vd::Session m; m.begin("IU5HJU", kPos); vs::Repeater n; n.begin("IU5HJU/N", kPos, nullptr, 433475000);
+      bool apart = true; for (int slot = 0; slot < vd::kSearchSlots; slot++) apart = apart && (slot * vd::kSearchSlotS + vd::kSearchStartS + frameAirtimeS(10, static_cast<int>(vd::kSessCqTimeLen)) <= vd::kNodeWindowS + 0.15);
+      CHECK(apart && vd::kNodeWindowS == vd::kSearchSlots * vd::kSearchSlotS, "i CQ delle mobili (4 slot, partenza nei primi 0,2 s, 1,8 s in aria) finiscono entro l'inizio della finestra dei nodi");
+      CHECK(m.searchSlot() >= 0 && m.searchSlot() < vd::kSearchSlots && n.timeSlotHash() != 0, "lo slot della mobile e' fra 0 e 3 e il nodo usa un altro hash"); }
+    // flag spento: nessun beacon a R10, quello a R5 resta
+    { Rig r5; vs::Repeater n5; Clk c5; c5.now = &r5.w.now; node(n5, r5, "IU5HJU/N", 3); n5.setTimeSource(&c5, 600.0); n5.setTime10(false);
+      r5.w.link(3, 2, -90); r5.w.ports[2].listen = 10; r5.run(1300.0);
+      CHECK(n5.timeBeacons() >= 2 && n5.timeBeacons10() == 0 && !n5.time10(), "con il flag spento: R5 si' (%u), R10 no (%u)", static_cast<unsigned>(n5.timeBeacons()), static_cast<unsigned>(n5.timeBeacons10())); }
+    // R10 occupato: ritenta nella finestra dei cicli dopo, al massimo 4 volte
     { Rig r4; vs::Repeater n4; Clk c4; c4.now = &r4.w.now; node(n4, r4, "IU5HJU/N", 3); n4.setTimeSource(&c4, 600.0);
       r4.w.link(3, 2, -90); r4.w.ports[2].listen = 10; r4.w.ports[3].r10busy = true;
-      r4.run(300.0);
-      CHECK(n4.timeBeacons() == 1 && n4.timeBeacons10() == 0 && n4.timeBeacons10Busy() == 4, "R10 occupato: 4 tentativi (%u), nessun beacon a R10 (%u)", static_cast<unsigned>(n4.timeBeacons10Busy()), static_cast<unsigned>(n4.timeBeacons10()));
-      r4.w.ports[3].r10busy = false; r4.run(500.0);
-      CHECK(n4.timeBeacons10() == 1, "libero al ciclo dopo: esce (%u)", static_cast<unsigned>(n4.timeBeacons10())); }
+      r4.run(700.0);
+      CHECK(n4.timeBeacons() >= 1 && n4.timeBeacons10() == 0 && n4.timeBeacons10Busy() == 4, "R10 occupato: 4 tentativi (%u), nessun beacon a R10 (%u)", static_cast<unsigned>(n4.timeBeacons10Busy()), static_cast<unsigned>(n4.timeBeacons10()));
+      r4.w.ports[3].r10busy = false; r4.run(600.0);
+      CHECK(n4.timeBeacons10() == 1, "libero al periodo dopo: esce (%u)", static_cast<unsigned>(n4.timeBeacons10())); }
     // con un turno in corso non esce: la voce ha la precedenza
     LockedMobile a; mob(a, r, "IK5PWR", 0); r.w.link(0, 3, -100);
     got.clear(); const uint32_t before = n.timeBeacons();

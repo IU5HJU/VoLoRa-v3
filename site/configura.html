@@ -149,6 +149,8 @@
     <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
     <p style="margin-top:1em"><button type="button" id="n_idnow">Trasmetti l'identificativo adesso</button></p>
     <p class="hint" id="n_idnowmsg">Per provare il nodo: dice il nominativo con il <code>/N</code> e la frequenza, solo se il canale è libero. Non cambia nessuna impostazione e non riavvia.</p>
+    <label class="inline" style="margin-top:1em"><input id="n_ora10" type="checkbox" checked> BEACON con l'ora anche a R10 (per le mobili in voce diretta a riposo)</label>
+    <p class="hint">Il nodo prende l'ora da NTP (serve il Wi-Fi) e la manda alle mobili con un BEACON ogni 10 minuti a R5. Con questa spunta ne manda anche uno a <strong>R10</strong>, per le mobili ferme in voce diretta, che ascoltano a R10. Esce in una <strong>finestra riservata ai nodi</strong> (gli ultimi 2 s del ciclo da 10 s, che le mobili non usano), scelta dal nominativo: una mobile con lo stesso nominativo base non si sovrappone mai. A R10 dura circa 1,3 s e in quel tempo il nodo non sente la voce a R5.</p>
     <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore isofrequenza (in più): il nodo ripete in aria la voce che sente in aria</label>
     <strong>Che cosa fa il ripetitore</strong>
 <ul class="hint" style="margin:.3em 0 0 1.2em;padding:0">
@@ -358,6 +360,7 @@ function fillNodo() {
   set('n_call', nv(c.call).replace(/\/N$/i, '')); set('n_loc', nv(c.loc)); set('n_wssid', nv(c.wssid)); set('n_rhost', nv(c.rhost) || REFLECTOR_DI_PARTENZA);
   set('n_rport', c.rport && c.rport !== '0' ? c.rport : '5400'); set('n_rid', c.rid && c.rid !== '0' ? c.rid : ''); set('n_nssid', c.nssid || '11');
   if (document.activeElement !== $('n_rep')) $('n_rep').checked = c.rep === '1';
+  if (document.activeElement !== $('n_ora10')) $('n_ora10').checked = c.ora10 !== '0';                  // firmware vecchio senza il campo: acceso, come di base
   $('n_wpass').placeholder = c.wssid && c.wssid !== '-' ? 'salvata' : ''; $('n_rkey').placeholder = c.rkey === 'impostata' ? 'salvata' : '';
   const noCall = !nv(c.call);
   $('n_stato').textContent = `Nodo ${c.chip}, firmware ${c.fw}: nominativo ${noCall ? '(NON IMPOSTATO: la radio non ascolta)' : c.call}; Wi-Fi ${c.wifi === '1' ? 'collegato' : 'non collegato'}; reflector ${c.rhost && c.rhost !== '-' ? (c.rete === '1' ? 'collegamento ATTIVO' + (c.v3 === '1' ? ' (V3)' : '') : 'collegamento giù') : 'non configurato'}; ripetitore ${c.rep === '1' ? 'acceso' : 'spento'}.`;
@@ -392,6 +395,8 @@ async function saveNodo() {
     else if (!rk) bad.push('Per cambiare indirizzo, porta o id del reflector riscrivi la chiave (la scheda non la rivela).');
     else cmds.push(`REFLETTORE ${rh} ${rp} ${ri} ${rk.toLowerCase()}`);
   }
+  const ora10 = $('n_ora10').checked;
+  if (c.ora10 !== undefined && ora10 !== (c.ora10 === '1')) cmds.push('ORA R10 ' + (ora10 ? 'ON' : 'OFF'));
   const rep = $('n_rep').checked;
   if (rep !== (c.rep === '1')) cmds.push('RIPETITORE ' + (rep ? 'ON' : 'OFF'));
   const ns = $('n_nssid').value;
@@ -416,7 +421,7 @@ async function backupNodo() {
   try {
     const c = S.cfg || {}; const sec = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(l => /^CFG SEGRETI /.test(l)) || '';
     const o = {}; for (const kv of sec.replace('CFG SEGRETI ', '').trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
-    const file = { vl3nodo: 1, freq: c.freq, power: c.power, ntext: c.ntext || '', idint: c.idint, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), rep: c.rep === '1', nssid: c.nssid };
+    const file = { vl3nodo: 1, freq: c.freq, power: c.power, ntext: c.ntext || '', idint: c.idint, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), rep: c.rep === '1', ora10: c.ora10 !== '0', nssid: c.nssid };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = 'volora-nodo-' + (file.call || 'senza-nominativo') + '.json'; document.body.appendChild(a); a.click(); a.remove();
     window.__ultimoBackup = file; nmsg('File delle impostazioni salvato.', 'ok');
   } catch (e) { nmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
@@ -426,7 +431,7 @@ function restoreNodo(txt) {
   if (!f || f.vl3nodo !== 1) { nmsg('Non è un file di impostazioni del nodo VoLoRa V3.', 'err'); return; }
   const put = (id, v) => { $(id).value = v === undefined || v === null ? '' : v; };
   put('n_freq', f.freq); if (f.power !== undefined) $('n_pow').value = String(f.power); put('n_ntext', f.ntext); put('n_idint', f.idint || 10);
-  put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_nssid', f.nssid || 11); $('n_rep').checked = !!f.rep;
+  put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_nssid', f.nssid || 11); $('n_ora10').checked = f.ora10 !== false; $('n_rep').checked = !!f.rep;
   nmsg('Impostazioni caricate dal file: controllale e premi «Salva e riavvia il nodo».', 'ok');
 }
 // Fondo del microfono e volume: si ritoccano a mano (come nella v2), ogni modifica si salva e vale subito.

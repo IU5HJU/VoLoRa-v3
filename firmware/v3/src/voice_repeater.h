@@ -19,7 +19,7 @@ constexpr double kRelayCadRetryS = 0.100;             // oltre, se il canale e' 
 constexpr int kMaxSeen = 16;
 
 constexpr int kTime10Rung = 10;                       // il gradino di ascolto delle mobili in voce diretta a riposo
-constexpr double kTime10MinS = 5.0, kTime10MaxS = 60.0;   // ritardo casuale del BEACON a R10 dopo quello a R5
+constexpr double kTime10TxWindowS = 0.1;   // dentro la finestra riservata ai nodi (vd::kNodeWindowS = 8 s): inizio da 8,1 a 8,4 s (dal nominativo); a quel punto si parte entro 0,1 s. Il frame dura 1,32 s: finisce entro i 10 s del ciclo
 
 class RadioPort {
  public:
@@ -69,8 +69,11 @@ class Repeater {
   void setTimeSource(TimeSource* t, double everyS = 600.0) {
     time_ = t; timeEveryS_ = everyS;
     uint32_t h = 7; for (const char* p = call_; *p; p++) h = h * 31 + static_cast<uint8_t>(*p);
-    timeDue_ = 5.0 + static_cast<double>(h % 20000u) / 1000.0; rndS_ = h * 2654435761u + 1;
+    timeDue_ = 5.0 + static_cast<double>(h % 20000u) / 1000.0;
   }
+  void setTime10(bool on) { time10On_ = on; }                              // il flag: il BEACON a R10 si manda (di base si')
+  bool time10() const { return time10On_; }
+  uint32_t timeSlotHash() const { return nodeHash(); }                     // l'hash del nominativo del nodo (non e' quello delle mobili)
   uint32_t timeBeacons10() const { return time10Sent_; }                    // quelli a R10
   uint32_t timeBeacons10Busy() const { return time10Busy_; }
   void setTimeEvery(double everyS) { timeEveryS_ = everyS; if (everyS > 0 && timeDue_ > everyS + 30.0) timeDue_ = everyS; }
@@ -234,21 +237,32 @@ class Repeater {
     if (!n) return;
     radio_->send(f, n);
     timeSent_++; timeDue_ = now + timeEveryS_;
-    t10Pending_ = true; t10Tries_ = 0; t10Due_ = now + kTime10MinS + rnd01() * (kTime10MaxS - kTime10MinS);        // dopo di questo, uno a R10 dopo un ritardo casuale
   }
-  // Il BEACON con l'ora a R10, una volta dopo ogni quello a R5, con ritardo casuale (5-60 s): le mobili in voce diretta a riposo ascoltano a R10 e non sentono il R5. Solo a canale libero
-  // (R5 e, dopo il cambio di gradino, anche R10), mai con la voce in corso; se R10 e' occupato si ritenta con ritardo casuale al massimo 4 volte, poi si lascia (il prossimo ciclo ci riprova).
+  // Il BEACON con l'ora a R10 (flag time10): una volta per periodo (come quello a R5, di base 10 minuti), a canale libero, mai con la voce in corso. Le mobili in voce diretta a riposo
+  // ascoltano a R10 e non sentono il R5. REGOLA DI TEMPO DEI NODI, diversa da quella delle mobili (la ricerca delle mobili usa gli slot 0-8 s del ciclo da 10 s, vedi vd::kNodeWindowS):
+  // il nodo parte solo negli ULTIMI 2 s di un ciclo da 10 s, nel ciclo del periodo scelto dall'hash del SUO nominativo (con «/N» e un sale) e a un istante della finestra anch'esso
+  // dal nominativo. Cosi' «IU5HJU/N» e la mobile «IU5HJU» non si sovrappongono mai, anche se i loro slot vengono dallo stesso nominativo; due nodi si sovrappongono solo con lo stesso hash.
+  // Serve un'ora valida (il BEACON la porta). Canale a R10 occupato: ritenta nella finestra del ciclo dopo, al massimo 4 volte.
   void sendTimeBeacon10(double now) {
-    if (!time_ || timeEveryS_ <= 0 || !t10Pending_ || now < t10Due_ || voiceActive(now) || radio_->busy()) return;
+    if (!time_ || !time10On_ || timeEveryS_ <= 0 || voiceActive(now) || radio_->busy()) return;
+    uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0;
+    if (!time_->timeNow(&u, &sg, &hp)) return;
+    const uint64_t cyc = u / 10000u; const double ph = static_cast<double>(u % 10000u) / 1000.0;
+    const uint32_t cycles = timeEveryS_ >= 10.0 ? static_cast<uint32_t>(timeEveryS_ / 10.0) : 1u;
+    const uint32_t h = nodeHash();
+    if (cyc % cycles == h % cycles && cyc != t10Armed_) { t10Armed_ = cyc; t10Want_ = true; t10Tries_ = 0; }     // e' il ciclo di questo nodo: da qui si prova
+    const double off = vd::kNodeWindowS + 0.1 + static_cast<double>((h >> 8) % 4u) * 0.1;                        // 8,1-8,4 s dentro il ciclo
+    if (!t10Want_ || cyc == t10Last_ || ph < off || ph >= off + kTime10TxWindowS) return;
+    t10Last_ = cyc;
     const int e = radio_->enterRung(kTime10Rung);
-    if (e < 0) { t10Pending_ = false; return; }                          // la radio non cambia gradino: niente beacon a R10
-    if (e == 0) { if (++t10Tries_ >= 4) t10Pending_ = false; else t10Due_ = now + 5.0 + rnd01() * 15.0; time10Busy_++; return; }
-    uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0; uint8_t f[18];
-    if (time_->timeNow(&u, &sg, &hp)) { const size_t n = mesh::encBeaconTime(f, sizeof f, call_, u, sg, hp); if (n) { radio_->send(f, n); time10Sent_++; } }       // l'ora si legge dopo il CAD: e' quella dell'inizio della trasmissione
+    if (e < 0) { t10Want_ = false; return; }                             // la radio non cambia gradino: niente beacon a R10
+    if (e == 0) { time10Busy_++; if (++t10Tries_ >= 4) t10Want_ = false; return; }
+    if (time_->timeNow(&u, &sg, &hp)) { uint8_t f[18]; const size_t n = mesh::encBeaconTime(f, sizeof f, call_, u, sg, hp); if (n) { radio_->send(f, n); time10Sent_++; } }       // l'ora si legge dopo il CAD: e' quella dell'inizio della trasmissione
     radio_->leaveRung();
-    t10Pending_ = false;
+    t10Want_ = false;
   }
-  double rnd01() { rndS_ = rndS_ * 1664525u + 1013904223u; return static_cast<double>(rndS_ >> 8) / 16777216.0; }
+  // l'hash del nominativo del NODO (con l'eventuale /N e un sale): non e' quello delle mobili (vd::Session::callHash)
+  uint32_t nodeHash() const { uint32_t h = 2166136261u ^ 0x4E4F4445u; for (const char* c = call_; *c; c++) { char x = *c; if (x >= 'a' && x <= 'z') x = static_cast<char>(x - 32); h = (h ^ static_cast<uint8_t>(x)) * 16777619u; } return h ^ (h >> 15); }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
   void identify(double now) {
     if (forceId_) idWhy_ = !idOn_ ? 1 : voiceActive(now) ? 2 : radio_->busy() ? 3 : 0;         // perche' l'identificativo a mano non esce (per il log del nodo)
@@ -261,7 +275,7 @@ class Repeater {
     idn_.done(now); idCount_++; forceId_ = false;
   }
 
-  TimeSource* time_ = nullptr; double timeEveryS_ = 600.0, timeDue_ = 0, t10Due_ = 0; uint32_t timeSent_ = 0, time10Sent_ = 0, time10Busy_ = 0, rndS_ = 12345; bool t10Pending_ = false; int t10Tries_ = 0;
+  TimeSource* time_ = nullptr; double timeEveryS_ = 600.0, timeDue_ = 0; uint32_t timeSent_ = 0, time10Sent_ = 0, time10Busy_ = 0, t10Tries_ = 0; uint64_t t10Armed_ = 0, t10Last_ = 0; bool t10Want_ = false, time10On_ = true;
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
   VoiceUplink* up_ = nullptr;
