@@ -906,7 +906,43 @@ def genera(out):
     genera_voce(out)
     genera_voce_diretta(out)
     genera_voce_standard(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "vocediretta", "vocestandard"] + genera_frames(out)
+    genera_ota(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "vocediretta", "vocestandard", "ota"] + genera_frames(out)
+
+
+def genera_ota(out):
+    """ota.txt: la busta del firmware per l'OTA (tools/ota_image.py, firmware/v3/src/ota_image.h): buste valide, firmate e non, e rovinate in ogni modo, con la chiave e l'esito atteso."""
+    import hashlib
+    import ota_image as oi
+    r = random.Random(20261211)
+    key = bytes(range(16))
+    L = []
+    for i in range(30):
+        n = r.choice([1, 2, 255, 256, 257, 511, 512, 513, 1000, 4096])
+        payload = bytes([0xE9]) + bytes(r.randrange(256) for _ in range(n - 1))
+        board, role = r.choice([1, 2, 3]), r.choice([1, 2])
+        version, min_from = r.randrange(1, 60000), r.choice([0, 0, 50, 100])
+        tag = "".join(r.choice("0123456789abcdef") for _ in range(r.choice([0, 7, 8])))
+        signed = r.random() < 0.7
+        img = oi.pack(payload, board, role, version, min_from, tag, key if signed else None)
+        L.append("OTAIMG %d %d %d %d %d %s %d %s = %s" % (i, board, role, version, min_from, tag or "-", int(signed), hashlib.sha256(payload).hexdigest(), img.hex()))
+        for k in range(6):                                                                  # le stesse buste rovinate: ogni esito lo calcola il riferimento Python
+            b = bytearray(img)
+            what = ("intatta", "bit nel programma", "bit nella firma", "bit nell'intestazione firmata", "magic", "troncata")[k]
+            if k == 1:
+                b[oi.HEADER + r.randrange(len(payload))] ^= 1 << r.randrange(8)
+            elif k == 2:
+                b[64 + r.randrange(32)] ^= 1 << r.randrange(8)
+            elif k == 3:
+                b[8 + r.randrange(4)] ^= 1 << r.randrange(8)
+            elif k == 4:
+                b[0] ^= 0x40
+            elif k == 5:
+                b = b[:len(b) - 1 - r.randrange(min(len(b) - 1, 50))]
+            ok, msg = oi.verify(bytes(b), key)
+            L.append("OTAV %d.%d %s %d = %s" % (i, k, bytes(b).hex(), int(ok), msg.replace(" ", "_")))
+    with open(os.path.join(out, "ota.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
 
 
 if __name__ == "__main__":
