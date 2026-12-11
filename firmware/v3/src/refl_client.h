@@ -112,6 +112,8 @@ class ReflClient {
     const size_t k = link_.makeInfo(b, 16 + n, d, sizeof(d));
     return k && queue(d, k);
   }
+  // Il rapporto di ricezione di un turno (rx_quality.h, 19 byte): datagramma firmato kNodeQuality, come il nodo v2.
+  bool sendQuality(const uint8_t* r, size_t n) { uint8_t d[lcr::kNodeMaxDatagram]; const size_t k = voice_ && link_.linkUp(lastMs_) ? link_.makeQuality(r, n, d, sizeof(d)) : 0; return k && queue(d, k); }
   void setVoice(bool on) { voice_ = on; }                                                      // dichiara la capacita' VOCE (solo i nodi con la stazione ripetitore)
   bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }
   bool sendInoltro(const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t len) { uint8_t f[15 + kMaxInner]; const size_t k = encInoltro(f, sizeof(f), dest, src, ttl, inner, len); return k && queuePacket(f, k); }

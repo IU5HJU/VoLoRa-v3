@@ -48,6 +48,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   // Il ponte della voce (09/12/2026): la stazione ripetitore manda su la voce sentita in aria e trasmette quella che arriva dal reflector.
   void setRepeater(vs::Repeater* r) { rep_ = r; client_.setVoice(r != nullptr); if (r) r->setUplink(this); }
   void voiceUp(const uint8_t* f, size_t n) override { if (client_.sendVoice(f, n)) upOk_++; }
+  void qualityUp(const uint8_t* r, size_t n) override { client_.sendQuality(r, n); }
   uint32_t uplinkAccepted() const { return upOk_; }                      // pacchetti di voce che il collegamento col reflector ha davvero accettato (il contatore del ripetitore conta anche i tentativi a collegamento giu')
   // La presentazione al reflector (mappa e distanza): si manda 3 s dopo che il collegamento e' su e poi ogni 10 minuti. Senza posizione non parte (la posizione si imposta con LOC).
   void setInfo(int32_t latE7, int32_t lonE7, uint32_t freqKhz, uint8_t ssid, const char* text) { infoOn_ = true; infoLat_ = latE7; infoLon_ = lonE7; infoKhz_ = freqKhz; infoSsid_ = ssid; std::snprintf(infoText_, sizeof(infoText_), "%.40s", text); infoSent_ = false; }

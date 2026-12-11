@@ -325,7 +325,9 @@ int main() {
   }
   // 18) ripetitore isofrequenza SPENTO (09/12/2026): il nodo ascolta lo stesso, manda in rete, e trasmette in radio cio' che arriva da Internet; non ripete radio->radio
   {
-    struct Count : vs::VoiceUplink { int n = 0; void voiceUp(const uint8_t*, size_t) override { n++; } };
+    struct Count : vs::VoiceUplink { int n = 0, q = 0; uint8_t rep[32] = {0}; size_t qlen = 0;
+      void voiceUp(const uint8_t*, size_t) override { n++; }
+      void qualityUp(const uint8_t* r, size_t l) override { q++; qlen = l; if (l <= sizeof rep) memcpy(rep, r, l); } };
     Rig r; LockedMobile a, c; vs::Repeater n; Count up; mob(a, r, "IU5HJU", 0); mob(c, r, "IZ5ABC", 2); node(n, r, "IU5HJU/N", 3);
     n.setUplink(&up); n.setRelay(false);
     r.w.link(0, 3, -100); r.w.link(3, 2, -100);
@@ -333,6 +335,8 @@ int main() {
     r.talk(a, 6); r.run(1.0);
     CHECK(up.n >= 6 && n.relayedPackets() == 0 && c.got.empty(), "senza ripetitore: i pacchetti sentiti vanno in rete (%d), niente copia in aria (%u), C non li sente (%zu)", up.n, static_cast<unsigned>(n.relayedPackets()), c.got.size());
     CHECK(strcmp(n.rxCall(), "IU5HJU") == 0 && n.rxPackets() >= 6, "il nodo ascolta e sa chi parla: %s", n.rxCall());
+    r.run(5.0);                                                                       // a fine turno il nodo manda su UN rapporto di ricezione (19 byte, come la v2)
+    CHECK(up.q == 1 && up.qlen == 19 && up.rep[0] == 1 && up.rep[4] == 4 && (up.rep[5] & 2) && ((up.rep[6] << 8) | up.rep[7]) == up.n && up.rep[9] == 0, "rapporto di qualita': %d rapporti, %zu byte, ricevuti %d su %d, persi %d, flag %d, modo %d", up.q, up.qlen, (up.rep[6] << 8) | up.rep[7], up.n, up.rep[9], up.rep[5], up.rep[4]);
     vd::Session loc; loc.begin("IK5ZZZ", kPos, true); loc.setRadioOnly(false); loc.startOver(0.0, false);
     uint8_t audio[192] = {2}, f[vd::kMaxFrame]; const size_t len = loc.txPacket(audio, 192, false, f, sizeof f, 0.0);
     f[2] = static_cast<uint8_t>(f[2] | vd::kFlagRelayed);

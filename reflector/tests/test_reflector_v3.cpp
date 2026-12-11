@@ -10,6 +10,7 @@
 #include "aprs_gate.h"
 #include "node_link.h"
 #include "packet.h"
+#include "quality_report.h"
 #include "voice_bridge.h"
 #include "protocol.h"
 #include "reflector_core.h"
@@ -540,6 +541,34 @@ static void testVoiceBridgeTalk() {
   CHECK(!r.core.currentTalk(r.t).active);
 }
 
+// Il rapporto di qualita' del nodo V3 (rx_quality.h) si attacca al turno V3 (sessione 0) e il verdetto non dice «rete» per colpa dei pacchetti normali.
+static void testQualitaV3() {
+  Rig r;
+  Client& v3a = r.add(4, true, kFull);
+  r.add(5, true, kFull);
+  r.run(8000);
+  r.send(v3a, v3frame(0, true, false, "IZ5FSN", audioOf(1)));
+  for (uint8_t i = 1; i <= 9; i++) r.send(v3a, v3frame(i, false, i == 9, "IZ5FSN", audioOf(i)));
+  ReflectorCore::Talk t = r.core.recentTalks().empty() ? r.core.currentTalk(r.t) : r.core.recentTalks()[0];       // con il pacchetto di fine il turno e' gia' fra gli ultimi
+  CHECK(t.netPackets == 10 && t.netGaps == 0);                        // contati anche i pacchetti V3
+  lcr::QualityReport q; q.session = 0; q.sf = 7; q.mode = 4; q.ended = true; q.snrValid = true; q.rxPackets = 10; q.missing = 0; q.rssiAvgDbm = -66; q.rssiMinDbm = -70; q.snrAvgDb = 10.0f; q.snrMinDb = 8.0f;
+  uint8_t b[40], out[kNodeMaxDatagram];
+  const size_t n = lcr::encodeQualityReport(q, b, sizeof(b));
+  const size_t k = v3a.link->makeQuality(b, n, out, sizeof(out));
+  r.core.onDatagram(v3a.ep, out, k, r.t);
+  r.pump();
+  CHECK(r.core.stats().qualityReports == 1 && r.core.stats().qualityOrphans == 0);
+  t = r.core.currentTalk(r.t);
+  bool found = t.haveReport;
+  if (!found) for (const auto& x : r.core.recentTalks()) if (x.clientId == 4 && x.haveReport) { t = x; found = true; break; }
+  CHECK(found && t.report.rxPackets == 10 && t.report.rssiAvgDbm == -66);
+  CHECK(ReflectorCore::judge(t).verdict == lcr::Verdict::Good);
+  // un secondo rapporto per lo stesso turno non si attacca di nuovo
+  r.core.onDatagram(v3a.ep, out, v3a.link->makeQuality(b, n, out, sizeof(out)), r.t);
+  r.pump();
+  CHECK(r.core.stats().qualityOrphans == 1);
+}
+
 static void testVoiceBridgeOff() {
   Rig r(kModeCodec2_1200);                                  // modo voce 1: il ponte non si offre
   r.add(2, false);
@@ -578,6 +607,7 @@ int main() {
   testBridgeV2StartPersoNominativoDopo();
   testVoiceBridge();
   testVoiceBridgeTalk();
+  testQualitaV3();
   testVoiceBridgeOff();
   testDeclaration();
   testV2ClientCannotInject();

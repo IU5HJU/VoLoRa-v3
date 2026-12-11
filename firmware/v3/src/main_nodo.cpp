@@ -238,6 +238,7 @@ struct RepPort : v3::vs::RadioPort {
   bool send(const uint8_t* f, size_t n) override { return radio.benchSend(f, n); }
   size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override { return radio.benchPollRx(buf, cap, rssi, snr); }
   bool busy() override { return radio.channelBusyV2(); }
+  uint32_t crcErrors() override { return radio.rxErrors(); }
 };
 static RepPort repPort;
 struct BoardMode : v3::node::RadioMode {

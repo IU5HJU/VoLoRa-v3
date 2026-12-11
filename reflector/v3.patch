@@ -72,8 +72,8 @@ diff -ruN a/lib/voicecore/node_link.h b/lib/voicecore/node_link.h
    uint32_t peerBoot_ = 0;
    uint32_t peerLastCounter_ = 0;
 diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
---- a/lib/voicecore/reflector_core.cpp	2026-12-09 05:55:54.884997005 +0000
-+++ b/lib/voicecore/reflector_core.cpp	2026-12-09 11:36:55.823526225 +0000
+--- a/lib/voicecore/reflector_core.cpp
++++ b/lib/voicecore/reflector_core.cpp
 @@ -14,7 +14,10 @@
  }  // namespace
  
@@ -97,7 +97,21 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    if (c->wasUp) {
      c->wasUp = false;
      say(std::string("client ") + c->name + " scollegato (chiave cambiata)");
-@@ -207,6 +214,7 @@
+@@ -140,10 +147,11 @@
+   QualityReport rep;
+   if (!decodeQualityReport(payload, len, rep)) return;  // di una versione che non conosciamo: si ignora
+   Talk* t = nullptr;
+-  if (cur_.active && cur_.clientId == c.id && cur_.session == rep.session) t = &cur_;
++  // le trasmissioni V3 non hanno la sessione (0): il rapporto va alla piu' recente di quel client che non ne ha ancora uno
++  if (cur_.active && cur_.clientId == c.id && cur_.session == rep.session && !(rep.session == 0 && cur_.haveReport)) t = &cur_;
+   else {
+     for (auto& r : recent_) {
+-      if (r.clientId == c.id && r.session == rep.session) {
++      if (r.clientId == c.id && r.session == rep.session && !(rep.session == 0 && r.haveReport)) {
+         t = &r;
+         break;
+       }
+@@ -207,6 +215,7 @@
      c->haveEndpoint = true;
      c->endpoint = from;
      c->lastSeenMs = nowMs;
@@ -105,7 +119,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    }
    const bool up = c->link->linkUp(nowMs);
    if (up != c->wasUp) {
-@@ -231,6 +239,10 @@
+@@ -231,6 +240,10 @@
    }
    if (rx.kind != NodeLink::Kind::Packet) return;
    c->packetsIn++;
@@ -116,7 +130,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    Packet p;
    if (!decodePacket(rx.packet, rx.packetLen, p)) {
      stats_.badPacket++;
-@@ -335,6 +347,7 @@
+@@ -335,6 +348,7 @@
    }
    const uint32_t before = stats_.textForwarded;
    forward(*c, wire, m, voice, nowMs);
@@ -124,7 +138,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
    if (newText && !texts_.empty()) texts_[0].reached = static_cast<uint8_t>(stats_.textForwarded - before > 255 ? 255 : stats_.textForwarded - before);
    if (voice && onVoice_) onVoice_(wire, m, nowMs);
    if (voice && (p.flags & kFlagEnd) && !p.isParity()) {  // fine della trasmissione: il canale si libera subito
-@@ -347,6 +360,7 @@
+@@ -347,6 +361,7 @@
  void ReflectorCore::forward(const Client& from, const uint8_t* wire, size_t len, bool voice, uint32_t nowMs) {
    for (auto& o : clients_) {
      if (o->id == from.id || !o->haveEndpoint || !o->link->linkUp(nowMs)) continue;
@@ -132,7 +146,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
      uint8_t out[kNodeMaxDatagram];
      const size_t k = o->link->makePacket(wire, len, out, sizeof(out));
      if (!k) continue;
-@@ -357,6 +371,254 @@
+@@ -357,6 +372,256 @@
    }
  }
  
@@ -235,6 +249,8 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
 +  talkLastMs_ = nowMs;
 +  cur_.lastMs = nowMs;
 +  cur_.packets++;
++  cur_.netPackets++;                    // la qualita' della rete anche per la voce V3 (come trackVoicePacket per la v2): pacchetti arrivati e buchi del collegamento
++  { const uint32_t lost = c.link->stats().lost; cur_.netGaps = lost >= cur_.lostAtStart ? lost - cur_.lostAtStart : 0; }
 +  if ((d[2] & bridge::kVStart) && n >= 4 + bridge::kV3StartBytes && !posReported_) {   // il frame START porta nominativo e posizione (come lo START v2): una volta per trasmissione
 +    char cs[9];
 +    if (bridge::unpackCall(d + 4, cs)) {
@@ -387,7 +403,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
  void ReflectorCore::tick(uint32_t nowMs) {
    for (auto& c : clients_) {
      if (!c->haveEndpoint) continue;
-@@ -382,6 +644,8 @@
+@@ -382,6 +647,8 @@
    }
    if (talking_ && nowMs - talkLastMs_ > kTalkHangMs) {
      talking_ = false;
@@ -396,7 +412,7 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
      endTalk();
      say("trasmissione finita (nessun pacchetto)");
    }
-@@ -427,6 +691,8 @@
+@@ -427,6 +694,8 @@
      i.packetsOut = c->packetsOut;
      i.lostDatagrams = c->link->stats().lost;
      i.rxDatagrams = c->link->stats().received;

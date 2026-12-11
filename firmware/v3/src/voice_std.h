@@ -136,6 +136,7 @@ class VoiceUplink {
  public:
   virtual ~VoiceUplink() = default;
   virtual void voiceUp(const uint8_t* f, size_t n) = 0;
+  virtual void qualityUp(const uint8_t* r, size_t n) { (void)r; (void)n; }       // il rapporto di ricezione del turno (19 byte, rx_quality.h)
 };
 
 class Identification {

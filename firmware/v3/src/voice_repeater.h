@@ -9,6 +9,7 @@
 
 #include "mesh_group.h"
 #include "voice_std.h"
+#include "rx_quality.h"
 
 namespace v3 {
 namespace vs {
@@ -23,6 +24,7 @@ class RadioPort {
   virtual bool send(const uint8_t* f, size_t n) = 0;                                  // trasmette (di solito bloccante)
   virtual size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) = 0;       // un frame ricevuto, 0 se non ce ne sono
   virtual bool busy() = 0;                                                            // CAD: canale occupato
+  virtual uint32_t crcErrors() { return 0; }                                          // errori CRC totali della radio (per il rapporto di qualita')
 };
 
 // I frame V3 che non sono pacchetti della voce standard (per esempio i TESTO 14/12) vanno a chi li vuole.
@@ -62,6 +64,7 @@ class Repeater {
     handleEvents(ev, rx_.idle(now, ev, 2), now);                 // turno finito per silenzio (senza flag di fine): si chiude senza aspettare un altro pacchetto
     if (dlOpen_ && now - dlLastT_ > kGapS) { dlOpen_ = false; idn_.turnEnded(now); }          // il turno da Internet e' finito per silenzio (senza flag di fine)
     firePending(now);
+    { rq::Report qr; uint8_t qb[rq::kBytes]; if (up_ && qual_.poll(now, &qr)) { const size_t qn = rq::encode(qr, qb, sizeof qb); if (qn) up_->qualityUp(qb, qn); } }       // a fine turno
     identify(now);
     sendNodeInfo(now);
   }
@@ -132,7 +135,10 @@ class Repeater {
     Event ev[4];
     const int k = rx_.feed(b, n, now, ev, 4);
     const bool dup = handleEvents(ev, k, now);
-    if (!dup && !fr.relayed && !fr.radioOnly && up_) { up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte (salvo «solo radio»); le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
+    if (!dup && !fr.relayed && !fr.radioOnly && up_) {
+      bool turn = false; for (int i = 0; i < k; i++) if (ev[i].type == EvType::Turn) turn = true;
+      qual_.onPacket(fr.v.seq, fr.v.last, turn, rssi, true, snr, radio_->crcErrors(), now);       // il rapporto di ricezione per il reflector (come la v2)
+      up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte (salvo «solo radio»); le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
     if (relayOn_ && (!dup || fr.relayed)) nodeRelay(fr, b, n, rssi, now);        // anche la copia ripetuta di un pacchetto gia' sentito dice «un altro nodo ripete questo turno»: chi non e' il ripetitore tace (con i pacchetti brevi la copia finisce prima che scada l'attesa)
     lastRxT_ = now;
   }
@@ -203,6 +209,7 @@ class Repeater {
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
   VoiceUplink* up_ = nullptr;
+  rq::Tracker qual_;
   uint32_t uplinked_ = 0, dlSent_ = 0, dlDrop_ = 0;
   double dlLastT_ = -1e9, niDue_ = -1;
   bool dlOpen_ = false, relayOn_ = true, idOn_ = true, forceId_ = false;
