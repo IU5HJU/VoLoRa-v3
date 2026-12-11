@@ -91,6 +91,10 @@ struct Input {
   bool voiceHaveLast = false;             // c'e' un over ascoltato di cui mostrare le perdite
   int voiceLost = 0, voiceRecovered = 0;  // pacchetti persi e rifatti con la parita' nell'ultimo over
   uint8_t voiceTalk = 0;                  // in conversazione: 0 nessuno parla, 1 parlo io (TX), 2 parla l'altra (RX)
+  // ricerca automatica della voce diretta (11/12/2026): le stazioni trovate a R10 e quella scelta
+  int voiceFoundN = 0, voiceFoundIdx = 0;  // quante stazioni trovate e quale e' la scelta (0 = la piu' forte)
+  const char* voiceTarget = "";            // nominativo scelto fra le trovate
+  const char* voiceTargetInfo = "";        // «JN53ml 4,6km -95dBm»
   bool voicePeerLeft = false;             // l'altra mobile ha chiuso (ESCI): resto dove sono finche' non esco io
   int volume = -1;                        // 1-10; -1 = segnaposto fisso (la voce V2 e le sue schermate sono state tolte il 08/12/2026)
   // avviso a tempo (CONSEGNATO, FALLITO...), vuoto = nessuno
@@ -203,8 +207,16 @@ inline void buildVoice(const Input& in, Screen* s) {
       } else if (in.voicePeer[0]) { std::snprintf(b, sizeof(b), "Ultimo %.12s", in.voicePeer); put(s->l47, sizeof(s->l47), b); }
       else put(s->l47, sizeof(s->l47), "Menu: Voce diretta");
     } else {
-      put(s->l38, sizeof(s->l38), "Attendo una chiamata");
-      put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "Chiama dal telefono");
+      if (in.voiceFoundN > 0 && in.voiceTarget[0]) {            // la ricerca ha trovato qualcuno: il nominativo grande, sotto locatore, distanza e livello, e che cosa fare
+        std::snprintf(s->big, sizeof(s->big), "%.12s", in.voiceTarget);
+        put(s->l38, sizeof(s->l38), in.voiceTargetInfo[0] ? in.voiceTargetInfo : "Trovata");
+        if (in.voiceFoundN > 1) std::snprintf(b, sizeof(b), "%d/%d Menu: Chiama", in.voiceFoundIdx + 1, in.voiceFoundN); else std::snprintf(b, sizeof(b), "Menu: Chiama");
+        put(s->l47, sizeof(s->l47), b);
+      } else {
+        std::snprintf(s->big, sizeof(s->big), "CERCO...");
+        put(s->l38, sizeof(s->l38), "Nessuno trovato (R10)");
+        put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "o chiama dal telefono");
+      }
     }
   } else if (in.voice == Voice::Connected) {
     std::snprintf(s->head, sizeof(s->head), "%s", title);

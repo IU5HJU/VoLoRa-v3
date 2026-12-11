@@ -272,9 +272,86 @@ static void sessionTests() {
     CHECK(!w.b.s.peerLeft(), "un ESCI di un'altra stazione si ignora"); }
 }
 
+
+// ------------------------------------------------------------------------------------------------ ricerca automatica (11/12/2026)
+static int cqCount(const Mobile& m) { int k = 0; Sess x; for (const auto& f : m.sent) if (decSess(f.data(), f.size(), &x) && x.kind == kSessCq) k++; return k; }
+static void searchTests() {
+  // 1) ora UTC valida: ogni mobile si annuncia una volta per ciclo da 10 s, dentro il proprio slot; l'altra la mette nell'elenco
+  { World2 w(-95, -95); size_t na = 0; int bad = 0, cycles = 0; double lastA = -100;
+    for (double t = 0; t < 40.0; t += 0.05) {
+      w.a.s.setUtc(true, 1000000.0 + w.now, w.now); w.b.s.setUtc(true, 1000000.0 + w.now, w.now);
+      w.step(0.05);
+      if (w.a.sent.size() > na) {
+        na = w.a.sent.size(); const double ph = std::fmod(1000000.0 + w.now, kSearchCycleS), s0 = w.a.s.searchSlot() * kSearchSlotS;
+        if (!(ph >= s0 && ph <= s0 + kSearchSlotS)) bad++;
+        if (w.now - lastA < 9.0) bad++;
+        lastA = w.now; cycles++;
+      }
+    }
+    CHECK(bad == 0 && cycles >= 3 && cycles <= 5, "con l'ora: IU5HJU annuncia nel proprio slot, una volta ogni 10 s (annunci %d, fuori slot %d)", cycles, bad);
+    CHECK(cqCount(w.a) == cycles && cqCount(w.b) >= 3 && cqCount(w.b) <= 5, "tutti i frame di una mobile in ascolto sono annunci (A %d, B %d)", cqCount(w.a), cqCount(w.b));
+    Found f[8]; const int n = w.a.s.found(f, 8, w.now);
+    CHECK(n == 1 && !std::strcmp(f[0].call, "IK5PWR") && std::fabs(f[0].level + 95) < 2.0 && !std::memcmp(f[0].pos, posB(), 7), "A ha trovato IK5PWR con livello e posizione (%d, %s, %.1f dBm)", n, n ? f[0].call : "-", n ? f[0].level : 0.0);
+    const int m = w.b.s.found(f, 8, w.now);
+    CHECK(m == 1 && !std::strcmp(f[0].call, "IU5HJU"), "B ha trovato IU5HJU"); }
+
+  // 2) senza ora: ogni 10 s piu' 0-3 s di ritardo casuale, il primo subito
+  { World2 w(-95, -95);
+    w.run(60.0);
+    const int a = cqCount(w.a), b = cqCount(w.b);
+    CHECK(a >= 4 && a <= 7 && b >= 4 && b <= 7, "senza ora: annunci a tempo (A %d, B %d in 60 s)", a, b);
+    CHECK(!w.a.sent.empty() && w.a.sent.size() == static_cast<size_t>(a), "senza ora: solo annunci");
+    Found f[8]; CHECK(w.a.s.found(f, 8, w.now) == 1, "senza ora: si trovano lo stesso"); }
+
+  // 3) l'elenco scade dopo 35 s senza annunci; chi smette di cercare non si annuncia piu'
+  { World2 w(-95, -95);
+    w.run(15.0); Found f[8]; CHECK(w.a.s.found(f, 8, w.now) == 1, "B e' nell'elenco di A");
+    w.b.s.setSearch(false); const int before = cqCount(w.b); w.run(30.0);
+    CHECK(cqCount(w.b) == before && !w.b.s.searching(), "con la ricerca spenta B non si annuncia piu'");
+    w.run(30.0); CHECK(w.a.s.found(f, 8, w.now) == 0, "dopo 35 s senza annunci B esce dall'elenco di A"); }
+
+  // 4) niente annunci mentre si chiama, si risponde o si e' collegati; la voce standard (bloccata) non cerca
+  { World2 w(-95, -95);
+    w.run(12.0); w.a.s.call("IK5PWR", w.now);
+    const int a0 = cqCount(w.a), b0 = cqCount(w.b);
+    w.run(8.0);
+    CHECK(w.a.s.state() == State::Connected && w.b.s.state() == State::Connected, "dopo la ricerca la chiamata collega");
+    w.run(40.0);
+    CHECK(cqCount(w.a) == a0 && cqCount(w.b) <= b0 + 1, "collegate: nessun annuncio (A %d->%d, B %d->%d)", a0, cqCount(w.a), b0, cqCount(w.b));
+    Session loc; loc.begin("IZ5FSN", posA(), true); Out o; bool any = false;
+    for (double t = 0; t < 30.0; t += 0.1) if (loc.poll(t, &o) && o.tx) any = true;
+    CHECK(!any && !loc.searching(), "voce standard: nessuna ricerca"); }
+
+  // 5) dall'elenco si chiama: la procedura e' quella di sempre; stazioni diverse sono ordinate dalla piu' forte
+  { Session s; s.begin("IU5HJU", posA());
+    const char* calls[4] = {"IK5PWR", "IZ5FSN", "IZ5HQB", "IW5ABC"}; const double lv[4] = {-110, -90, -120, -100};
+    for (int i = 0; i < 4; i++) {
+      uint8_t b[kSessLen]; encSess(b, sizeof b, kSessCq, calls[i], "CQ", posB(), 0, 0, 0);
+      double rssi, snr; levels(lv[i], kCallRung, &rssi, &snr); s.onFrame(b, kSessLen, rssi, snr, kCallRung, 1.0 + i);
+    }
+    Found f[8]; const int n = s.found(f, 8, 5.0);
+    CHECK(n == 4 && !std::strcmp(f[0].call, "IZ5FSN") && !std::strcmp(f[1].call, "IW5ABC") && !std::strcmp(f[2].call, "IK5PWR") && !std::strcmp(f[3].call, "IZ5HQB"), "elenco ordinato dal livello piu' alto (%s %s %s %s)", f[0].call, f[1].call, f[2].call, f[3].call);
+    CHECK(s.found(f, 2, 5.0) == 2 && !std::strcmp(f[0].call, "IZ5FSN"), "il limite dell'elenco tiene le piu' forti");
+    uint8_t b[kSessLen]; encSess(b, sizeof b, kSessCq, "IK5PWR", "CQ", posB(), 0, 0, 0); double rssi, snr; levels(-80, kCallRung, &rssi, &snr); s.onFrame(b, kSessLen, rssi, snr, kCallRung, 6.0);
+    CHECK(s.found(f, 8, 6.0) == 4 && !std::strcmp(f[0].call, "IK5PWR"), "un nuovo annuncio aggiorna la voce, non la duplica");
+    encSess(b, sizeof b, kSessCq, "IU5HJU", "CQ", posB(), 0, 0, 0); s.onFrame(b, kSessLen, rssi, snr, kCallRung, 6.0);
+    CHECK(s.found(f, 8, 6.0) == 4, "i propri annunci non entrano");
+    encSess(b, sizeof b, kSessCq, "IZ5ZZZ", "CQ", posB(), 0, 0, 0); s.onFrame(b, kSessLen, rssi, snr, 8, 6.0);
+    CHECK(s.found(f, 8, 6.0) == 4, "un annuncio sentito a un altro gradino non conta");
+    CHECK(s.call("IZ5FSN", 7.0) && s.state() == State::Calling, "si chiama la stazione scelta dall'elenco"); }
+
+  // 6) canale occupato (CAD): l'annuncio si rimanda e non si perde
+  { Session s; s.begin("IU5HJU", posA()); s.setUtc(false, 0, 0);
+    Out o; double t = 0; while (!(s.poll(t, &o) && o.tx) && t < 5) t += 0.05;
+    CHECK(o.announce && t < 2.0, "il primo annuncio esce presto (%.2f s)", t);
+    s.deferAnnounce(t); double t2 = t; bool again = false; while (t2 < t + 20) { t2 += 0.05; if (s.poll(t2, &o) && o.tx) { again = true; break; } }
+    CHECK(again && t2 - t >= 0.4 && t2 - t < 2.5, "rimandato: riprova dopo %.2f s", t2 - t); }
+}
+
 int main(int argc, char** argv) {
   vectors(argc > 1 ? argv[1] : "tests/vettori");
   sessionTests();
+  searchTests();
   std::printf("firmware/v3 voce diretta V3 (voice_direct.h): %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

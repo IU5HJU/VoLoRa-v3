@@ -229,8 +229,12 @@ int main() {
     v.voiceSilenceS = 12; build(v, &sc);
     CHECK(std::string(sc.l47) == "Nessun segnale 12s", "dopo 10 s senza pacchetti lo schermo lo dice");
     { Input w = v; w.voice = Voice::Idle; w.voicePeer = "IK5PWR"; build(w, &sc); dump("voce V3: in ascolto", sc);
-      CHECK(std::strcmp(sc.head, "IU5HJU 433.475") == 0 && std::strcmp(sc.big, "ASCOLTO") == 0 && std::strcmp(sc.l38, "Attendo una chiamata") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D', "voce diretta in ascolto: intestazione, attesa e suggerimento del menu");
-      w.voicePeer = ""; build(w, &sc); CHECK(std::strcmp(sc.l47, "Chiama dal telefono") == 0, "voce diretta in ascolto senza nessuno da chiamare: dice di chiamare dalla pagina del telefono (il PTT parla solo dopo la chiamata); la voce standard");
+      CHECK(std::strcmp(sc.head, "IU5HJU 433.475") == 0 && std::strcmp(sc.big, "CERCO...") == 0 && std::strcmp(sc.l38, "Nessuno trovato (R10)") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D' && fits(sc), "voce diretta in ricerca, nessuno trovato: CERCO, e suggerisce l'ultimo");
+      w.voicePeer = ""; build(w, &sc); CHECK(std::strcmp(sc.l47, "o chiama dal telefono") == 0 && fits(sc), "ricerca senza nessuno trovato e senza ultimo: si puo' anche chiamare dal telefono");
+      w.voiceFoundN = 1; w.voiceFoundIdx = 0; w.voiceTarget = "IK5PWR"; w.voiceTargetInfo = "JN53ml 4,6km -95dBm"; build(w, &sc); dump("voce V3: ricerca, una stazione trovata", sc);
+      CHECK(std::strcmp(sc.big, "IK5PWR") == 0 && std::strcmp(sc.l38, "JN53ml 4,6km -95dBm") == 0 && std::strcmp(sc.l47, "Menu: Chiama") == 0 && fits(sc), "ricerca: la stazione trovata col nominativo grande, locatore, distanza e livello");
+      w.voiceFoundN = 3; w.voiceFoundIdx = 1; w.voiceTarget = "IZ5FSN"; build(w, &sc);
+      CHECK(std::strcmp(sc.big, "IZ5FSN") == 0 && std::strcmp(sc.l47, "2/3 Menu: Chiama") == 0 && fits(sc), "ricerca: con piu' stazioni dice quale e' la scelta (2/3)");
       w = v; w.voice = Voice::Connected; w.voicePeer = "IK5PWR"; w.voiceTxMode = w.voiceRxMode = 2; w.voiceTalk = 1; build(w, &sc);
       CHECK(std::strcmp(sc.big, "TX IU5HJU") == 0 && std::strcmp(sc.l38, "TX700C RX700C") == 0, "voce V3 in conversazione: parlo io (TX con il mio nominativo)");
       w.voiceTalk = 2; build(w, &sc); CHECK(std::strcmp(sc.big, "RX IK5PWR") == 0, "voce V3 in conversazione: parla l'altra (RX con il suo nominativo)");

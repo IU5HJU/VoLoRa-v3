@@ -180,6 +180,15 @@ size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 constexpr int kVoiceStd = 1, kVoiceDirect = 2;       // i due modi con la voce (curMode)
 static int curMode = 0;                               // modo in uso (08/12/2026): 0 Dati, 1 Voce standard (V3 bloccata a Codec2 3200), 2 Voce diretta (Codec2 da 3200 a 700C); fra 1 e 2 si passa a caldo, da/verso 0 con il riavvio
+// Ricerca automatica della voce diretta (11/12/2026): le stazioni trovate a R10 e quella scelta per «Chiama»
+#if defined(VL3_VOICE_V2)
+static v3::vd::Found foundList[v3::vd::kMaxFound];
+static int foundN = 0, foundIdx = 0;
+static char foundTarget[10] = "";                    // la stazione scelta: la piu' forte finche' l'operatore non ne sceglie un'altra («Prossima»)
+static bool foundPicked = false;
+static void refreshFound();
+static void foundInfo(const v3::vd::Found& f, char* out, size_t cap);
+#endif
 static char lastPeer[10] = "";                        // l'ultima stazione sentita in voce standard o con cui si e' fatta la voce diretta V3 (salvata: "vlast"), per «Chiama l'ultimo» (docs/voce-v2-nel-v3.md 6l: la chiamata va «all'ultima stazione ascoltata»)
 #if defined(VL3_VOICE_V2)
 static v3::vdb::Board* hub = nullptr;                  // la voce V3 del mobile: standard (sessione bloccata a 3200 su R5) e diretta, con un solo audio e un solo Codec2 (voice_direct_board.h)
@@ -409,7 +418,13 @@ static void updateDisplay(double now) {
     in.voicePeer = se.peer()[0] ? se.peer() : lastPeer;
     uint8_t mine[7]; const bool haveMine = posBlock7(mine);
     switch (se.state()) {
-      case vd::State::Listening: in.voice = Voice::Idle; in.voicePeer = lastPeer; break;
+      case vd::State::Listening: {
+        in.voice = Voice::Idle; in.voicePeer = lastPeer;
+        refreshFound();
+        static char tInfo[40];
+        in.voiceFoundN = foundN; in.voiceFoundIdx = foundIdx; in.voiceTarget = foundTarget;
+        if (foundN) { foundInfo(foundList[foundIdx], tInfo, sizeof(tInfo)); in.voiceTargetInfo = tInfo; }
+        break; }
       case vd::State::Calling: in.voice = Voice::Calling; in.voiceElapsedS = static_cast<int>(se.elapsed(nw)); in.voiceEstS = static_cast<int>(vd::kCallTimeoutS); break;
       case vd::State::Replying:
         in.voice = Voice::Found; in.voiceElapsedS = static_cast<int>(se.elapsed(nw)); in.voicePhasePct = 50;
@@ -484,12 +499,35 @@ static void updateDisplay(double now) {
 //   volume lungo (2 s) a scheda ferma = apre il menu; nel menu: PTT breve = voce successiva, volume breve = conferma, volume lungo = esce, 10 s senza tasti = esce.
 // Nel V3 non c'e' il PTT: fuori dal menu i tasti non fanno altro. Le voci della v2 che nel V3 non esistono ancora non si mostrano (restano nel codice: MenuItem::enabled).
 // Voci V3 decise con l'autore (27/11/2026): Potenza, Informazioni, GPS (solo T-Beam); il Wi-Fi e' stato tolto (03/12/2026).
+#if defined(VL3_VOICE_V2)
+// rilegge l'elenco della ricerca e tiene valida la scelta: scelta a mano (Prossima) finche' la stazione c'e'; altrimenti la piu' forte
+static void refreshFound() {
+  foundN = 0;
+  if (curMode != kVoiceDirect || !hub || !hub->ok()) { foundTarget[0] = 0; foundIdx = 0; foundPicked = false; return; }
+  foundN = hub->session().found(foundList, v3::vd::kMaxFound, nowS());
+  int at = -1;
+  if (foundPicked) for (int i = 0; i < foundN; i++) if (strcasecmp(foundList[i].call, foundTarget) == 0) { at = i; break; }
+  if (at < 0) { foundPicked = false; at = 0; }
+  foundIdx = foundN ? at : 0;
+  snprintf(foundTarget, sizeof(foundTarget), "%s", foundN ? foundList[foundIdx].call : "");
+}
+// chi chiama «Chiama»: la stazione scelta fra le trovate, altrimenti l'ultima con cui si e' parlato
+static const char* callTarget() { return foundTarget[0] ? foundTarget : lastPeer; }
+static void foundInfo(const v3::vd::Found& f, char* out, size_t cap) {
+  uint8_t mine[7]; const bool hm = posBlock7(mine); char dist[16] = "", loc[8] = "";
+  if (f.pos[0] == 0 && !v3::isNoPositionBlock(f.pos)) { memcpy(loc, f.pos + 1, 6); loc[6] = 0; }
+  distanceText(mine, hm, f.pos, true, dist, sizeof(dist));
+  snprintf(out, cap, "%s%s%s%s%.0fdBm", loc, loc[0] ? " " : "", dist, dist[0] ? " " : "", f.level);
+}
+#endif
 static v3::menu::MenuCaps menuCaps() {
   v3::menu::MenuCaps c;
 #if defined(VL3_VOICE_V2)
   c.voiceBuild = true; c.mode = curMode;
   c.voiceOk = hub && hub->ok();
-  snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", lastPeer);
+  refreshFound();
+  snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", callTarget());
+  c.foundN = foundN; c.foundIdx = foundIdx;
 #endif
   c.boostOn = radio.boostState().boostOn();
   c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm(); c.minPowerDbm = radio.boostState().minDbm();
@@ -533,7 +571,14 @@ static void menuAct(v3::menu::Act act, int toMode, int power) {
     case Act::SwitchMode: switchMode(toMode); break;                       // da e verso i Dati: riavvio
     case Act::SwitchVoice: switchVoice(toMode); break;                     // fra le due voci: a caldo
     case Act::CallLast:
-      if (hub && hub->ok() && curMode == kVoiceDirect && lastPeer[0]) { if (hub->session().call(lastPeer, nowS())) { setNotice("CHIAMO..."); Serial.printf("[voce diretta] chiamo %s\n", lastPeer); } else setNotice("NON POSSO CHIAMARE"); }
+      refreshFound();
+      if (hub && hub->ok() && curMode == kVoiceDirect && callTarget()[0]) {
+        char who[10]; snprintf(who, sizeof(who), "%s", callTarget());
+        if (hub->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); setNotice("CHIAMO..."); Serial.printf("[voce diretta] chiamo %s\n", who); } else setNotice("NON POSSO CHIAMARE"); }
+      break;
+    case Act::NextStation:                                                   // un'altra fra le stazioni trovate dalla ricerca
+      refreshFound();
+      if (foundN >= 2) { foundIdx = (foundIdx + 1) % foundN; snprintf(foundTarget, sizeof(foundTarget), "%s", foundList[foundIdx].call); foundPicked = true; Serial.printf("[ricerca] scelta %s (%d/%d)\n", foundTarget, foundIdx + 1, foundN); setNotice(foundTarget); }
       break;
 #endif
     case Act::BoostOn: {
@@ -807,11 +852,22 @@ static void handleLine(char* line) {
     if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VCALL: serve il modo Voce diretta (MODO VDIR) con l'audio partito");
     else {
       const char* a = line + 5; while (*a == ' ') a++;
-      char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : lastPeer);
+      refreshFound(); char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : callTarget());
       for (char* q = who; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
       if (!who[0]) Serial.println("ERR VCALL <nominativo>");
       else if (hub->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
       else Serial.println("ERR VCALL: nominativo non valido o chiamata gia' in corso");
+    }
+  } else if (!strcasecmp(line, "VTROVATE") || !strcasecmp(line, "VRICERCA")) {       // le stazioni trovate dalla ricerca automatica (voce diretta, R10): una riga ciascuna, la prima e' quella scelta per «Chiama»
+    if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VTROVATE: serve il modo Voce diretta (MODO VDIR) con l'audio partito");
+    else {
+      refreshFound();
+      const v3::vd::Session& se = hub->session();
+      Serial.printf("RICERCA %s: annunci miei %u (rimandati per canale occupato %u), ora UTC %s, slot %d di %d, trovate %d\n", se.searching() ? "attiva" : "ferma (sessione in corso)", static_cast<unsigned>(hub->announced()), static_cast<unsigned>(hub->announceBusy()), se.utcValid() ? "valida (slot dall'orologio)" : "assente (a tempo)", se.searchSlot() + 1, v3::vd::kSearchSlots, foundN);
+      for (int i = 0; i < foundN; i++) {
+        char info[40]; foundInfo(foundList[i], info, sizeof(info));
+        Serial.printf("TROVATA %s %s%s %.0f s fa\n", foundList[i].call, info, i == foundIdx ? " *" : "", nowS() - foundList[i].at);
+      }
     }
   } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce dalla sessione (la voce diretta torna in ascolto)
     if (curMode == kVoiceDirect && hub && hub->ok()) { hub->session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte"); }
@@ -1203,7 +1259,16 @@ void loop() {
     if (hub && hub->ok()) {
       static uint32_t lastPosMs3 = 0;
       if (millis() - lastPosMs3 >= 1000) { lastPosMs3 = millis(); uint8_t p7[7]; posBlock7(p7); hub->setPosition(p7); }
+      hub->setUtc(utcClock.valid(), utcClock.valid() ? static_cast<double>(utcClock.utcMs(millis())) / 1000.0 : 0.0);         // l'ora UTC per gli slot della ricerca (GPS, telefono)
       hub->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
+      if (curMode == kVoiceDirect) {                                    // ricerca: si scrive nel registro quando l'elenco cambia
+        static char lastSet[80] = ""; static uint32_t lastChk = 0;
+        if (millis() - lastChk >= 1000) {
+          lastChk = millis(); refreshFound();
+          char now_[80] = ""; for (int i = 0; i < foundN && strlen(now_) < 60; i++) { strncat(now_, foundList[i].call, 9); strncat(now_, " ", 2); }
+          if (strcmp(now_, lastSet) != 0) { snprintf(lastSet, sizeof(lastSet), "%s", now_); Serial.printf("[ricerca] stazioni trovate: %d %s\n", foundN, now_); tlog.addf(nowSec(), "ricerca: trovate %d: %s", foundN, now_); }
+        }
+      }
       if (curMode == kVoiceDirect) {                                     // voce diretta: il PTT parla solo a sessione collegata. Se non lo e', lo schermo dice perche' (prima restava muto)
         static bool pttWas = false;
         const bool pd = pttButton.pressed() && pttArmed && !menuSys.anyOpen();

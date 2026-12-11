@@ -193,3 +193,21 @@ Richiesta dell'autore. Dalla v2 (`src/ui.cpp`, `src/audio_io.cpp`): due bip, ent
 
 
 **Il terzo bip (11/12/2026):** PTT rifiutato = bip grave **300 Hz, 150 ms** (v2: `ui.cpp`, `pttDenied`). Nel V3 suona quando il PTT non parte: voce diretta non collegata, canale occupato (CAD) o l'altra mobile sta parlando. Con i due precedenti sono i tre bip della v2 per la voce: fine mia trasmissione 1000/50, fine ricevuta 800/40, rifiutato 300/150. Non portati: i bip dei menu, del Sysop e dei messaggi (altre funzioni). **Provato solo sul PC (compila e i test passano); i suoni non sono provati su schede.**
+
+## 18. Voce diretta: la ricerca parte da sola (11/12/2026)
+
+**Richiesta dell'autore:** in Voce diretta la ricerca del destinatario a R10 deve partire **in automatico** appena si entra nel modo, usando gli slot dall'orologio (GPS, NTP, beacon); e non è detto che si voglia chiamare l'ultima stazione ascoltata in voce standard. Prima la voce diretta restava muta finché non si chiamava un nominativo noto.
+
+**Decisioni (domande a scelta multipla dell'11/12/2026):** il collegamento parte **solo dopo che l'operatore ha scelto** (anche con una sola stazione trovata); annuncio **ogni 10 s**; la scelta si fa **sul display con i tasti** e **dalla pagina del telefono**; **senza un'ora valida** gli annunci escono a tempo, con CAD e ritardo casuale.
+
+**Come funziona**
+1. **Annuncio «CQ diretto»:** frame VOCE_SESS 14/14 di tipo **5** (CQ), destinatario «CQ», con nominativo e posizione; a **R10**, quando la mobile è in ascolto (non in chiamata, non collegata, non in voce standard).
+2. **Slot dall'orologio:** con un'ora UTC valida il ciclo è di 10 s in 5 slot da 2 s; lo slot di una mobile viene da un hash del nominativo (`searchSlot()`); un annuncio per ciclo. Senza ora: ogni 10 s più 0-3 s casuali (primo annuncio dopo circa 1 s). Annuncio a canale occupato (CAD): si rimanda di 0,4-1,9 s.
+3. **Elenco delle stazioni trovate:** chi sente un annuncio a R10 aggiunge la stazione (nominativo, posizione, livello); una stazione non riascoltata per 35 s esce; massimo 8; ordine dal livello più alto. I propri annunci non entrano.
+4. **Scelta:** sul display compare il nominativo grande, sotto locatore, distanza e livello (`JN53ml 4,6km -95dBm`) e «Menu: Chiama» (con più stazioni «2/3 Menu: Chiama»). **Menu → «Chiama X»** chiama la stazione scelta; **Menu → «Prossima 2/3»** passa alla successiva. Se non si sceglie, la scelta è la più forte (si aggiorna da sola); appena si preme «Prossima» resta quella fino a che non sparisce. «Chiama l'ultimo» vale solo se non c'è nessuna stazione trovata. Sulla **pagina del telefono** (voce diretta) c'è l'elenco con un tasto «Chiama» per stazione, riletto ogni 5 s.
+5. **Dopo la scelta** vale la procedura di prima: chiamata mirata (VOCE_SESS tipo 1), risposta, tre conferme, passaggio al gradino del modo. Durante chiamata, risposta e collegamento la ricerca tace.
+6. **Comandi:** `VTROVATE` (o `VRICERCA`) elenca le stazioni trovate, gli annunci fatti e rimandati, se l'ora UTC c'è; `VCALL` senza nominativo chiama la stazione scelta. Nel registro: `[ricerca] stazioni trovate: N …` quando l'elenco cambia.
+
+**Costo in aria:** il frame da 25 byte a R10 dura circa **1,5 s** (calcolato con `frame_airtime_s`): un annuncio ogni 10 s occupa circa il **15 %** del canale per mobile, non il 10 % che avevo detto prima. Con più mobili gli slot (5) si dividono e due mobili con lo stesso slot collidono (il CAD e il ritardo casuale non valgono con l'ora: si sovrappongono fino al ciclo dopo, dove si riprova nello stesso slot; da valutare se serve un salto di slot).
+
+**Provato sul PC:** `firmware/v3/tests/test_voice_direct.cpp` (`searchTests`: slot dall'orologio, senza ora, scadenza, ordine, CAD, nessun annuncio in chiamata/collegamento/voce standard), vettori del riferimento Python per il tipo 5 (`tools/frame_mesh.py`, `VOCE_SESS_CQ`), `test_menu_v3.cpp` («Prossima»), `test_display.cpp` (schermo), `tests/page/run_telefono.js` (elenco e «Chiama» nella pagina). **Non provato su schede**; la compilazione del firmware della mobile la fa la CI.

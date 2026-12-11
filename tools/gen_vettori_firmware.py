@@ -625,7 +625,7 @@ def genera_voce_diretta(out):
             else:
                 L.append("VDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
     for i in range(60):
-        kind = r.randrange(1, 5)
+        kind = r.randrange(1, 6)
         frm, to = r.choice(calls), r.choice(calls + ["CQ"])
         pos = rnd_pos()
         rssi, snr, mode = r.randrange(-128, 0), r.randrange(-20, 15), r.randrange(0, 3)

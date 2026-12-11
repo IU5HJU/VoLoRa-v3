@@ -86,6 +86,8 @@
     <div class="row2"><input id="s_freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="s_freqb">Imposta</button></div>
     <div id="s_vcallrow" hidden><label for="s_vcall">Chiama (voce diretta)</label>
     <div class="row2"><input id="s_vcall" type="text" autocomplete="off" autocapitalize="characters" placeholder="nominativo, per esempio IZ5FSN"><button type="button" id="s_vcallb">Chiama</button></div>
+    <div id="s_foundrow" hidden><label>Stazioni trovate (ricerca a R10)</label>
+    <div id="s_found" class="found"></div><p class="hint" id="s_foundhint">La scheda cerca da sola: appena entri in Voce diretta si annuncia a R10 e ascolta gli altri. Le stazioni sentite compaiono qui; premi <strong>Chiama</strong> su quella con cui vuoi parlare.</p></div>
     <p class="hint">Nella voce diretta la conversazione parte da una <strong>chiamata</strong>: scrivi il nominativo dell'altra stazione (anche lei in voce diretta) e premi Chiama. La scheda cerca, misura il collegamento e sceglie il modo; poi si parla con il PTT. Dopo la prima volta, dal menu della scheda c'è «Chiama l'ultimo».</p></div>
     <div id="s_vrerow" hidden><label>Voce via rete</label><div class="seg"><button type="button" id="s_vrete">Voce via rete</button></div>
     <p class="hint">Voce standard: <strong>acceso</strong> (di partenza) il nodo che ti sente ripete la tua voce in aria <strong>e</strong> la porta in rete, dove la sentono gli altri nodi e le stazioni lontane; <strong>spento</strong> il nodo ti ripete <strong>solo in radio</strong>. Come NET per gli invii.</p></div>
@@ -343,6 +345,8 @@ function fillSettings() {
   setIfIdle('s_freq', c.freq);
   $('s_vrerow').hidden = c.vrete === undefined;
   $('s_vcallrow').hidden = c.mode !== '2';                          // solo in voce diretta
+  $('s_foundrow').hidden = c.mode !== '2';
+  if (c.mode === '2') refreshFound(); else { S.foundAt = 0; }
   $('s_vrete').textContent = c.vrete === '0' ? 'Voce solo radio (tocca per andare anche in rete)' : 'Voce anche in rete (tocca per solo radio)';
   $('s_gpsrow').hidden = c.gpsok !== '1';
   $('s_gps').textContent = c.gps === '1' ? 'GPS acceso (tocca per spegnere)' : 'GPS spento (tocca per accendere)';
@@ -353,6 +357,27 @@ function fillSettings() {
 // I comandi che riavviano la scheda rispondono e POI la scheda si riavvia (firmware: requestRestart): la risposta dice «riavvio». In quel caso non si rilegge subito CFG (la scheda sta ripartendo e darebbe
 // «nessuna risposta»): si lascia che il collegamento cada e che la pagina si ricolleghi da sola (riprova), poi legge le impostazioni.
 const RESTART_RE = /riavvio per annunciare|passo al modo [^\n]*: riavvio|nuovo codice[^\n]*Riavvio/i;
+// Ricerca automatica (voce diretta): le stazioni che la scheda ha trovato a R10, con un tasto Chiama ciascuna. Si rilegge ogni 5 s finche' si e' in voce diretta.
+function renderFound(t) {
+  const box = $('s_found'); box.textContent = '';
+  const rows = [];
+  for (const l of t.split('\n')) { const m = /^TROVATA (\S+) (.*?)( \*)? (\d+) s fa$/.exec(l.trim()); if (m && !rows.some(r => r.call === m[1])) rows.push({ call: m[1], info: m[2], sel: !!m[3], ago: +m[4] }); }
+  const head = /^RICERCA ([^:]+):/m.exec(t);
+  if (!rows.length) { const p = document.createElement('div'); p.className = 'hint'; p.textContent = head && /ferma/.test(head[1]) ? 'Sessione in corso: la ricerca è ferma.' : 'Cerco… nessuna stazione sentita finora.'; box.appendChild(p); return; }
+  for (const r of rows) {
+    const d = document.createElement('div'); d.className = 'row2';
+    const n = document.createElement('span'); n.textContent = r.call + '  ' + r.info + (r.sel ? '  ★' : '') + '  (' + r.ago + ' s fa)';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Chiama'; b.dataset.call = r.call;
+    b.addEventListener('click', () => setCmd('VCALL ' + r.call));
+    d.appendChild(n); d.appendChild(b); box.appendChild(d);
+  }
+}
+async function refreshFound() {
+  if (S.foundBusy || !S.connected || Date.now() - (S.foundAt || 0) < 4500) return;
+  S.foundBusy = true; S.foundAt = Date.now();
+  try { renderFound((await boardCmd('VTROVATE')) || ''); } catch (e) { /* la scheda e' occupata: si riprova */ } finally { S.foundBusy = false; }
+}
+setInterval(() => { if (S.cfg && S.cfg.mode === '2' && S.connected && !document.hidden) refreshFound(); }, 5000);
 async function setCmd(text, ask) {
   if (ask && !confirm(ask)) return;
   try {
