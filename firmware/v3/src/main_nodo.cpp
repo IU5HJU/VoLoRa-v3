@@ -483,7 +483,7 @@ static bool nodeCommand(char* line) {
   }
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }
   if (!strncasecmp(line, "DISPLAY ", 8)) { const bool on = line[8] != '0'; oledGate.enable(on); oled.enable(on); Serial.printf("display %s\n", on ? "acceso" : "spento"); return true; }
-  static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO"};
+  static const char* const kCmds[] = {"TESTO ", "SENTITO ", "RETE ", "ESITO ", "AVVISO ", "OGGETTO ", "NODO", "IDENTIFICA"};       // i comandi di questo gruppo: gli altri non passano da qui (IDENTIFICA mancava: la pagina riceveva l'elenco dei comandi)
   bool ours = false;
   for (const char* c : kCmds) if (!strncasecmp(line, c, strlen(c))) ours = true;
   if (!ours) return false;
