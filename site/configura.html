@@ -531,7 +531,8 @@ function init() {
   $('n_webpass').addEventListener('click', async () => { const l = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(x => /^CFG SEGRETI /.test(x)) || ''; const m = /webpass=(\S+)/.exec(l); $('n_webpass').textContent = m && m[1] !== '-' ? m[1] : 'non ancora generata'; });
   $('n_idnow').addEventListener('click', async () => {
     $('n_idnow').disabled = true;
-    try { const r = await cmd('IDENTIFICA', 5000, /^(OK|ERR)/m); const l = r.split('\n').find(x => /^(OK|ERR)/.test(x)) || r.trim(); $('n_idnowmsg').textContent = l.replace(/^(OK|ERR)\s*/, ''); $('n_idnowmsg').className = /^OK/.test(l) ? 'hint ok' : 'hint err'; }
+    try { const r = await cmd('IDENTIFICA', 5000, /^(OK|ERR)/m); if (/^comandi:/m.test(r)) { $('n_idnowmsg').textContent = 'Questo nodo non conosce il comando IDENTIFICA: ha un firmware vecchio. Ricarica il firmware del nodo (passo 1 di questa pagina) e riprova.'; $('n_idnowmsg').className = 'hint err'; }
+      else { const l = r.split('\n').find(x => /^(OK|ERR)/.test(x)) || r.trim(); $('n_idnowmsg').textContent = l.replace(/^(OK|ERR)\s*/, ''); $('n_idnowmsg').className = /^OK/.test(l) ? 'hint ok' : 'hint err'; } }
     catch (e) { $('n_idnowmsg').textContent = 'Il nodo non risponde: ' + (e && e.message || e); $('n_idnowmsg').className = 'hint err'; }
     $('n_idnow').disabled = false;
   });

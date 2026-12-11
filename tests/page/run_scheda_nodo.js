@@ -21,6 +21,7 @@ const FAKE = () => {
     else if (line.trim().toUpperCase() === 'CFG SEGRETI') out('CFG SEGRETI wpass=' + (b.wpass || '-') + ' rkey=' + (b.rkey || '-') + ' webpass=' + (b.webpass || '-') + '\n');
     else if (c === 'AUTORIAVVIO') { b.auto = !/OFF/i.test(a); out('OK riavvio automatico ' + (b.auto ? 'acceso' : 'spento fino al prossimo RIAVVIA') + '\n'); }
     else if (c === 'RIAVVIA') { out('riavvio...\n'); boot(); }
+    else if (c === 'IDENTIFICA' && b.oldFw) { out('comandi: REFLETTORE <host> <porta> <idnodo> <chiave> | LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | CALL <nominativo> | STATO | AVVISO <da> <a>\n'); }
     else if (c === 'IDENTIFICA') { out(b.loc && b.loc !== '-' ? 'OK Identificativo in coda: parte appena il canale e\' libero, poi esce anche il frame NODO con la frequenza.\n' : 'ERR L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.\n'); }
     else if (line.trim().toUpperCase() === 'CFG TESTO') out('CFG TESTO ' + b.ntext + '\n');
     else if (c === 'NODOTESTO') { b.ntext = a; out('OK testo del nodo: "' + a + '" (salvato)\n'); }
@@ -113,6 +114,9 @@ const FAKE = () => {
   const nc = (await page.evaluate(() => window.__board.cmds)).length;
   await page.click('#n_idnow');
   check(await wait(() => /Identificativo in coda/.test(document.getElementById('n_idnowmsg').textContent)) && (await page.evaluate(() => window.__board.cmds)).slice(nc).join('|') === 'IDENTIFICA' && (await page.evaluate(() => window.__board.boots)) === (await page.evaluate(() => window.__board.boots)), 'pulsante «Trasmetti l\'identificativo adesso»: manda IDENTIFICA, mostra la risposta, senza salvare ne\' riavviare');
+  await page.evaluate(() => { window.__board.oldFw = true; });
+  await page.click('#n_idnow');
+  check(await wait(() => /firmware vecchio/.test(document.getElementById('n_idnowmsg').textContent)) && /err/.test(await page.getAttribute('#n_idnowmsg', 'class')), 'nodo con firmware vecchio (risponde con l\'elenco dei comandi): la pagina dice «firmware vecchio» e cosa fare, non l\'elenco');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di configurazione del nodo: tutte le prove passate');
