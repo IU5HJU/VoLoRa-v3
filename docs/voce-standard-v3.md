@@ -174,3 +174,11 @@ Fonti: `voce-v2-nel-v3.md` §6l e §6j, `voce-diretta-portata.md` §5-§9, `voic
 
 **Mai provato su schede:** chiamata e risposta a R10, passaggio di gradino, PTT in sessione, i riavvii e il tempo fra le due schede.
 
+## 16. Il CAD chiudeva la trasmissione che lo seguiva (11/12/2026)
+
+**Sintomo:** il nodo non trasmetteva niente in radio (flussi da Internet, ripetizione, identificativo), anche con i contatori «trasmessi» che salivano; «ripetuti dal nodo 0» in tutti i `VSTD` della giornata.
+**Causa, letta nel codice:** `BoardRadio::channelBusyV2()` (CAD, copiato dalla v2) lasciava **alzato** il segnale `vl3Irq`. La fine del CAD fa scattare lo stesso interrupt (DIO0) dei pacchetti ricevuti. La v2 lo azzera (`startReceive()` mette `rxFlag_ = false`, `radio_lora.cpp`); la V3 no. Il nodo fa sempre «CAD, poi trasmetto» senza leggere la radio in mezzo: `benchSend` trovava il segnale già alzato, lo scambiava per la fine della trasmissione e la chiudeva subito (`finishTransmit`). In aria usciva al più un transitorio, mai un frame decodificabile.
+**Correzione:** il segnale si azzera dopo il CAD e prima di ogni trasmissione (`benchSend` conta quante volte lo trovava già alzato: `txStale`).
+**Perché la mobile non lo vedeva:** fra il CAD del PTT e il primo pacchetto passava mezzo secondo di giri di radio, che azzerava il segnale; il START piccolo, invece, parte subito dopo il CAD, quindi ne era colpito.
+**Non provato su schede:** va verificato con l'identificativo a mano e con un flusso da Internet.
+

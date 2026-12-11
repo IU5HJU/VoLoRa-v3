@@ -173,6 +173,8 @@ class BoardRadio : public Radio {
     const int r = vl3Radio.scanChannel();
     const bool busy = (r == RADIOLIB_PREAMBLE_DETECTED) || (r == RADIOLIB_LORA_DETECTED);
     vl3Radio.startReceive();
+    vl3Irq = false;                  // la fine del CAD fa scattare lo STESSO interrupt (DIO0) dei pacchetti: non e' un pacchetto. La v2 lo azzera in startReceive (radio_lora.cpp: rxFlag_ = false); qui restava alzato e
+                                     // chiudeva subito la trasmissione che seguiva il CAD (nodo: ripetizione, flussi da Internet, identificativo, START piccolo della mobile)
     return busy;
   }
   // Giro in modo V2: fine trasmissione o frame ricevuto (rssi e snr del pacchetto). I due puntatori sono funzioni del guscio.
@@ -220,8 +222,7 @@ class BoardRadio : public Radio {
   }
   uint32_t spuriousRx() const { return spuriousRx_; }
   bool benchSend(const uint8_t* f, size_t n) {
-    const bool stale = vl3Irq;                                         // il segnale di fine era gia' alzato prima di partire: la trasmissione verrebbe chiusa subito
-    if (stale) txStale_++;
+    if (vl3Irq) { txStale_++; vl3Irq = false; }                        // un segnale gia' alzato prima di partire non e' la fine di QUESTA trasmissione (la chiuderebbe subito): si azzera e si conta
     if (!transmit(f, n)) { txFail_++; if (txFail_ <= 3) Serial.printf("[radio] TRASMISSIONE NON PARTITA (%u byte): %s\n", static_cast<unsigned>(n), ok_ ? "startTransmit ha dato errore" : "radio non configurata (ok_ falso): ricezione forse viva, trasmissione no"); return false; }
     const uint32_t t0 = millis();
     while (!vl3Irq && millis() - t0 < 3000) delay(0);
