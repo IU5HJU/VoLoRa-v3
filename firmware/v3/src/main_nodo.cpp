@@ -254,7 +254,7 @@ static void ntpWatch() {
   const uint64_t u = static_cast<uint64_t>(tv.tv_sec) * 1000ULL + static_cast<uint64_t>(tv.tv_usec / 1000);
   ntpLastSetMs = millis();
   if (utcClock.set(u, v3::ClockSource::Ntp, v3::kClockSigmaNtpMs, millis())) {
-    if (!ntpEverSet) Serial.printf("[ora] NTP sincronizzato: UTC %llu ms Unix, incertezza %u ms: il nodo manda l'ora alle mobili con un BEACON ogni minuto\n", static_cast<unsigned long long>(u), static_cast<unsigned>(v3::kClockSigmaNtpMs));
+    if (!ntpEverSet) Serial.printf("[ora] NTP sincronizzato: UTC %llu ms Unix, incertezza %u ms: il nodo manda l'ora alle mobili con un BEACON ogni %d minuti\n", static_cast<unsigned long long>(u), static_cast<unsigned>(v3::kClockSigmaNtpMs), repStation ? static_cast<int>(repStation->timeEvery() / 60.0) : 0);
     ntpEverSet = true;
   }
 }
@@ -357,7 +357,7 @@ static v3::node::Shell* ensureShell() {
     repStation->setIdMinutes(prefs.getUChar("idint", 10));
     repStation->setRelay(isoMode);
     repStation->setIdentify(nodeHasPos);
-    repStation->setTimeSource(&nodeTime, 60.0);
+    repStation->setTimeSource(&nodeTime, prefs.getUChar("tbint", 10) * 60.0);         // minuti fra due BEACON con l'ora (di base 10; 0 = spento): ORA <minuti>
     nodeRadio->setRepeater(repStation);
     if (nodeNet) nodeNet->setRepeater(repStation);                     // ponte della voce col reflector (CAP_VOICE)
     nodeRadio->setRepeaterPosition(nodePos);
@@ -508,10 +508,18 @@ static bool nodeCommand(char* line) {
     Serial.printf("[ripetitore] nodo %s su %lu kHz annotato (conflitti: %d)\n", c, khz, repStation->conflicts(nowS()));
     return true;
   }
+  if (!strncasecmp(line, "ORA ", 4)) {                                  // ORA <minuti>: ogni quanti minuti il nodo manda il BEACON con l'ora (0 = mai, 1-120); si salva
+    const int m = atoi(line + 4);
+    if (m < 0 || m > 120 || !line[4]) { Serial.println("ERR ORA <minuti 0-120>: ogni quanti minuti il BEACON con l'ora (0 = spento)"); return true; }
+    prefs.putUChar("tbint", static_cast<uint8_t>(m));
+    if (repStation) repStation->setTimeEvery(m * 60.0);
+    if (m) Serial.printf("OK BEACON con l'ora ogni %d minuti\n", m); else Serial.println("OK BEACON con l'ora spento");
+    return true;
+  }
   if (!strcasecmp(line, "ORA")) {                                       // ORA: la sorgente dell'ora UTC del nodo, l'incertezza e i BEACON con l'ora mandati
     const uint32_t nm = millis();
     if (!utcClock.valid()) Serial.printf("ora UTC: nessuna (%s); BEACON con l'ora mandati %u\n", WiFi.status() == WL_CONNECTED ? "NTP non ancora sincronizzato" : "serve il Wi-Fi per NTP", repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u);
-    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati %u (uno al minuto)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u);
+    else Serial.printf("ora UTC %llu ms Unix, sorgente NTP, incertezza %u ms, aggiornata %u s fa; BEACON con l'ora mandati %u (uno ogni %.0f minuti)\n", static_cast<unsigned long long>(utcClock.utcMs(nm)), static_cast<unsigned>(utcClock.sigmaMs(nm)), static_cast<unsigned>(utcClock.ageMs(nm) / 1000), repStation ? static_cast<unsigned>(repStation->timeBeacons()) : 0u, repStation ? repStation->timeEvery() / 60.0 : 0.0);
     return true;
   }
   if (!strcasecmp(line, "PROVA")) { runSelfTestCmd(); stage("dopo l'autotest"); return true; }

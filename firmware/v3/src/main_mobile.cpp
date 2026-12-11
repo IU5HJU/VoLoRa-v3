@@ -206,19 +206,21 @@ static char call[13] = "";
 #if defined(VL3_VOICE_V2)
 // L'ora sentita in radio nei modi Voce (11/12/2026): un BEACON con l'ora del nodo (o di un'altra stazione) e il CQ della voce diretta con l'ora di chi si annuncia. Come nei Dati:
 // vince l'incertezza minore, +10 ms per salto, al massimo 4 salti (beacon_time.h). Fuori dai Dati nessuna Station ascolta i BEACON: senza questo l'ora arrivava solo dal GPS o dal telefono.
+static uint32_t timeLogMs = 0;                                              // l'adozione si scrive la prima volta e poi al massimo ogni 10 minuti: i BEACON arrivano di continuo
+static bool timeLogDue(bool had) { if (!had || timeLogMs == 0 || millis() - timeLogMs >= 600000UL) { timeLogMs = millis() ? millis() : 1; return true; } return false; }
 struct MobTimeSink : v3::vdb::Board::TimeSink {
   bool onBeaconFrame(const uint8_t* f, size_t n, int rung) override {
     v3::mesh::BeaconTime bt;
     if (n < 1 || (f[0] >> 4) != v3::mesh::kVersion || (f[0] & 15) != v3::mesh::kTBeacon) return false;
     if (v3::mesh::decodeBeaconTime(f, n, &bt) && bt.hasTime) {
       const bool had = utcClock.valid();
-      if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis())) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
+      if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis()) && timeLogDue(had)) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
     }
     return true;
   }
   void onTimeRef(const v3::vd::TimeRef& t) override {
     const bool had = utcClock.valid();
-    if (v3::onTimeRef(utcClock, t.utcMs, t.sigmaMs, t.hops, v3::frameAirtimeS(t.rung, static_cast<int>(t.len)) * 1000.0, millis())) Serial.printf("[ora] CQ sentito: ora adottata, %u salti, incertezza %u ms%s\n", static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)");
+    if (v3::onTimeRef(utcClock, t.utcMs, t.sigmaMs, t.hops, v3::frameAirtimeS(t.rung, static_cast<int>(t.len)) * 1000.0, millis()) && timeLogDue(had)) Serial.printf("[ora] CQ sentito: ora adottata, %u salti, incertezza %u ms%s\n", static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)");
   }
 };
 static MobTimeSink mobTimeSink;

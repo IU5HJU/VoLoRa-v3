@@ -57,7 +57,15 @@ class Repeater {
   bool identifyPending() const { return forceId_; }
   int identifyWhy() const { return idWhy_; }                           // 0 libero, 1 senza posizione, 2 c'e' voce in corso, 3 canale occupato (CAD)
   void setIdentify(bool on) { idOn_ = on; }                          // l'identificazione dice anche la posizione: senza posizione del nodo non si fa
-  void setTimeSource(TimeSource* t, double everyS = 60.0) { time_ = t; timeEveryS_ = everyS; }       // il nodo come riferimento d'ora (11/12/2026): un BEACON con l'ora ogni minuto, a canale libero
+  // il nodo come riferimento d'ora (11/12/2026): un BEACON con l'ora ogni `everyS` secondi (di base 10 minuti, come deciso nello studio: con 20 ppm la deriva fra due beacon e' 12 ms), a canale libero.
+  // everyS <= 0 lo spegne. Il primo esce pochi secondi dopo l'avvio (da 5 a 25 s, dal nominativo: due nodi non partono insieme).
+  void setTimeSource(TimeSource* t, double everyS = 600.0) {
+    time_ = t; timeEveryS_ = everyS;
+    uint32_t h = 7; for (const char* p = call_; *p; p++) h = h * 31 + static_cast<uint8_t>(*p);
+    timeDue_ = 5.0 + static_cast<double>(h % 20000u) / 1000.0;
+  }
+  void setTimeEvery(double everyS) { timeEveryS_ = everyS; if (everyS > 0 && timeDue_ > everyS + 30.0) timeDue_ = everyS; }
+  double timeEvery() const { return timeEveryS_; }
   uint32_t timeBeacons() const { return timeSent_; }
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
@@ -207,7 +215,7 @@ class Repeater {
   // BEACON con l'ora (mesh_group.h, 16 byte): l'UTC dell'inizio della trasmissione, l'incertezza e i salti dalla sorgente. Le mobili in ascolto sul gradino della voce lo adottano
   // con le regole dei BEACON (beacon_time.h). Non esce con un turno aperto o un pacchetto da ripetere, ne' a canale occupato; si ritenta al giro dopo.
   void sendTimeBeacon(double now) {
-    if (!time_ || now < timeDue_ || voiceActive(now) || radio_->busy()) return;
+    if (!time_ || timeEveryS_ <= 0 || now < timeDue_ || voiceActive(now) || radio_->busy()) return;
     uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0;
     timeDue_ = now + 1.0;                                                // se non c'e' un'ora si riguarda fra poco
     if (!time_->timeNow(&u, &sg, &hp)) return;
@@ -229,7 +237,7 @@ class Repeater {
     idn_.done(now); idCount_++; forceId_ = false;
   }
 
-  TimeSource* time_ = nullptr; double timeEveryS_ = 60.0, timeDue_ = 0; uint32_t timeSent_ = 0;
+  TimeSource* time_ = nullptr; double timeEveryS_ = 600.0, timeDue_ = 0; uint32_t timeSent_ = 0;
   RadioPort* radio_ = nullptr;
   FrameSink* sink_ = nullptr;
   VoiceUplink* up_ = nullptr;

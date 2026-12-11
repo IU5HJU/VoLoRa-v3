@@ -339,6 +339,15 @@ int main() {
     CHECK(!got.empty() && got[0].size() == 16 && mesh::decodeBeaconTime(got[0].data(), got[0].size(), &bt) && bt.hasTime && !strcmp(bt.call, "IU5HJU/N") && bt.sigmaMs == 120 && bt.hops == 0 && bt.utcMs >= clk.base && bt.utcMs < clk.base + 40000, "il BEACON: nominativo /N, incertezza 120 ms, 0 salti, UTC dell'inizio");
     got.clear(); r.run(125.0); drain(&got);
     CHECK(n.timeBeacons() == 3 && got.size() == 2, "poi uno ogni minuto (%u)", static_cast<unsigned>(n.timeBeacons()));
+    // di base uno ogni 10 minuti (non invasivo), il primo dopo 5-25 s dall'avvio (dal nominativo), e si puo' spegnere
+    { Rig r2; vs::Repeater n2; Clk c2; c2.now = &r2.w.now; node(n2, r2, "IU5HJU/N", 3); n2.setTimeSource(&c2);
+      r2.w.link(3, 1, -90);
+      CHECK(n2.timeEvery() == 600.0, "di base un BEACON con l'ora ogni 10 minuti");
+      r2.run(4.0); CHECK(n2.timeBeacons() == 0, "non esce nei primi secondi");
+      r2.run(30.0); CHECK(n2.timeBeacons() == 1, "il primo esce entro 25 s dall'avvio (%u)", static_cast<unsigned>(n2.timeBeacons()));
+      r2.run(500.0); CHECK(n2.timeBeacons() == 1, "poi niente per 10 minuti (%u)", static_cast<unsigned>(n2.timeBeacons()));
+      r2.run(120.0); CHECK(n2.timeBeacons() == 2, "e uno dopo 10 minuti (%u)", static_cast<unsigned>(n2.timeBeacons()));
+      n2.setTimeEvery(0); r2.run(1300.0); CHECK(n2.timeBeacons() == 2, "con 0 minuti e' spento"); }
     // con un turno in corso non esce: la voce ha la precedenza
     LockedMobile a; mob(a, r, "IK5PWR", 0); r.w.link(0, 3, -100);
     got.clear(); const uint32_t before = n.timeBeacons();
