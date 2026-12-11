@@ -204,6 +204,8 @@ jobs:
         run: pip install platformio==6.1.19
       - name: Compila (guscio + nucleo)
         working-directory: firmware/v3
+        env:
+          PLATFORMIO_BUILD_FLAGS: -DVL3_FW_BUILD=${{ github.run_number }}      # il numero progressivo di compilazione: e' la versione del firmware per l'aggiornamento OTA del nodo (docs/ota-nodo-v3.md)
         run: pio run -e ${{ matrix.env }}
       - name: Controlla le partizioni (le impostazioni nvs restano dopo ogni aggiornamento)
         run: python3 tools/check_partitions.py firmware/v3/.pio/build/${{ matrix.env }}/partitions.bin
@@ -215,6 +217,7 @@ jobs:
           test -n "$BOOT_APP0"
           mkdir -p dist
           cp "$B/bootloader.bin" "$B/partitions.bin" "$B/firmware.bin" "$BOOT_APP0" dist/
+          printf '{"build":%s,"tag":"%s","env":"%s"}\n' "${{ github.run_number }}" "$(git rev-parse --short=7 HEAD)" "${{ matrix.env }}" > dist/build.json      # per la busta dell'aggiornamento OTA
           (cd dist && sha256sum *.bin > SHA256SUMS)
           ls -l dist
       - uses: actions/upload-artifact@v4

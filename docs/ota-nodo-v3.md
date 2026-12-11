@@ -1,6 +1,6 @@
 # L'aggiornamento OTA del firmware del nodo (struttura)
 
-**Stato (11/12/2026): la struttura è scritta e provata sul PC; niente di tutto questo è nel firmware del nodo e niente è stato provato su schede.** Questo documento fissa come funziona l'aggiornamento, che cosa è già deciso (da `roadmap-nodo-v3.md`, Road2 e Road8), che cosa è scritto e che cosa resta da decidere e da fare. Il nodo è in altura e nessuno ci mette le mani: **un aggiornamento che non parte non deve mai lasciare la rete senza ripetitore.** Da questa idea vengono tutte le regole.
+**Stato (11/12/2026): la struttura è scritta e provata sul PC e il trasporto Wi-Fi è collegato al firmware del nodo (compila in CI); niente è stato provato su schede.** Questo documento fissa come funziona l'aggiornamento, che cosa è già deciso (da `roadmap-nodo-v3.md`, Road2 e Road8), che cosa è scritto e che cosa resta da decidere e da fare. Il nodo è in altura e nessuno ci mette le mani: **un aggiornamento che non parte non deve mai lasciare la rete senza ripetitore.** Da questa idea vengono tutte le regole.
 
 ## 1. Il percorso, in sei passi
 ```
@@ -52,23 +52,41 @@ I pezzi sono da **256 byte** (l'ultimo è il resto), si ricevono **in qualunque 
 | Appoggio con ripresa | `ota_stage.h` | **fatto, provato sul PC** con una memoria finta |
 | Applicazione, registro, ritorno indietro | `ota_boot.h` | **fatto, provato sul PC** con una partizione finta e tutti i guasti |
 | Prove | `tests/test_ota.cpp` (423 controlli), `tests/sim/test_ota_image.py` | passano |
-| **Colla con la scheda** | `PartitionOps` con `esp_ota_*` (`esp_ota_get_next_update_partition`, `esp_ota_begin`, `esp_ota_write`, `esp_ota_end`, `esp_ota_set_boot_partition`), `Storage` sulla SD, registro in NVS | **da scrivere** (non compilabile qui senza la scheda: la CI compila il nodo) |
-| Chiamata di `onBoot`/`confirm` | `main_nodo.cpp`, all'inizio dell'avvio e nell'anello principale | **da scrivere** |
-| Comando 8 AGGIORNA nel guscio | `node_shell.h`, `node_sysop.h` (`stagedValid`, `stagedVersion` dall'appoggio) | **da collegare** |
-| Trasporto Wi-Fi | pagina del nodo (`/api/firmware`) e/o scarico da un indirizzo | **da fare** |
+| **Colla con la scheda** | `ota_esp.h` (SD come appoggio, partizioni con `esp_ota_*`, registro in NVS, chiave) | **scritta, compila in CI, mai eseguita**: la sintassi è controllata sul PC con le intestazioni dell'ESP32 finte |
+| Boot guard e conferma | `main_nodo.cpp`: `otaMgr.boot()` all'inizio di ogni avvio, `otaTick()` nel ciclo (conferma dopo 180 s con la radio viva) | **scritto, mai eseguito** |
+| Versione numerica | `-DVL3_FW_BUILD=<numero di compilazione della CI>`; `build.json` (build, commit) accanto al `.bin` sul sito | **fatto** (decisione dell'11/12/2026) |
+| Chiave del sysop sul nodo | comando `SYSOPKEY`, campo nelle due pagine, file di salvataggio | **fatto, provato sul PC** (pagine e validazione) |
+| Trasporto Wi-Fi | pagina del nodo sulla rete di casa: sezione «Aggiornamento del firmware», `/api/ota/*` | **fatto, la pagina è provata sul PC con un nodo finto**; il nodo vero non è mai stato provato |
+| Comando 8 AGGIORNA nel guscio | `node_shell.h`, `node_sysop.h` (`stagedValid`, `stagedVersion` dall'appoggio) | **da collegare** (serve per l'aggiornamento via radio e dal Sysop) |
 | Trasporto Bluetooth | app/pagina del telefono | **da fare** |
 | Trasporto via radio | oggetto V3 di tipo «firmware» (il protocollo ha CRC e ripresa) | **da fare, per ultimo** |
-| Preparare la busta in CI | un passo che chiama `tools/ota_image.py pack` | **da fare** |
+| Firma della busta nel browser | la pagina potrebbe firmare con WebCrypto (HMAC-SHA256) il `.bin` del sito con la chiave digitata, senza passare dal PC | **da fare** (oggi: `tools/ota_image.py pack ... --key`) |
 | Provare su una scheda vera | Wi-Fi con partizioni doppie e ritorno indietro su una T3 (Road2, «prima misura») | **da fare** |
 
-## 7. Da decidere (le domande vere)
-1. **La numerazione.** `node_sysop.h` e la busta usano una versione **numerica a 16 bit**; oggi il firmware ha solo l'etichetta del commit (`LCR_VERSION`, per esempio `b7ff633`). Proposta: **il numero progressivo della compilazione in CI** (`GITHUB_RUN_NUMBER`, crescente, entra in 16 bit per anni) passato come `-DVL3_FW_BUILD=...`, più l'etichetta di 8 caratteri nella busta. *Da confermare.*
-2. **La chiave che firma.** Con la regola decisa («la chiave del sysop del nodo firma tutto») **ogni nodo ha la sua busta firmata**: per una rete di nodi vuol dire una busta per nodo. Alternativa: una **chiave di rilascio** unica, nel nodo accanto a quella del sysop (firma solo i firmware, non i comandi): una sola busta per tutti, ma una chiave in più da custodire e da mettere sul nodo. *Da decidere: restare con la chiave del nodo (più sicuro, più lavoro) o aggiungere la chiave di rilascio (una busta per tutti).*
-3. **Il trasporto per cominciare.** Consiglio: **Wi-Fi** (il nodo ha già Wi-Fi, pagina web e reflector), perché è la «prima misura» della roadmap e prova da subito applicazione e ritorno indietro; Bluetooth e radio dopo, sullo stesso appoggio.
-4. **Conferma:** 180 s e radio viva bastano, o si vuole anche «collegato al reflector» (quando c'è Internet)? Un nodo senza Internet non deve restare in prova per sempre.
-5. **Quanti avvii in prova** (oggi 3) e **che cosa succede dopo il ritorno indietro** (oggi: la versione cattiva non si reinstalla da sola, il sysop può forzarla a mano).
-6. **Aggiornamento a gruppi** (un nodo per volta) e **compatibilità fra versioni** (la «minima» nella busta): oggi lo decide chi prepara le buste e chi manda i comandi, non il nodo.
-7. **Aggiornare le mobili** con lo stesso sistema? La busta ha già il ruolo; la mobile non ha SD né due partizioni OTA (`huge_app.csv`): fuori da questa struttura.
+### Come si aggiorna un nodo oggi (via Wi-Fi, quando il firmware è sulla scheda)
+1. **Una volta sola:** il nodo ha la SD con l'area OTA pronta (si prepara da sola al primo avvio) e la **chiave del sysop** (`SYSOPKEY <32 cifre>` o il campo nella pagina; stessa chiave per firmare la busta).
+2. Dal sito: scarica `firmware-v3/nodo_t3/firmware.bin` e `build.json` (numero di compilazione e commit).
+3. Sul PC: `python3 tools/ota_image.py pack firmware.bin nodo.vl3f --version <build> --tag <commit> --key <chiave del nodo>` (`--min-from N` se serve una versione minima di partenza).
+4. Pagina del nodo (`http://<indirizzo>/`, utente `volora`), sezione **Aggiornamento del firmware**: scegli il file, **Carica e verifica** (pezzi da 4096 byte; il nodo rifiuta al primo pezzo una busta non sua), poi **Installa e riavvia**.
+5. Il nodo riparte **in prova**; la pagina lo dice. Dopo 3 minuti sani si conferma da solo; se non parte, torna alla versione di prima.
+
+### Le richieste della pagina (tutte con la password della pagina del nodo)
+`GET /api/ota` stato; `POST /api/ota/pezzo?off=N` (corpo: fino a 4096 byte, multipli di 256 tranne l'ultimo); `POST /api/ota/verifica`; `POST /api/ota/applica`; `POST /api/ota/annulla`. La verifica (lettura dell'appoggio) e l'applicazione si fanno nel ciclo principale, non nel gestore web (che ha un cane da guardia di pochi secondi). Sulla seriale: `OTA` (stato), `OTA ANNULLA`, `SYSOPKEY`.
+
+## 7. Decisioni dell'11/12/2026 e punti ancora aperti
+**Decise (domande a scelta multipla):**
+1. **Versione = numero progressivo della compilazione in CI** (`GITHUB_RUN_NUMBER`, passato come `-DVL3_FW_BUILD`), più l'etichetta di 8 caratteri (il commit) nella busta.
+2. **La chiave che firma è quella del sysop di ogni nodo:** una busta firmata per nodo. (La chiave di rilascio unica è scartata, per ora.)
+3. **Conferma:** radio viva e 3 minuti di funzionamento sano; niente dipendenza da Internet.
+4. **Si comincia dal Wi-Fi** (pagina del nodo sulla rete di casa).
+
+**Ancora aperti:**
+- **Quanti avvii in prova** (oggi 3) e che cosa fare dopo un ritorno indietro (oggi: la versione cattiva non si reinstalla da sola; per forzarla serve una busta con `allowDowngrade`, non ancora esposta).
+- **Aggiornamento a gruppi** (un nodo per volta) e **compatibilità fra versioni** (la «minima» nella busta): oggi lo decide chi prepara le buste e chi aggiorna, non il nodo.
+- **Firmare dal browser** per non passare dal PC (vedi tabella).
+- **Bluetooth e radio:** stesso appoggio, trasporti nuovi; il comando 8 AGGIORNA del Sysop va collegato al guscio.
+- **Il numero di compilazione e le compilazioni a mano:** un firmware compilato a mano ha versione 0 (qualunque busta con versione maggiore lo aggiorna).
+- **Mobili:** la busta ha già il ruolo, ma la mobile non ha SD né due partizioni OTA (`huge_app.csv`): fuori da questa struttura.
 
 ## 8. Prove
 ```

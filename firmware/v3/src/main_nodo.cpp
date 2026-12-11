@@ -29,6 +29,7 @@
 #include "node_selftest.h"
 #include "node_shell.h"
 #include "freq.h"
+#include "ota_esp.h"                                         // aggiornamento OTA: SD come appoggio, partizioni, registro d'avvio (docs/ota-nodo-v3.md)
 #include "beacon_time.h"                                  // l'ora UTC del nodo (NTP) e il BEACON con l'ora per le mobili
 #include "clock.h"
 #include <sys/time.h>
@@ -54,6 +55,7 @@ static bool radioOk = false, sdOk = false, bleOn = false, wifiOn = false;
 static uint32_t restartAtMs = 0;
 static bool autoRestart = true, restartWanted = false;                 // AUTORIAVVIO OFF (solo in RAM): la pagina di configurazione manda tutte le impostazioni e poi un solo RIAVVIA
 static void restartNow() { restartAtMs = millis() + 800; if (!restartAtMs) restartAtMs = 1; }
+static v3::otaesp::Ota otaMgr;                                               // aggiornamento OTA del nodo (ota_esp.h)
 static void restartSoon() { restartWanted = true; if (autoRestart) restartNow(); else Serial.println("[nodo] riavvio in attesa: scrivi RIAVVIA per applicare le impostazioni"); }
 
 // OLED del nodo (node_display.h): schermate e regola che evita di disegnare nelle fasi critiche. `lastRadioMs` va aggiornato da chi riceve i frame radio (porte vere, ancora da scrivere): con 0 il nodo e' sempre «tranquillo».
@@ -394,13 +396,13 @@ static bool nodeCommand(char* line) {
   for (size_t n = strlen(line); n && (line[n - 1] == ' ' || line[n - 1] == '\t'); ) line[--n] = 0;      // spazi in fondo alla riga (alcuni monitor li aggiungono)
   if (!strcasecmp(line, "CFG")) {                                        // una riga leggibile da una macchina (come il mobile): la pagina di configurazione la chiede al collegamento e dopo ogni comando
     const String loc = prefs.getString("loc", ""), ws = prefs.getString("wssid", "");
-    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d ora10=%d ora10n=%u tbint=%u nssid=%u idint=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
-                  WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0, prefs.getBool("tb10", true) ? 1 : 0, static_cast<unsigned>(prefs.getUChar("tb10n", 3)), static_cast<unsigned>(prefs.getUChar("tbint", 10)),
+    Serial.printf("CFG ruolo=nodo freq=%.3f power=%d pmin=%d pmax=%d call=%s loc=%s wssid=%s wifi=%d rhost=%s rport=%u rid=%u rkey=%s rep=%d ora10=%d ora10n=%u tbint=%u skey=%s nssid=%u idint=%u rete=%d v3=%d riavvio=%d web=%d ip=%s chip=%s fw=%s\n", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), v3::boost::kNormalDbm, call[0] ? call : "-", loc.length() ? loc.c_str() : "-", ws.length() ? ws.c_str() : "-",
+                  WiFi.status() == WL_CONNECTED ? 1 : 0, reflHost[0] ? reflHost : "-", static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId), strlen(reflKey) == 32 ? "impostata" : "-", repMode ? 1 : 0, prefs.getBool("tb10", true) ? 1 : 0, static_cast<unsigned>(prefs.getUChar("tb10n", 3)), static_cast<unsigned>(prefs.getUChar("tbint", 10)), prefs.getString("skey", "").length() == 32 ? "impostata" : "-",
                   static_cast<unsigned>(prefs.getUChar("nssid", 11)), static_cast<unsigned>(prefs.getUChar("idint", 10)), nodeNet && nodeNet->client().linkUp(millis()) ? 1 : 0, nodeNet && nodeNet->client().reflectorIsV3() ? 1 : 0, restartWanted ? 1 : 0, webServer ? 1 : 0, WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", VL3_CHIP, LCR_VERSION);
     return true;
   }
   if (!strcasecmp(line, "CFG SEGRETI")) {                                // per il salvataggio delle impostazioni su file (pagina di configurazione): password del Wi-Fi e chiave del reflector
-    Serial.printf("CFG SEGRETI wpass=%s rkey=%s webpass=%s\n", prefs.getString("wpass", "").length() ? prefs.getString("wpass", "").c_str() : "-", strlen(reflKey) == 32 ? reflKey : "-", webPass[0] ? webPass : "-");
+    Serial.printf("CFG SEGRETI wpass=%s rkey=%s skey=%s webpass=%s\n", prefs.getString("wpass", "").length() ? prefs.getString("wpass", "").c_str() : "-", strlen(reflKey) == 32 ? reflKey : "-", prefs.getString("skey", "").length() == 32 ? prefs.getString("skey", "").c_str() : "-", webPass[0] ? webPass : "-");
     return true;
   }
   if (const v3::FreqParse fp = v3::parseFreq(line, kBoardSx1262); fp.cmd != v3::FreqCmd::NotFreq) {                // FREQ [MHz]: la frequenza di lavoro (solo il campo del chip si controlla); si applica al riavvio
@@ -447,6 +449,25 @@ static bool nodeCommand(char* line) {
       pushNodeInfo();
       Serial.printf("OK posizione del nodo %s (salvata)\n", loc);
     } else Serial.println("ERR LOC <locatore a 6 caratteri>, per esempio LOC AA00aa");
+    return true;
+  }
+  if (!strncasecmp(line, "OTA ", 4) || !strcasecmp(line, "OTA")) {            // OTA: lo stato dell'aggiornamento del firmware; OTA ANNULLA svuota l'appoggio (docs/ota-nodo-v3.md)
+    const char* a = line + (line[3] ? 4 : 3); while (*a == ' ') a++;
+    if (!strcasecmp(a, "ANNULLA")) { if (otaMgr.applying) Serial.println("ERR installazione in corso"); else { if (otaMgr.stage) otaMgr.stage->reset(); prefs.remove("otameta"); Serial.println("OK appoggio dell'aggiornamento svuotato"); } return true; }
+    Serial.printf("OTA: versione in funzione %u (%s), chiave del sysop %s, SD %s, area %s; prova: %s (avvii %u di %u, nuova %u, cattiva %u)\n", static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, otaMgr.haveKey ? "impostata" : "NON impostata",
+                  sdOk ? "si'" : "no", otaMgr.areaReady(sdOk, otaFileBytes()) ? "pronta" : "NON pronta", otaMgr.rec.state == v3::ota::BootState::Pending ? "IN PROVA" : otaMgr.rec.state == v3::ota::BootState::RolledBack ? "tornato indietro" : "nessuna",
+                  static_cast<unsigned>(otaMgr.rec.tries), static_cast<unsigned>(v3::ota::kMaxBootTries), static_cast<unsigned>(otaMgr.rec.newVersion), static_cast<unsigned>(otaMgr.rec.badVersion));
+    if (otaMgr.stage) Serial.printf("OTA appoggio: %u pezzi su %u%s%s\n", otaMgr.stage->received(), otaMgr.stage->granules(), otaMgr.stage->stagedValid() ? ", immagine VALIDA versione " : "", otaMgr.stage->stagedValid() ? String(otaMgr.stage->stagedVersion()).c_str() : "");
+    else Serial.println("OTA appoggio: vuoto");
+    if (otaMgr.msg[0]) Serial.printf("OTA ultimo esito: %s\n", otaMgr.msg);
+    return true;
+  }
+  if (!strncasecmp(line, "SYSOPKEY", 8)) {                              // SYSOPKEY <32 cifre esadecimali>: la chiave del sysop del nodo (firma comandi e firmware dell'aggiornamento OTA); salvata, non si rilegge mai
+    const char* a = line + 8; while (*a == ' ') a++;
+    if (!*a) { Serial.printf("chiave del sysop: %s\n", prefs.getString("skey", "").length() == 32 ? "impostata" : "NON impostata (senza, il nodo non accetta nessun aggiornamento OTA)"); return true; }
+    if (strlen(a) != 32) { Serial.println("ERR SYSOPKEY <32 cifre esadecimali>"); return true; }
+    for (const char* c = a; *c; c++) if (!isxdigit(static_cast<unsigned char>(*c))) { Serial.println("ERR SYSOPKEY <32 cifre esadecimali>"); return true; }
+    String k = a; k.toLowerCase(); prefs.putString("skey", k); Serial.println("OK chiave del sysop salvata (non si puo' piu' rileggere dal nodo)");
     return true;
   }
   if (!strncasecmp(line, "RIPETITORE", 10)) {                            // RIPETITORE ON | OFF | STATO: il nodo ripete la voce standard V3 (serve CALL e LOC; si attiva al riavvio)
@@ -628,7 +649,7 @@ static void handleLine(char* line) {
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
   } else if (nodeCommand(line)) {
-  } else if (line[0]) Serial.println("comandi: IDENTIFICA | ORA | REFLETTORE <host> <porta> <idnodo> <chiave> | LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
+  } else if (line[0]) Serial.println("comandi: IDENTIFICA | ORA | OTA | SYSOPKEY <chiave> | REFLETTORE <host> <porta> <idnodo> <chiave> | LOC <locatore> | DISPLAY 0|1 | MISURA | SDTEST | OTAPREPARA | WIFI <ssid> <password> | CALL <nominativo> | STATO | PROVA | NODO | TESTO <testo V2> | SENTITO <nominativo> | OGGETTO <da> <a> <byte> [rete] [radio] | RETE ON|OFF | ESITO OK|FAIL | AVVISO <da> <a>");
 }
 
 // OLED: si costruisce la schermata a ogni giro (costa microsecondi) e la si disegna solo se la regola (node_display.h) lo permette: una volta sola all'ingresso in una fase critica, poi niente fino a 0,6 s dopo l'ultimo frame.
@@ -690,6 +711,8 @@ void setup() {
   Serial.printf("\nVoLoRa V3 NODO (scheletro e misure, STUDIO) %s, firmware %s\n", VL3_CHIP, LCR_VERSION);
   stage("avvio");
   prefs.begin("vl3nodo", false);
+  otaMgr.prefs = &prefs; otaMgr.boot();                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
+  Serial.printf("[ota] versione in funzione %u (numero di compilazione), chiave del sysop %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "NON impostata: il nodo non accetta aggiornamenti OTA");
   { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
   radioOk = radio.begin();
@@ -735,6 +758,62 @@ static void radioLoop() {
 // ---------------------------------------------------------------------------------------------------------------- la pagina di configurazione sulla rete di casa (09/12/2026, come il VoLoRa v2)
 // Con il Wi-Fi collegato il nodo serve http://<indirizzo>/ (e http://vl3-<nominativo>.local/): utente «volora», password di 8 cifre casuali generate la prima volta e salvate (CFG SEGRETI, o la riga
 // «[web]» all'avvio). Stesse impostazioni della pagina USB, un solo riavvio. Il server gira nel task di rete (ESPAsyncWebServer, come la v2): qui si valida, e il salvataggio lo fa il ciclo principale.
+static void otaProgress(uint32_t done, uint32_t total) { otaMgr.applyPct = total ? static_cast<uint32_t>((static_cast<uint64_t>(done) * 100) / total) : 0; yield(); }
+// Il lavoro lungo dell'OTA (verifica dell'appoggio, applicazione) si fa qui, nel ciclo principale, non nei gestori web: leggere oltre 1 MB dalla SD dura secondi e il gestore web ha un cane da guardia.
+// I pezzi che arrivano dalla pagina (gestore del corpo della richiesta): il segmento si raccoglie in otaBody e alla fine si dà a Stage::put a pezzi da 256 byte.
+static uint8_t otaBody[4096]; static size_t otaBodyLen = 0; static bool otaPieceOk = false; static char otaPieceMsg[96] = "";
+static void otaPieceDone(uint64_t off) {
+  if (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Manca l'area OTA sulla SD (comando OTAPREPARA)."); return; }
+  if (!otaMgr.haveKey) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Manca la chiave del sysop del nodo (SYSOPKEY o la pagina): senza non si accetta nessun firmware."); return; }
+  if (otaMgr.applying || otaMgr.verifying) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Il nodo sta lavorando sull'immagine: aspetta."); return; }
+  v3::ota::Stage& st = otaMgr.st();
+  v3::ota::Put r = v3::ota::Put::Ok; size_t pieces = 0;
+  for (size_t k = 0; k < otaBodyLen; k += v3::ota::kGranule) {
+    const size_t n = otaBodyLen - k < v3::ota::kGranule ? otaBodyLen - k : v3::ota::kGranule;
+    r = st.put(off + k, otaBody + k, n); pieces++;
+    if (r != v3::ota::Put::Ok && r != v3::ota::Put::Complete) break;
+  }
+  otaMgr.sinceSave += pieces; if (otaMgr.sinceSave >= 64 || r == v3::ota::Put::Complete) { otaMgr.sinceSave = 0; otaMgr.saveMeta(); }
+  switch (r) {
+    case v3::ota::Put::Ok: otaPieceOk = true; otaPieceMsg[0] = 0; break;
+    case v3::ota::Put::Complete: otaPieceOk = true; snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Tutti i pezzi ricevuti: si puo' verificare."); break;
+    case v3::ota::Put::Rejected: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Firmware rifiutato: %s.", v3::ota::verdictText(st.rejectedWhy())); break;
+    case v3::ota::Put::NeedHeader: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Si comincia dal primo pezzo (offset 0)."); break;
+    case v3::ota::Put::StorageError: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Scrittura sulla SD non riuscita."); break;
+    default: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Pezzo non valido (offset o lunghezza)."); break;
+  }
+}
+static void otaTick() {
+  otaMgr.confirmIfHealthy(radioOk);
+  if (otaMgr.verifyReq) {
+    otaMgr.verifyReq = false; otaMgr.verifying = true;
+    const v3::ota::Verdict v = otaMgr.st().finish(); otaMgr.saveMeta();
+    if (v == v3::ota::Verdict::Ok) snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Immagine valida: versione %u, pronta da installare.", static_cast<unsigned>(otaMgr.st().stagedVersion()));
+    else snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Immagine non valida: %s.", v3::ota::verdictText(v));
+    Serial.printf("[ota] verifica dell'appoggio: %s\n", otaMgr.msg);
+    otaMgr.verifying = false;
+  }
+  if (otaMgr.applyReq) {
+    otaMgr.applyReq = false;
+    const bool voice = repStation && repStation->voiceActive(nowS());
+    if (!v3::ota::canApplyNow(voice, otaMgr.applying)) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "C'e' una voce in corso: riprova fra poco."); return; }
+    if (!otaMgr.st().stagedValid()) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Non c'e' nessuna immagine valida nell'appoggio."); return; }
+    otaMgr.applying = true; otaMgr.applyPct = 0; otaMgr.applyDone = false;
+    Serial.println("[ota] applico l'immagine: copia nella partizione libera, rilettura, impostazione dell'avvio...");
+    v3::ota::StorageSource src(otaMgr.store);
+    otaMgr.applyResult = v3::ota::apply(src, otaMgr.part, otaMgr.policy(), &otaMgr.rec, &otaMgr.applyWhy, otaProgress);
+    otaMgr.applying = false; otaMgr.applyDone = true;
+    if (otaMgr.applyResult == v3::ota::Apply::Ok) {
+      otaMgr.saveRecord(); otaMgr.st().invalidate(); prefs.remove("otameta");
+      snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Installato: il nodo si riavvia nel firmware %u (in prova).", static_cast<unsigned>(otaMgr.rec.newVersion));
+      Serial.printf("[ota] %s\n", otaMgr.msg);
+      restartNow();
+    } else {
+      snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Non installato: %s (%s).", v3::ota::applyText(otaMgr.applyResult), v3::ota::verdictText(otaMgr.applyWhy));
+      Serial.printf("[ota] %s\n", otaMgr.msg);
+    }
+  }
+}
 static v3::nodoweb::Plan webPending; static volatile bool webPendingFlag = false;
 static volatile bool idNowFlag = false;                                   // identificativo a mano richiesto dalla pagina web (si esegue nel ciclo principale)
 static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
@@ -743,7 +822,7 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   c.call = call; c.loc = locS.c_str(); c.wssid = wsS.c_str(); c.rhost = reflHost; c.rport = reflPort; c.rid = reflNodeId;
   c.freqMhz = radio.frequencyKhz() / 1000.0; c.power = radio.basePowerDbm(); c.pmin = radio.boostState().minDbm(); c.pmax = v3::boost::kNormalDbm; c.sx1262 = kBoardSx1262;
   static String nt; nt = prefs.getString("ntext", ""); c.ntext = nt.c_str(); c.idint = prefs.getUChar("idint", 10);
-  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
+  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.skeySet = prefs.getString("skey", "").length() == 32; c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
 static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", webPass)) return true; r->requestAuthentication(); return false; }
@@ -759,6 +838,7 @@ static void webApply() {                                               // dal ci
   if (p.wifi) { prefs.putString("wssid", p.wssid); if (p.wpass[0]) prefs.putString("wpass", p.wpass); Serial.printf("[web] Wi-Fi %s\n", p.wssid); }
   if (p.refl) { prefs.putString("rhost", p.rhost); prefs.putUInt("rport", p.rport); prefs.putUInt("rnid", p.rid); if (p.rkey[0]) prefs.putString("rkey", p.rkey); Serial.printf("[web] reflector %s:%u id %u\n", p.rhost, p.rport, p.rid); }
   if (p.rep) { prefs.putBool("rep", p.repOn); Serial.printf("[web] ripetitore %s\n", p.repOn ? "ACCESO" : "SPENTO"); }
+  if (p.skey) { prefs.putString("skey", p.skeyOut); Serial.println("[web] chiave del sysop salvata"); }
   if (p.ora10n) { prefs.putUChar("tb10n", static_cast<uint8_t>(p.ora10nOut)); Serial.printf("[web] BEACON R10: si salta con almeno %u turni di voce nel periodo\n", p.ora10nOut); }
   if (p.ora10) { prefs.putBool("tb10", p.ora10On); Serial.printf("[web] BEACON con l'ora a R10 %s\n", p.ora10On ? "ACCESO" : "SPENTO"); }
   if (p.nssid) { prefs.putUChar("nssid", static_cast<uint8_t>(p.nssidOut)); Serial.printf("[web] SSID APRS %u\n", p.nssidOut); }
@@ -790,7 +870,7 @@ static void webStart() {
     v3::nodoweb::Form f;
     auto get = [&](const char* k, char* dst, size_t cap) { if (r->hasParam(k, true)) snprintf(dst, cap, "%s", r->getParam(k, true)->value().c_str()); };
     f.ntextSet = r->hasParam("ntext", true); get("ntext", f.ntext, sizeof(f.ntext)); get("idint", f.idint, sizeof(f.idint)); get("freq", f.freq, sizeof(f.freq)); get("pow", f.pow, sizeof(f.pow)); get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
-    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("ora10", f.ora10, sizeof(f.ora10)); get("ora10n", f.ora10n, sizeof(f.ora10n)); get("nssid", f.nssid, sizeof(f.nssid));
+    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("ora10", f.ora10, sizeof(f.ora10)); get("ora10n", f.ora10n, sizeof(f.ora10n)); get("skey", f.skey, sizeof(f.skey)); get("nssid", f.nssid, sizeof(f.nssid));
     String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
     v3::nodoweb::Plan p; char err[160];
     if (webPendingFlag) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un salvataggio e' gia' in corso.\"}"); return; }
@@ -798,6 +878,52 @@ static void webStart() {
     if (!p.any()) { r->send(200, "application/json", "{\"ok\":true,\"riavvio\":false,\"msg\":\"Niente da salvare: le impostazioni sono gia' quelle del nodo.\"}"); return; }
     webPending = p; webPendingFlag = true;
     r->send(200, "application/json", "{\"ok\":true,\"riavvio\":true,\"msg\":\"Salvato.\"}");
+  });
+  // ---- aggiornamento del firmware dalla pagina (OTA via Wi-Fi, docs/ota-nodo-v3.md): stato, pezzi, verifica, applicazione. I lavori lunghi li fa otaTick() nel ciclo principale.
+  webServer->on("/api/ota", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    const uint64_t otaBytes = otaFileBytes(); const bool area = otaMgr.areaReady(sdOk, otaBytes);
+    char j[620]; unsigned got = 0, tot = 0; int next = -1; bool valid = false; unsigned ver = 0;
+    if (otaMgr.stage) { got = otaMgr.stage->received(); tot = otaMgr.stage->granules(); next = otaMgr.stage->nextMissing(); valid = otaMgr.stage->stagedValid(); ver = otaMgr.stage->stagedVersion(); }
+    char m[128]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg);
+    snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"chiave\":%s,\"ricevuti\":%u,\"pezzi\":%u,\"prossimo\":%d,\"valida\":%s,\"versione\":%u,\"verifica\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"msg\":\"%s\"}",
+             static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", otaMgr.haveKey ? "true" : "false", got, tot, next, valid ? "true" : "false", ver,
+             otaMgr.verifying || otaMgr.verifyReq ? "true" : "false", otaMgr.applying || otaMgr.applyReq ? "true" : "false", static_cast<unsigned>(otaMgr.applyPct), static_cast<unsigned>(otaMgr.rec.state), static_cast<unsigned>(otaMgr.rec.tries),
+             static_cast<unsigned>(otaMgr.rec.newVersion), static_cast<unsigned>(otaMgr.rec.badVersion), m);
+    r->send(200, "application/json", j);
+  });
+  // un pezzo (o piu', fino a 4096 byte, multipli di 256 salvo l'ultimo): POST /api/ota/pezzo?off=<byte> con i byte nel corpo. Il corpo arriva a segmenti: si raccoglie e si processa alla fine.
+  webServer->on("/api/ota/pezzo", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    char j[300], m[128]; v3::nodoweb::jsonEsc(m, sizeof(m), otaPieceMsg);
+    snprintf(j, sizeof(j), "{\"ok\":%s,\"msg\":\"%s\",\"ricevuti\":%u,\"pezzi\":%u,\"prossimo\":%d,\"completa\":%s}", otaPieceOk ? "true" : "false", m, otaMgr.stage ? otaMgr.stage->received() : 0u, otaMgr.stage ? otaMgr.stage->granules() : 0u,
+             otaMgr.stage ? static_cast<int>(otaMgr.stage->nextMissing()) : 0, otaMgr.stage && otaMgr.stage->complete() ? "true" : "false");
+    r->send(200, "application/json", j);
+  }, nullptr, [](AsyncWebServerRequest* r, uint8_t* data, size_t len, size_t index, size_t total) {
+    if (!r->authenticate("volora", webPass)) return;
+    if (index == 0) { otaBodyLen = 0; otaPieceOk = false; snprintf(otaPieceMsg, sizeof(otaPieceMsg), "pezzo non elaborato"); }
+    if (total > sizeof(otaBody) || index + len > sizeof(otaBody)) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "pezzo troppo grande (massimo %u byte)", static_cast<unsigned>(sizeof(otaBody))); return; }
+    memcpy(otaBody + index, data, len); otaBodyLen = index + len;
+    if (index + len == total) otaPieceDone(r->hasParam("off") ? static_cast<uint64_t>(strtoull(r->getParam("off")->value().c_str(), nullptr, 10)) : 0);
+  });
+  webServer->on("/api/ota/verifica", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    if (!otaMgr.stage || !otaMgr.stage->complete()) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Mancano ancora dei pezzi.\"}"); return; }
+    otaMgr.verifyReq = true; snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Verifica in corso...");
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Verifica in corso.\"}");
+  });
+  webServer->on("/api/ota/applica", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    if (!otaMgr.stage || !otaMgr.stage->stagedValid()) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Non c'e' nessuna immagine valida da installare.\"}"); return; }
+    otaMgr.applyReq = true; snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Installazione in corso...");
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Installazione in corso: il nodo si riavvia da solo.\"}");
+  });
+  webServer->on("/api/ota/annulla", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    if (otaMgr.applying) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Installazione in corso: non si puo' annullare.\"}"); return; }
+    if (otaMgr.stage) otaMgr.stage->reset();
+    prefs.remove("otameta"); otaMgr.msg[0] = 0;
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Appoggio svuotato.\"}");
   });
   webServer->onNotFound([](AsyncWebServerRequest* r) { r->send(404, "text/plain; charset=utf-8", "non trovato"); });
   webServer->begin();
@@ -864,6 +990,7 @@ void loop() {
   radioLoop();
   wifiWatch();
   ntpWatch();
+  otaTick();
   webTick();
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();

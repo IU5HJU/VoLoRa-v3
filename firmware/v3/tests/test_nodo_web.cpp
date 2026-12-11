@@ -17,7 +17,7 @@ static Form F(const char* k1 = nullptr, const char* v1 = nullptr, const char* k2
     else if (!std::strcmp(k, "freq")) std::snprintf(f.freq, sizeof f.freq, "%s", v); else if (!std::strcmp(k, "pow")) std::snprintf(f.pow, sizeof f.pow, "%s", v);
     else if (!std::strcmp(k, "ntext")) { std::snprintf(f.ntext, sizeof f.ntext, "%s", v); f.ntextSet = true; } else if (!std::strcmp(k, "idint")) std::snprintf(f.idint, sizeof f.idint, "%s", v);
     else if (!std::strcmp(k, "nssid")) std::snprintf(f.nssid, sizeof f.nssid, "%s", v);
-    else if (!std::strcmp(k, "ora10")) std::snprintf(f.ora10, sizeof f.ora10, "%s", v); else if (!std::strcmp(k, "ora10n")) std::snprintf(f.ora10n, sizeof f.ora10n, "%s", v);
+    else if (!std::strcmp(k, "ora10")) std::snprintf(f.ora10, sizeof f.ora10, "%s", v); else if (!std::strcmp(k, "ora10n")) std::snprintf(f.ora10n, sizeof f.ora10n, "%s", v); else if (!std::strcmp(k, "skey")) std::snprintf(f.skey, sizeof f.skey, "%s", v);
   };
   set(k1, v1); set(k2, v2); set(k3, v3); set(k4, v4);
   return f;
@@ -71,6 +71,12 @@ int main() {
     CHECK(plan(F("ora10n", "0"), c, &p, err, sizeof err) && p.ora10n && p.ora10nOut == 0 && "0 = non saltare mai");
     CHECK(plan(F("ora10n", "3"), c, &p, err, sizeof err) && !p.ora10n && !p.any() && "uguale: niente da salvare");
     CHECK(!plan(F("ora10n", "51"), c, &p, err, sizeof err) && std::string(err).find("0 a 50") != std::string::npos && "oltre 50: errore");
+    // chiave del sysop (firma comandi e aggiornamenti): 32 cifre esadecimali, minuscole in memoria; vuota = si lascia quella salvata
+    CHECK(plan(F("skey", "000102030405060708090A0B0C0D0E0F"), c, &p, err, sizeof err) && p.skey && std::string(p.skeyOut) == "000102030405060708090a0b0c0d0e0f" && p.any() && "chiave valida (e portata in minuscolo)");
+    CHECK(!plan(F("skey", "0001"), c, &p, err, sizeof err) && std::string(err).find("32 cifre") != std::string::npos && "chiave troppo corta");
+    CHECK(!plan(F("skey", "000102030405060708090a0b0c0d0eZZ"), c, &p, err, sizeof err) && "cifre non esadecimali");
+    CHECK(plan(F("skey", ""), c, &p, err, sizeof err) && !p.skey && !p.any() && "chiave vuota: resta quella salvata");
+    { Current d; d.skeySet = true; char j2[1400]; Status st2; cfgJson(j2, sizeof j2, d, st2, false); CHECK(std::string(j2).find("\"skey\":true") != std::string::npos && std::string(j2).find("0001") == std::string::npos && "il JSON dice solo se la chiave c'e', mai la chiave"); }
     char js[1200]; Status st; cfgJson(js, sizeof js, c, st, false); CHECK(std::string(js).find("\"ora10\":false") != std::string::npos && "il JSON dice com'e' il flag"); }
   CHECK(!plan(F("ntext", "Caff\xc3\xa8"), nuovo, &p, err, sizeof err) && std::string(err).find("ASCII") != std::string::npos && "accenti nel testo: errore");
   CHECK(!plan(F("idint", "11"), nuovo, &p, err, sizeof err) && std::string(err).find("1-10") != std::string::npos && "identificazione fuori campo");

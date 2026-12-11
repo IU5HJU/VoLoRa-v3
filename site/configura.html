@@ -140,6 +140,9 @@
     </div>
     <label for="n_rkey">Chiave (32 cifre esadecimali; vuota = lascia quella salvata)</label>
     <input id="n_rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+    <label for="n_skey">Chiave del sysop del nodo (32 cifre esadecimali; vuota = lascia quella salvata)</label>
+    <input id="n_skey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+    <p class="hint">Firma i comandi del sysop e i <strong>firmware dell'aggiornamento (OTA)</strong>: senza chiave il nodo non accetta nessun aggiornamento. Una chiave per nodo; non si rilegge mai dal nodo. L'aggiornamento si fa dalla pagina del nodo sulla rete di casa (spiegazione in <code>docs/ota-nodo-v3.md</code>).</p>
     <h3>Il nodo su APRS e identificazione</h3>
     <label for="n_ntext">Testo del nodo su APRS (facoltativo, fino a 40 caratteri)</label>
     <input id="n_ntext" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Nodo VoLoRa V3">
@@ -365,7 +368,7 @@ function fillNodo() {
   if (document.activeElement !== $('n_rep')) $('n_rep').checked = c.rep === '1';
   if (document.activeElement !== $('n_ora10')) $('n_ora10').checked = c.ora10 !== '0';
   set('n_ora10n', c.ora10n === undefined ? '3' : c.ora10n);                  // firmware vecchio senza il campo: acceso, come di base
-  $('n_wpass').placeholder = c.wssid && c.wssid !== '-' ? 'salvata' : ''; $('n_rkey').placeholder = c.rkey === 'impostata' ? 'salvata' : '';
+  $('n_wpass').placeholder = c.wssid && c.wssid !== '-' ? 'salvata' : ''; $('n_rkey').placeholder = c.rkey === 'impostata' ? 'salvata' : ''; $('n_skey').placeholder = c.skey === 'impostata' ? 'salvata' : '';
   const noCall = !nv(c.call);
   $('n_stato').textContent = `Nodo ${c.chip}, firmware ${c.fw}: nominativo ${noCall ? '(NON IMPOSTATO: la radio non ascolta)' : c.call}; Wi-Fi ${c.wifi === '1' ? 'collegato' : 'non collegato'}; reflector ${c.rhost && c.rhost !== '-' ? (c.rete === '1' ? 'collegamento ATTIVO' + (c.v3 === '1' ? ' (V3)' : '') : 'collegamento giù') : 'non configurato'}; ripetitore ${c.rep === '1' ? 'acceso' : 'spento'}.`;
   $('n_stato').className = noCall ? 'err' : 'muted';
@@ -403,6 +406,8 @@ async function saveNodo() {
   if (c.ora10 !== undefined && ora10 !== (c.ora10 === '1')) cmds.push('ORA R10 ' + (ora10 ? 'ON' : 'OFF'));
   const o10n = $('n_ora10n').value;
   if (c.ora10n !== undefined && o10n !== '' && o10n !== c.ora10n) { if (!(+o10n >= 0 && +o10n <= 50)) bad.push('La regola automatica del beacon a R10 va da 0 a 50 turni.'); else cmds.push('ORA R10 SALTA ' + o10n); }
+  const sk = $('n_skey').value.trim();
+  if (sk) { if (!/^[0-9a-fA-F]{32}$/.test(sk)) bad.push('La chiave del sysop ha 32 cifre esadecimali.'); else cmds.push('SYSOPKEY ' + sk.toLowerCase()); }
   const rep = $('n_rep').checked;
   if (rep !== (c.rep === '1')) cmds.push('RIPETITORE ' + (rep ? 'ON' : 'OFF'));
   const ns = $('n_nssid').value;
@@ -418,7 +423,7 @@ async function saveNodo() {
     nmsg('Salvato. Riavvio il nodo…');
     const up = waitReady(FAST() ? 2000 : 25000);
     await cmd('RIAVVIA', 3000, /riavvio\.\.\./);
-    $('n_wpass').value = ''; $('n_rkey').value = '';
+    $('n_wpass').value = ''; $('n_rkey').value = ''; $('n_skey').value = '';
     if (await up) { await loadCfg(); nmsg('Fatto: il nodo è ripartito con le nuove impostazioni.', 'ok'); }
     else nmsg('Il nodo non è ripartito entro il tempo previsto: ricollega il cavo.', 'err');
   } catch (e) { nmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
@@ -427,7 +432,7 @@ async function backupNodo() {
   try {
     const c = S.cfg || {}; const sec = (await cmd('CFG SEGRETI', 3000, /^CFG SEGRETI /)).split('\n').find(l => /^CFG SEGRETI /.test(l)) || '';
     const o = {}; for (const kv of sec.replace('CFG SEGRETI ', '').trim().split(/\s+/)) { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); }
-    const file = { vl3nodo: 1, freq: c.freq, power: c.power, ntext: c.ntext || '', idint: c.idint, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), rep: c.rep === '1', ora10: c.ora10 !== '0', ora10n: c.ora10n, nssid: c.nssid };
+    const file = { vl3nodo: 1, freq: c.freq, power: c.power, ntext: c.ntext || '', idint: c.idint, call: nv(c.call).replace(/\/N$/i, ''), loc: nv(c.loc), wssid: nv(c.wssid), wpass: nv(o.wpass), rhost: nv(c.rhost), rport: c.rport, rid: c.rid, rkey: nv(o.rkey), skey: nv(o.skey), rep: c.rep === '1', ora10: c.ora10 !== '0', ora10n: c.ora10n, nssid: c.nssid };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = 'volora-nodo-' + (file.call || 'senza-nominativo') + '.json'; document.body.appendChild(a); a.click(); a.remove();
     window.__ultimoBackup = file; nmsg('File delle impostazioni salvato.', 'ok');
   } catch (e) { nmsg('Non riuscito: ' + (e && e.message || e), 'err'); }
@@ -437,7 +442,7 @@ function restoreNodo(txt) {
   if (!f || f.vl3nodo !== 1) { nmsg('Non è un file di impostazioni del nodo VoLoRa V3.', 'err'); return; }
   const put = (id, v) => { $(id).value = v === undefined || v === null ? '' : v; };
   put('n_freq', f.freq); if (f.power !== undefined) $('n_pow').value = String(f.power); put('n_ntext', f.ntext); put('n_idint', f.idint || 10);
-  put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_nssid', f.nssid || 11); $('n_ora10').checked = f.ora10 !== false; put('n_ora10n', f.ora10n === undefined ? 3 : f.ora10n); $('n_rep').checked = !!f.rep;
+  put('n_call', f.call); put('n_loc', f.loc); put('n_wssid', f.wssid); put('n_wpass', f.wpass); put('n_rhost', f.rhost); put('n_rport', f.rport || 5400); put('n_rid', f.rid); put('n_rkey', f.rkey); put('n_skey', f.skey); put('n_nssid', f.nssid || 11); $('n_ora10').checked = f.ora10 !== false; put('n_ora10n', f.ora10n === undefined ? 3 : f.ora10n); $('n_rep').checked = !!f.rep;
   nmsg('Impostazioni caricate dal file: controllale e premi «Salva e riavvia il nodo».', 'ok');
 }
 // Fondo del microfono e volume: si ritoccano a mano (come nella v2), ogni modifica si salva e vale subito.
