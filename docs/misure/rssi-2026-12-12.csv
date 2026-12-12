@@ -1,0 +1,7 @@
+mhz,mediana,p90,max,n,data,nota
+2400,166,170,191,300,2026-12-12,"2M, 17 dBm, 30 s, nessun modulo trasmetteva, USB0, byte grezzi non calibrati"
+2405,159,162,166,301,2026-12-12,"2M, 17 dBm, 30 s, nessun modulo trasmetteva, USB1, byte grezzi non calibrati"
+2410,163,166,209,300,2026-12-12,"2M, 17 dBm, 30 s, nessun modulo trasmetteva, USB0, byte grezzi non calibrati"
+2415,159,162,199,300,2026-12-12,"2M, 17 dBm, 30 s, nessun modulo trasmetteva, USB1, byte grezzi non calibrati"
+2424,157,160,222,300,2026-12-12,"100k, 30 s, nessun modulo trasmetteva, byte grezzi non calibrati"
+2430,157,161,197,300,2026-12-12,"100k, 30 s, nessun modulo trasmetteva, byte grezzi non calibrati"
