@@ -102,6 +102,9 @@ class NodeData {
     listening_ = false; got_ = false;
   }
   bool listeningNow() const { return listening_; }
+  // La stazione ha ancora qualcosa da trasmettere (per esempio la conferma finale, che parte dopo il tempo di commutazione): la radio non va lasciata prima (12/12/2026: il nodo tornava alla voce
+  // appena preso l'oggetto, la conferma finale non usciva mai e la mobile chiudeva con «motivo 7, conferma finale non arrivata» pur con il 100% dei pezzi confermati).
+  bool txPending(double now) const { return st_->wantsRadio(now); }
   bool receiving() const { return listening_ && st_->receiver().receiving(); }      // la sessione e' cominciata (offerta accettata, DONE non ancora arrivato)
   // A ogni giro: true quando un oggetto e' arrivato intero. Dopo averlo preso la sessione e' finita: ascolto chiuso (stop() lo cancellerebbe: got_).
   bool poll(Rx* out) {
