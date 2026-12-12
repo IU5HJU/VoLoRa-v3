@@ -267,6 +267,10 @@ struct RepPort : v3::vs::RadioPort {
     if (n) {                                                                     // diagnosi (12/12/2026): ogni TESTO V3 sentito in voce si vede sulla seriale, cosi' si sa se la richiesta e' arrivata
       v3::mesh::Testo t;
       if (v3::mesh::decodeTesto(buf, n, &t)) Serial.printf("[nodo] TESTO V3 sentito da %s: \"%s\" (%u byte, RSSI %.0f, SNR %.1f)\n", t.call, t.text, static_cast<unsigned>(n), *rssi, *snr);
+      else {
+        v3::vs::Frame vf;                                                        // non e' un TESTO: se non e' nemmeno voce standard si vede lo stesso (frame corrotto o di un altro tipo)
+        if (!v3::vs::dec(buf, n, &vf) && !v3::vd::isParity(buf, n)) { Serial.printf("[nodo] frame sentito, ne' voce ne' testo: %u byte, primi byte", static_cast<unsigned>(n)); for (size_t i = 0; i < n && i < 8; i++) Serial.printf(" %02X", buf[i]); Serial.printf(" (RSSI %.0f, SNR %.1f)\n", *rssi, *snr); }
+      }
     }
     return n;
   }
