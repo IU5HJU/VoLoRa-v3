@@ -209,3 +209,13 @@ Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa r
 4. si mette il file in `site/zone/` (pubblicato con il sito) e si scrive l'indirizzo nell'app.
 
 **Limiti dichiarati:** l'app tiene il pacchetto **in memoria**: oltre circa 150 MB non è prudente sui telefoni piccoli (il controllo lo segnala). Il generatore di tessere non c'è in questo repository e **questa sessione non ha potuto produrre tessere vere** (nessun accesso a Geofabrik, nessun renderer): la prova usa tessere colorate finte. Il peso reale di una regione e la leggibilità delle strade a zoom 13 sono da vedere con un pacchetto vero. Il pacchetto non porta la rubrica (file separato `rubrica-zona.json`). Non provato su Android: il caricamento del `.wasm` di sql.js nel WebView dell'APK va verificato (tesserino 1 del piano di prova).
+
+
+## 11. Tracce delle stazioni (12/12/2026, richiesta dell'autore: come aprs.fi)
+
+**Decisioni dell'autore:** si traccia **la mia stazione e quelle sentite**; i punti restano **1 ora** (selettore: 15 minuti, 1 ora, 6 ore, sempre) e **sfumano** con l'età; le tracce **restano nel telefono** (`localStorage`, mai su un server); si disegna una **retta fra i punti**, un cerchietto per punto (toccandolo: nominativo, ora, «N min fa») e il nominativo sull'ultimo punto.
+
+- `site/mappa-tracce.js`: logica senza mappa (punti, finestra, limiti, salvataggio, caricamento controllato). Un punto a meno di 10 m dall'ultimo e a meno di un minuto non si aggiunge; al massimo 400 punti per stazione e 40 stazioni.
+- `site/mappa-app.js`: disegno (`addTrack`, `setTrackWindow`, `clearTracks`, `loadTracks`); un ridisegno ogni 30 s fa sfumare i punti vecchi anche senza punti nuovi. Senza partecipanti a un invio, la mappa si inquadra sulle tracce.
+- **Da dove arrivano i punti:** la **mia** traccia dai punti del GPS del telefono mandati alla scheda; le **altre** dai testi ricevuti (`E_TEXT_RX` porta ora i 7 byte della posizione) e dall'evento `E_PEER` di un invio. **La voce, i CQ e i BEACON non arrivano al telefono**: finché la scheda non li gira al telefono, le tracce di chi parla in voce non si disegnano. Se si vuole, è un passo del firmware (nuovo evento BLE con nominativo e posizione di ogni frame sentito).
+- Provato sul PC: `node tests/page/run_tracce.js` (logica) e la pagina del telefono (`run_telefono.js`: la mia traccia, il mittente di un testo, la finestra, la cancellazione). **Mai provato in movimento con schede e telefono veri.**

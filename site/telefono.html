@@ -42,6 +42,7 @@
   #mapasec.grande #mapapp { height:55vh; }
   .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.78rem; color:#fff; background:#666; white-space:nowrap; border:2px solid #fff; }
   .mk.rub { background:#fff; color:#555; border:2px dashed #888; }
+  .mk.trk { background:#555; font-weight:600; }
   .mk.tx { background:#d9534f; } .mk.rx { background:#2e7d32; } .mk.hop { background:#e69500; } .mk.idle { background:#555; }
 </style>
 </head>
@@ -162,6 +163,10 @@
     <p class="stato" id="mapastato">In attesa di un invio.</p>
     <div id="mapapp"></div>
     <p><button type="button" id="mapacentra">Ricentra</button></p>
+    <p><label for="mapatraccia">Tracce per</label>
+      <select id="mapatraccia"><option value="900000">15 minuti</option><option value="3600000" selected>1 ora</option><option value="21600000">6 ore</option><option value="0">sempre</option></select>
+      <button type="button" class="sec" id="mapatracciacancella">Cancella le tracce</button></p>
+    <p class="hint">Come su aprs.fi: il percorso della tua stazione e di quelle di cui ricevi la posizione (testi e invii), unito da rette, con un cerchietto per punto (toccalo: nominativo e ora). I punti più vecchi sfumano e spariscono fuori dal tempo scelto. Le tracce restano solo nel telefono.</p>
     <details class="exp2"><summary>Rubrica della zona (per la mappa senza Internet)</summary>
       <p class="hint">File <code>rubrica-zona.json</code> con i nodi della zona e la loro posizione (si prepara con <code>tools/rubrica_da_reflector.py</code>). Senza Internet i nodi compaiono tratteggiati e chi è in rubrica si piazza dal nominativo.</p>
       <input type="file" id="rubfile" accept=".json,application/json">
@@ -210,6 +215,7 @@
 <script src="mappa-core.js"></script>
 <script src="vendor/sqljs/sql-wasm.js"></script>
 <script src="mappa-tiles.js"></script>
+<script src="mappa-tracce.js"></script>
 <script src="mappa-app.js"></script>
 <script src="sysop.js"></script>
 <script src="audio-check.js"></script>
@@ -260,7 +266,7 @@ function decEvent(b) {
     if (b.length < p + 9 || b.length !== p + 9 + b[p + 8]) return null;
     const pb = Array.from(b.slice(p, p + 7));
     const pos = pb[0] === 0 ? dec.decode(new Uint8Array(pb.slice(1))) : 'GPS';
-    return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, from: dec.decode(b.slice(4, p)), pos, ident: b[p + 7], text: dec.decode(b.slice(p + 9)) };
+    return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, from: dec.decode(b.slice(4, p)), pos, pos7: pb, ident: b[p + 7], text: dec.decode(b.slice(p + 9)) };
   }
   if (c === E.SYSOP) { if (b.length !== 2) return null; return { c, esito: b[1] }; }
   if (c === E.SYSOP_RX) { if (b.length < 3 + 24) return null; return { c, rssi: (b[1] << 24) >> 24, snr: (b[2] << 24) >> 24, wire: b.slice(3) }; }
@@ -535,6 +541,7 @@ function onEvt(b) {
   }
   if (ev.c === E.TEXT_RX) {
     log(`testo da ${ev.from} (${ev.pos}), RSSI ${ev.rssi} dBm, SNR ${ev.snr} dB: ${ev.text}`);
+    traccia(ev.from, MappaCore.decodePos7(ev.pos7));                  // la posizione del mittente entra nella sua traccia
     return;
   }
   if (ev.c === E.SYSOP || ev.c === E.SYSOP_RX) { sysopEvent(ev); return; }
@@ -668,7 +675,22 @@ async function servi() {
 
 // ---------------------------------------------------------------- mappa (docs/mappa-interattiva.md §10)
 const MAPPA = { m: null };
-function mapa() { if (!MAPPA.m && window.L && window.MappaApp) MAPPA.m = MappaApp.create($('mapapp')); return MAPPA.m; }
+// Tracce delle stazioni (mappa-tracce.js): restano nel telefono (localStorage), mai su un server. Finestra di base 1 ora.
+const TRK = { keyData: 'vl_tracce', keyWin: 'vl_tracce_finestra', saveAt: 0, timer: null };
+function trkWin() { try { const v = localStorage.getItem(TRK.keyWin); if (v !== null && ['0', '900000', '3600000', '21600000'].includes(v)) return +v; } catch (e) { /* senza memoria si usa il valore di base */ } return 3600000; }
+function trkSalva(t) {
+  if (TRK.timer) return;                                                               // al massimo una volta ogni 10 s
+  TRK.timer = setTimeout(() => { TRK.timer = null; try { localStorage.setItem(TRK.keyData, JSON.stringify(t.toJSON())); } catch (e) { /* memoria piena o bloccata: le tracce restano solo finche' la pagina e' aperta */ } }, 10000);
+}
+function mapa() {
+  if (!MAPPA.m && window.L && window.MappaApp) {
+    MAPPA.m = MappaApp.create($('mapapp'), { trackWindowMs: trkWin(), onTrackChange: trkSalva });
+    $('mapatraccia').value = String(trkWin());
+    try { const saved = localStorage.getItem(TRK.keyData); if (saved) MAPPA.m.loadTracks(saved); } catch (e) { /* nessuna traccia salvata */ }
+  }
+  return MAPPA.m;
+}
+function traccia(call, pt) { const m = mapa(); if (m && pt) m.addTrack(call, pt, Date.now()); }       // un punto ricevuto o il mio (call «io»)
 const RUB = { r: null };
 function rubricaCarica(txt, salva) {
   const r = MappaCore.parseRubrica(txt);
@@ -726,6 +748,7 @@ function mapaFase(e) {
 function mapaPeer(e) {
   const m = mapaMostra(true); if (!m) return;
   const pt = MappaCore.decodePos7(e.pos); if (!pt) return;
+  traccia(e.call, pt);
   pt.call = e.call;
   if (e.role === 2) m.addNode(pt); else m.setPeer(pt);
 }
@@ -744,6 +767,8 @@ function mapaRadio(e) {
 }
 function mapaFine(ok) { const m = MAPPA.m; if (!m) return; m.setState('idle'); $('mapastato').textContent = ok ? 'Consegnato.' : 'Invio terminato senza consegna completa.'; }
 $('mapacentra').addEventListener('click', () => { const m = mapa(); if (m) m.recenter(); });
+$('mapatraccia').addEventListener('change', () => { const v = $('mapatraccia').value; try { localStorage.setItem(TRK.keyWin, v); } catch (e) { /* solo per questa sessione */ } const m = mapa(); if (m) m.setTrackWindow(+v); });
+$('mapatracciacancella').addEventListener('click', () => { const m = mapa(); if (m) m.clearTracks(); try { localStorage.removeItem(TRK.keyData); } catch (e) { /* niente da togliere */ } });
 
 // ---------------------------------------------------------------- ricezione dalla radio
 function riceviOfferta(ev) {
@@ -867,6 +892,7 @@ function onGpsFix(p) {
   const first = !gpsLast, moved = gpsLast ? distM(gpsLast, q) : 0;
   if (!first && !wasStale && moved < POS_MOVE_M && now - gpsLastSentMs < POS_EVERY_MS) return;     // fermo: non si ripete il punto prima del tempo
   gpsLast = q; gpsLastSentMs = now; S.posGps = true;
+  traccia('io', q);                                                                       // la mia traccia: i punti mandati alla scheda
   setPos(q, `${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} (GPS assoluta del telefono, aggiornata alle ${oraTxt(new Date())})`);
 }
 function etaTxt(ms) { const s = Math.round(ms / 1000); return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'; }
