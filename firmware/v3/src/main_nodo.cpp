@@ -267,6 +267,10 @@ struct RepPort : v3::vs::RadioPort {
     if (n) {                                                                     // diagnosi (12/12/2026): ogni TESTO V3 sentito in voce si vede sulla seriale, cosi' si sa se la richiesta e' arrivata
       v3::mesh::Testo t;
       if (v3::mesh::decodeTesto(buf, n, &t)) Serial.printf("[nodo] TESTO V3 sentito da %s: \"%s\" (%u byte, RSSI %.0f, SNR %.1f)\n", t.call, t.text, static_cast<unsigned>(n), *rssi, *snr);
+      else {
+        v3::vs::Frame vf;                                                        // non e' un TESTO: se non e' nemmeno voce standard si vede lo stesso (frame corrotto o di un altro tipo)
+        if (!v3::vs::dec(buf, n, &vf) && !v3::vd::isParity(buf, n)) { Serial.printf("[nodo] frame sentito, ne' voce ne' testo: %u byte, primi byte", static_cast<unsigned>(n)); for (size_t i = 0; i < n && i < 8; i++) Serial.printf(" %02X", buf[i]); Serial.printf(" (RSSI %.0f, SNR %.1f)\n", *rssi, *snr); }
+      }
     }
     return n;
   }
@@ -286,7 +290,7 @@ struct BoardMode : v3::node::RadioMode {
     if (repMode) { radio.setV3(); radio.benchSetRung(5); repVoiceNow = true; Serial.println("[radio] modo VOCE STANDARD V3 (R5): ripetitore"); return; }
     const v3::v2text::Params p = v3::v2text::standardParams(); radio.setV2(p.bwKhz, p.sf, p.cr, p.preamble, p.sync); Serial.println("[radio] modo VOCE (testi V2)");
   }
-  void toData() override { repVoiceNow = false; if (station) station->toRendezvous(); radio.setV3(); Serial.println("[radio] modo DATI V3"); }
+  void toData() override { repVoiceNow = false; if (station) station->toRendezvous(); radio.setV3(); Serial.printf("[radio] modo DATI V3 (gradino R%d, %.3f MHz)\n", radio.rung(), radio.frequencyKhz() / 1000.0); }
   bool voiceBusy() override { return (repVoiceNow || radio.inV2()) && radio.channelBusyV2(); }
 };
 static BoardMode boardMode;
@@ -756,7 +760,14 @@ static void radioLoop() {
   if (repTxDonePending) { repTxDonePending = false; nodeRadio->txDone(now); }
   if (repStation && !nodeRadio->inDataMode()) { /* sulla voce standard la radio la legge la stazione ripetitore (dentro nodeRadio->service) */ }
   else if (radio.inV2()) radio.serviceV2(onV2Rx, onV2TxDone);
-  else { radio.service(*station, now); station->poll(now); }
+  else {
+    radio.service(*station, now); station->poll(now);
+    static uint32_t dataDiagMs = 0;                                                          // diagnosi (12/12/2026): in modo DATI una riga ogni 5 s, per vedere se il nodo sente l'HELLO della mobile
+    if (nodeRadio->inDataMode() && millis() - dataDiagMs >= 5000) {
+      dataDiagMs = millis();
+      Serial.printf("[nodo] DATI: radio a R%d, %.3f MHz, frame sentiti dalla stazione %u, errori di lettura %u, interrupt %u, in invio %d\n", radio.rung(), radio.frequencyKhz() / 1000.0, static_cast<unsigned>(station->rxFrames()), static_cast<unsigned>(radio.rxErrors()), static_cast<unsigned>(radio.irqCount()), station->sending() ? 1 : 0);
+    }
+  }
   nodeRadio->service(now);
   static uint32_t lastIrq = 0;
   if (radio.irqCount() != lastIrq) { lastIrq = radio.irqCount(); lastRadioMs = millis(); }      // ogni interrupt della radio (frame sentito o trasmesso): serve all'OLED per non disegnare nelle fasi critiche

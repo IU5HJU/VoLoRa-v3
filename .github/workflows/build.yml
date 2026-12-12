@@ -419,6 +419,7 @@ jobs:
           node tests/page/run.js _site
           node tests/page/run_nodo.js _site
           node tests/page/run_telefono.js _site
+          node tests/page/run_tracce.js
           node tests/page/run_scheda.js _site
           node tests/page/run_scheda_nodo.js _site
           node tests/page/run_nodo_rete.js

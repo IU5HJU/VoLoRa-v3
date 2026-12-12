@@ -13,7 +13,7 @@ namespace vw {
 // ------------------------------------------------------------------------------------------------ il mezzo: chi sente chi, a che livello, con quale perdita; sovrapposizioni = perdita
 struct World;
 struct Port : vs::RadioPort {
-  World* w = nullptr; int id = 0; double txUntil = 0; int rung = 5, listen = 5, restRung = 5; bool r10busy = false;
+  World* w = nullptr; int id = 0; double txUntil = 0; int rung = 5, listen = 5, restRung = 5; bool r10busy = false; uint32_t busyCalls = 0;      // busyCalls: quanti CAD a R5 ha chiesto la stazione (il CAD interrompe la ricezione: a riposo devono essere pochissimi)
   std::vector<std::vector<uint8_t>> inbox; std::vector<double> inRssi;
   std::function<void(const uint8_t*, size_t)> tap;                       // chi vuole vedere tutti i frame consegnati (anche quelli che la sua stazione scarta)
   bool send(const uint8_t* f, size_t n) override;
@@ -61,7 +61,7 @@ bool Port::send(const uint8_t* f, size_t n) {
   txUntil = w->now + air;
   return true;
 }
-bool Port::busy() { for (const Tx& t : w->txs) if (t.from != id && w->rssi[t.from][id] != 0 && t.start <= w->now && t.end > w->now) return true; return false; }
+bool Port::busy() { busyCalls++; for (const Tx& t : w->txs) if (t.from != id && w->rssi[t.from][id] != 0 && t.start <= w->now && t.end > w->now) return true; return false; }
 
 static const uint8_t kPos[7] = {0, 'J', 'N', '5', '3', 'm', 'l'};
 

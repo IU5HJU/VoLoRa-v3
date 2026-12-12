@@ -388,6 +388,10 @@ int main() {
       for (int k = 0; k < 5; k++) { if (600.0 + slot - 200.0 + 20.0 * k > r7.w.now) r7.run(600.0 + slot - 200.0 + 20.0 * k - r7.w.now); m7.pttStart(r7.w.now); r7.talk(m7, 3); }
       r7.run(600.0 + slot + 5.0 - r7.w.now);
       CHECK(n7.timeBeacons10Skipped() == 0 && n7.timeBeacons10() == 2, "con 0 la regola e' spenta: esce sempre (%u)", static_cast<unsigned>(n7.timeBeacons10())); }
+    // regressione del 12/12/2026: il nodo a riposo (ora valida, nessuna voce) NON fa il CAD a ogni giro: il CAD interrompe la ricezione e il nodo restava sordo («sentiti in aria 0»)
+    { Rig rq; vs::Repeater nq; Clk cq; cq.now = &rq.w.now; node(nq, rq, "IU5HJU/N", 3); nq.setTimeSource(&cq, 600.0);
+      rq.w.link(3, 2, -90); rq.w.ports[2].listen = 10; rq.run(300.0);
+      CHECK(rq.w.ports[3].busyCalls < 20, "nodo a riposo per 300 s: pochi CAD a R5 (%u)", static_cast<unsigned>(rq.w.ports[3].busyCalls)); }
     // flag spento: nessun beacon a R10, quello a R5 resta
     { Rig r5; vs::Repeater n5; Clk c5; c5.now = &r5.w.now; node(n5, r5, "IU5HJU/N", 3); n5.setTimeSource(&c5, 600.0); n5.setTime10(false);
       r5.w.link(3, 2, -90); r5.w.ports[2].listen = 10; r5.run(1300.0);

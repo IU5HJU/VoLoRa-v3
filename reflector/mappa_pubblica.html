@@ -42,6 +42,8 @@
   <span style="flex:1"></span>
   <button type="button" id="legbtn" aria-expanded="true" aria-controls="legenda">Legenda</button>
   <button type="button" id="centra">Ricentra</button>
+  <label for="tracce">Tracce</label><select id="tracce"><option value="900000">15 min</option><option value="3600000" selected>1 ora</option><option value="21600000">6 ore</option><option value="0">sempre</option></select>
+  <button type="button" id="tracceno">Cancella</button>
   <a class="btn" href="/">Stato</a>
   <a class="btn" id="apk" href="#" hidden>Scarica l'app (APK)</a>
 </header>
@@ -57,17 +59,43 @@
   <div class="r"><span class="sw" style="background:#16865a"></span><span>il nodo che riceve in radio</span></div>
   <div class="r"><span class="sw" style="background:#c83c4d"></span><span>i nodi che trasmettono</span></div>
   <div class="r"><span class="sw" style="background:#1f5fbf"></span><span>la stazione che parla</span></div>
+  <h2>Tracce (come aprs.fi)</h2>
+  <div class="r"><span class="sw" style="background:#2e7d32;min-width:auto;padding:0 6px;color:#fff;font-size:.7rem">●—●—●</span><span>percorso di una stazione che parla: rette fra i punti, i più vecchi sfumano. Si formano <b>mentre la pagina è aperta</b> e restano nel tuo browser.</span></div>
   <div class="r"><span class="ln"></span><span>collegamento radio</span></div>
   <div class="r"><span class="ln net"></span><span>collegamento via Internet</span></div>
 </aside>
 </div>
 <div id="info"><p class="muted">Solo visualizzazione: nodi collegati con la loro posizione e frequenza, e le trasmissioni in corso o appena finite. Colori e linee: pulsante <b>Legenda</b>.</p></div>
 <script src="/mappa/leaflet.js"></script>
+<!--TRACCE-->
 <script>
 'use strict';
 const map = L.map('map', { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView([42.5, 12.5], 5);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
-const layer = L.layerGroup().addTo(map);
+const trkLayer = L.layerGroup().addTo(map), layer = L.layerGroup().addTo(map);
+// Tracce delle stazioni che parlano (site/mappa-tracce.js, inserito qui da reflector/gen_map_header.py): una retta fra i punti, un cerchietto per punto, piu' vecchio = piu' chiaro.
+// Il reflector manda solo chi parla adesso: i punti si raccolgono finche' la pagina e' aperta e restano nel browser di chi guarda (localStorage). Una storia sul server e' un passo a parte.
+const TRK_KEY = 'vl.refl.tracce', TRK_WIN = 'vl.refl.tracce.finestra';
+let trkWin = 3600000; try { const v = localStorage.getItem(TRK_WIN); if (['0', '900000', '3600000', '21600000'].includes(v)) trkWin = +v; } catch (e) { /* di base 1 ora */ }
+const trk = window.MappaTracce ? MappaTracce.create({ windowMs: trkWin }) : null;
+if (trk) { try { const s = localStorage.getItem(TRK_KEY); if (s) trk.load(s); } catch (e) { /* nessuna traccia salvata */ } document.getElementById('tracce').value = String(trkWin); }
+else { document.getElementById('tracce').hidden = true; document.getElementById('tracceno').hidden = true; document.querySelector('label[for=tracce]').hidden = true; }
+let trkSaveT = null;
+function trkSave() { if (!trk || trkSaveT) return; trkSaveT = setTimeout(() => { trkSaveT = null; try { localStorage.setItem(TRK_KEY, JSON.stringify(trk.toJSON())); } catch (e) { /* memoria piena o bloccata */ } }, 5000); }
+const TRK_COL = ['#2e7d32', '#1565c0', '#e69500', '#7b1fa2', '#00838f', '#6d4c41', '#c2185b', '#d9534f'];
+function trkColor(c) { let h = 0; for (let i = 0; i < c.length; i++) h = (h * 31 + c.charCodeAt(i)) >>> 0; return TRK_COL[h % TRK_COL.length]; }
+function drawTracks() {
+  trkLayer.clearLayers(); if (!trk) return;
+  const now = Date.now(), win = trk.getWindow(), vis = trk.visible(now);
+  const two = x => (x < 10 ? '0' : '') + x;
+  Object.keys(vis).forEach(c => {
+    const pts = vis[c], col = trkColor(c), op = p => win > 0 ? Math.max(0.25, 1 - 0.75 * (now - p.t) / win) : 1;
+    for (let i = 1; i < pts.length; i++) L.polyline([[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]], { color: col, weight: 3, opacity: op(pts[i]) }).addTo(trkLayer);
+    pts.forEach((p, i) => { const d = new Date(p.t); L.circleMarker([p.lat, p.lon], { radius: i === pts.length - 1 ? 6 : 4, color: '#fff', weight: 1, fillColor: col, fillOpacity: op(p) }).bindPopup(c + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + ' (' + Math.max(0, Math.round((now - p.t) / 60000)) + ' min fa)').addTo(trkLayer); });
+  });
+}
+document.getElementById('tracce').addEventListener('change', e => { const v = +e.target.value; if (!trk) return; trk.setWindow(v); try { localStorage.setItem(TRK_WIN, String(v)); } catch (x) { /* solo per questa sessione */ } drawTracks(); });
+document.getElementById('tracceno').addEventListener('click', () => { if (!trk) return; trk.clear(); try { localStorage.removeItem(TRK_KEY); } catch (e) { /* niente da togliere */ } drawTracks(); });
 let moved = false, fitKey = '';
 ['pointerdown', 'wheel', 'touchstart'].forEach(t => document.getElementById('map').addEventListener(t, () => { moved = true; }, { passive: true }));
 // La legenda: un riquadro sulla mappa, sempre disponibile col pulsante «Legenda» (aperta di base se lo schermo e' largo, chiusa sul telefono); si ricorda la scelta
@@ -102,6 +130,8 @@ function render(st) {
   const apk = document.getElementById('apk');
   if (st.reflector && st.reflector.apkUrl) { apk.href = st.reflector.apkUrl; apk.hidden = false; }
   const nodes = (st.clients || []).filter(has), talk = st.talking, pts = [], info = [];
+  if (trk && talk && has(talk) && talk.callsign && trk.add(talk.callsign, talk.lat, talk.lon, Date.now())) { trk.prune(Date.now()); trkSave(); }
+  drawTracks();
   const byCall = {}; nodes.forEach(n => { byCall[n.call] = n; });
   let rxNode = null;
   nodes.forEach(n => { mk(n, nn(n.call) + (n.freqKhz ? ' · ' + (n.freqKhz / 1000).toFixed(3) + ' MHz' : ''), (n.rx ? 'rx' : n.tx ? 'tx' : '') + (n.v3 ? ' v3' : '')).addTo(layer); if (n.rx) rxNode = n; });

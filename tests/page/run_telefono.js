@@ -357,11 +357,38 @@ const MOCK = require('./mock_board.js');
     const ctx3 = await browser.newContext({ viewport: { width: 390, height: 900 }, permissions: ['geolocation'], geolocation: { latitude: 43.87489, longitude: 11.05226 } });
     const p3 = await ctx3.newPage();
     await p3.addInitScript(MOCK);
+    await p3.addInitScript(() => { window.__svc = []; window.__posServizio = on => window.__svc.push(on); });      // il servizio in primo piano dell'app (qui solo contato)
     await p3.goto(`http://127.0.0.1:${port}/telefono.html`);
     await p3.click('#connetti');
     const ok3 = await p3.waitForFunction(() => window.__board && window.__board.pos && /GPS assoluta/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false);
     check(ok3, 'con il GPS consentito: alla connessione la posizione (GPS assoluta) passa da sola alla scheda');
     check((await p3.textContent('#pos')).includes('43.87489'), 'la posizione mostrata e quella del GPS del telefono');
+    // posizione continua (watchPosition): fermi o spostamento piccolo = nessun nuovo POSITION; spostamento oltre 25 m = nuovo POSITION; GPS che manca = resta l'ultimo punto
+    const nPos = () => p3.evaluate(() => window.__board.cmds ? window.__board.cmds.length : 0);
+    const posW = () => p3.evaluate(() => window.__board.posWrites || 0);
+    await ctx3.setGeolocation({ latitude: 43.87493, longitude: 11.05226 });          // circa 4 m
+    await p3.waitForTimeout(500);
+    check((await p3.textContent('#pos')).includes('43.87489') && !(await p3.textContent('#pos')).includes('43.87493'), 'spostamento di pochi metri: la posizione non si rimanda');
+    await ctx3.setGeolocation({ latitude: 43.87600, longitude: 11.05226 });          // circa 123 m
+    const okMove = await p3.waitForFunction(() => /43\.87600/.test(document.getElementById('pos').textContent) && /aggiornata alle \d\d:\d\d:\d\d/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false);
+    check(okMove, 'spostamento oltre 25 m: la pagina aggiorna la posizione e mostra l\'ora dell\'aggiornamento');
+    check(await p3.evaluate(() => { const b = window.__board.posBytes; return b && b.length === 7 && b[0] === 1; }), 'la scheda riceve la nuova posizione GPS di 7 byte');
+    check(await p3.evaluate(() => window.__svc.length === 1 && window.__svc[0] === true), 'nell\'app il GPS continuo accende il servizio in primo piano (una volta)');
+    // il GPS tace: dopo 30 s senza fix la pagina scrive l'ultimo punto con la sua eta'
+    await p3.evaluate(() => { gpsFixMs = Date.now() - 150000; controllaEta(); });
+    check(/ultimo punto di 3 min fa, 43\.87600/.test(await p3.textContent('#pos')), 'GPS che tace: la pagina scrive «ultimo punto di 3 min fa» con le coordinate');
+    // tracce sulla mappa: la mia (punti mandati alla scheda) e quella di una stazione di cui arriva la posizione GPS in un testo
+    check(await p3.evaluate(() => MAPPA.m && MAPPA.m.tracks().count() >= 2) && await p3.locator('#mapapp path.leaflet-interactive').count() >= 3, 'tracce: la mia traccia ha almeno 2 punti e sulla mappa ci sono retta e cerchietti');
+    await p3.evaluate(() => { const t = new TextEncoder(), la = Math.round((44.1 + 90) / 180 * 16777216), lo = Math.round((11.2 + 180) / 360 * 16777216); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono in marcia')), pos = [1, la >> 16 & 255, la >> 8 & 255, la & 255, lo >> 16 & 255, lo >> 8 & 255, lo & 255]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
+    check(await p3.waitForFunction(() => { const v = MAPPA.m && MAPPA.m.tracks().visible(Date.now()); return v && v.IK5XYZ && v.IK5XYZ.length === 1 && Math.abs(v.IK5XYZ[0].lat - 44.1) < 0.001; }, null, { timeout: 4000 }).then(() => true, () => false), 'tracce: un testo con posizione GPS apre la traccia del mittente (IK5XYZ)');
+    check((await p3.textContent('#mapapp')).includes('IK5XYZ') && (await p3.textContent('#mapapp')).includes('io'), 'tracce: sulla mappa si leggono «io» e il nominativo del mittente');
+    await p3.selectOption('#mapatraccia', '900000');
+    check(await p3.evaluate(() => MAPPA.m.tracks().getWindow() === 900000 && localStorage.getItem('vl_tracce_finestra') === '900000'), 'tracce: la finestra scelta (15 minuti) vale subito e si ricorda');
+    await p3.selectOption('#mapatraccia', '3600000');
+    await ctx3.setGeolocation({ latitude: 43.87601, longitude: 11.05226 });          // il fix torna (4 m dopo): la pagina si riallinea e rimanda il punto
+    check(await p3.waitForFunction(() => /aggiornata alle/.test(document.getElementById('pos').textContent) && /43\.87601/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'il GPS torna: la pagina mostra di nuovo la posizione aggiornata');
+    await p3.click('#mapatracciacancella');
+    check(await p3.evaluate(() => MAPPA.m.tracks().count() === 0 && !localStorage.getItem('vl_tracce')), 'tracce: «Cancella le tracce» le toglie dalla mappa e dalla memoria');
     // fasi dell'invio dalla scheda (E_PHASE): la negoziazione si vede passo per passo, con l'FSK in evidenza
     await p3.evaluate(() => { window.__board.phases = true; });
     await p3.fill('#testo', 'Prova delle fasi');
@@ -373,12 +400,12 @@ const MOCK = require('./mock_board.js');
     check(fasi[2].includes('[fsk]') && fasi[5].includes('[fsk]'), 'i passi sui gradini FSK sono evidenziati');
     // mappa nell'app: segue le fasi e il mittente/nodi arrivano con E_PEER
     check(/^(Invio|Consegnato)/.test(await p3.textContent('#mapastato')), 'la mappa segue l\'invio: stato "' + (await p3.textContent('#mapastato')) + '"');
-    check(await p3.locator('#mapapp .mk').count() >= 1, 'la mappa mostra la propria stazione (posizione GPS del telefono)');
+    check(await p3.locator('#mapapp .mk:not(.trk)').count() >= 1, 'la mappa mostra la propria stazione (posizione GPS del telefono)');
     await p3.evaluate(() => { const u = n => [(n >> 16) & 255, (n >> 8) & 255, n & 255]; const q = (v, lo, sp) => Math.round((v - lo) / sp * 16777216);
       window.__board.ev(0x94, 0, 4, 0x49, 0x30, 0x4D, 0x41, 1, ...u(q(43.95, -90, 180)), ...u(q(11.30, -180, 360)));
       window.__board.ev(0x94, 2, 2, 0x4E, 0x31, 1, ...u(q(43.80, -90, 180)), ...u(q(11.20, -180, 360))); });
-    await p3.waitForFunction(() => document.querySelectorAll('#mapapp .mk').length >= 3, null, { timeout: 3000 }).catch(() => {});
-    check(await p3.locator('#mapapp .mk').count() === 3, 'E_PEER: compaiono io, il mittente I0MA e il nodo N1');
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp .mk:not(.trk)').length >= 3, null, { timeout: 3000 }).catch(() => {});
+    check(await p3.locator('#mapapp .mk:not(.trk)').count() === 3, 'E_PEER: compaiono io, il mittente I0MA e il nodo N1');
     const z = await p3.evaluate(() => { const m = window.MappaApp && document.getElementById('mapapp')._leaflet_id; return m ? true : false; });
     check(z, 'la mappa Leaflet e\' creata');
     // mappa senza Internet: pacchetto MBTiles caricato da file, tessere dal pacchetto (nessuna richiesta a OpenStreetMap)
@@ -390,7 +417,7 @@ const MOCK = require('./mock_board.js');
     await p3.setInputFiles('#tilefile', path.join(tmp, 'z.mbtiles'));
     await p3.waitForFunction(() => /86 tessere/.test(document.getElementById('tilestato').textContent), null, { timeout: 8000 }).catch(() => {});
     check(/86 tessere/.test(await p3.textContent('#tilestato')), 'pacchetto letto: ' + (await p3.textContent('#tilestato')));
-    await p3.waitForFunction(() => document.querySelectorAll('#mapapp img.leaflet-tile[src^="blob:"], #mapapp img.leaflet-tile-loaded').length > 0, null, { timeout: 8000 }).catch(() => {});
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp .leaflet-tile-loaded').length > 0, null, { timeout: 15000 }).catch(() => {});
     check(await p3.evaluate(() => document.querySelectorAll('#mapapp .leaflet-tile-loaded').length) > 0, 'la mappa disegna tessere del pacchetto');
     const osm0 = osm.length; await p3.waitForTimeout(500);
     check(osm.length === osm0 && osm.length === 0, 'con il pacchetto nessuna richiesta a OpenStreetMap (' + osm.length + ')');

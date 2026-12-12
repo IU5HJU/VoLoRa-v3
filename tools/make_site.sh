@@ -17,8 +17,10 @@ rm -rf "$out"
 mkdir -p "$out/firmware"
 cp "$here/site/index.html" "$here/site/misura.html" "$here/site/configura.html" "$here/site/nav.js" "$here/site/firmware-v3.html" "$here/site/nodo.html" "$here/site/telefono.html" "$here/site/scheda.html" "$here/site/audio-check.js" "$here/site/modi.html" "$here/site/jpeg_prog.js" "$here/site/sysop.js" "$out/"
 # mappa interattiva (prototipo fase 1, dati simulati) e Leaflet incluso nel repository: niente dipendenze da CDN
-cp "$here/site/mappa.html" "$here/site/mappa-core.js" "$here/site/mappa-sim.js" "$here/site/mappa-app.js" "$here/site/mappa-tiles.js" "$out/"
+cp "$here/site/mappa.html" "$here/site/mappa-core.js" "$here/site/mappa-sim.js" "$here/site/mappa-app.js" "$here/site/mappa-tracce.js" "$here/site/mappa-tiles.js" "$out/"
 cp -r "$here/site/vendor" "$out/vendor"
+# PDF dei modi radio e della negoziazione (link di site/modi.html: pdf/modi-e-negoziazione-v3.pdf)
+mkdir -p "$out/pdf" && cp "$here/docs/pdf/modi-e-negoziazione-v3.pdf" "$out/pdf/"
 touch "$out/.nojekyll"
 
 for pair in "t3:firmware-t3" "tbeam1262:firmware-tbeam1262" "tbeam1278:firmware-tbeam1278"; do

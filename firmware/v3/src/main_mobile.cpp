@@ -791,7 +791,8 @@ struct DlgCarrier : v3::dd::Carrier {
     wlen = v3::mesh::encTesto(wire, sizeof(wire), call, pos7, ident++, t, strlen(t));
     if (!wlen || !radio.benchSend(wire, wlen)) return false;
     copies = 1; copyAtMs = millis() + 1000;                                  // la seconda copia a un secondo, come per i testi
-    Serial.printf("[dialogo] mandato: %s\n", t);
+    Serial.printf("[dialogo] mandato: %s | %u byte a %.3f MHz R5, in aria %u ms (massimo), fine chiusa subito %u, fine mai arrivata %u, non partite %u\n", t, static_cast<unsigned>(wlen), radio.frequencyKhz() / 1000.0,
+                  static_cast<unsigned>(radio.txMaxMs()), static_cast<unsigned>(radio.txStale()), static_cast<unsigned>(radio.txTimeouts()), static_cast<unsigned>(radio.txFailures()));
     return true;
   }
   void service() {                                                           // la seconda copia (il dialogo la chiama a ogni giro)
