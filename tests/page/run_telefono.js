@@ -362,6 +362,16 @@ const MOCK = require('./mock_board.js');
     const ok3 = await p3.waitForFunction(() => window.__board && window.__board.pos && /GPS assoluta/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false);
     check(ok3, 'con il GPS consentito: alla connessione la posizione (GPS assoluta) passa da sola alla scheda');
     check((await p3.textContent('#pos')).includes('43.87489'), 'la posizione mostrata e quella del GPS del telefono');
+    // posizione continua (watchPosition): fermi o spostamento piccolo = nessun nuovo POSITION; spostamento oltre 25 m = nuovo POSITION; GPS che manca = resta l'ultimo punto
+    const nPos = () => p3.evaluate(() => window.__board.cmds ? window.__board.cmds.length : 0);
+    const posW = () => p3.evaluate(() => window.__board.posWrites || 0);
+    await ctx3.setGeolocation({ latitude: 43.87493, longitude: 11.05226 });          // circa 4 m
+    await p3.waitForTimeout(500);
+    check((await p3.textContent('#pos')).includes('43.87489') && !(await p3.textContent('#pos')).includes('43.87493'), 'spostamento di pochi metri: la posizione non si rimanda');
+    await ctx3.setGeolocation({ latitude: 43.87600, longitude: 11.05226 });          // circa 123 m
+    const okMove = await p3.waitForFunction(() => /43\.87600/.test(document.getElementById('pos').textContent) && /aggiornata alle \d\d:\d\d:\d\d/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false);
+    check(okMove, 'spostamento oltre 25 m: la pagina aggiorna la posizione e mostra l\'ora dell\'aggiornamento');
+    check(await p3.evaluate(() => { const b = window.__board.posBytes; return b && b.length === 7 && b[0] === 1; }), 'la scheda riceve la nuova posizione GPS di 7 byte');
     // fasi dell'invio dalla scheda (E_PHASE): la negoziazione si vede passo per passo, con l'FSK in evidenza
     await p3.evaluate(() => { window.__board.phases = true; });
     await p3.fill('#testo', 'Prova delle fasi');

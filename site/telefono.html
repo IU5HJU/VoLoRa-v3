@@ -64,7 +64,7 @@
     <p id="info" class="muted" hidden></p>
     <p id="radiostato" class="muted exp" hidden role="status"></p>
     <p id="radiobase" class="muted" hidden role="status"></p>
-    <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso); se il GPS non c'è, scrivi il locatore qui sotto.</p>
+    <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso) e si <strong>aggiorna da sola</strong> quando ti muovi di 25 metri o ogni minuto; la pagina deve restare aperta e lo schermo acceso. Se il GPS non c'è, scrivi il locatore qui sotto: resta fisso.</p>
     <p id="pos" class="muted">Posizione: al collegamento la chiedo al GPS del telefono.</p>
     <button type="button" class="sec" id="gps">Riprova col GPS del telefono</button>
     <label for="loc">oppure locatore (6 caratteri, per esempio AA00aa)</label>
@@ -492,7 +492,8 @@ async function connetti() {
       setStato('Collegato a ' + (S.dev.name || 'scheda') + '.', 'ok');
     }
     await writeCmd(new Uint8Array([C.HELLO, 1]));
-    if (S.pos) await sendPos(); else chiediGps();      // la posizione si prende dal GPS del telefono appena la scheda e' collegata (il permesso si chiede in quel momento)
+    if (S.pos) await sendPos();      // il punto che c'e' va subito alla scheda
+    if (!S.pos || S.posGps) avviaGps();      // il GPS del telefono segue il movimento da quando la scheda e' collegata (il permesso si chiede in quel momento); un locatore a mano resta fisso
     if (S.restarting) { S.restarting = false; setMsg('La scheda e\' ripartita: impostazioni aggiornate.', 'ok'); }
     loadCfg().catch(() => {});                         // le impostazioni della scheda (nominativo, modo, potenza...): senza aspettare
     await sendTime();                                  // l'ora del telefono (NTP o GPS del sistema) alla scheda, per i turni dall'orologio: subito e ogni 5 minuti
@@ -521,7 +522,7 @@ async function riprova(n) {
   if (!S.connected && S.wanted) setStato('Non riesco a ricollegarmi: premi "Collega la scheda".', 'err');
   refreshButtons();
 }
-async function scollega() { S.wanted = false; if (S.dev && S.dev.gatt && S.dev.gatt.connected) S.dev.gatt.disconnect(); S.connected = false; refreshButtons(); setStato('Scollegato.'); }
+async function scollega() { S.wanted = false; fermaGps(); if (S.dev && S.dev.gatt && S.dev.gatt.connected) S.dev.gatt.disconnect(); S.connected = false; refreshButtons(); setStato('Scollegato.'); }
 
 // ---------------------------------------------------------------- eventi dalla scheda
 function onEvt(b) {
@@ -853,21 +854,38 @@ async function sysopEvent(ev) {
 const CLOCK_SRC = { 0: 'nessuna', 1: 'ora di sistema del telefono', 2: 'GPS del telefono', 3: 'GPS della scheda' };
 async function sendPos() { if (S.pos && S.connected) await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); }
 function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt; $('pos').className = 'ok'; sendPos().catch(e => log('posizione: ' + e)); }
-let gpsBusy = false;
-function chiediGps() {
-  if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione: scrivi il locatore.'; $('pos').className = 'err'; return; }
-  if (gpsBusy) return;
-  gpsBusy = true;
-  $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted';
-  navigator.geolocation.getCurrentPosition(p => { gpsBusy = false; setPos({ lat: p.coords.latitude, lon: p.coords.longitude }, `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)} (GPS assoluta)`); },
-    e => { gpsBusy = false; if (S.pos) return; $('pos').textContent = 'GPS non disponibile (' + e.message + '). Scrivi il locatore.'; $('pos').className = 'err'; }, { enableHighAccuracy: true, timeout: 20000 });   // se nel frattempo hai scritto il locatore, l'errore non lo cancella
+// Posizione continua dal GPS del telefono (12/12/2026): watchPosition, la scheda riceve un nuovo POSITION se ci si e' mossi di almeno POS_MOVE_M metri o sono passati POS_EVERY_MS dall'ultimo.
+// Un locatore scritto a mano resta fisso e ferma il GPS. Se il GPS manca, la scheda tiene l'ultimo punto (mai una posizione inventata) e la pagina lo dice.
+const POS_MOVE_M = 25, POS_EVERY_MS = 60000;
+let gpsWatch = null, gpsLast = null, gpsLastSentMs = 0;
+function distM(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); }
+function oraTxt(d) { return d.toTimeString().slice(0, 8); }
+function onGpsFix(p) {
+  const q = { lat: p.coords.latitude, lon: p.coords.longitude }, now = Date.now();
+  const first = !gpsLast, moved = gpsLast ? distM(gpsLast, q) : 0;
+  if (!first && moved < POS_MOVE_M && now - gpsLastSentMs < POS_EVERY_MS) return;     // fermo: non si ripete il punto prima del tempo
+  gpsLast = q; gpsLastSentMs = now; S.posGps = true;
+  setPos(q, `${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} (GPS assoluta del telefono, aggiornata alle ${oraTxt(new Date())})`);
 }
+function onGpsErr(e) {
+  if (S.pos && gpsLast) { $('pos').textContent = `Posizione: GPS del telefono non disponibile (${e.message}): resta l'ultimo punto, ${gpsLast.lat.toFixed(5)}, ${gpsLast.lon.toFixed(5)}.`; $('pos').className = 'err'; return; }
+  if (S.pos) return;                                                                  // locatore scritto a mano: l'errore non lo cancella
+  $('pos').textContent = 'GPS non disponibile (' + e.message + '). Scrivi il locatore.'; $('pos').className = 'err';
+}
+function avviaGps() {
+  if (gpsWatch !== null) return;
+  if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione: scrivi il locatore.'; $('pos').className = 'err'; return; }
+  if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
+  gpsWatch = navigator.geolocation.watchPosition(onGpsFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+function fermaGps() { if (gpsWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; gpsLast = null; }
+function chiediGps() { fermaGps(); S.pos = null; S.posGps = false; avviaGps(); }                       // «Riprova»: riparte da zero, il primo fix e' sempre mandato
 $('gps').addEventListener('click', chiediGps);
 $('usaloc').addEventListener('click', () => {
   const v = $('loc').value.trim();
   if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(v)) { $('pos').textContent = 'Locatore non valido: due lettere, due cifre, due lettere (per esempio AA00aa).'; $('pos').className = 'err'; return; }
   const l = v.slice(0, 2).toUpperCase() + v.slice(2, 4) + v.slice(4).toLowerCase();
-  setPos({ loc: l }, l + ' (locatore)');
+  fermaGps(); S.posGps = false; setPos({ loc: l }, l + ' (locatore, fisso)');
 });
 
 // ---------------------------------------------------------------- scelta dell'oggetto
