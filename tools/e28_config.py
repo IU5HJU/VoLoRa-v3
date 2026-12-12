@@ -141,7 +141,7 @@ class App:
         jp = ttk.LabelFrame(root, text="Ponticelli del modulo (scheda di prova: APERTO = 1, CHIUSO = 0) — il riquadro giallo è il modo richiesto adesso")
         jp.pack(fill="x", padx=6, pady=3)
         self.need_mode = None
-        self.jv = tk.Canvas(jp, width=1080, height=96, bg="white", highlightthickness=0)
+        self.jv = tk.Canvas(jp, width=1080, height=78, bg="white", highlightthickness=0)
         self.jv.pack(padx=4, pady=2)
         cfg = ttk.LabelFrame(root, text="Configurazione (si scrive una volta in modo 3, poi il modulo resta in modo 0)")
         cfg.pack(fill="x", padx=6, pady=3)
@@ -155,8 +155,11 @@ class App:
         self.cb_mhz.grid(row=0, column=5)
         ttk.Label(cfg, text="Potenza (dBm)").grid(row=0, column=6, padx=4)
         ttk.Combobox(cfg, textvariable=v["pot"], values=POWERS, width=4, state="readonly").grid(row=0, column=7)
+        for i, (lab, k, w) in enumerate((("RSSI: secondi", "secs", 4), ("Prova: frame", "frames", 5), ("byte", "size", 5), ("pausa s", "pause", 5))):
+            ttk.Label(cfg, text=lab).grid(row=0, column=8 + 2 * i, padx=(10, 2))
+            ttk.Entry(cfg, textvariable=v[k], width=w).grid(row=0, column=9 + 2 * i)
         self.lbl_chan = ttk.Label(cfg, text="")
-        self.lbl_chan.grid(row=1, column=0, columnspan=8, sticky="w", padx=4)
+        self.lbl_chan.grid(row=1, column=0, columnspan=16, sticky="w", padx=4)
         self.btn = {}
         bar = ttk.Frame(root)
         bar.pack(fill="x", padx=6, pady=3)
@@ -166,15 +169,10 @@ class App:
             b = ttk.Button(bar, text=txt, command=cmd)
             b.pack(side="left", padx=3)
             self.btn[name] = b
-        par = ttk.Frame(root)
-        par.pack(fill="x", padx=6)
-        for lab, k, w in (("RSSI: secondi", "secs", 4), ("Prova: frame", "frames", 5), ("byte", "size", 5), ("pausa s", "pause", 5)):
-            ttk.Label(par, text=lab).pack(side="left", padx=3)
-            ttk.Entry(par, textvariable=v[k], width=w).pack(side="left")
         self.W, self.L = 900, 140
-        self.cv = tk.Canvas(root, width=self.L + self.W + 40, height=380, bg="white", highlightthickness=1)
+        self.cv = tk.Canvas(root, width=self.L + self.W + 40, height=330, bg="white", highlightthickness=1)
         self.cv.pack(padx=6, pady=4)
-        self.txt = tk.Text(root, height=12, width=130)
+        self.txt = tk.Text(root, height=6, width=130)
         self.txt.pack(fill="both", expand=True, padx=6, pady=3)
         self.cb_air.bind("<<ComboboxSelected>>", lambda e: self.on_change())
         for k in ("mhz", "baud"):
@@ -274,8 +272,8 @@ class App:
             port = self.v[k].get().strip()
             if port:
                 st, m = port_access(port)
-                msgs.append(("✔ " if st == "ok" else "⚠ ") + m)
-        self.lbl_perm.config(text="   |   ".join(msgs) or "⚠ nessuna porta scelta")
+                msgs.append(("OK: " if st == "ok" else "ATTENZIONE: ") + m)
+        self.lbl_perm.config(text="   |   ".join(msgs) or "ATTENZIONE: nessuna porta scelta")
         for m in msgs:
             self.log("permessi: " + m)
         return msgs
@@ -286,13 +284,13 @@ class App:
         for i, mode in enumerate((3, 0, 1)):
             x0 = 8 + i * 345
             hot = mode == self.need_mode
-            c.create_rectangle(x0, 4, x0 + 335, 92, outline="#e6b800" if hot else "#bbb", width=4 if hot else 1, fill="#fff8d6" if hot else "white")
-            c.create_text(x0 + 8, 16, anchor="w", text=MODE_NAME[mode].upper() + f"   (M2 M1 M0 = {' '.join(map(str, JUMPERS[mode]))})", font=("TkDefaultFont", 9, "bold"))
+            c.create_rectangle(x0, 3, x0 + 335, 75, outline="#e6b800" if hot else "#bbb", width=4 if hot else 1, fill="#fff8d6" if hot else "white")
+            c.create_text(x0 + 8, 14, anchor="w", text=MODE_NAME[mode].upper() + f"   (M2 M1 M0 = {' '.join(map(str, JUMPERS[mode]))})", font=("TkDefaultFont", 9, "bold"))
             for j, (name, lv) in enumerate(zip(("M2", "M1", "M0"), JUMPERS[mode])):
                 bx = x0 + 10 + j * 105
-                c.create_rectangle(bx, 30, bx + 95, 62, fill="white" if lv else "#333", outline="black", width=2, dash=(4, 3) if lv else ())
-                c.create_text(bx + 47, 46, text=f"{name} {'APERTO' if lv else 'CHIUSO'}", fill="black" if lv else "white", font=("TkDefaultFont", 9, "bold"))
-            c.create_text(x0 + 8, 78, anchor="w", text=MODE_FOR[mode], fill="#444")
+                c.create_rectangle(bx, 26, bx + 95, 54, fill="white" if lv else "#333", outline="black", width=2, dash=(4, 3) if lv else ())
+                c.create_text(bx + 47, 40, text=f"{name} {'APERTO' if lv else 'CHIUSO'}", fill="black" if lv else "white", font=("TkDefaultFont", 9, "bold"))
+            c.create_text(x0 + 8, 65, anchor="w", text=MODE_FOR[mode], fill="#444")
 
     def on_change(self):
         try:
@@ -302,7 +300,7 @@ class App:
             self.lbl_chan.config(text=f"CHAN {chan_for_mhz(mhz, code, baud)[0]} = {mhz:g} MHz; passo del canale {eb.channel_step_mhz(code, baud):g} MHz; "
                                       f"griglia: {', '.join(f'{x:g}' for x in sp.grid_mhz(code, baud))} MHz")
         except (ValueError, KeyError) as e:
-            self.lbl_chan.config(text=f"⚠ {e}")
+            self.lbl_chan.config(text=f"ATTENZIONE: {e}")
         self.draw()
 
     def set_reference(self):
@@ -431,65 +429,66 @@ class App:
     def draw(self):
         c = self.cv
         c.delete("all")
+        small = ("TkDefaultFont", 8)
         c.create_text(8, 10, anchor="w", text="Spettro 2400-2500 MHz", font=("TkDefaultFont", 10, "bold"))
         for m in range(2400, 2501, 5):
             big = m % 10 == 0
-            c.create_line(self.x(m), 32 if big else 36, self.x(m), 40, fill="black")
-            if big and m % 20 == 0 or m in (2450, 2500):
-                c.create_text(self.x(m), 24, text=str(m), font=("TkDefaultFont", 8))
+            c.create_line(self.x(m), 28 if big else 31, self.x(m), 35, fill="black")
+            if (big and m % 20 == 0) or m in (2450, 2500):
+                c.create_text(self.x(m), 20, text=str(m), font=small)
         # riga 1: occupazione Wi-Fi vista dal PC
-        c.create_text(8, 62, anchor="w", text="Wi-Fi visto dal PC")
-        occ = sp.occupancy(self.nets)
-        for f, val in occ[:-1]:
-            c.create_rectangle(self.x(f), 48, self.x(f + 1), 78, fill=sp.color_for(val), outline="")
-        c.create_rectangle(self.x(2400), 48, self.x(2500), 78, outline="#888")
+        c.create_text(8, 52, anchor="w", text="Wi-Fi visto dal PC")
+        for f, val in sp.occupancy(self.nets)[:-1]:
+            c.create_rectangle(self.x(f), 40, self.x(f + 1), 64, fill=sp.color_for(val), outline="")
+        c.create_rectangle(self.x(2400), 40, self.x(2500), 64, outline="#888")
         if not self.nets:
-            c.create_text(self.x(2450), 63, text=self.wifi_err or "nessuna rete Wi-Fi letta (premi «Aggiorna Wi-Fi»)", fill="#555")
+            c.create_text(self.x(2450), 52, text=self.wifi_err or "nessuna rete Wi-Fi letta (premi «Aggiorna Wi-Fi»)", fill="#555")
         # riga 2: canali Wi-Fi
-        c.create_text(8, 118, anchor="w", text="Canali Wi-Fi 1-13")
+        c.create_text(8, 106, anchor="w", text="Canali Wi-Fi 1-13")
         counts = sp.channel_counts(self.nets)
         for ch in sp.WIFI_CHANNELS:
             ctr = sp.wifi_center(ch)
-            y = 88 + ((ch - 1) % 3) * 30
+            y = 72 + ((ch - 1) % 3) * 24
             sig = max([s for (m, s) in self.nets if abs(m - ctr) <= 2.5] or [0.0])
             main = ch in (1, 6, 11)
-            c.create_rectangle(self.x(ctr - 10), y, self.x(ctr + 10), y + 24, fill=sp.color_for(sig) if sig else "#f2f2f2", outline="black" if main else "#999", width=2 if main else 1)
-            c.create_text(self.x(ctr), y + 12, text=f"{ch}" + (f" ({counts[ch]})" if counts[ch] else ""), font=("TkDefaultFont", 8))
+            c.create_rectangle(self.x(ctr - 10), y, self.x(ctr + 10), y + 20, fill=sp.color_for(sig) if sig else "#f2f2f2", outline="black" if main else "#999", width=2 if main else 1)
+            c.create_text(self.x(ctr), y + 10, text=f"{ch}" + (f" ({counts[ch]})" if counts[ch] else ""), font=small)
         # riga 3: il modulo
-        y0 = 200
-        c.create_text(8, y0 + 40, anchor="w", text="Modulo E28")
-        c.create_rectangle(self.x(2400), y0 + 25, self.x(2450), y0 + 55, fill="#cfe3ff", outline="#557")
-        c.create_rectangle(self.x(2450), y0 + 25, self.x(2500), y0 + 55, fill="#ececec", outline="#999")
-        c.create_text(self.x(2425), y0 + 17, text="banda di lavoro 2400-2450 MHz", fill="#335", font=("TkDefaultFont", 8))
-        c.create_text(self.x(2475), y0 + 17, text="oltre 2450 (non usata)", fill="#777", font=("TkDefaultFont", 8))
+        y0 = 150
+        c.create_text(8, y0 + 35, anchor="w", text="Modulo E28")
+        c.create_rectangle(self.x(2400), y0 + 22, self.x(2450), y0 + 48, fill="#cfe3ff", outline="#557")
+        c.create_rectangle(self.x(2450), y0 + 22, self.x(2500), y0 + 48, fill="#ececec", outline="#999")
+        c.create_text(self.x(2425), y0 + 14, text="banda di lavoro 2400-2450 MHz", fill="#335", font=small)
+        c.create_text(self.x(2475), y0 + 14, text="oltre 2450 (non usata)", fill="#777", font=small)
         try:
             code, baud = AIR_CHOICES[self.v["air"].get()], int(self.v["baud"].get())
             for f in sp.grid_mhz(code, baud, 2400, 2500):
-                c.create_line(self.x(f), y0 + 55, self.x(f), y0 + 62, fill="#335")
+                c.create_line(self.x(f), y0 + 48, self.x(f), y0 + 54, fill="#335")
             p, mhz = self.params()
             step = eb.channel_step_mhz(code, baud)
-            c.create_rectangle(self.x(mhz - step / 2), y0 + 25, self.x(mhz + step / 2), y0 + 55, fill="#ff9999", outline="red", width=2, stipple="gray50")
-            c.create_text(self.x(mhz), y0 + 70, text=f"scelto {mhz:g} MHz (passo {step:g} MHz)", fill="red", font=("TkDefaultFont", 8))
+            c.create_rectangle(self.x(mhz - step / 2), y0 + 22, self.x(mhz + step / 2), y0 + 48, fill="#ff9999", outline="red", width=2, stipple="gray50")
+            c.create_text(self.x(mhz), y0 + 62, text=f"scelto {mhz:g} MHz (passo {step:g} MHz)", fill="red", font=small)
         except (ValueError, KeyError):
             pass
         for m in self.measures:
             xx = self.x(m["mhz"])
-            c.create_polygon(xx, y0 + 33, xx + 6, y0 + 40, xx, y0 + 47, xx - 6, y0 + 40, fill="#1a7f37", outline="black")
-            c.create_text(xx, y0 + 52 - 22, text=f"{m['mediana']:g}", fill="#0a4d1f", font=("TkDefaultFont", 7))
+            c.create_polygon(xx, y0 + 28, xx + 6, y0 + 35, xx, y0 + 42, xx - 6, y0 + 35, fill="#1a7f37", outline="black")
+            c.create_text(xx + 8, y0 + 35, anchor="w", text=f"{m['mediana']:g}", fill="#0a4d1f", font=("TkDefaultFont", 7))
         for port, (mhz, step) in self.mod_freq.items():
             lab = "A" if port == self.v["a"].get() else "B" if port == self.v["b"].get() else "?"
-            c.create_text(self.x(mhz), y0 + 84, text=f"▲{lab} {mhz:g}", fill="#7a1fa2", font=("TkDefaultFont", 8))
+            c.create_text(self.x(mhz), y0 + 76, text=f"▲{lab} {mhz:g}", fill="#7a1fa2", font=small)
         # legenda
-        yl = 305
+        yl = 244
         for i in range(101):
             c.create_rectangle(self.L + i * 2, yl, self.L + i * 2 + 2, yl + 10, fill=sp.color_for(i), outline="")
         c.create_text(self.L - 6, yl + 5, anchor="e", text="libero")
         c.create_text(self.L + 208, yl + 5, anchor="w", text="occupato (qualità 0-100 delle reti Wi-Fi viste dal PC, non dBm)")
-        c.create_text(self.L, yl + 24, anchor="w", text="Canali Wi-Fi: larghezza nominale 20 MHz, il numero fra parentesi è quante reti il PC vede (1, 6 e 11 non si sovrappongono).", font=("TkDefaultFont", 8))
-        c.create_text(self.L, yl + 38, anchor="w", text="Rombi verdi = RSSI misurato dal modulo (mediana del byte grezzo, non in dBm); ▲ = frequenza letta o scritta sul modulo. "
-                      "Larghezza occupata dal segnale del modulo: non nota.", font=("TkDefaultFont", 8))
-        c.create_text(self.L, yl + 52, anchor="w", text="Il modulo non ha uno spettro: l'RSSI si legge un canale alla volta (modo 1). La barra Wi-Fi è una stima dal PC, non una misura del modulo.",
-                      font=("TkDefaultFont", 8))
+        for i, line in enumerate((
+                "Canali Wi-Fi: 20 MHz nominali; fra parentesi le reti viste dal PC (1, 6 e 11 non si sovrappongono).",
+                "Rombi verdi = RSSI del modulo (mediana del byte grezzo, non dBm); ▲ = frequenza letta o scritta sul modulo.",
+                "Il modulo non ha uno spettro: l'RSSI si legge un canale alla volta (modo 1). La barra Wi-Fi è una stima del PC.",
+                "Larghezza occupata dal segnale del modulo: non nota (si disegna solo il passo fra i canali).")):
+            c.create_text(self.L, yl + 24 + i * 12, anchor="w", text=line, font=small)
 
 
 def main():
