@@ -192,4 +192,20 @@ Due E28 su due schede di prova USB (adattatore CH340), collegati allo stesso por
 
 Il baud 115200 funziona sui due moduli (scritto in modo 3 a 9600, poi usato in modo 0). **Questa prova non misura la capacità dell'aria:** la velocità misurata (circa 7,4 kbit/s) la fissa il ritmo di invio. Per `giri` il cambio di modo si fa a mano (lo strumento aspetta INVIO da tastiera): un assistente automatico deve fare gli stessi passi con `scrivi` e `prova`.
 
-**Non provato su moduli veri:** capacità vera a 50k-2M (invio alla massima velocità), potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo le correzioni (manca `xvfb-run` su questo portatile).
+**Capacità a 2M (2430 MHz, 115200 baud, 17 dBm, moduli vicini, 200 frame per prova, 12/12/2026):**
+
+| Pausa fra i frame | Frame (byte sul filo) | Ricevuti | CRC scartati | Dati utili | Latenza media / max |
+|---|---|---|---|---|---|
+| 0 | 100 (105) | 183/200 | 6 | 76,3 kbit/s | 61 / 97 ms |
+| 0 | 250 (255) | 169/200 | 16 | 75,5 kbit/s | 79 / 98 ms |
+| 0,01 s | 100 (105) | 200/200 | 0 | 44,1 kbit/s | 55 / 86 ms |
+| 0,01 s | 250 (255) | 200/200 | 0 | **64,3 kbit/s** | 72 / 108 ms |
+| 0,03 s | 100 (105) | 200/200 | 0 | 21,3 kbit/s | 55 / 83 ms |
+| 0,03 s | 250 (255) | 200/200 | 0 | 39,5 kbit/s | 83 / 94 ms |
+
+- Il collo di bottiglia è la **seriale a 115200 baud** (tetto circa 92 kbit/s sul filo), non l'aria a 2M. La latenza resta bassa (55-108 ms): nessun accumulo nel modulo, a differenza di 10k.
+- **Senza perdite il massimo misurato è 64,3 kbit/s di dati utili** (frame da 250 byte, pausa 0,01 s). Con pausa 0 si arriva a circa 76 kbit/s ma si perde l'8,5-15,5 % dei frame.
+- **Non so dove stia il difetto con pausa 0** (modulo, aria o modo in cui il PC scrive i frame) e non ho provato pause fra 0 e 0,01 s. Una sola serie per caso.
+- Con il baud più alto del modulo (460800, 921600) la seriale non sarebbe più il limite: **non provato**.
+
+**Non provato su moduli veri:** capacità a 1M, 50k e 100k, baud sopra 115200, pause fra 0 e 0,01 s, potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo le correzioni (manca `xvfb-run` su questo portatile).
