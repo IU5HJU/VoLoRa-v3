@@ -64,7 +64,7 @@
     <p id="info" class="muted" hidden></p>
     <p id="radiostato" class="muted exp" hidden role="status"></p>
     <p id="radiobase" class="muted" hidden role="status"></p>
-    <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso) e si <strong>aggiorna da sola</strong> quando ti muovi di 25 metri o ogni minuto; la pagina deve restare aperta e lo schermo acceso. Se il GPS non c'è, scrivi il locatore qui sotto: resta fisso.</p>
+    <p class="hint">Ogni collegamento porta nominativo, rapporto e posizione (locatore o GPS assoluta). Appena la scheda è collegata la posizione si prende dal <strong>GPS del telefono</strong> (il telefono chiede il permesso) e si <strong>aggiorna da sola</strong> quando ti muovi di 25 metri o ogni minuto. Nell'app Android continua anche a schermo spento (notifica «posizione attiva»); nella pagina web serve lo schermo acceso. Se il GPS tace, vedi l'età dell'ultimo punto. Se il GPS non c'è, scrivi il locatore qui sotto: resta fisso.</p>
     <p id="pos" class="muted">Posizione: al collegamento la chiedo al GPS del telefono.</p>
     <button type="button" class="sec" id="gps">Riprova col GPS del telefono</button>
     <label for="loc">oppure locatore (6 caratteri, per esempio AA00aa)</label>
@@ -857,15 +857,23 @@ function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt;
 // Posizione continua dal GPS del telefono (12/12/2026): watchPosition, la scheda riceve un nuovo POSITION se ci si e' mossi di almeno POS_MOVE_M metri o sono passati POS_EVERY_MS dall'ultimo.
 // Un locatore scritto a mano resta fisso e ferma il GPS. Se il GPS manca, la scheda tiene l'ultimo punto (mai una posizione inventata) e la pagina lo dice.
 const POS_MOVE_M = 25, POS_EVERY_MS = 60000;
-let gpsWatch = null, gpsLast = null, gpsLastSentMs = 0;
+let gpsWatch = null, gpsLast = null, gpsLastSentMs = 0, gpsFixMs = 0, gpsStale = false, gpsAgeTimer = null;
+const POS_STALE_MS = 30000;                                                           // senza un fix da 30 s la pagina lo dice, con l'eta' dell'ultimo punto (la scheda continua a trasmettere quello)
 function distM(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); }
 function oraTxt(d) { return d.toTimeString().slice(0, 8); }
 function onGpsFix(p) {
   const q = { lat: p.coords.latitude, lon: p.coords.longitude }, now = Date.now();
+  gpsFixMs = now; const wasStale = gpsStale; gpsStale = false;
   const first = !gpsLast, moved = gpsLast ? distM(gpsLast, q) : 0;
-  if (!first && moved < POS_MOVE_M && now - gpsLastSentMs < POS_EVERY_MS) return;     // fermo: non si ripete il punto prima del tempo
+  if (!first && !wasStale && moved < POS_MOVE_M && now - gpsLastSentMs < POS_EVERY_MS) return;     // fermo: non si ripete il punto prima del tempo
   gpsLast = q; gpsLastSentMs = now; S.posGps = true;
   setPos(q, `${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} (GPS assoluta del telefono, aggiornata alle ${oraTxt(new Date())})`);
+}
+function etaTxt(ms) { const s = Math.round(ms / 1000); return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'; }
+function controllaEta() {                                                                // il GPS tace (galleria, segnale perso): ultimo punto con la sua eta', senza inventare nulla
+  if (!gpsLast || !S.posGps || gpsWatch === null || Date.now() - gpsFixMs < POS_STALE_MS) return;
+  gpsStale = true;
+  $('pos').textContent = `Posizione: ultimo punto di ${etaTxt(Date.now() - gpsFixMs)} fa, ${gpsLast.lat.toFixed(5)}, ${gpsLast.lon.toFixed(5)} (il GPS del telefono non d\u00e0 un fix nuovo; la scheda trasmette ancora questo punto).`; $('pos').className = 'err';
 }
 function onGpsErr(e) {
   if (S.pos && gpsLast) { $('pos').textContent = `Posizione: GPS del telefono non disponibile (${e.message}): resta l'ultimo punto, ${gpsLast.lat.toFixed(5)}, ${gpsLast.lon.toFixed(5)}.`; $('pos').className = 'err'; return; }
@@ -877,8 +885,15 @@ function avviaGps() {
   if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione: scrivi il locatore.'; $('pos').className = 'err'; return; }
   if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
   gpsWatch = navigator.geolocation.watchPosition(onGpsFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  gpsAgeTimer = setInterval(controllaEta, 5000);
+  if (window.__posServizio) window.__posServizio(true);                             // nell'app: servizio in primo piano, il GPS continua a schermo spento
 }
-function fermaGps() { if (gpsWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; gpsLast = null; }
+function fermaGps() {
+  if (gpsWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch);
+  if (gpsAgeTimer) { clearInterval(gpsAgeTimer); gpsAgeTimer = null; }
+  if (gpsWatch !== null && window.__posServizio) window.__posServizio(false);
+  gpsWatch = null; gpsLast = null; gpsStale = false;
+}
 function chiediGps() { fermaGps(); S.pos = null; S.posGps = false; avviaGps(); }                       // «Riprova»: riparte da zero, il primo fix e' sempre mandato
 $('gps').addEventListener('click', chiediGps);
 $('usaloc').addEventListener('click', () => {

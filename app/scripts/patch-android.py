@@ -18,7 +18,7 @@ def copia_plugin():
     dest = sys.argv[2]
     assert os.path.isdir(dest), "cartella dei sorgenti Java non trovata: " + dest
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "android-src")
-    for nome in ("GpsTimePlugin.java", "MainActivity.java"):
+    for nome in ("GpsTimePlugin.java", "MainActivity.java", "PosizioneService.java"):
         shutil.copyfile(os.path.join(src, nome), os.path.join(dest, nome))
     print("plugin GpsTime copiato in " + dest)
 
@@ -37,9 +37,17 @@ add = """
     <!-- posizione per il GPS del telefono (pulsante nella pagina) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- servizio in primo piano «posizione attiva» (PosizioneService): il GPS del telefono segue il movimento anche a schermo spento -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+"""
+servizio = """    <service android:name=".PosizioneService" android:exported="false" android:foregroundServiceType="location" />
 """
 xml, n = re.subn(r"(</manifest>)", add + r"\1", xml, count=1)
 assert n == 1, "manifest senza </manifest>"
+xml, n = re.subn(r"(</application>)", servizio + r"    \1", xml, count=1)
+assert n == 1, "manifest senza </application>"
 open(path, "w", encoding="utf-8").write(xml)
 print("manifest ritoccato: BLUETOOTH_SCAN neverForLocation")
 copia_plugin()

@@ -35,7 +35,8 @@ import com.getcapacitor.annotation.PermissionCallback;
 // chiede piu' nulla alla pagina (Capacitor risponde da solo a onGeolocationPermissionsShowPrompt).
 @CapacitorPlugin(name = "GpsTime", permissions = {
     @Permission(alias = "posizione", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
-    @Permission(alias = "bluetooth", strings = { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" })
+    @Permission(alias = "bluetooth", strings = { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" }),
+    @Permission(alias = "notifiche", strings = { "android.permission.POST_NOTIFICATIONS" })
 })
 public class GpsTimePlugin extends Plugin {
     private static final long MAX_AGE_MS = 2000;        // un fix piu' vecchio di 2 s non si usa
@@ -46,6 +47,7 @@ public class GpsTimePlugin extends Plugin {
         final List<String> da = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 31 && getPermissionState("bluetooth") != PermissionState.GRANTED) da.add("bluetooth");     // prima di Android 12 il Bluetooth non ha permessi a parte (serve la posizione)
         if (getPermissionState("posizione") != PermissionState.GRANTED) da.add("posizione");
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifiche") != PermissionState.GRANTED) da.add("notifiche");     // la notifica fissa del servizio «posizione attiva» (senza, il servizio gira lo stesso ma non si vede)
         if (da.isEmpty()) { risposta(call); return; }
         requestPermissionForAliases(da.toArray(new String[0]), call, "permessiConcessi");
     }
@@ -60,6 +62,25 @@ public class GpsTimePlugin extends Plugin {
         o.put("bluetooth", Build.VERSION.SDK_INT < 31 || getPermissionState("bluetooth") == PermissionState.GRANTED);
         o.put("posizione", getPermissionState("posizione") == PermissionState.GRANTED);
         call.resolve(o);
+    }
+
+    // Servizio in primo piano (PosizioneService): tiene l'app viva a schermo spento mentre il GPS del telefono segue il movimento.
+    @PluginMethod
+    public void servizioAvvia(final PluginCall call) {
+        final Context ctx = getContext();
+        try {
+            ContextCompat.startForegroundService(ctx, new android.content.Intent(ctx, PosizioneService.class));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("servizio non avviato: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void servizioFerma(final PluginCall call) {
+        final Context ctx = getContext();
+        ctx.stopService(new android.content.Intent(ctx, PosizioneService.class));
+        call.resolve();
     }
 
     @PluginMethod

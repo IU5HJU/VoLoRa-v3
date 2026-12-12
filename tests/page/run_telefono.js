@@ -357,6 +357,7 @@ const MOCK = require('./mock_board.js');
     const ctx3 = await browser.newContext({ viewport: { width: 390, height: 900 }, permissions: ['geolocation'], geolocation: { latitude: 43.87489, longitude: 11.05226 } });
     const p3 = await ctx3.newPage();
     await p3.addInitScript(MOCK);
+    await p3.addInitScript(() => { window.__svc = []; window.__posServizio = on => window.__svc.push(on); });      // il servizio in primo piano dell'app (qui solo contato)
     await p3.goto(`http://127.0.0.1:${port}/telefono.html`);
     await p3.click('#connetti');
     const ok3 = await p3.waitForFunction(() => window.__board && window.__board.pos && /GPS assoluta/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false);
@@ -372,6 +373,12 @@ const MOCK = require('./mock_board.js');
     const okMove = await p3.waitForFunction(() => /43\.87600/.test(document.getElementById('pos').textContent) && /aggiornata alle \d\d:\d\d:\d\d/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false);
     check(okMove, 'spostamento oltre 25 m: la pagina aggiorna la posizione e mostra l\'ora dell\'aggiornamento');
     check(await p3.evaluate(() => { const b = window.__board.posBytes; return b && b.length === 7 && b[0] === 1; }), 'la scheda riceve la nuova posizione GPS di 7 byte');
+    check(await p3.evaluate(() => window.__svc.length === 1 && window.__svc[0] === true), 'nell\'app il GPS continuo accende il servizio in primo piano (una volta)');
+    // il GPS tace: dopo 30 s senza fix la pagina scrive l'ultimo punto con la sua eta'
+    await p3.evaluate(() => { gpsFixMs = Date.now() - 150000; controllaEta(); });
+    check(/ultimo punto di 3 min fa, 43\.87600/.test(await p3.textContent('#pos')), 'GPS che tace: la pagina scrive «ultimo punto di 3 min fa» con le coordinate');
+    await ctx3.setGeolocation({ latitude: 43.87601, longitude: 11.05226 });          // il fix torna (4 m dopo): la pagina si riallinea e rimanda il punto
+    check(await p3.waitForFunction(() => /aggiornata alle/.test(document.getElementById('pos').textContent) && /43\.87601/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'il GPS torna: la pagina mostra di nuovo la posizione aggiornata');
     // fasi dell'invio dalla scheda (E_PHASE): la negoziazione si vede passo per passo, con l'FSK in evidenza
     await p3.evaluate(() => { window.__board.phases = true; });
     await p3.fill('#testo', 'Prova delle fasi');

@@ -13,3 +13,5 @@ const GpsTime = registerPlugin('GpsTime');
 window.__gpsTime = () => GpsTime.get();
 // Tutti i permessi insieme alla prima ricerca della scheda (Bluetooth e posizione): una sola serie di richieste invece di due momenti diversi.
 window.__permessi = () => GpsTime.richiediPermessi();
+// Servizio in primo piano «posizione attiva»: la pagina lo accende quando il GPS del telefono segue il movimento e lo spegne quando smette (android-src/PosizioneService.java). Se non parte, la pagina resta a schermo acceso.
+window.__posServizio = async on => { try { if (on) await GpsTime.servizioAvvia(); else await GpsTime.servizioFerma(); } catch (e) { /* senza servizio la pagina funziona lo stesso, con lo schermo acceso */ } };
