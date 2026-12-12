@@ -252,7 +252,7 @@ class Repeater {
   // Serve un'ora valida (il BEACON la porta). Canale a R10 occupato: ritenta nella finestra del ciclo dopo, al massimo 4 volte.
   void noteTurn(double now) { turnAt_[turnN_++ % kTurnLog] = now > 0 ? now : 1e-3; }          // gli ultimi kTurnLog inizi di turno (radio o Internet)
   void sendTimeBeacon10(double now) {
-    if (!time_ || !time10On_ || timeEveryS_ <= 0 || voiceActive(now) || radio_->busy()) return;
+    if (!time_ || !time10On_ || timeEveryS_ <= 0 || voiceActive(now)) return;      // NIENTE CAD qui: questa funzione gira a ogni giro e il CAD interrompe la ricezione (12/12/2026: il nodo era sordo, «sentiti in aria 0»)
     uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0;
     if (!time_->timeNow(&u, &sg, &hp)) return;
     const uint64_t cyc = u / 10000u; const double ph = static_cast<double>(u % 10000u) / 1000.0;
@@ -264,6 +264,7 @@ class Repeater {
     }
     const double off = vd::kNodeWindowS + 0.1 + static_cast<double>((h >> 8) % 4u) * 0.1;                        // 8,1-8,4 s dentro il ciclo
     if (!t10Want_ || cyc == t10Last_ || ph < off || ph >= off + kTime10TxWindowS) return;
+    if (radio_->busy()) return;                                           // il CAD a R5 solo dentro la finestra (0,1 s): se c'e' un pacchetto in arrivo si riprova al giro dopo, nella stessa finestra
     t10Last_ = cyc;
     const int e = radio_->enterRung(kTime10Rung);
     if (e < 0) { t10Want_ = false; return; }                             // la radio non cambia gradino: niente beacon a R10
