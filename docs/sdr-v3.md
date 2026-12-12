@@ -15,4 +15,4 @@
 
 **Limiti:** i gradini FSK (R0-R2: dati, immagini, G.711) non si ricevono; R3 (SF6) escluso.
 
-**Provato sul PC:** decodificatore con frame del riferimento Python (`tests/app/test_v3_decode.py`); trasmettitore software di gr-lora_sdr → demodulatore con sync 0x5D e preambolo 8 a SF7/250, SF9/125 e SF12/125 (frame di prova di testo, non voce). **NON provato:** ricezione in aria con la chiavetta e schede V3, ascolto dell'audio.
+**Provato sul PC:** decodificatore con frame del riferimento Python (`tests/app/test_v3_decode.py`); trasmettitore software di gr-lora_sdr → demodulatore con sync 0x5D e preambolo 8 a SF7/250, SF9/125 e SF12/125 (frame di prova di testo, non voce). **In aria (12/12/2026):** il demodulatore parte con la chiavetta NESDR SMArt v5; l'autore ha poi provato il ricevitore con le schede e riferisce che «funziona» (**dichiarazione sua, senza log: non si sa quale voce del menu né con quale qualità**). **NON provato o non noto:** le altre voci del menu in aria, il recupero con la parità e le copie del ripetitore con segnali veri.
