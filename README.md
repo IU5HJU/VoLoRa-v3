@@ -28,7 +28,7 @@ Studio del **protocollo VoLoRa V3**: firmware **specializzati per ruolo** (ogni 
 - [docs/band-plan.md](docs/band-plan.md): il band plan ARI (70 cm, 13 cm, 23 cm) dalle schermate del sito, e dove cadono i nostri canali.
 - [docs/reflector-v3.md](docs/reflector-v3.md): il reflector V3, sostituto compatibile del reflector v2 (stesso collegamento, voce e testo identici) con il trasporto del V3.
 - [docs/configurazione-nodo.md](docs/configurazione-nodo.md): la configurazione di un nodo scelta dal sysop: gateway o pappagallo per v2 e V3, topologia singola, doppia o tripla.
-- [docs/modulo-2g4-uart.md](docs/modulo-2g4-uart.md): i moduli Ebyte a 2,4 GHz con seriale, usati come tubo opaco (profilo 2 del cambio di banda), con la scheda di prova dell'applicazione e la configurazione dal programma.
+- [docs/modulo-2g4-uart.md](docs/modulo-2g4-uart.md): i moduli Ebyte a 2,4 GHz con seriale, usati come tubo opaco (profilo 2 del cambio di banda), con la scheda di prova dell'applicazione; [docs/e28-riferimento.md](docs/e28-riferimento.md): scheda di riferimento con la decisione (2430 MHz), tutti i parametri, il programma per il PC `tools/e28_config.py` e il pacchetto Ubuntu `packaging/e28-config_0.1.0_all.deb` e la configurazione dal programma.
 - [docs/prova-gradini-lenti.md](docs/prova-gradini-lenti.md): prova in laboratorio dei gradini R10-R14 fra le due T3, con la serie F10 dell'app.
 - [docs/mesh-v3.md](docs/mesh-v3.md): bozza della logica mesh V3 (beacon, polling, ripetizione, ricezione da più stazioni) con numeri calcolati e decisioni.
 - [docs/regole-radioamatoriali.md](docs/regole-radioamatoriali.md): regola di progetto: nominativo, rapporto di segnale e posizione (locatore o GPS) sempre; nessuna privacy.
