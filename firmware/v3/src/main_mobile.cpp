@@ -16,6 +16,7 @@
 
 #include "battery_board.h"
 #include "clock.h"
+#include "data_dialog.h"                           // dialogo con il nodo prima dei dati (invio via nodo, in modo Dati)
 #include "beacon_time.h"                         // ora dai BEACON e dai CQ della voce diretta (onTimeRef)
 #include "display_oled.h"
 #include "freq.h"
@@ -232,6 +233,8 @@ static String bleName() { return call[0] ? String("VoLoRa-V3 ") + call : String(
 static double nowS() { return esp_timer_get_time() / 1e6; }
 
 static bool sendTextNow(const char* text, size_t len);
+static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void* ctx);
+static void benchBack();
 static void rebuild() {
   if (!call[0]) return;
   delete bridge;
@@ -241,6 +244,7 @@ static void rebuild() {
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
   bridge->setClock(&utcClock);
+  if (rxCap > 0) bridge->setViaAskHook(viaAskNode, nullptr);            // modo Dati: con VIA si chiede al nodo di aprire i dati (TESTO V3 a R5, senza riavvio)
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
   station->setBurstGapS(gapMs / 1000.0);
@@ -762,6 +766,64 @@ static bool sendTextNow(const char* t, size_t tl) {
   if (len && station->sendText(fr, len, nowSec())) { tlog.addf(nowSec(), "testo inviato (%u byte, due copie)", static_cast<unsigned>(len)); setNotice("TESTO INVIATO"); return true; }
   Serial.println("ERR invio testo non partito (gia' in corso?)");
   return false;
+}
+
+// ---------------------------------------------------------------- dialogo con il nodo prima dei dati (12/12/2026, invio via nodo in modo Dati)
+// Il nodo sta in voce a R5 e passa ai dati solo su richiesta: chi manda via nodo prima gli manda un TESTO V3 a R5 («V3 IU5HJU>IU5HJU/N IMG 38KB»), il nodo risponde SI o NO (data_dialog.h, node_responder.h).
+// La scheda resta in modo Dati: per pochi secondi la radio va a R5 e la Station sta ferma (non c'e' un invio in corso: il BEGIN non e' ancora partito), poi torna al gradino dei dati.
+struct DlgCarrier : v3::dd::Carrier {
+  bool on = false; uint8_t wire[200] = {0}; size_t wlen = 0; int copies = 0; uint32_t copyAtMs = 0; uint8_t ident = 0, lastIdent = 0; char lastFrom[13] = ""; bool haveLast = false;
+  bool enter() override {
+    if (!station || station->sending() || station->receiver().receiving()) return false;
+    on = true; copies = 0; haveLast = false;
+    radio.benchSetRung(5);
+    Serial.println("[dialogo] radio a R5: chiedo al nodo di aprire i dati");
+    return true;
+  }
+  void leave() override { on = false; copies = 0; benchBack(); Serial.println("[dialogo] radio di nuovo sui dati"); }
+  bool sendText(const char* t) override {
+    if (copies > 0 || radio.channelBusyV2()) return false;                   // la seconda copia della richiesta deve ancora uscire, oppure canale occupato
+    uint8_t pos7[7];
+    if (bridge && bridge->hasPosition()) memcpy(pos7, bridge->positionBlock(), 7);
+    else if (fixedLoc[0]) { pos7[0] = 0; memcpy(pos7 + 1, fixedLoc, 6); }
+    else return false;
+    wlen = v3::mesh::encTesto(wire, sizeof(wire), call, pos7, ident++, t, strlen(t));
+    if (!wlen || !radio.benchSend(wire, wlen)) return false;
+    copies = 1; copyAtMs = millis() + 1000;                                  // la seconda copia a un secondo, come per i testi
+    Serial.printf("[dialogo] mandato: %s\n", t);
+    return true;
+  }
+  void service() {                                                           // la seconda copia (il dialogo la chiama a ogni giro)
+    if (on && copies > 0 && static_cast<int32_t>(millis() - copyAtMs) >= 0) { radio.benchSend(wire, wlen); copies = 0; }
+  }
+  bool takeText(char* out, size_t cap) override {
+    uint8_t b[200]; double rssi = 0, snr = 0;
+    const size_t n = radio.benchPollRx(b, sizeof(b), &rssi, &snr);
+    if (!n) return false;
+    v3::mesh::Testo t;
+    if (!v3::mesh::decodeTesto(b, n, &t)) return false;
+    if (haveLast && lastIdent == t.ident && strcmp(lastFrom, t.call) == 0) return false;      // la seconda copia
+    haveLast = true; lastIdent = t.ident; snprintf(lastFrom, sizeof(lastFrom), "%s", t.call);
+    snprintf(out, cap, "%s", t.text);
+    Serial.printf("[dialogo] sentito da %s: %s (RSSI %.0f)\n", t.call, t.text, rssi);
+    return true;
+  }
+};
+static DlgCarrier dlgCarrier;
+static v3::dd::Dialog dlg(&dlgCarrier);
+static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void*) {
+  if (!call[0]) return false;
+  const bool ok = dlg.begin(call, node, kind, size, nowSec());
+  if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiedo a %s di aprire i dati (%u byte)", node, static_cast<unsigned>(size)); }
+  return ok;
+}
+static void dialogLoop(double now) {
+  if (!dlg.active()) return;
+  dlgCarrier.service();
+  const v3::dd::Result r = dlg.poll(now);
+  if (r == v3::dd::Result::Go) { Serial.println("[dialogo] il nodo ha detto SI: invio"); tlog.addf(now, "dialogo: il nodo ha detto SI"); bridge->askGo(); }
+  else if (r == v3::dd::Result::Denied) { Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
+  else if (r == v3::dd::Result::NoAnswer) { Serial.println("[dialogo] il nodo non ha risposto"); tlog.addf(now, "dialogo: nessuna risposta del nodo"); bridge->askResult(v3::ble::ERR_ASK_TIMEOUT); }
 }
 
 // ---------------------------------------------------------------- banco di prova della radio (FSKRX / FSKTX), senza protocollo
@@ -1329,7 +1391,8 @@ void loop() {
 #if defined(VL3_VOICE_V2)
   if (curMode == 0 && bridge) bridge->setRadio(3, 0, 0);         // modo Dati: la voce e' spenta (E_RADIO modo 3)
 #endif
-  if (dataMode) { radio.service(*station, now); station->poll(now); }
+  if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
+  else if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
   logChanges(now);
   updateDisplay(now);

@@ -315,6 +315,13 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__tel.connected === true && window.__tel.tx.state === 'asking', 15000), `[${scheme}] il Bluetooth cade per il riavvio della scheda, la pagina si ricollega e resta in attesa della richiesta`);
     await page.evaluate(() => { window.__board.ev(0x8E, 3, 0, 0); });                                        // E_RADIO modo Dati dopo la riconnessione
     check(await wait(() => window.__board.done.length === window.__doneBefore + 1, 15000), `[${scheme}] dopo l'accettazione e il modo Dati la pagina rimanda l'oggetto e viene consegnato`);
+    // invio via nodo in modo Dati, senza riavvio (12/12/2026): ERR_ASKING, poi ERR_ASK_GO (il nodo ha detto SI): la pagina rimanda lo stesso C_BEGIN e l'oggetto parte
+    await page.evaluate(() => { window.__board.askMode = true; window.__doneBefore2 = window.__board.done.length; window.__board.askCount = 0; });
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 1), `[${scheme}] via nodo in Dati: la scheda risponde ERR_ASKING e la pagina aspetta`);
+    await page.evaluate(() => { window.__board.askMode = false; const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 14); });      // il nodo ha detto SI: ERR_ASK_GO
+    check(await wait(() => window.__board.done.length === window.__doneBefore2 + 1, 15000), `[${scheme}] con ERR_ASK_GO la pagina rimanda il BEGIN (senza riconnettersi) e l'oggetto viene consegnato`);
+    await page.evaluate(() => { window.__board.done.pop(); });
     await page.evaluate(() => { window.__board.askMode = false; window.__board.done.pop(); });    // l'oggetto della prova non conta per le prove che seguono
 
     // ricezione dalla radio

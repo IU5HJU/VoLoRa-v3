@@ -225,7 +225,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato (ha premuto NO)', 13: 'il destinatario non ha risposto in tempo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario (o il nodo) ha rifiutato', 13: 'il destinatario (o il nodo) non ha risposto in tempo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -590,6 +590,11 @@ function onEvt(b) {
     t.state = 'asking'; wakeLock(true);
     msg(`Ho chiesto a ${t.via || t.dest || 'il destinatario'} di accettare (messaggio in voce). Se risponde SI la scheda passa al modo Dati e l'invio parte da solo.`);
     clearTimeout(t.askTimer); t.askTimer = setTimeout(() => { if (S.tx === t && t.state === 'asking') { t.state = 'error'; msg('Nessuna risposta dalla scheda alla richiesta: riprova.', 'err'); refreshButtons(); } }, 120000);
+  }
+  else if (ev.c === E.ERR && ev.code === 14 && S.tx === t && t.state === 'asking') {     // il nodo ha detto SI (invio via nodo in modo Dati, senza riavvio): si rimanda lo stesso C_BEGIN, che stavolta parte
+    t.state = 'begin'; clearTimeout(t.askTimer);
+    msg(`${t.via || 'Il nodo'} ha accettato: invio…`);
+    setTimeout(async () => { try { if (S.pos) await sendPos(); await writeCmd(t.beginCmd); log('BEGIN ' + t.obj + ' (dopo il SI del nodo)'); } catch (e) { t.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } }, window.__telFast ? 10 : 400);
   }
   else if (ev.c === E.ERR) { clearTimeout(t.askTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
   else if (ev.c === E.DONE) {
