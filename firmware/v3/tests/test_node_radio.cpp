@@ -77,14 +77,15 @@ static void receiveAndForward() {
   const uint8_t dest[] = {'I', 'K', '5', 'P', 'W', 'R'}, via[] = {'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
   r.mob.startSend(&src, obj.size(), ends, 1, 600.0, 0x4321, img::kProbeCount, 2, nullptr, dest, 6, via, 8, false);
   g_stop = false;
-  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (r.shell->store().count() >= 1 && r.net.fwds >= 1) g_stop = true; };
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.shell->store().count() >= 1 && r.net.fwds >= 1) g_stop = true; };      // offAir: in voce la Station del nodo non e' servita (come radioLoop)
   r.w.run(900.0, stopFlag);
   CHECK(r.shell->store().count() == 1 && std::string(r.shell->store().entry(0).fin) == "IK5PWR" && r.shell->store().entry(0).size == 3000 && "l'oggetto e' nell'archivio con il destinatario finale");
   CHECK(r.net.fwds >= 1 && r.net.lastFin == "IK5PWR" && "e il nodo, online, lo inoltra al reflector");
   const uint16_t id = r.shell->store().entry(0).id;
   CHECK(r.fs.exists(id) && r.fs.f[id] == obj && "sulla SD c'e' l'oggetto identico");
-  g_stop = false; r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); }; r.w.run(r.w.t + 5.0, never);
+  g_stop = false; r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); }; r.w.run(r.w.t + 5.0, never);
   CHECK(!r.nr->inDataMode() && r.mode.voice >= 1 && "a sessione finita la radio torna alla voce");
+  CHECK(r.mob.sendFinished() && r.mob.sendOk() && "la mobile riceve la conferma finale (12/12/2026: il nodo tornava alla voce prima di trasmetterla: motivo 7 su schede vere)");
 }
 
 static void deliver() {

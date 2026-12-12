@@ -42,6 +42,7 @@ struct World {
   ChannelParams ch;
   SimRadio radio[2];
   Station* st[2] = {nullptr, nullptr};
+  bool offAir[2] = {false, false};      // la stazione non e' servita (sul nodo, in modo voce la radio e' del ripetitore: la Station non sente e non trasmette); i frame per lei si perdono
   struct Ev { int kind; int to; std::vector<uint8_t> f; int rungAtTx; double t0; std::function<void()> fn; };   // 0 fine trasmissione, 1 consegna, 2 funzione (telefono)
   std::multimap<double, Ev> q;
   int framesLost = 0, framesHeard = 0;
@@ -66,7 +67,7 @@ struct World {
     double pOk = 1.0 / (1.0 + std::exp(-x / 0.8));
     pOk = std::pow(pOk, std::max<double>(static_cast<double>(e.f.size()), 1.0) / 64.0);
     (void)tx;
-    if (u01() < pOk) { framesHeard++; st[e.to]->onRx(e.f.data(), e.f.size(), prx, prx - noiseFloorDbm(e.rungAtTx), t); }
+    if (u01() < pOk && !offAir[e.to]) { framesHeard++; st[e.to]->onRx(e.f.data(), e.f.size(), prx, prx - noiseFloorDbm(e.rungAtTx), t); }
     else framesLost++;
   }
   void run(double maxT, bool (*stop)(World&)) {
@@ -76,7 +77,7 @@ struct World {
       if (++it > 20000000L) { std::printf("ABORT: troppe iterazioni a t=%.3f\n", t); break; }
       if (t == last) { if (++same > 2000) { std::printf("ABORT: il tempo non avanza a t=%.6f (coda %zu, A wake %.6f, B wake %.6f, rungA %d rungB %d)\n", t, q.size(), st[0]->nextWake(t), st[1]->nextWake(t), st[0]->link().rung, st[1]->link().rung); break; } } else { same = 0; last = t; }
       double nt = t + 0.1;
-      for (int i = 0; i < 2; i++) nt = std::min(nt, st[i]->nextWake(t));
+      for (int i = 0; i < 2; i++) if (!offAir[i]) nt = std::min(nt, st[i]->nextWake(t));
       if (wakeHook) nt = std::min(nt, wakeHook(t));
       if (!q.empty()) nt = std::min(nt, q.begin()->first);
       if (nt < t) nt = t;
@@ -86,7 +87,7 @@ struct World {
         q.erase(q.begin());
         if (e.kind == 0) st[e.to]->onTxDone(t); else if (e.kind == 1) deliver(e); else e.fn();
       }
-      for (int i = 0; i < 2; i++) st[i]->poll(t);
+      for (int i = 0; i < 2; i++) if (!offAir[i]) st[i]->poll(t);
       if (tickHook) tickHook(t);
     }
   }

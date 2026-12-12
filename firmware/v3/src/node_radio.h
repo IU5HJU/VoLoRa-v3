@@ -73,7 +73,12 @@ class NodeRadio : public Ports {
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
     }
     if (curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy() && !repActive(now)) { curMode_ = Mode::Data; mode_->toData(); }
-    if (curMode_ == Mode::Data && !wantData_ && !sending_) { data_->stop(); curMode_ = Mode::Voice; mode_->toVoice(); }
+    if (curMode_ == Mode::Data && !wantData_ && !sending_) {
+      if (leaveWaitFrom_ < 0) leaveWaitFrom_ = now;
+      if (data_->txPending(now) && now - leaveWaitFrom_ < kLeaveGraceS) return;       // la conferma finale all'ultimo oggetto deve uscire prima di lasciare i dati (al massimo kLeaveGraceS)
+      leaveWaitFrom_ = -1;
+      data_->stop(); curMode_ = Mode::Voice; mode_->toVoice();
+    } else leaveWaitFrom_ = -1;
     if (curMode_ == Mode::Data) {
       if (!sessStarted_ && data_->receiving() && shell_) { shell_->onSessionStarted(); sessStarted_ = true; }     // da qui l'attesa dei 2 minuti non taglia piu' la sessione
       NodeData::Rx rx;
@@ -163,7 +168,8 @@ class NodeRadio : public Ports {
   bool sessStarted_ = false;
   bool wantData_ = false, txBusy_ = false, sending_ = false, startSendPending_ = false, sendFail_ = false;
   int copiesLeft_ = 0;
-  double copyAt_ = 0, lastFrameAt_ = 0;
+  double copyAt_ = 0, lastFrameAt_ = 0, leaveWaitFrom_ = -1;
+  static constexpr double kLeaveGraceS = 3.0;      // quanto si aspetta, al massimo, che la stazione finisca di trasmettere prima di tornare alla voce
   uint8_t wire_[128] = {0}; size_t wireLen_ = 0;
   uint16_t session_ = 0x5A31, sendId_ = 0;
   char sendTo_[13] = "";
