@@ -417,7 +417,7 @@ const MOCK = require('./mock_board.js');
     await p3.setInputFiles('#tilefile', path.join(tmp, 'z.mbtiles'));
     await p3.waitForFunction(() => /86 tessere/.test(document.getElementById('tilestato').textContent), null, { timeout: 8000 }).catch(() => {});
     check(/86 tessere/.test(await p3.textContent('#tilestato')), 'pacchetto letto: ' + (await p3.textContent('#tilestato')));
-    await p3.waitForFunction(() => document.querySelectorAll('#mapapp img.leaflet-tile[src^="blob:"], #mapapp img.leaflet-tile-loaded').length > 0, null, { timeout: 8000 }).catch(() => {});
+    await p3.waitForFunction(() => document.querySelectorAll('#mapapp .leaflet-tile-loaded').length > 0, null, { timeout: 15000 }).catch(() => {});
     check(await p3.evaluate(() => document.querySelectorAll('#mapapp .leaflet-tile-loaded').length) > 0, 'la mappa disegna tessere del pacchetto');
     const osm0 = osm.length; await p3.waitForTimeout(500);
     check(osm.length === osm0 && osm.length === 0, 'con il pacchetto nessuna richiesta a OpenStreetMap (' + osm.length + ')');
