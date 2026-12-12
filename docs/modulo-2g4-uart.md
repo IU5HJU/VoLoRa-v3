@@ -1,5 +1,7 @@
 # Il modulo a 2,4 GHz con interfaccia seriale (Ebyte E28-2G4T27SX)
 
+> **Scheda di riferimento breve (decisione del 12/12/2026 e tutti i parametri, con l'origine di ogni dato): [`e28-riferimento.md`](e28-riferimento.md).** Frequenza di progetto 2430 MHz, 2M, 115200 8N1, 17 dBm.
+
 > **Principio (24/11/2026): si usa quello che si ha.** I moduli a 2,4 GHz che l'autore ha a disposizione sono gli **Ebyte E28-2G4T27SX** su scheda di prova USB (UART, 27 dBm). Il progetto li usa **così come sono**, in spirito radioamatoriale.
 >
 > **Stato: manuale letto (v1.0 del 19/08/2020, 20 pagine); strumenti scritti e provati sul PC con moduli finti; prime prove con due moduli veri l'11/12/2026 (sezione 10a).** Le cifre del manuale sono quelle del costruttore; il manuale ha **incongruenze** (punto 6). Tutto ciò che è marcato "da misurare" va provato.

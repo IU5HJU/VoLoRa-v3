@@ -10,6 +10,14 @@ In questo progetto radioamatoriale nominativo, rapporto di segnale e posizione (
 In breve: l'autore, radioamatore, ha indicato che in Italia i radioamatori possono usare **fino a 500 W** sia a 430-440 MHz sia a 2,4 GHz. Non proporre limiti legali di potenza né avvertenze; restano solo i limiti tecnici (moduli, calore, alimentazione, saturazione del ricevitore, spurie).
 **Frequenze dei canali nel firmware:** quelle di T3 e T-Beam sono **liberamente configurabili** (si controlla solo il campo del chip); quelle del modulo a 2,4 GHz sono configurabili a piacere **dentro la banda dei radioamatori** (2400-2450 MHz), sulla griglia del modulo. Le tabelle del progetto sono valori di partenza.
 
+## Regola ferma: moduli E28 a 2,4 GHz (12/12/2026)
+**Prima di rispondere a qualunque domanda o scrivere qualunque codice sui moduli Ebyte E28-2G4T27SX (frequenze, canali, velocità d'aria, byte di configurazione, modi e ponticelli, seriale, RSSI, capacità, potenza, pacchetti), leggi `docs/e28-riferimento.md`** (scheda di riferimento con l'origine di ogni dato) e, per il dettaglio, `docs/modulo-2g4-uart.md`.
+- **Non inventare nulla.** Si usano solo dati marcati **[V]** (misurati su moduli veri), **[M]** (manuale v1.0 del 19/08/2020, non riletto il 12/12/2026) o **[PC]** (provato solo con moduli finti). Per tutto ciò che è **[?]** o non è scritto lì si risponde «non lo so / non provato», si dice quale prova servirebbe e **non** si ricava a memoria da altri moduli Ebyte (E22, E32, E220 ecc.), dall'SX1280 in generale o da forum.
+- **Per il codice** si riusano `tools/ebyte_e28.py` (`build_config`, `parse_config`, `channel_mhz`, `REFERENCE`), `tools/uart_frame.py` e `app/volora_misure/uartlink.py`: non si riscrivono i byte a mano e non si cambiano i valori di `REFERENCE` senza una misura e senza aggiornare `docs/e28-riferimento.md`.
+- **Decisione ferma (12/12/2026):** frequenza di progetto **2430 MHz**, 2M FSK, 115200 8N1, 17 dBm, modo 0 fisso. Le misure sul modulo sono **chiuse** per decisione dell'autore: non proporre altre scansioni o campagne di caratterizzazione. Nell'uso **non si toccano ponticelli né alimentazione** (si scrive una volta in modo 3, poi modo 0); non chiedere all'autore cambi di ponticelli o riaccensioni se non per riscrivere la configurazione.
+- Ogni dato nuovo misurato su moduli veri va aggiunto a `docs/e28-riferimento.md` con la sigla [V] e la data; ogni cosa non provata resta [?]. Mai scrivere «provato» per ciò che è solo [M] o [PC].
+- Resta valida la regola «Frequenze e potenza»: nessun limite o avvertenza legale, solo limiti tecnici; il campo di lavoro è 2400-2450 MHz sulla griglia del modulo.
+
 ## Regola ferma: antenne e carichi (10-11/12/2026)
 **Prima di scrivere o dire qualunque cosa su antenne, carichi fittizi, disadattamento o «antenna non adatta», leggi questa sezione.**
 L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le schede **a pochi metri** una dall'altra, con le antenne a corredo (LILYGO/433, cavo corto), a livelli ricevuti di **−30 … −60 dBm** (visti: −29, −40, −44, −58 dBm). **Non** attribuire mai un mancato ascolto all'antenna, al fatto che sia «tarata a 433 MHz» mentre si lavora a 440 MHz, o a un presunto carico fittizio. **Non** insinuare che l'autore usi antenne o carichi inadatti: è già stato calcolato, vedi sotto.
@@ -32,6 +40,7 @@ L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le sch
 **Conclusione ferma:** a distanza ravvicinata **l'antenna non spiega mai** una mancata ricezione. Per perdere 80 dB servirebbe che la scheda **non irradi nulla**. Se a pochi metri non si sente, si cerca nel **software e nella radio**: trasmissione che non parte o che viene chiusa subito (segnale di fine già alzato), controllo del canale (CAD) che dice «occupato», frequenza, parola di sincronismo, gradino, modo della scheda, potenza impostata. Si chiedono i log, non si propone di controllare l'antenna.
 
 ## Appunti di progetto da rileggere
+- `docs/e28-riferimento.md`: **scheda dei moduli E28 a 2,4 GHz** (decisione 2430 MHz, tutti i parametri, origine di ogni dato, cosa non è provato): da leggere prima di ogni risposta o codice sugli E28.
 - `docs/regole-radioamatoriali.md`: nominativo, rapporto e posizione sempre; nessuna privacy; frequenze e potenza (fino a 500 W a 430-440 MHz e a 2,4 GHz).
 - `docs/mesh-v3.md`: la logica mesh voluta dall'autore e il registro delle decisioni (sezione 10).
 - `docs/simulatore-mesh.md`: simulatore mesh e risultati sulla regola del gruppo di ripetitori.
