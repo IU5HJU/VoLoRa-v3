@@ -146,7 +146,7 @@ Per 2400-2440 MHz il documento non dice nulla di specifico.
 | `… prova /dev/ttyUSB0 /dev/ttyUSB1 --frame 50 --byte 100` | (modo 0) A→B con i due moduli sul portatile: ricevuti, CRC, kbit/s, latenza | 2 |
 | `… pacchetto /dev/ttyUSB0 /dev/ttyUSB1` | frame da 20 a 400 byte: dove il modulo spezza il pacchetto d'aria (limite dichiarato 121) | 3 |
 | `… giri /dev/ttyUSB0 /dev/ttyUSB1 --aria-lista 3,4,5,6,7 --mhz 2430` | guidata: per ogni velocità riconfigura i due moduli (modo 3), poi prova (modo 0): 10k, 50k, 100k, 1M, 2M. **Si ragiona in MHz**: la stessa frequenza a ogni velocità, il canale si calcola dal passo; **rifiuta, prima di toccare i moduli**, le frequenze fuori da 2400-2450 MHz o fuori dalla griglia (a 2M solo multipli di 5 MHz, a 1M di 3, a 50k e 100k di 2) | 2 |
-| `… rssi /dev/ttyUSB0 --secondi 10` | (modo 1) byte grezzi dell'RSSI del canale | 5 |
+| `… rssi /dev/ttyUSB0 --secondi 10 --baud 115200` | (modo 1) byte grezzi dell'RSSI del canale, 1 ogni 100 ms (**`--baud` quello impostato sul modulo**); provato su modulo vero (sezione 10a) | 5 |
 | `… ascolta` / `… invia` | solo ascolto o solo invio, per due computer | – |
 
 Tutti scrivono un CSV (`--csv`). Il cambio di modo (M2 M1 M0) si fa a mano sui ponticelli della scheda di prova: lo strumento lo chiede e aspetta INVIO (`--si` salta l'attesa). Con due adattatori sullo stesso portatile le due porte sono due `ttyUSB`. **Non fatto:** la prova della finestra E2 (10 s), il tempo di cambio di modo con AUX (serve il filo AUX), la portata. In `giri` la potenza di base è 17 dBm (prudenza tecnica per i moduli vicini, sezione 7), e `--potenza 27` si imposta se c'è l'attenuatore.
@@ -208,4 +208,18 @@ Il baud 115200 funziona sui due moduli (scritto in modo 3 a 9600, poi usato in m
 - **Non so dove stia il difetto con pausa 0** (modulo, aria o modo in cui il PC scrive i frame) e non ho provato pause fra 0 e 0,01 s. Una sola serie per caso.
 - Con il baud più alto del modulo (460800, 921600) la seriale non sarebbe più il limite: **non provato**.
 
-**Non provato su moduli veri:** capacità a 1M, 50k e 100k, baud sopra 115200, pause fra 0 e 0,01 s, potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo le correzioni (manca `xvfb-run` su questo portatile).
+**RSSI del canale, modo 1 (M2 M1 M0 = 1 0 1: M2 e M0 aperti, M1 chiuso su questa scheda), 12/12/2026:**
+- **Provato su modulo vero:** il modulo emette **1 byte ogni 100 ms**, da solo (101 byte in 10 s, 300 in 30 s), a 115200 baud. Se i ponticelli non sono a posto non emette nulla (la prima prova diede 0 byte).
+- **Risponde al traffico:** con il primo modulo in modo 1 e il secondo a trasmettere a pochi centimetri (2M, 2430 MHz, 17 dBm), prima e dopo la trasmissione nessun campione sopra `0xb8` (massimo `0xab` e `0xb0`); durante, **9 campioni su 147** a `0xbf`-`0xce`. Il valore è un **campione istantaneo**, non una media: in aria a 2M un frame dura circa 1 ms, quindi su 100 campioni ne cadono pochi sulla trasmissione. Per una scansione si guarda il **massimo e i percentili su molti campioni**, non la media.
+- **Significato dei byte, ipotesi non verificata:** il manuale dice «HEX complement». Se è il complemento a due con segno, `0xa2` = −94 dBm, il fondo `0x9c`-`0x9e` è circa −100 dBm e `0xce` è circa −50 dBm. Per confermarlo serve un livello noto (per esempio 27 dBm contro 17 dBm, che dovrebbe dare circa +10 dB, oppure un attenuatore): **non fatto**.
+- **Confronto fra 2424 e 2430 MHz** (stesso modulo, 100k, 30 s per frequenza, **nessuno dei due moduli trasmetteva**):
+
+| Frequenza | Mediana | Media | p99 | Massimo | Campioni ≥ 0xb0 su 300 |
+|---|---|---|---|---|---|
+| 2424 MHz | 157 | 159,2 | 0xc3 | 0xde | 13 |
+| 2430 MHz | 157 | 158,2 | 0xc1 | 0xc5 | 4 |
+
+  Il fondo è uguale; a 2424 MHz i picchi sono più numerosi e più alti. È coerente con la perdita residua vista a 2424 MHz (5-8,5 %, contro 0 % a 2430 MHz), ma **una sola misura da 30 s per frequenza** e la causa dei picchi **non è identificata**.
+- **Ambiente (nota dell'autore, 12/12/2026):** vicino alle schede ci sono **almeno 10 dispositivi Wi-Fi a brevissima distanza, tutti in trasferimento dati**. Le prove di questa sezione sono quindi fatte **in un ambiente reale e carico**, non a banco silenzioso: la tenuta a 2430 MHz (200 su 200 a 10k, 100 su 100 a ogni velocità, nessuna perdita fino a 64 kbit/s a 2M) vale in queste condizioni, e i picchi dell'RSSI sono compatibili con il traffico Wi-Fi presente. Questo rafforza la lettura dell'RSSI come misura reale del canale, ma il confronto 2424/2430 MHz resta una misura sola.
+
+**Non provato su moduli veri:** capacità a 1M, 50k e 100k, baud sopra 115200, pause fra 0 e 0,01 s, significato in dBm dell'RSSI (confronto con livello noto), ripetibilità del confronto 2424/2430 MHz, potenza 27 dBm con attenuatore, portata e distanza, finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo le correzioni (manca `xvfb-run` su questo portatile).
