@@ -163,8 +163,33 @@ Due E28 su due schede di prova USB (adattatore CH340), collegati allo stesso por
 - **Pacchetto:** da 20 a 122 byte sul filo (payload 117): 50 su 50 a ogni lunghezza, latenza da 600 ms a circa 900 ms oltre i 110 byte di payload. A 250 byte di payload (255 sul filo) con finestra lunga (`--attesa 30`): **50 su 50, 0 CRC scartati, 6,7 kbit/s, latenza media 1426 ms**. Un frame da 255 byte sul filo, cioè oltre i 121 dichiarati, **arriva intero**: il limite di 121 byte non è emerso in questa prova.
 - **Permessi:** ogni volta che un adattatore viene riacceso, `/dev/ttyUSB*` resta per qualche secondo `root:root 600` e poi diventa `root:dialout 660`: se `Permission denied`, aspettare 10-20 s.
 
-**Difetto dello strumento trovato con i moduli veri e corretto:** la prima serie di `pacchetto` mostrava perdita crescente da 135 byte sul filo (6 %, 18 %, 32 %, 44 %, 60 %, 96 %) e latenze **negative**. Non era il modulo: la finestra di ascolto era fissa, circa 8 s, mentre la seriale a 9600 baud porta circa 960 byte/s (50 frame da 205 byte richiedono 10,7 s), e i frame in ritardo di una prova finivano nella successiva, con un tempo di invio riferito al vecchio `t0`. Ora (`uartlink.py`) la finestra parte dal tempo della seriale (`baud`), **si allunga finché arrivano dati**, e un `drain` svuota il ricevitore a fine prova. Provato con moduli finti (seriale lenta, frame lunghi, attesa corta). **La serie `pacchetto` con la finestra corretta non è ancora stata rifatta sui moduli veri.**
+**Difetto dello strumento trovato con i moduli veri e corretto:** la prima serie di `pacchetto` mostrava perdita crescente da 135 byte sul filo (6 %, 18 %, 32 %, 44 %, 60 %, 96 %) e latenze **negative**. Non era il modulo: la finestra di ascolto era fissa, circa 8 s, mentre la seriale a 9600 baud porta circa 960 byte/s (50 frame da 205 byte richiedono 10,7 s), e i frame in ritardo di una prova finivano nella successiva, con un tempo di invio riferito al vecchio `t0`. Ora (`uartlink.py`) la finestra parte dal tempo della seriale (`baud`), **si allunga finché arrivano dati**, e un `drain` svuota il ricevitore a fine prova. Provato con moduli finti (seriale lenta, frame lunghi, attesa corta). La serie `pacchetto` rifatta con la finestra corretta (2424 MHz, 10k, 50 frame per lunghezza): niente latenze negative e niente crollo; da 20 a 406 byte sul filo arrivano da 45 a 50 frame su 50 (perdite piccole e irregolari, 0-10 %, tutte con CRC scartati, non crescenti con la lunghezza).
 
 **Difetto di `giri` corretto il 11/12/2026 prima di usarlo:** usava un solo numero di canale per tutte le velocità, e con CHAN 24 o 30 a 1M e 2M usciva dalla banda dei radioamatori (2472 e 2520 MHz). Ora si dà la frequenza (`--mhz`, di base 2430) e il canale si calcola per ogni velocità.
 
-**Non provato su moduli veri:** `giri` (altre velocità d'aria: 50k, 100k, 1M, 2M), potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo la correzione (manca `xvfb-run` su questo portatile).
+**Ritmo di invio e frequenza (10k, 200 frame da 250 byte, moduli vicini, 17 dBm):**
+
+| Frequenza | Pausa fra i frame | Ricevuti | CRC scartati | Latenza media |
+|---|---|---|---|---|
+| 2424 MHz | 0,05 s (circa 960 byte/s sulla seriale) | 76-79 su 200 (3 giri) | 110-112 | circa 1800 ms |
+| 2424 MHz | 0,35 s | 190 su 200 | 8 | 733 ms |
+| 2424 MHz | 0,6 s | 183 su 200 | 16 | 733 ms |
+| **2430 MHz** | 0,6 s | **200 su 200** | 0 | 734 ms |
+| 2430 MHz | 0,05 s | 82 su 200 | 108 | 1815 ms |
+
+- **Il crollo a ritmo veloce (circa 60 %) non dipende dalla frequenza** (uguale a 2424 e a 2430 MHz): dipende dal ritmo. Un 10k d'aria porta circa 6,5 kbit/s (circa 810 byte/s), meno dei 960 byte/s della seriale a 9600 baud: ipotesi, **non provata**, è il buffer interno del modulo (il manuale dà 2048 byte) che si riempie.
+- **Il residuo a ritmo lento** (5-8,5 % a 2424 MHz, 0 % a 2430 MHz) sembra dipendere dalla frequenza, forse un'interferenza su 2424 MHz: **non misurata** (il modo RSSI non è stato provato), una sola prova per frequenza.
+
+**Giro delle velocità d'aria a 2430 MHz, 115200 baud, 17 dBm (100 frame da 100 byte, pausa 0,1 s, moduli vicini):**
+
+| Velocità d'aria | Canale | Ricevuti | CRC scartati | Latenza media / max |
+|---|---|---|---|---|
+| 10k | 30 | 100/100 | 0 | 894 / 1515 ms |
+| 50k | 15 | 100/100 | 0 | 69 / 94 ms |
+| 100k | 15 | 100/100 | 0 | 61 / 87 ms |
+| 1M | 10 | 100/100 | 0 | 52 / 78 ms |
+| 2M | 6 | 100/100 | 0 | 53 / 79 ms |
+
+Il baud 115200 funziona sui due moduli (scritto in modo 3 a 9600, poi usato in modo 0). **Questa prova non misura la capacità dell'aria:** la velocità misurata (circa 7,4 kbit/s) la fissa il ritmo di invio. Per `giri` il cambio di modo si fa a mano (lo strumento aspetta INVIO da tastiera): un assistente automatico deve fare gli stessi passi con `scrivi` e `prova`.
+
+**Non provato su moduli veri:** capacità vera a 50k-2M (invio alla massima velocità), potenza 27 dBm con attenuatore, portata e distanza, `rssi` (modo 1), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; la prova `test_gui` dell'app non è stata rilanciata dopo le correzioni (manca `xvfb-run` su questo portatile).
