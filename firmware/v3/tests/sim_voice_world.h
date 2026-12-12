@@ -13,7 +13,7 @@ namespace vw {
 // ------------------------------------------------------------------------------------------------ il mezzo: chi sente chi, a che livello, con quale perdita; sovrapposizioni = perdita
 struct World;
 struct Port : vs::RadioPort {
-  World* w = nullptr; int id = 0; double txUntil = 0;
+  World* w = nullptr; int id = 0; double txUntil = 0; int rung = 5, listen = 5, restRung = 5; bool r10busy = false;
   std::vector<std::vector<uint8_t>> inbox; std::vector<double> inRssi;
   std::function<void(const uint8_t*, size_t)> tap;                       // chi vuole vedere tutti i frame consegnati (anche quelli che la sua stazione scarta)
   bool send(const uint8_t* f, size_t n) override;
@@ -25,8 +25,10 @@ struct Port : vs::RadioPort {
     return k;
   }
   bool busy() override;
+  int enterRung(int r) override { restRung = rung; rung = r; if (r10busy) { rung = restRung; return 0; } return 1; }     // il CAD a R10: libero salvo r10busy
+  void leaveRung() override { rung = restRung; }
 };
-struct Tx { int from; double start, end; std::vector<uint8_t> f; };
+struct Tx { int from; double start, end; std::vector<uint8_t> f; int rung = 5; };
 struct World {
   static constexpr int N = 8;
   double now = 0; Port ports[N]; double rssi[N][N]; double loss[N][N];     // rssi[a][b]: livello con cui b sente a (0 = non si sentono)
@@ -40,7 +42,7 @@ struct World {
       Tx& t = txs[i];
       if (t.end <= now) {
         for (int b = 0; b < N; b++) {
-          if (b == t.from || rssi[t.from][b] == 0) continue;
+          if (b == t.from || rssi[t.from][b] == 0 || ports[b].listen != t.rung) continue;      // si sente solo sul gradino su cui si ascolta
           bool clash = false;                                          // un'altra trasmissione sentita da b che si sovrappone
           for (const Tx& o : txs) if (&o != &t && o.from != b && rssi[o.from][b] != 0 && o.start < t.end && o.end > t.start) clash = true;
           if (ports[b].txUntil > t.start) clash = true;                // b stava trasmettendo
@@ -54,8 +56,8 @@ struct World {
   }
 };
 bool Port::send(const uint8_t* f, size_t n) {
-  const double air = frameAirtimeS(5, static_cast<int>(n));
-  w->txs.push_back({id, w->now, w->now + air, std::vector<uint8_t>(f, f + n)});
+  const double air = frameAirtimeS(rung, static_cast<int>(n));
+  w->txs.push_back({id, w->now, w->now + air, std::vector<uint8_t>(f, f + n), rung});
   txUntil = w->now + air;
   return true;
 }

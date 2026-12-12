@@ -50,7 +50,7 @@
   <h1>VoLoRa V3: telefono</h1>
   <div class="modebar" role="group" aria-label="Modo dell'app">Modo dell'app: <button type="button" id="m_base" class="on">Base</button><button type="button" id="m_exp">Esperto</button></div>
   <p class="muted">Collega la scheda, scrivi il nominativo e manda testi, file e immagini.</p>
-  <p class="muted exp">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il Bluetooth LE (app Android o Chrome). <strong>Studio: il firmware della scheda con il servizio BLE c'è (<a href="configura.html">si installa da qui</a>) ma non è mai stato eseguito su una scheda</strong>; questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a> ed è provata solo con una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
+  <p class="muted exp">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il Bluetooth LE (app Android o Chrome). <strong>Il firmware della scheda con il servizio BLE (<a href="configura.html">si installa da qui</a>) è provato su schede vere</strong>: collegamento dall'app Android, testi, immagini, impostazioni e comandi sono stati usati dall'autore (dalle prime prove del 27/11/2026); restano da misurare tempi e perdite reali. Questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a>; le prove automatiche usano una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
 
   <p class="hint"><strong>Firmware sperimentali con la voce</strong> (<code>mobile_voce_*</code>): la scheda ha tre modi, <strong>Voce standard</strong>, <strong>Voce diretta</strong> e <strong>Dati</strong>. Le <strong>immagini si mandano e si ricevono in modo Dati</strong> (la RAM serve alle immagini): passa ai Dati dal menu della scheda o da qui (riavvio). I testi e le impostazioni funzionano in ogni modo. La richiesta in voce prima dell&rsquo;invio (il dialogo V2 con PTT = SI) <strong>non c&rsquo;è più</strong>: la voce V2 è stata tolta il 08/12/2026 e il dialogo sarà rifatto con i testi V3. Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
@@ -86,6 +86,8 @@
     <div class="row2"><input id="s_freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475"><button type="button" id="s_freqb">Imposta</button></div>
     <div id="s_vcallrow" hidden><label for="s_vcall">Chiama (voce diretta)</label>
     <div class="row2"><input id="s_vcall" type="text" autocomplete="off" autocapitalize="characters" placeholder="nominativo, per esempio IZ5FSN"><button type="button" id="s_vcallb">Chiama</button></div>
+    <div id="s_foundrow" hidden><label>Stazioni trovate (ricerca a R10)</label>
+    <div id="s_found" class="found"></div><p class="hint" id="s_foundhint">La scheda cerca da sola: appena entri in Voce diretta si annuncia a R10 e ascolta gli altri. Le stazioni sentite compaiono qui; premi <strong>Chiama</strong> su quella con cui vuoi parlare.</p></div>
     <p class="hint">Nella voce diretta la conversazione parte da una <strong>chiamata</strong>: scrivi il nominativo dell'altra stazione (anche lei in voce diretta) e premi Chiama. La scheda cerca, misura il collegamento e sceglie il modo; poi si parla con il PTT. Dopo la prima volta, dal menu della scheda c'è «Chiama l'ultimo».</p></div>
     <div id="s_vrerow" hidden><label>Voce via rete</label><div class="seg"><button type="button" id="s_vrete">Voce via rete</button></div>
     <p class="hint">Voce standard: <strong>acceso</strong> (di partenza) il nodo che ti sente ripete la tua voce in aria <strong>e</strong> la porta in rete, dove la sentono gli altri nodi e le stazioni lontane; <strong>spento</strong> il nodo ti ripete <strong>solo in radio</strong>. Come NET per gli invii.</p></div>
@@ -223,7 +225,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato (ha premuto NO)', 13: 'il destinatario non ha risposto in tempo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario (o il nodo) ha rifiutato', 13: 'il destinatario (o il nodo) non ha risposto in tempo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -343,6 +345,8 @@ function fillSettings() {
   setIfIdle('s_freq', c.freq);
   $('s_vrerow').hidden = c.vrete === undefined;
   $('s_vcallrow').hidden = c.mode !== '2';                          // solo in voce diretta
+  $('s_foundrow').hidden = c.mode !== '2';
+  if (c.mode === '2') refreshFound(); else { S.foundAt = 0; }
   $('s_vrete').textContent = c.vrete === '0' ? 'Voce solo radio (tocca per andare anche in rete)' : 'Voce anche in rete (tocca per solo radio)';
   $('s_gpsrow').hidden = c.gpsok !== '1';
   $('s_gps').textContent = c.gps === '1' ? 'GPS acceso (tocca per spegnere)' : 'GPS spento (tocca per accendere)';
@@ -353,6 +357,27 @@ function fillSettings() {
 // I comandi che riavviano la scheda rispondono e POI la scheda si riavvia (firmware: requestRestart): la risposta dice «riavvio». In quel caso non si rilegge subito CFG (la scheda sta ripartendo e darebbe
 // «nessuna risposta»): si lascia che il collegamento cada e che la pagina si ricolleghi da sola (riprova), poi legge le impostazioni.
 const RESTART_RE = /riavvio per annunciare|passo al modo [^\n]*: riavvio|nuovo codice[^\n]*Riavvio/i;
+// Ricerca automatica (voce diretta): le stazioni che la scheda ha trovato a R10, con un tasto Chiama ciascuna. Si rilegge ogni 5 s finche' si e' in voce diretta.
+function renderFound(t) {
+  const box = $('s_found'); box.textContent = '';
+  const rows = [];
+  for (const l of t.split('\n')) { const m = /^TROVATA (\S+) (.*?)( \*)? (\d+) s fa$/.exec(l.trim()); if (m && !rows.some(r => r.call === m[1])) rows.push({ call: m[1], info: m[2], sel: !!m[3], ago: +m[4] }); }
+  const head = /^RICERCA ([^:]+):/m.exec(t);
+  if (!rows.length) { const p = document.createElement('div'); p.className = 'hint'; p.textContent = head && /ferma/.test(head[1]) ? 'Sessione in corso: la ricerca è ferma.' : 'Cerco… nessuna stazione sentita finora.'; box.appendChild(p); return; }
+  for (const r of rows) {
+    const d = document.createElement('div'); d.className = 'row2';
+    const n = document.createElement('span'); n.textContent = r.call + '  ' + r.info + (r.sel ? '  ★' : '') + '  (' + r.ago + ' s fa)';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Chiama'; b.dataset.call = r.call;
+    b.addEventListener('click', () => setCmd('VCALL ' + r.call));
+    d.appendChild(n); d.appendChild(b); box.appendChild(d);
+  }
+}
+async function refreshFound() {
+  if (S.foundBusy || !S.connected || Date.now() - (S.foundAt || 0) < 4500) return;
+  S.foundBusy = true; S.foundAt = Date.now();
+  try { renderFound((await boardCmd('VTROVATE')) || ''); } catch (e) { /* la scheda e' occupata: si riprova */ } finally { S.foundBusy = false; }
+}
+setInterval(() => { if (S.cfg && S.cfg.mode === '2' && S.connected && !document.hidden) refreshFound(); }, 5000);
 async function setCmd(text, ask) {
   if (ask && !confirm(ask)) return;
   try {
@@ -565,6 +590,11 @@ function onEvt(b) {
     t.state = 'asking'; wakeLock(true);
     msg(`Ho chiesto a ${t.via || t.dest || 'il destinatario'} di accettare (messaggio in voce). Se risponde SI la scheda passa al modo Dati e l'invio parte da solo.`);
     clearTimeout(t.askTimer); t.askTimer = setTimeout(() => { if (S.tx === t && t.state === 'asking') { t.state = 'error'; msg('Nessuna risposta dalla scheda alla richiesta: riprova.', 'err'); refreshButtons(); } }, 120000);
+  }
+  else if (ev.c === E.ERR && ev.code === 14 && S.tx === t && t.state === 'asking') {     // il nodo ha detto SI (invio via nodo in modo Dati, senza riavvio): si rimanda lo stesso C_BEGIN, che stavolta parte
+    t.state = 'begin'; clearTimeout(t.askTimer);
+    msg(`${t.via || 'Il nodo'} ha accettato: invio…`);
+    setTimeout(async () => { try { if (S.pos) await sendPos(); await writeCmd(t.beginCmd); log('BEGIN ' + t.obj + ' (dopo il SI del nodo)'); } catch (e) { t.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } }, window.__telFast ? 10 : 400);
   }
   else if (ev.c === E.ERR) { clearTimeout(t.askTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
   else if (ev.c === E.DONE) {

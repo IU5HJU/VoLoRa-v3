@@ -5,14 +5,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '../..');
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
-const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
+const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, ora10: true, ora10n: 3, skey: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
 const log = { salva: [], cfg: 0 };
+// il nodo finto dell'OTA: tiene i pezzi, verifica quando richiesto (a modo suo: busta che comincia per VL3F e firma «buona» se il byte 70 e' 1), applica
+const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, pezzi: [], buf: Buffer.alloc(0), valida: false, versione: 0, verifica: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0 };
+const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, chiave: nodo.skey, ricevuti: Math.ceil(ota.buf.length / 256), pezzi: ota.total ? Math.ceil(ota.total / 256) : 0, prossimo: -1, valida: ota.valida, versione: ota.versione, verifica: ota.verifica > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
 let downUntil = 0;
 const server = http.createServer((req, res) => {
   if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, 'firmware/v3/web/nodo.html'))); return; }
   if (Date.now() < downUntil) { req.socket.destroy(); return; }                       // il nodo si sta riavviando
   if (req.url === '/api/cfg') { log.cfg++; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo)); return; }
   if (req.url === '/api/identifica' && req.method === 'POST') { log.idnow = (log.idnow || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo.loc ? { ok: true, msg: 'Identificativo in coda: parte appena il canale e\' libero.' } : { ok: false, msg: 'L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.' })); return; }
+  if (req.url === '/api/ota' && req.method === 'GET') { if (ota.verifica > 0 && --ota.verifica === 0) { ota.valida = ota.buf.length >= 96 && ota.buf[70] === 1; ota.versione = ota.buf[9]; ota.msg = ota.valida ? 'Immagine valida: versione ' + ota.versione + ', pronta da installare.' : 'Immagine non valida: firma sbagliata.'; } res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(otaJson()); return; }
+  if (req.url.startsWith('/api/ota/pezzo') && req.method === 'POST') {
+    const chunks = []; req.on('data', d => chunks.push(d)); req.on('end', () => {
+      const off = +new URL(req.url, 'http://x').searchParams.get('off'), body = Buffer.concat(chunks); ota.pezzi.push([off, body.length]);
+      const j = o => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (!nodo.skey) return j({ ok: false, msg: 'Manca la chiave del sysop del nodo (SYSOPKEY o la pagina): senza non si accetta nessun firmware.' });
+      if (off === 0) { if (body[0] !== 0x56 || body[5] === 9) return j({ ok: false, msg: 'Firmware rifiutato: per un\'altra scheda.' }); ota.buf = Buffer.alloc(0); ota.total = body.readUInt32BE(12) + 96; }
+      ota.buf = Buffer.concat([ota.buf, body]); j({ ok: true, msg: ota.buf.length >= ota.total ? 'Tutti i pezzi ricevuti: si puo\' verificare.' : '', completa: ota.buf.length >= ota.total });
+    }); return;
+  }
+  if (req.url === '/api/ota/verifica' && req.method === 'POST') { ota.verifica = 2; ota.msg = 'Verifica in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Verifica in corso.' })); return; }
+  if (req.url === '/api/ota/applica' && req.method === 'POST') { ota.applied++; ota.msg = 'Installazione in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: ota.valida, msg: ota.valida ? 'Installazione in corso.' : 'Non c\'e\' nessuna immagine valida da installare.' })); ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 700); return; }
+  if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.buf = Buffer.alloc(0); ota.valida = false; ota.total = 0; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Appoggio svuotato.' })); return; }
   if (req.url === '/api/salva' && req.method === 'POST') {
     let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
       const f = Object.fromEntries(new URLSearchParams(b)); log.salva.push(f);
@@ -20,6 +36,9 @@ const server = http.createServer((req, res) => {
       if (f.loc && !/^[A-Ra-r]{2}\d\d[A-Xa-x]{2}$/.test(f.loc)) return j({ ok: false, msg: 'Il locatore ha 6 caratteri, per esempio JN53kt.' });
       if (f.rep === '1' && !(f.call || nodo.call) ) return j({ ok: false, msg: 'Il ripetitore trasmette nominativo e posizione (sempre): imposta prima il nominativo e il locatore.' });
       let changed = false;
+      if (f.skey) { nodo.skey = true; changed = true; }
+      if (f.ora10n !== undefined && f.ora10n !== '' && +f.ora10n !== nodo.ora10n) { nodo.ora10n = +f.ora10n; changed = true; }
+      if (f.ora10 !== undefined && (f.ora10 === '1') !== nodo.ora10) { nodo.ora10 = f.ora10 === '1'; changed = true; }
       if (f.ntext !== undefined && f.ntext !== nodo.ntext) { nodo.ntext = f.ntext; changed = true; }
       if (f.idint && +f.idint !== nodo.idint) { nodo.idint = +f.idint; changed = true; }
       if (f.freq && Number(f.freq.replace(',', '.')) !== nodo.freq) { nodo.freq = Number(f.freq.replace(',', '.')); changed = true; }
@@ -58,6 +77,9 @@ const server = http.createServer((req, res) => {
   check(nodo.ntext === 'Nodo ARI Vinci' && nodo.idint === 5 && await page.inputValue('#ntext') === 'Nodo ARI Vinci' && nodo.freq === 433.6 && nodo.power === 10 && await page.inputValue('#freq') === '433.600' && await page.inputValue('#pow') === '10', 'frequenza e potenza salvate con lo stesso salvataggio e rilette');
   check(s.call === 'iu5hju' && s.loc === 'JN53kt' && s.rid === '7' && s.rep === '1' && s.wpass === 'segreta123', 'il modulo manda tutti i campi in una sola richiesta');
   check(log.salva.filter(x => x.loc === 'JN53kt').length === 1, 'una sola richiesta di salvataggio per tutto');
+  check(s.ora10 === '1' && nodo.ora10 === true && await page.isChecked('#ora10'), 'il flag del BEACON a R10 e\' acceso di base e il modulo lo manda');
+  await page.uncheck('#ora10'); await page.fill('#ora10n', '6'); await page.fill('#ntext', 'Nodo ARI Vinci 2'); await page.click('#save');
+  check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('st').textContent), 20000) && nodo.ora10 === false && !(await page.isChecked('#ora10')) && nodo.ora10n === 6 && await page.inputValue('#ora10n') === '6', 'spento dalla pagina (e la regola automatica a 6): il nodo li salva e la pagina li rilegge');
   check(await page.inputValue('#wpass') === '' && await page.inputValue('#rkey') === '' && await page.getAttribute('#wpass', 'placeholder') === 'salvata' && await page.getAttribute('#rkey', 'placeholder') === 'salvata', 'password e chiave non restano nei campi: «salvata»');
   check(/nominativo IU5HJU\/N/.test(await page.textContent('#stato')) && /ripetitore acceso/.test(await page.textContent('#stato')), 'lo stato mostra le nuove impostazioni');
   // niente da salvare: nessun riavvio
@@ -65,6 +87,29 @@ const server = http.createServer((req, res) => {
   check(await wait(() => /Niente da salvare/.test(document.getElementById('st').textContent)), 'senza modifiche: «niente da salvare» e nessun riavvio');
   await page.click('#idnow');
   check(await wait(() => /Identificativo in coda/.test(document.getElementById('idnowmsg').textContent)) && log.idnow === 1, 'pulsante «Trasmetti l\'identificativo adesso»: una richiesta al nodo e la sua risposta sulla pagina');
+  // chiave del sysop: senza, il nodo non accetta nessun firmware; si imposta dalla pagina e poi resta «salvata»
+  check(await page.getAttribute('#skey', 'placeholder') === '' && /NON impostata/.test(await page.textContent('#otast')), 'senza chiave del sysop la sezione dell\'aggiornamento lo dice');
+  const mk = n => { const b = Buffer.alloc(n); b.write('VL3F', 0); b[4] = 1; b[5] = 1; b[6] = 1; b[7] = 1; b[9] = 130; b.writeUInt32BE(n - 96, 12); b[70] = 1; b[96] = 0xE9; return b; };
+  fs.writeFileSync('/tmp/nodo_ota_test.vl3f', mk(9000));
+  await page.setInputFiles('#otafile', '/tmp/nodo_ota_test.vl3f'); await page.click('#otaup');
+  check(await wait(() => /Manca la chiave del sysop/.test(document.getElementById('otamsg').textContent)) && ota.pezzi.length === 1, 'caricare senza la chiave del sysop: il nodo rifiuta al primo pezzo e la pagina lo dice');
+  await page.fill('#skey', '000102030405060708090a0b0c0d0e0f'); await page.click('#save');
+  check(await wait(() => /Fatto: il nodo è ripartito|Niente da salvare/.test(document.getElementById('st').textContent), 20000) && nodo.skey === true && log.salva[log.salva.length - 1].skey === '000102030405060708090a0b0c0d0e0f' && await page.inputValue('#skey') === '' && await page.getAttribute('#skey', 'placeholder') === 'salvata', 'chiave del sysop salvata dalla pagina: il campo si svuota e resta «salvata»');
+  // un file che non e' un firmware VoLoRa: la pagina lo rifiuta prima di mandarlo
+  fs.writeFileSync('/tmp/nodo_ota_bad.bin', Buffer.alloc(500, 7)); const before = ota.pezzi.length;
+  await page.setInputFiles('#otafile', '/tmp/nodo_ota_bad.bin'); await page.click('#otaup');
+  check(await wait(() => /Non è un firmware VoLoRa/.test(document.getElementById('otamsg').textContent)) && ota.pezzi.length === before, 'un file che non comincia per VL3F: rifiutato dalla pagina, niente inviato al nodo');
+  // il caso buono: 9000 byte = 3 richieste da 4096, 4096, 808; poi verifica, poi installa
+  ota.pezzi.length = 0; await page.setInputFiles('#otafile', '/tmp/nodo_ota_test.vl3f'); await page.click('#otaup');
+  check(await wait(() => /Immagine valida: versione 130/.test(document.getElementById('otamsg').textContent), 15000), 'caricata la busta: il nodo la verifica e la pagina dice «immagine valida versione 130»');
+  check(JSON.stringify(ota.pezzi) === JSON.stringify([[0, 4096], [4096, 4096], [8192, 808]]) && ota.cleared >= 1, 'caricata a pezzi da 4096 byte con l\'offset giusto (0, 4096, 8192) dopo aver svuotato l\'appoggio');
+  check(!(await page.isDisabled('#otago')), 'l\'installazione si abilita solo con un\'immagine valida');
+  page.once('dialog', d => d.accept());
+  await page.click('#otago');
+  check(await wait(() => /Il nodo è ripartito: firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 30000) && ota.applied === 1, 'installa: il nodo si riavvia e la pagina dice che il firmware 130 e\' in prova');
+  check(/IN PROVA/.test(await page.textContent('#otast')), 'lo stato mostra il firmware in prova');
+  await page.click('#otaclear');
+  check(await wait(() => /Appoggio svuotato/.test(document.getElementById('otamsg').textContent)), '«Svuota l\'appoggio»');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di rete del nodo: tutte le prove passate');

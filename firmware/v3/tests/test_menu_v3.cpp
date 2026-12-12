@@ -48,14 +48,21 @@ static void testVoices() {
     CHECK(labels(p.m) == "Voce diretta|Passa ai DATI|Potenza 10 dBm|GPS acceso|Informazioni");     // le etichette seguono lo stato
   }
   { Pad p; p.m.configure(caps(kModeDirect, true, false, "IK5PWR"));
-    CHECK(labels(p.m) == "Chiama IK5PWR|Voce standard|Passa ai DATI|Potenza 17 dBm|Informazioni");
+    CHECK(labels(p.m) == "Chiama IK5PWR|Prossima stazione|Voce standard|Passa ai DATI|Potenza 17 dBm|Informazioni");
     p.open(); CHECK(p.sel() == "Chiama IK5PWR");
     Effect e = p.ok(); CHECK(e.act == Act::CallLast && !p.m.anyOpen());
     p.open(); CHECK(p.go("Voce standard")); e = p.ok();
     CHECK(e.act == Act::SwitchVoice && e.toMode == kModeStd && !p.m.anyOpen());                  // subito, senza riavvio
   }
+  // ricerca automatica (11/12/2026): con due o piu' stazioni trovate «Prossima» e' attiva, dice quale e quante, e sceglie la prossima
+  { Pad p; MenuCaps c = caps(kModeDirect, true, false, "IZ5FSN"); c.foundN = 3; c.foundIdx = 1; p.m.configure(c);
+    CHECK(labels(p.m) == "Chiama IZ5FSN|Prossima 2/3|Voce standard|Passa ai DATI|Potenza 17 dBm|Informazioni");
+    p.open(); CHECK(p.go("Prossima 2/3")); Effect e = p.ok(); CHECK(e.act == Act::NextStation && !p.m.anyOpen());
+    c.foundN = 1; c.foundIdx = 0; p.m.refresh(c); CHECK(labels(p.m).find("Prossima stazione") != std::string::npos);
+    p.open(); CHECK(p.sel() == "Chiama IZ5FSN");                                                // con una sola stazione «Prossima» e' spenta
+  }
   { Pad q; q.m.configure(caps(kModeDirect, true, false, ""));                                    // nessuno chiamato prima: «Chiama» non si puo'
-    CHECK(labels(q.m) == "Chiama (nessuno)|Voce standard|Passa ai DATI|Potenza 17 dBm|Informazioni");
+    CHECK(labels(q.m) == "Chiama (nessuno)|Prossima stazione|Voce standard|Passa ai DATI|Potenza 17 dBm|Informazioni");
     q.open(); CHECK(q.sel() == "Voce standard");                                                // «Chiama» e' spenta: si parte dalla prima voce attiva
     q.m.refresh(caps(kModeDirect, true, false, "IZ5FSN")); CHECK(labels(q.m).rfind("Chiama IZ5FSN|", 0) == 0);
   }

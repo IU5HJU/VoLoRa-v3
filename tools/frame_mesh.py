@@ -347,14 +347,26 @@ VOCE_MODE_SHIFT = 2
 
 
 VOCE_SESS_CHIAMA, VOCE_SESS_RISPONDE, VOCE_SESS_CONFERMA, VOCE_SESS_ESCI = 1, 2, 3, 4
+VOCE_SESS_CQ = 5            # annuncio della ricerca automatica (11/12/2026): destinatario «CQ», nessuna risposta; chi sente aggiunge la stazione all'elenco
 
 
 def enc_voce_sess(kind, frm, to, pos, rssi=0, snr=0, mode=0):
     """VOCE_SESS (14/14, 05/12/2026): la sessione della voce diretta V3 a R10. Corpo (23 byte): tipo (1 CHIAMA, 2 RISPONDE, 3 CONFERMA, 4 ESCI), chi manda (6), a chi (6), posizione (7),
     RSSI e SNR con cui ha sentito il frame precedente (2) e modo proposto o scelto (1). La chiamata e la risposta portano nominativo e posizione, sempre."""
-    if kind not in (1, 2, 3, 4) or not 0 <= mode <= 7:
+    if kind not in (1, 2, 3, 4, 5) or not 0 <= mode <= 7:
         raise ValueError("tipo 1-4, modo 0-7")
     return _mesh("VOCE_SESS", bytes([kind]) + pack_call(frm) + pack_call(to) + pack_pos(pos) + _s8(rssi) + _s8(snr) + bytes([mode]))
+
+
+def enc_voce_cq(frm, pos, utc_ms=None, sigma_ms=1, hops=0):
+    """L'annuncio CQ della ricerca automatica (VOCE_SESS tipo 5, destinatario «CQ»), con l'ora UTC dell'inizio della trasmissione se c'e' (11/12/2026): 9 byte in piu' in coda,
+    secondi Unix (4), millisecondi (2), incertezza in ms (2), salti (1), come nel BEACON con l'ora."""
+    b = enc_voce_sess(VOCE_SESS_CQ, frm, "CQ", pos)
+    if utc_ms is None:
+        return b
+    if sigma_ms < 1 or sigma_ms > 65535 or not 0 <= hops <= 255 or not 0 <= utc_ms < (1 << 32) * 1000:
+        raise ValueError("ora del CQ")
+    return b + struct.pack(">IHHB", utc_ms // 1000, utc_ms % 1000, sigma_ms, hops)
 
 
 def enc_voce(mode, seq, payload, start=False, last=False, call=None, pos=None, rssi=0, snr=0, loss_pct=0, proposed=0, heard=0):
@@ -613,10 +625,15 @@ def decode(b):
                     return None
             d["payload"] = bytes(x[o:])
         elif n == "VOCE_SESS":
-            if len(x) != 23 or x[0] not in (1, 2, 3, 4) or x[22] > 7:
+            if not (len(x) == 23 or (len(x) == 32 and x[0] == VOCE_SESS_CQ)) or x[0] not in (1, 2, 3, 4, 5) or x[22] > 7:
                 return None
             try:
-                d.update(kind=x[0], frm=unpack_call(x[1:7]), to=unpack_call(x[7:13]), pos=unpack_pos(x[13:20]), rssi=struct.unpack("b", x[20:21])[0], snr=struct.unpack("b", x[21:22])[0], mode=x[22])
+                d.update(kind=x[0], frm=unpack_call(x[1:7]), to=unpack_call(x[7:13]), pos=unpack_pos(x[13:20]), rssi=struct.unpack("b", x[20:21])[0], snr=struct.unpack("b", x[21:22])[0], mode=x[22], utc_ms=None, sigma_ms=0, hops=0)
+                if len(x) == 32:
+                    sec, ms, sg, hp = struct.unpack(">IHHB", x[23:32])
+                    if ms > 999 or sg == 0:
+                        return None
+                    d.update(utc_ms=sec * 1000 + ms, sigma_ms=sg, hops=hp)
             except ValueError:
                 return None
         elif n == "TESTO":

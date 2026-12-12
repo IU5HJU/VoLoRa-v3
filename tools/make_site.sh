@@ -48,6 +48,7 @@ for env in mobile_voce_t3 mobile_voce_tbeam1262 mobile_voce_tbeam1278 mobile_voc
   done
   mkdir -p "$out/firmware-v3/$env"
   cp "$in/$art/bootloader.bin" "$in/$art/partitions.bin" "$in/$art/boot_app0.bin" "$in/$art/firmware.bin" "$out/firmware-v3/$env/"
+  [ -f "$in/$art/build.json" ] && cp "$in/$art/build.json" "$out/firmware-v3/$env/build.json"      # numero di compilazione e commit: servono alla busta dell'aggiornamento OTA (tools/ota_image.py, docs/ota-nodo-v3.md)
   cat > "$out/firmware-v3/$env/manifest.json" <<JSON
 {
   "name": "VoLoRa V3 firmware V3 ($env)",

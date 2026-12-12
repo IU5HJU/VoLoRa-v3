@@ -60,6 +60,8 @@ module.exports = `
       else if (cmd === 'FREQ') { cf.freq = arg; out = 'OK frequenza ' + arg + ' MHz\\n'; }
       else if (cmd === 'MODO') { const to = { DATI: 0, VSTD: 1, VDIR: 2 }[arg.toUpperCase()], restart = (cf.mode === 0) !== (to === 0); cf.mode = to; out = restart ? '[modo] passo al modo X: riavvio\\n' : '[voce] passo a caldo alla voce X (nessun riavvio), heap libero 80000 byte\\n'; if (restart && board.dropOnRestart) setTimeout(() => board.drop && board.drop(), 150); }
       else if (cmd === 'GPS') { cf.gps = /ON/i.test(arg) ? 1 : 0; out = 'OK GPS\\n'; }
+      else if (cmd === 'VTROVATE') { const f = board.found || []; out = 'RICERCA attiva: annunci miei 3 (rimandati per canale occupato 0), ora UTC assente (a tempo), slot 2 di 4, trovate ' + f.length + '\\n' + f.map((x, i) => 'TROVATA ' + x.call + ' ' + x.info + (i === 0 ? ' *' : '') + ' ' + x.ago + ' s fa').join('\\n') + (f.length ? '\\n' : ''); }
+      else if (cmd === 'VCALL') { out = 'OK chiamo ' + arg.toUpperCase() + ' (25 s)\\n'; }
       else if (cmd === 'VRETE') { cf.vrete = /^ON/i.test(arg) ? 1 : 0; out = 'OK voce via rete ' + (cf.vrete ? 'ACCESA' : 'SPENTA') + '\\n'; }
       else if (cmd === 'BEACON') { cf.beacon = /ON/i.test(arg) ? 1 : 0; out = 'OK beacon\\n'; }
       else if (cmd === 'TCXO') { cf.tcxo = /ON/i.test(arg) ? 1 : 0; out = 'OK tcxo\\n'; }

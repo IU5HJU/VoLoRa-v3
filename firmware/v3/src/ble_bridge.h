@@ -20,7 +20,7 @@ constexpr uint8_t C_HELLO = 0x01, C_POSITION = 0x02, C_TIME = 0x03, C_TEXT_SEND 
 // eventi (scheda -> telefono)
 constexpr uint8_t E_INFO = 0x80, E_BEGIN_OK = 0x81, E_ERR = 0x82, E_PROGRESS = 0x85, E_DONE = 0x86, E_RX = 0x87, E_PULL = 0x89, E_DIAG = 0x8A, E_CLOCK = 0x8B, E_TEXT = 0x8C, E_TEXT_RX = 0x8D, E_RADIO = 0x8E, E_LOG = 0x8F, E_CMD = 0x93, E_SYSOP = 0x90, E_SYSOP_RX = 0x91, E_PHASE = 0x92, E_PEER = 0x94;   // E_PEER (07/12/2026): [ruolo 0=mittente 1=destinatario 2=nodo, lunghezza nominativo, nominativo, posizione 7 byte (assente = lunghezza 0 in coda)] per la mappa dell'app
 //   // E_DIAG: solo ponte collegato alla radio (live_bridge.h), riepilogo di fine invio
-constexpr uint8_t ERR_BUSY = 1, ERR_TOO_BIG = 2, ERR_NO_POSITION = 4, ERR_BAD_FRAME = 5, ERR_BAD_KIND = 7, ERR_UNKNOWN_OBJ = 8, ERR_NO_CALL = 9, ERR_MODE = 10, ERR_ASKING = 11, ERR_ASK_NO = 12, ERR_ASK_TIMEOUT = 13;   // ERR_MODE: la scheda e' in modo Voce (poca RAM): le immagini si mandano e si ricevono in modo Dati
+constexpr uint8_t ERR_BUSY = 1, ERR_TOO_BIG = 2, ERR_NO_POSITION = 4, ERR_BAD_FRAME = 5, ERR_BAD_KIND = 7, ERR_UNKNOWN_OBJ = 8, ERR_NO_CALL = 9, ERR_MODE = 10, ERR_ASKING = 11, ERR_ASK_NO = 12, ERR_ASK_TIMEOUT = 13, ERR_ASK_GO = 14;   // ERR_MODE: la scheda e' in modo Voce (poca RAM): le immagini si mandano e si ricevono in modo Dati
 constexpr uint8_t DONE_DELIVERED = 0, DONE_FAILED = 1, DONE_CANCELLED = 2;
 constexpr uint32_t kBlock = 1024;
 constexpr int kCacheBlocks = 3;

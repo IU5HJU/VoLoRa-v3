@@ -25,6 +25,7 @@ constexpr uint8_t kMenuToDataId = 105;      // «Passa ai DATI» (con riavvio)
 constexpr uint8_t kMenuToStdId = 106;       // dai Dati: «Passa a VOCE STD» (con riavvio)
 constexpr uint8_t kMenuToDirId = 107;       // dai Dati: «Passa a VOCE DIR» (con riavvio)
 constexpr uint8_t kMenuCallId = 108;        // «Chiama <ultimo>» (solo voce diretta)
+constexpr uint8_t kMenuNextId = 115;        // «Prossima stazione»: sceglie un'altra stazione fra quelle trovate dalla ricerca (solo voce diretta)
 constexpr uint8_t kMenuSwitchStdId = 109;   // «Voce standard»: dalla voce diretta, subito
 constexpr uint8_t kMenuSwitchDirId = 114;   // «Voce diretta»: dalla voce standard, subito
 constexpr uint8_t kPowerBaseId = 150;       // «Potenza»: le scelte del sottomenu hanno id 150 + indice nella tabella kPowerSteps
@@ -48,10 +49,11 @@ struct MenuCaps {
   int powerDbm = 17;
   bool boostOn = false;        // il BOOST (+20 dBm) e' acceso
   int minPowerDbm = 2;         // la potenza minima della radio (SX1278 2 dBm, SX1262 -9 dBm)
-  char lastPeer[10] = "";      // ultima stazione con cui si e' fatta la voce diretta (per «Chiama»)
+  char lastPeer[10] = "";      // la stazione che «Chiama» chiama: quella scelta fra le trovate dalla ricerca, altrimenti l'ultima con cui si e' parlato
+  int foundN = 0, foundIdx = 0;   // stazioni trovate dalla ricerca (voce diretta) e posizione della scelta (0 = la piu' forte)
 };
 
-enum class Act { None, CallLast, SwitchMode, SwitchVoice, SetPower, BoostOn, ToggleGps, ShowInfo };
+enum class Act { None, CallLast, NextStation, SwitchMode, SwitchVoice, SetPower, BoostOn, ToggleGps, ShowInfo };
 
 struct Effect {
   Act act = Act::None;
@@ -73,6 +75,7 @@ class MenuSystem {
     caps_ = c;
     n_ = 0;
     if (c.voiceBuild && c.mode == kModeDirect) items_[n_++] = {labelCall_, kMenuCallId, c.voiceOk};
+    if (c.voiceBuild && c.mode == kModeDirect) items_[n_++] = {labelNext_, kMenuNextId, c.voiceOk && c.foundN >= 2};
     if (c.voiceBuild && c.mode == kModeDirect) items_[n_++] = {"Voce standard", kMenuSwitchStdId, c.voiceOk};
     if (c.voiceBuild && c.mode == kModeStd) items_[n_++] = {"Voce diretta", kMenuSwitchDirId, c.voiceOk};
     if (c.voiceBuild && c.mode != kModeData) items_[n_++] = {"Passa ai DATI", kMenuToDataId, true};
@@ -90,12 +93,14 @@ class MenuSystem {
   // Ogni giro: le voci con un valore dicono lo stato attuale.
   void refresh(const MenuCaps& c) {
     caps_.gpsOn = c.gpsOn; caps_.powerDbm = c.powerDbm; caps_.voiceOk = c.voiceOk; caps_.boostOn = c.boostOn;
-    std::snprintf(caps_.lastPeer, sizeof(caps_.lastPeer), "%.9s", c.lastPeer);
+    std::snprintf(caps_.lastPeer, sizeof(caps_.lastPeer), "%.9s", c.lastPeer); caps_.foundN = c.foundN; caps_.foundIdx = c.foundIdx;
+    if (c.foundN >= 2) std::snprintf(labelNext_, sizeof(labelNext_), "Prossima %d/%d", c.foundIdx + 1, c.foundN); else std::snprintf(labelNext_, sizeof(labelNext_), "Prossima stazione");
     std::snprintf(labelPower_, sizeof(labelPower_), "Potenza %d dBm", c.powerDbm);
     std::snprintf(labelGps_, sizeof(labelGps_), "GPS %s", c.gpsOn ? "acceso" : "spento");
     if (c.lastPeer[0]) std::snprintf(labelCall_, sizeof(labelCall_), "Chiama %.8s", c.lastPeer); else std::snprintf(labelCall_, sizeof(labelCall_), "Chiama (nessuno)");
     for (size_t i = 0; i < n_; i++) {
       if (items_[i].id == kMenuCallId) items_[i].enabled = c.voiceOk && c.lastPeer[0];
+      if (items_[i].id == kMenuNextId) items_[i].enabled = c.voiceOk && c.foundN >= 2;
       if (items_[i].id == kMenuSwitchStdId || items_[i].id == kMenuSwitchDirId) items_[i].enabled = c.voiceOk;
     }
   }
@@ -153,6 +158,7 @@ class MenuSystem {
         case kMenuSwitchStdId: e.act = Act::SwitchVoice; e.toMode = kModeStd; break;           // fra le due voci: subito, senza riavvio
         case kMenuSwitchDirId: e.act = Act::SwitchVoice; e.toMode = kModeDirect; break;
         case kMenuCallId: e.act = Act::CallLast; break;
+        case kMenuNextId: e.act = Act::NextStation; break;
         case kMenuPowerId: power_.open(curPowerId(), nowMs); e.redraw = true; break;
         case kMenuGpsId: e.act = Act::ToggleGps; break;
         case kMenuInfoId: e.act = Act::ShowInfo; break;
@@ -208,7 +214,7 @@ class MenuSystem {
   size_t nPower_ = 0;
   size_t n_ = 0;
   int target_ = kModeData;
-  char labelPower_[24] = "Potenza", labelGps_[24] = "GPS", labelCall_[24] = "Chiama", stayLabel_[24] = "", goLabel_[24] = "";
+  char labelPower_[24] = "Potenza", labelGps_[24] = "GPS", labelCall_[24] = "Chiama", labelNext_[24] = "Prossima stazione", stayLabel_[24] = "", goLabel_[24] = "";
   Menu main_, mode_, power_, warn_;
   MenuFlow mainFlow_, modeFlow_, powerFlow_, warnFlow_;
 };

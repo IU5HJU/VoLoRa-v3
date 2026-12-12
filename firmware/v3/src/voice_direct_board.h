@@ -97,6 +97,19 @@ class Board {
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
   int volume() const { return audio_ ? audio_->volumeStep() : -1; }
+  // l'ora UTC (secondi) letta subito prima di loop(); senza ora valida la ricerca annuncia a tempo con ritardo casuale
+  void setUtc(bool valid, double utcSec) { setClock(valid, static_cast<uint64_t>(utcSec > 0 ? utcSec * 1000.0 : 0), 50, 0); }
+  // l'orologio della scheda, se abbastanza buono da mandarlo (incertezza <= 1000 ms, <= 4 salti): serve agli slot e va nel CQ
+  void setClock(bool valid, uint64_t utcMs, uint16_t sigmaMs, uint8_t hops) { utcValid_ = valid; utcMs_ = utcMs; clkSigma_ = sigmaMs; clkHops_ = hops; }
+  // chi vuole le ore sentite in radio: un BEACON con l'ora (il nodo) o un CQ con l'ora (un'altra mobile)
+  struct TimeSink {
+    virtual ~TimeSink() = default;
+    virtual bool onBeaconFrame(const uint8_t* f, size_t n, int rung) = 0;                     // true se il frame e' un BEACON (non va alla sessione)
+    virtual void onTimeRef(const vd::TimeRef& t) = 0;
+  };
+  void setTimeSink(TimeSink* t) { timeSink_ = t; }
+  uint32_t announced() const { return announced_; }             // annunci di ricerca trasmessi
+  uint32_t announceBusy() const { return announceBusy_; }       // annunci rimandati per canale occupato
   void setMicFloor(int db) { if (audio_) audio_->setMicFloor(db); }
 
   // Un giro del ciclo principale. pttDown: il tasto PTT e' premuto.
@@ -105,12 +118,23 @@ class Board {
     audio_->loop(ms);
     // 1) quello che la sessione ha da trasmettere (chiamata, risposta, conferma, uscita); il gradino cambia DOPO la trasmissione
     vd::Out o;
-    if (sess_.poll(now, &o) && o.tx) { radio_->benchSend(o.frame, o.n); Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
+    sess_.setClock(utcValid_, utcMs_, clkSigma_, clkHops_, now);                  // l'ora UTC per gli slot della ricerca e per il CQ
+    if (sess_.poll(now, &o) && o.tx) {
+      if (o.announce && radio_->channelBusyV2()) { sess_.deferAnnounce(now); announceBusy_++; }   // annuncio di ricerca: canale occupato, si riprova fra poco
+      else { radio_->benchSend(o.frame, o.n); if (o.announce) { announced_++; sess_.announceSent(now); } else Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
+    }
     applyRung();
     // 2) la radio
     uint8_t buf[vd::kMaxFrame + 8]; double rssi = 0, snr = 0;
     const size_t n = radio_->benchPollRx(buf, sizeof(buf), &rssi, &snr);
-    if (n) { rxPackets_++; sess_.onFrame(buf, n, rssi, snr, rung_, now); }
+    if (n) {
+      rxPackets_++;
+      if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
+      else {
+        sess_.onFrame(buf, n, rssi, snr, rung_, now);
+        vd::TimeRef tr; if (timeSink_ && sess_.takeTime(&tr)) timeSink_->onTimeRef(tr);        // l'ora portata da un CQ
+      }
+    }
     sess_.tick(now);
     applyRung();
     // 3) l'ultimo pacchetto di un turno in voce standard, atteso fino alla cadenza (la copia del ripetitore del pacchetto prima lo coprirebbe)
@@ -255,6 +279,7 @@ class Board {
   int rung_ = -1;
   uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0, talkStartS_ = 0;
   static constexpr double kPttHoldS = 0.300;      // come la v2 (kPttClickMaxMs): una pressione piu' breve e' un clic e non trasmette
+  bool utcValid_ = false; uint64_t utcMs_ = 0; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeSink* timeSink_ = nullptr; uint32_t announced_ = 0, announceBusy_ = 0;
   bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;

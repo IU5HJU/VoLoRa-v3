@@ -170,6 +170,16 @@ const MOCK = require('./mock_board.js');
     await page.evaluate(() => { window.__board.cfg.mode = 1; return window.loadCfg(); });
     await page.click('#s_m2');
     check(await wait(() => window.__board.cmds.includes('MODO VDIR')), `[${scheme}] da Voce standard a Voce diretta: subito, senza conferma di riavvio`);
+    // ricerca automatica (11/12/2026): in voce diretta la pagina elenca le stazioni trovate dalla scheda, con un tasto Chiama ciascuna
+    await page.evaluate(() => { window.__board.found = [{ call: 'IK5PWR', info: 'JN53ml 4,6km -95dBm', ago: 3 }, { call: 'IZ5FSN', info: 'JN54aa 12km -110dBm', ago: 8 }]; window.__board.cfg.mode = 2; window.__tel.foundAt = 0; return window.loadCfg(); });
+    check(await wait(() => document.querySelectorAll('#s_found button').length === 2), `[${scheme}] voce diretta: le due stazioni trovate sono nell'elenco`);
+    check(/IK5PWR/.test(await page.textContent('#s_found')) && /★/.test(await page.textContent('#s_found')) && /-95dBm/.test(await page.textContent('#s_found')), `[${scheme}] elenco: nominativo, distanza, livello e la scelta della scheda (stella)`);
+    await page.click('#s_found button[data-call="IZ5FSN"]');
+    check(await wait(() => window.__board.cmds.includes('VCALL IZ5FSN')), `[${scheme}] «Chiama» su una stazione dell'elenco: VCALL IZ5FSN`);
+    await page.evaluate(() => { window.__board.found = []; window.__tel.foundAt = 0; return window.loadCfg(); });
+    check(await wait(() => /nessuna stazione sentita/.test(document.getElementById('s_found').textContent)), `[${scheme}] senza stazioni: dice che sta cercando`);
+    await page.evaluate(() => { window.__board.cfg.mode = 1; return window.loadCfg(); });
+    check(await page.isHidden('#s_foundrow'), `[${scheme}] in voce standard l'elenco non c'e'`);
     // voce via rete (09/12/2026): il mobile decide se il nodo porta la sua voce anche in rete (di partenza si') o solo in radio, come NET per gli invii
     check(await page.isVisible('#s_vrerow') && /anche in rete/.test(await page.textContent('#s_vrete')), `[${scheme}] voce via rete: acceso di partenza`);
     await page.click('#s_vrete');
@@ -305,6 +315,13 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__tel.connected === true && window.__tel.tx.state === 'asking', 15000), `[${scheme}] il Bluetooth cade per il riavvio della scheda, la pagina si ricollega e resta in attesa della richiesta`);
     await page.evaluate(() => { window.__board.ev(0x8E, 3, 0, 0); });                                        // E_RADIO modo Dati dopo la riconnessione
     check(await wait(() => window.__board.done.length === window.__doneBefore + 1, 15000), `[${scheme}] dopo l'accettazione e il modo Dati la pagina rimanda l'oggetto e viene consegnato`);
+    // invio via nodo in modo Dati, senza riavvio (12/12/2026): ERR_ASKING, poi ERR_ASK_GO (il nodo ha detto SI): la pagina rimanda lo stesso C_BEGIN e l'oggetto parte
+    await page.evaluate(() => { window.__board.askMode = true; window.__doneBefore2 = window.__board.done.length; window.__board.askCount = 0; });
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'asking' && window.__board.askCount === 1), `[${scheme}] via nodo in Dati: la scheda risponde ERR_ASKING e la pagina aspetta`);
+    await page.evaluate(() => { window.__board.askMode = false; const o = window.__tel.tx.obj; window.__board.ev(0x82, [o >> 8, o & 255], 14); });      // il nodo ha detto SI: ERR_ASK_GO
+    check(await wait(() => window.__board.done.length === window.__doneBefore2 + 1, 15000), `[${scheme}] con ERR_ASK_GO la pagina rimanda il BEGIN (senza riconnettersi) e l'oggetto viene consegnato`);
+    await page.evaluate(() => { window.__board.done.pop(); });
     await page.evaluate(() => { window.__board.askMode = false; window.__board.done.pop(); });    // l'oggetto della prova non conta per le prove che seguono
 
     // ricezione dalla radio

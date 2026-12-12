@@ -16,6 +16,8 @@
 
 #include "battery_board.h"
 #include "clock.h"
+#include "data_dialog.h"                           // dialogo con il nodo prima dei dati (invio via nodo, in modo Dati)
+#include "beacon_time.h"                         // ora dai BEACON e dai CQ della voce diretta (onTimeRef)
 #include "display_oled.h"
 #include "freq.h"
 #include "gps_board.h"
@@ -180,6 +182,15 @@ size_t getArduinoLoopTaskStackSize(void) { return 20480; }
 #endif
 constexpr int kVoiceStd = 1, kVoiceDirect = 2;       // i due modi con la voce (curMode)
 static int curMode = 0;                               // modo in uso (08/12/2026): 0 Dati, 1 Voce standard (V3 bloccata a Codec2 3200), 2 Voce diretta (Codec2 da 3200 a 700C); fra 1 e 2 si passa a caldo, da/verso 0 con il riavvio
+// Ricerca automatica della voce diretta (11/12/2026): le stazioni trovate a R10 e quella scelta per «Chiama»
+#if defined(VL3_VOICE_V2)
+static v3::vd::Found foundList[v3::vd::kMaxFound];
+static int foundN = 0, foundIdx = 0;
+static char foundTarget[10] = "";                    // la stazione scelta: la piu' forte finche' l'operatore non ne sceglie un'altra («Prossima»)
+static bool foundPicked = false;
+static void refreshFound();
+static void foundInfo(const v3::vd::Found& f, char* out, size_t cap);
+#endif
 static char lastPeer[10] = "";                        // l'ultima stazione sentita in voce standard o con cui si e' fatta la voce diretta V3 (salvata: "vlast"), per «Chiama l'ultimo» (docs/voce-v2-nel-v3.md 6l: la chiamata va «all'ultima stazione ascoltata»)
 #if defined(VL3_VOICE_V2)
 static v3::vdb::Board* hub = nullptr;                  // la voce V3 del mobile: standard (sessione bloccata a 3200 su R5) e diretta, con un solo audio e un solo Codec2 (voice_direct_board.h)
@@ -193,6 +204,28 @@ static uint32_t loopMaxUs = 0;                       // durata massima di un gir
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
+#if defined(VL3_VOICE_V2)
+// L'ora sentita in radio nei modi Voce (11/12/2026): un BEACON con l'ora del nodo (o di un'altra stazione) e il CQ della voce diretta con l'ora di chi si annuncia. Come nei Dati:
+// vince l'incertezza minore, +10 ms per salto, al massimo 4 salti (beacon_time.h). Fuori dai Dati nessuna Station ascolta i BEACON: senza questo l'ora arrivava solo dal GPS o dal telefono.
+static uint32_t timeLogMs = 0;                                              // l'adozione si scrive la prima volta e poi al massimo ogni 10 minuti: i BEACON arrivano di continuo
+static bool timeLogDue(bool had) { if (!had || timeLogMs == 0 || millis() - timeLogMs >= 600000UL) { timeLogMs = millis() ? millis() : 1; return true; } return false; }
+struct MobTimeSink : v3::vdb::Board::TimeSink {
+  bool onBeaconFrame(const uint8_t* f, size_t n, int rung) override {
+    v3::mesh::BeaconTime bt;
+    if (n < 1 || (f[0] >> 4) != v3::mesh::kVersion || (f[0] & 15) != v3::mesh::kTBeacon) return false;
+    if (v3::mesh::decodeBeaconTime(f, n, &bt) && bt.hasTime) {
+      const bool had = utcClock.valid();
+      if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis()) && timeLogDue(had)) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
+    }
+    return true;
+  }
+  void onTimeRef(const v3::vd::TimeRef& t) override {
+    const bool had = utcClock.valid();
+    if (v3::onTimeRef(utcClock, t.utcMs, t.sigmaMs, t.hops, v3::frameAirtimeS(t.rung, static_cast<int>(t.len)) * 1000.0, millis()) && timeLogDue(had)) Serial.printf("[ora] CQ sentito: ora adottata, %u salti, incertezza %u ms%s\n", static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)");
+  }
+};
+static MobTimeSink mobTimeSink;
+#endif
 
 // Nome Bluetooth: "VoLoRa-V3 <NOMINATIVO>", cosi' si riconoscono piu' schede (senza nominativo: "VoLoRa-V3"). Cambia con CALL: la scheda si riavvia per annunciarlo.
 static String bleName() { return call[0] ? String("VoLoRa-V3 ") + call : String("VoLoRa-V3"); }
@@ -200,6 +233,8 @@ static String bleName() { return call[0] ? String("VoLoRa-V3 ") + call : String(
 static double nowS() { return esp_timer_get_time() / 1e6; }
 
 static bool sendTextNow(const char* text, size_t len);
+static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void* ctx);
+static void benchBack();
 static void rebuild() {
   if (!call[0]) return;
   delete bridge;
@@ -209,6 +244,7 @@ static void rebuild() {
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
   bridge->setClock(&utcClock);
+  if (rxCap > 0) bridge->setViaAskHook(viaAskNode, nullptr);            // modo Dati: con VIA si chiede al nodo di aprire i dati (TESTO V3 a R5, senza riavvio)
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
   station->setBurstGapS(gapMs / 1000.0);
@@ -409,7 +445,14 @@ static void updateDisplay(double now) {
     in.voicePeer = se.peer()[0] ? se.peer() : lastPeer;
     uint8_t mine[7]; const bool haveMine = posBlock7(mine);
     switch (se.state()) {
-      case vd::State::Listening: in.voice = Voice::Idle; in.voicePeer = lastPeer; break;
+      case vd::State::Listening: {
+        in.voice = Voice::Idle; in.voicePeer = lastPeer;
+        refreshFound();
+        static char tInfo[40];
+        in.voiceFoundN = foundN; in.voiceFoundIdx = foundIdx; in.voiceTarget = foundTarget;
+        in.voiceSearchTx = se.searchTxRecent(nw); in.voiceSearchRx = !in.voiceSearchTx && se.searchRxRecent(nw);
+        if (foundN) { foundInfo(foundList[foundIdx], tInfo, sizeof(tInfo)); in.voiceTargetInfo = tInfo; }
+        break; }
       case vd::State::Calling: in.voice = Voice::Calling; in.voiceElapsedS = static_cast<int>(se.elapsed(nw)); in.voiceEstS = static_cast<int>(vd::kCallTimeoutS); break;
       case vd::State::Replying:
         in.voice = Voice::Found; in.voiceElapsedS = static_cast<int>(se.elapsed(nw)); in.voicePhasePct = 50;
@@ -484,12 +527,35 @@ static void updateDisplay(double now) {
 //   volume lungo (2 s) a scheda ferma = apre il menu; nel menu: PTT breve = voce successiva, volume breve = conferma, volume lungo = esce, 10 s senza tasti = esce.
 // Nel V3 non c'e' il PTT: fuori dal menu i tasti non fanno altro. Le voci della v2 che nel V3 non esistono ancora non si mostrano (restano nel codice: MenuItem::enabled).
 // Voci V3 decise con l'autore (27/11/2026): Potenza, Informazioni, GPS (solo T-Beam); il Wi-Fi e' stato tolto (03/12/2026).
+#if defined(VL3_VOICE_V2)
+// rilegge l'elenco della ricerca e tiene valida la scelta: scelta a mano (Prossima) finche' la stazione c'e'; altrimenti la piu' forte
+static void refreshFound() {
+  foundN = 0;
+  if (curMode != kVoiceDirect || !hub || !hub->ok()) { foundTarget[0] = 0; foundIdx = 0; foundPicked = false; return; }
+  foundN = hub->session().found(foundList, v3::vd::kMaxFound, nowS());
+  int at = -1;
+  if (foundPicked) for (int i = 0; i < foundN; i++) if (strcasecmp(foundList[i].call, foundTarget) == 0) { at = i; break; }
+  if (at < 0) { foundPicked = false; at = 0; }
+  foundIdx = foundN ? at : 0;
+  snprintf(foundTarget, sizeof(foundTarget), "%s", foundN ? foundList[foundIdx].call : "");
+}
+// chi chiama «Chiama»: la stazione scelta fra le trovate, altrimenti l'ultima con cui si e' parlato
+static const char* callTarget() { return foundTarget[0] ? foundTarget : lastPeer; }
+static void foundInfo(const v3::vd::Found& f, char* out, size_t cap) {
+  uint8_t mine[7]; const bool hm = posBlock7(mine); char dist[16] = "", loc[8] = "";
+  if (f.pos[0] == 0 && !v3::isNoPositionBlock(f.pos)) { memcpy(loc, f.pos + 1, 6); loc[6] = 0; }
+  distanceText(mine, hm, f.pos, true, dist, sizeof(dist));
+  snprintf(out, cap, "%s%s%s%s%.0fdBm", loc, loc[0] ? " " : "", dist, dist[0] ? " " : "", f.level);
+}
+#endif
 static v3::menu::MenuCaps menuCaps() {
   v3::menu::MenuCaps c;
 #if defined(VL3_VOICE_V2)
   c.voiceBuild = true; c.mode = curMode;
   c.voiceOk = hub && hub->ok();
-  snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", lastPeer);
+  refreshFound();
+  snprintf(c.lastPeer, sizeof(c.lastPeer), "%.9s", callTarget());
+  c.foundN = foundN; c.foundIdx = foundIdx;
 #endif
   c.boostOn = radio.boostState().boostOn();
   c.gpsPresent = gps.present(); c.gpsOn = gps.active(); c.powerDbm = radio.basePowerDbm(); c.minPowerDbm = radio.boostState().minDbm();
@@ -533,7 +599,14 @@ static void menuAct(v3::menu::Act act, int toMode, int power) {
     case Act::SwitchMode: switchMode(toMode); break;                       // da e verso i Dati: riavvio
     case Act::SwitchVoice: switchVoice(toMode); break;                     // fra le due voci: a caldo
     case Act::CallLast:
-      if (hub && hub->ok() && curMode == kVoiceDirect && lastPeer[0]) { if (hub->session().call(lastPeer, nowS())) { setNotice("CHIAMO..."); Serial.printf("[voce diretta] chiamo %s\n", lastPeer); } else setNotice("NON POSSO CHIAMARE"); }
+      refreshFound();
+      if (hub && hub->ok() && curMode == kVoiceDirect && callTarget()[0]) {
+        char who[10]; snprintf(who, sizeof(who), "%s", callTarget());
+        if (hub->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); setNotice("CHIAMO..."); Serial.printf("[voce diretta] chiamo %s\n", who); } else setNotice("NON POSSO CHIAMARE"); }
+      break;
+    case Act::NextStation:                                                   // un'altra fra le stazioni trovate dalla ricerca
+      refreshFound();
+      if (foundN >= 2) { foundIdx = (foundIdx + 1) % foundN; snprintf(foundTarget, sizeof(foundTarget), "%s", foundList[foundIdx].call); foundPicked = true; Serial.printf("[ricerca] scelta %s (%d/%d)\n", foundTarget, foundIdx + 1, foundN); setNotice(foundTarget); }
       break;
 #endif
     case Act::BoostOn: {
@@ -696,6 +769,64 @@ static bool sendTextNow(const char* t, size_t tl) {
   return false;
 }
 
+// ---------------------------------------------------------------- dialogo con il nodo prima dei dati (12/12/2026, invio via nodo in modo Dati)
+// Il nodo sta in voce a R5 e passa ai dati solo su richiesta: chi manda via nodo prima gli manda un TESTO V3 a R5 («V3 IU5HJU>IU5HJU/N IMG 38KB»), il nodo risponde SI o NO (data_dialog.h, node_responder.h).
+// La scheda resta in modo Dati: per pochi secondi la radio va a R5 e la Station sta ferma (non c'e' un invio in corso: il BEGIN non e' ancora partito), poi torna al gradino dei dati.
+struct DlgCarrier : v3::dd::Carrier {
+  bool on = false; uint8_t wire[200] = {0}; size_t wlen = 0; int copies = 0; uint32_t copyAtMs = 0; uint8_t ident = 0, lastIdent = 0; char lastFrom[13] = ""; bool haveLast = false;
+  bool enter() override {
+    if (!station || station->sending() || station->receiver().receiving()) return false;
+    on = true; copies = 0; haveLast = false;
+    radio.benchSetRung(5);
+    Serial.println("[dialogo] radio a R5: chiedo al nodo di aprire i dati");
+    return true;
+  }
+  void leave() override { on = false; copies = 0; benchBack(); Serial.println("[dialogo] radio di nuovo sui dati"); }
+  bool sendText(const char* t) override {
+    if (copies > 0 || radio.channelBusyV2()) return false;                   // la seconda copia della richiesta deve ancora uscire, oppure canale occupato
+    uint8_t pos7[7];
+    if (bridge && bridge->hasPosition()) memcpy(pos7, bridge->positionBlock(), 7);
+    else if (fixedLoc[0]) { pos7[0] = 0; memcpy(pos7 + 1, fixedLoc, 6); }
+    else return false;
+    wlen = v3::mesh::encTesto(wire, sizeof(wire), call, pos7, ident++, t, strlen(t));
+    if (!wlen || !radio.benchSend(wire, wlen)) return false;
+    copies = 1; copyAtMs = millis() + 1000;                                  // la seconda copia a un secondo, come per i testi
+    Serial.printf("[dialogo] mandato: %s\n", t);
+    return true;
+  }
+  void service() {                                                           // la seconda copia (il dialogo la chiama a ogni giro)
+    if (on && copies > 0 && static_cast<int32_t>(millis() - copyAtMs) >= 0) { radio.benchSend(wire, wlen); copies = 0; }
+  }
+  bool takeText(char* out, size_t cap) override {
+    uint8_t b[200]; double rssi = 0, snr = 0;
+    const size_t n = radio.benchPollRx(b, sizeof(b), &rssi, &snr);
+    if (!n) return false;
+    v3::mesh::Testo t;
+    if (!v3::mesh::decodeTesto(b, n, &t)) return false;
+    if (haveLast && lastIdent == t.ident && strcmp(lastFrom, t.call) == 0) return false;      // la seconda copia
+    haveLast = true; lastIdent = t.ident; snprintf(lastFrom, sizeof(lastFrom), "%s", t.call);
+    snprintf(out, cap, "%s", t.text);
+    Serial.printf("[dialogo] sentito da %s: %s (RSSI %.0f)\n", t.call, t.text, rssi);
+    return true;
+  }
+};
+static DlgCarrier dlgCarrier;
+static v3::dd::Dialog dlg(&dlgCarrier);
+static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void*) {
+  if (!call[0]) return false;
+  const bool ok = dlg.begin(call, node, kind, size, nowSec());
+  if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiedo a %s di aprire i dati (%u byte)", node, static_cast<unsigned>(size)); }
+  return ok;
+}
+static void dialogLoop(double now) {
+  if (!dlg.active()) return;
+  dlgCarrier.service();
+  const v3::dd::Result r = dlg.poll(now);
+  if (r == v3::dd::Result::Go) { Serial.println("[dialogo] il nodo ha detto SI: invio"); tlog.addf(now, "dialogo: il nodo ha detto SI"); bridge->askGo(); }
+  else if (r == v3::dd::Result::Denied) { Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
+  else if (r == v3::dd::Result::NoAnswer) { Serial.println("[dialogo] il nodo non ha risposto"); tlog.addf(now, "dialogo: nessuna risposta del nodo"); bridge->askResult(v3::ble::ERR_ASK_TIMEOUT); }
+}
+
 // ---------------------------------------------------------------- banco di prova della radio (FSKRX / FSKTX), senza protocollo
 // Frame di prova da 32 byte: [0] 0xB7, [1-2] numero, [3-4] totale, [5-29] byte pseudocasuali del numero, [30-31] CRC16. Chi riceve conta quali numeri arrivano interi.
 static uint16_t benchCrc(const uint8_t* d, size_t n) { uint16_t c = 0xFFFF; for (size_t i = 0; i < n; i++) { c ^= static_cast<uint16_t>(d[i]) << 8; for (int b = 0; b < 8; b++) c = (c & 0x8000) ? static_cast<uint16_t>((c << 1) ^ 0x1021) : static_cast<uint16_t>(c << 1); } return c; }
@@ -807,11 +938,22 @@ static void handleLine(char* line) {
     if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VCALL: serve il modo Voce diretta (MODO VDIR) con l'audio partito");
     else {
       const char* a = line + 5; while (*a == ' ') a++;
-      char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : lastPeer);
+      refreshFound(); char who[10] = ""; snprintf(who, sizeof(who), "%.9s", a[0] ? a : callTarget());
       for (char* q = who; *q; q++) *q = static_cast<char>(toupper(static_cast<unsigned char>(*q)));
       if (!who[0]) Serial.println("ERR VCALL <nominativo>");
       else if (hub->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
       else Serial.println("ERR VCALL: nominativo non valido o chiamata gia' in corso");
+    }
+  } else if (!strcasecmp(line, "VTROVATE") || !strcasecmp(line, "VRICERCA")) {       // le stazioni trovate dalla ricerca automatica (voce diretta, R10): una riga ciascuna, la prima e' quella scelta per «Chiama»
+    if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VTROVATE: serve il modo Voce diretta (MODO VDIR) con l'audio partito");
+    else {
+      refreshFound();
+      const v3::vd::Session& se = hub->session();
+      Serial.printf("RICERCA %s: annunci miei %u (rimandati per canale occupato %u), ora UTC %s, slot %d di %d, trovate %d\n", se.searching() ? "attiva" : "ferma (sessione in corso)", static_cast<unsigned>(hub->announced()), static_cast<unsigned>(hub->announceBusy()), se.utcValid() ? "valida (slot dall'orologio)" : "assente (a tempo)", se.searchSlot() + 1, v3::vd::kSearchSlots, foundN);
+      for (int i = 0; i < foundN; i++) {
+        char info[40]; foundInfo(foundList[i], info, sizeof(info));
+        Serial.printf("TROVATA %s %s%s %.0f s fa\n", foundList[i].call, info, i == foundIdx ? " *" : "", nowS() - foundList[i].at);
+      }
     }
   } else if (!strncasecmp(line, "VEXIT", 5)) {                     // VEXIT: avvisa l'altra mobile ed esce dalla sessione (la voce diretta torna in ascolto)
     if (curMode == kVoiceDirect && hub && hub->ok()) { hub->session().exitSession(nowS()); Serial.println("OK uscita: ESCI mandato tre volte"); }
@@ -1087,6 +1229,12 @@ void setup() {
     if (m == 255) m = kVoiceStd;                          // provvisoria) diventano la voce standard. Mai scelto un modo (scheda nuova o cancellata): si parte in VOCE STANDARD (decisione del 09/12/2026), non nei Dati
     if (m == 3) m = kVoiceStd;
     if (m < 0 || m > 2) m = 0;
+    // Accensione, tasto di reset, caduta di tensione, blocco: SEMPRE in Voce standard, mai in Voce diretta (12/12/2026, richiesta dell'autore). La voce diretta si annuncia da sola a R10 (ricerca delle stazioni):
+    // una scheda che si accende da sola in Diretta senza antenna trasmetterebbe da sola. Dopo un riavvio fatto dal firmware (cambio di modo, impostazioni) si resta dov'era.
+    if (m == kVoiceDirect && esp_reset_reason() != ESP_RST_SW) {
+      m = kVoiceStd; prefs.putUChar("vmode", static_cast<uint8_t>(kVoiceStd)); prefs.putUChar("vsub", static_cast<uint8_t>(kVoiceStd));
+      Serial.println("[avvio] accesa in Voce diretta: riparte in VOCE STANDARD (la diretta si sceglie dal menu)");
+    }
     curMode = m;
     snprintf(lastPeer, sizeof(lastPeer), "%.9s", prefs.getString("vlast", "").c_str()); }
 #endif
@@ -1143,6 +1291,7 @@ void setup() {
   if (curMode != 0) {                                      // modi Voce: audio, Codec2 e radio (niente immagini); le due voci (standard e diretta) si scambiano a caldo
     if (call[0] && radioOk) {
       hub = new (std::nothrow) v3::vdb::Board();
+      if (hub) hub->setTimeSink(&mobTimeSink);
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
@@ -1203,7 +1352,17 @@ void loop() {
     if (hub && hub->ok()) {
       static uint32_t lastPosMs3 = 0;
       if (millis() - lastPosMs3 >= 1000) { lastPosMs3 = millis(); uint8_t p7[7]; posBlock7(p7); hub->setPosition(p7); }
+      { uint64_t cu = 0; uint16_t cs = 1; uint8_t ch = 0; const bool cok = v3::beaconTimeToSend(utcClock, millis(), &cu, &cs, &ch);       // l'ora per gli slot della ricerca e per il CQ: solo se abbastanza buona (<= 1000 ms, <= 4 salti)
+        hub->setClock(cok, cok ? cu : 0, cs, ch); }
       hub->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
+      if (curMode == kVoiceDirect) {                                    // ricerca: si scrive nel registro quando l'elenco cambia
+        static char lastSet[80] = ""; static uint32_t lastChk = 0;
+        if (millis() - lastChk >= 1000) {
+          lastChk = millis(); refreshFound();
+          char now_[80] = ""; for (int i = 0; i < foundN && strlen(now_) < 60; i++) { strncat(now_, foundList[i].call, 9); strncat(now_, " ", 2); }
+          if (strcmp(now_, lastSet) != 0) { snprintf(lastSet, sizeof(lastSet), "%s", now_); Serial.printf("[ricerca] stazioni trovate: %d %s\n", foundN, now_); tlog.addf(nowSec(), "ricerca: trovate %d: %s", foundN, now_); }
+        }
+      }
       if (curMode == kVoiceDirect) {                                     // voce diretta: il PTT parla solo a sessione collegata. Se non lo e', lo schermo dice perche' (prima restava muto)
         static bool pttWas = false;
         const bool pd = pttButton.pressed() && pttArmed && !menuSys.anyOpen();
@@ -1239,7 +1398,8 @@ void loop() {
 #if defined(VL3_VOICE_V2)
   if (curMode == 0 && bridge) bridge->setRadio(3, 0, 0);         // modo Dati: la voce e' spenta (E_RADIO modo 3)
 #endif
-  if (dataMode) { radio.service(*station, now); station->poll(now); }
+  if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
+  else if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
   logChanges(now);
   updateDisplay(now);

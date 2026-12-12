@@ -68,6 +68,11 @@ class LiveBridge : public img::ObjectSource {
   typedef bool (*AskFn)(const char* dest, uint8_t kind, uint32_t size, void* ctx);
   void setAskHook(AskFn fn, void* ctx) { askFn_ = fn; askCtx_ = ctx; }
   void askResult(uint8_t code) { err(askObj_, code); }
+  // Richiesta al nodo in modo DATI, senza riavvio (12/12/2026, invio via nodo): con VIA e questo gancio la scheda non parte subito con l'HELLO ma chiede al nodo di aprire i dati (TESTO V3 a R5,
+  // data_dialog.h). Se la richiesta parte risponde ERR_ASKING; con il SI del nodo si chiama askGo(): il telefono riceve ERR_ASK_GO e rimanda lo stesso C_BEGIN, che stavolta parte; con il NO o
+  // senza risposta si chiama askResult(ERR_ASK_NO / ERR_ASK_TIMEOUT).
+  void setViaAskHook(AskFn fn, void* ctx) { viaAskFn_ = fn; viaAskCtx_ = ctx; }
+  void askGo() { viaAskPassed_ = true; err(askObj_, ERR_ASK_GO); }
   // Testi (03/12/2026): i testi predeterminati stanno nell'app; la scheda riceve C_TEXT_SEND [lunghezza, testo] e li manda come frame TESTO (la scheda costruisce il frame con la sua posizione, due copie).
   // Risposta E_TEXT [esito (1 = invio partito)]. I testi ricevuti dalla radio arrivano come E_TEXT_RX.
   typedef bool (*TextSendFn)(const char* text, size_t len, void* ctx);
@@ -364,6 +369,10 @@ class LiveBridge : public img::ObjectSource {
     if (!havePos_) { err(obj, ERR_NO_POSITION); return true; }
     if (size == 0 || size > kMaxObject || (kind == kKindText && size > kMaxText)) { err(obj, ERR_TOO_BIG); return true; }
     if (have_ || st_->sending() || rxPending_) { err(obj, ERR_BUSY); return true; }
+    if (viaAskFn_ && viaPtr) {                                                  // via nodo in modo Dati: prima il permesso del nodo (una volta: il BEGIN rimandato passa)
+      if (viaAskPassed_) viaAskPassed_ = false;
+      else { char d[13]; const size_t cl = vl < sizeof(d) - 1 ? vl : sizeof(d) - 1; memcpy(d, viaPtr, cl); d[cl] = 0; askObj_ = obj; err(obj, viaAskFn_(d, kind, size, viaAskCtx_) ? ERR_ASKING : ERR_BUSY); return true; }
+    }
     // sessione
     obj_ = obj; kind_ = kind; size_ = size; crc_ = crc;
     { const size_t cl = dl < sizeof(dest_) - 1 ? dl : sizeof(dest_) - 1; memcpy(dest_, destPtr, cl); dest_[cl] = 0; }
@@ -496,6 +505,7 @@ class LiveBridge : public img::ObjectSource {
   uint32_t seenText_ = 0;
   char dest_[13] = "";
   char via_[13] = "";
+  AskFn viaAskFn_ = nullptr; void* viaAskCtx_ = nullptr; bool viaAskPassed_ = false;
   bool radioOnly_ = false;
   bool objectsOn_ = true;
   bool radioOn_ = false, radioDirty_ = false;

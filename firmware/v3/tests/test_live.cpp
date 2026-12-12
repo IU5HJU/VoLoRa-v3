@@ -467,6 +467,27 @@ int main() {
     bg = encBegin(7, kKindImage, big, {static_cast<uint32_t>(big.size())}, "IK5PWR");
     r.brA.onCommand(bg.data(), bg.size());
     CHECK(ask.n == 2 && r.pA.errs.back() == ERR_TOO_BIG, "oggetto troppo grande: rifiutato senza chiedere");
+    {                                                                        // modo Dati, via nodo (12/12/2026): il gancio dedicato chiede al nodo; con il SI il BEGIN rimandato parte
+      Ask av; av.accept = true; Rig rd(23, -100.0);
+      rd.position(rd.brA); rd.brA.setViaAskHook(&Ask::hook, &av);
+      rd.pA.errs.clear();
+      auto bd = encBegin(11, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR", "", "IU5HJU/N");
+      rd.brA.onCommand(bd.data(), bd.size());
+      CHECK(rd.pA.errs.size() == 1 && rd.pA.errs[0] == ERR_ASKING && av.n == 1 && av.dest == "IU5HJU/N" && !rd.brA.busy(), "Dati con VIA: ERR_ASKING e la richiesta va al nodo");
+      rd.brA.askGo();
+      CHECK(rd.pA.errs.size() == 2 && rd.pA.errs[1] == ERR_ASK_GO, "con il SI del nodo: ERR_ASK_GO (il telefono rimanda il BEGIN)");
+      rd.brA.onCommand(bd.data(), bd.size());
+      CHECK(av.n == 1 && rd.pA.errs.size() == 2 && rd.brA.busy(), "il BEGIN rimandato parte senza chiedere di nuovo");
+      Rig rn(24, -100.0); Ask an; an.accept = true; rn.position(rn.brA); rn.brA.setViaAskHook(&Ask::hook, &an); rn.pA.errs.clear();
+      auto bn = encBegin(12, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR");
+      rn.brA.onCommand(bn.data(), bn.size());
+      CHECK(an.n == 0 && rn.brA.busy() && rn.pA.errs.empty(), "senza VIA (diretto a una mobile) nessuna richiesta: parte subito");
+      Rig rf(25, -100.0); Ask af; af.accept = true; rf.position(rf.brA); rf.brA.setViaAskHook(&Ask::hook, &af); rf.pA.errs.clear();
+      auto bf = encBegin(13, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR", "", "IU5HJU/N");
+      rf.brA.onCommand(bf.data(), bf.size()); rf.brA.askResult(ERR_ASK_NO);
+      rf.brA.onCommand(bf.data(), bf.size());
+      CHECK(af.n == 2 && !rf.brA.busy(), "dopo un NO il BEGIN non passa: si chiede di nuovo");
+    }
     r.brA.setObjectsEnabled(true);                                           // modo Dati: nessuna richiesta
     bg = encBegin(8, kKindFile, data, {static_cast<uint32_t>(data.size())});
     r.brA.onCommand(bg.data(), bg.size());
