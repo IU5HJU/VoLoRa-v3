@@ -271,3 +271,22 @@ Il baud 115200 funziona sui due moduli (scritto in modo 3 a 9600, poi usato in m
 - 50k e 100k non hanno prove di capacità; nessuna prova ripetuta.
 
 **Per scegliere la frequenza con più efficienza serve una scansione RSSI della banda** (modo 1 a ogni frequenza della griglia, a una velocità d'aria sola), con il modulo nel posto dove si userà. Oggi richiede **due cambi di ponticelli per frequenza** (modo 3 per scrivere il canale, modo 1 per leggere), quindi poche frequenze alla volta.
+
+### 10c. Scansione RSSI e chiusura delle misure (12/12/2026)
+
+**Decisione dell'autore: le misure sul modulo si chiudono qui. La frequenza di progetto è 2430 MHz** (impostazione di 10b, `ebyte_e28.REFERENCE`). Non si fanno altre scansioni.
+
+**Scansione fatta** (modo 1, 2M, 17 dBm, ambiente con più di 10 dispositivi Wi-Fi vicini, **un ascolto da 30 s, 300 byte, per frequenza, nessun modulo che trasmette**). Byte grezzi, **non calibrati in dBm**; comanda `prova_e28.py rssi --secondi 30 --baud 115200`:
+
+| MHz | mediana | p90 | max | modulo |
+|---|---|---|---|---|
+| 2400 | 166 | 170 | 191 | USB0 |
+| 2405 | 159 | 162 | 166 | USB1 |
+| 2410 | 163 | 166 | 209 | USB0 |
+| 2415 | 159 | 162 | 199 | USB1 |
+| 2424 | 157 | 160 | 222 | prova precedente, 100k |
+| 2430 | 157 | 161 | 197 | prova precedente, 100k |
+
+Lettura: **2424 e 2430 MHz hanno la mediana più bassa**, 2400 e 2410 MHz la più alta. Le righe sono state misurate con moduli e velocità diversi (USB0 e USB1; 100k contro 2M) e **a tempi diversi**: **non provato** che la differenza fra 2405/2415 e 2424/2430 sia più grande della variazione fra una misura e l'altra. **Non misurati:** 2420, 2425 e le frequenze sopra 2430 MHz (il giro 3 è stato annullato).
+
+**Perché i ponticelli non servono nell'uso reale.** Il modulo tiene la configurazione (frequenza, velocità d'aria, potenza, seriale) nella sua memoria: **si scrive una volta in modo 3 e poi il modulo resta in modo 0 (trasmissione trasparente) per sempre**, senza toccare i ponticelli né l'alimentazione. I cambi di modo servivano **solo alla caratterizzazione**: modo 3 per riscrivere la frequenza a ogni misura, modo 1 per l'RSSI del canale. Nel prodotto: `scrivi` una volta (di base già 2430 MHz, 2M, 115200, 17 dBm), poi modo 0. Il modo 1 non è necessario al funzionamento. Se in futuro serve cambiare impostazione sul campo, si pilotano M0, M1 e M2 da GPIO del nodo (idea non provata).
