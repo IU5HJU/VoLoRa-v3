@@ -262,7 +262,14 @@ static void ntpWatch() {
 }
 struct RepPort : v3::vs::RadioPort {
   bool send(const uint8_t* f, size_t n) override { return radio.benchSend(f, n); }
-  size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override { return radio.benchPollRx(buf, cap, rssi, snr); }
+  size_t poll(uint8_t* buf, size_t cap, double* rssi, double* snr) override {
+    const size_t n = radio.benchPollRx(buf, cap, rssi, snr);
+    if (n) {                                                                     // diagnosi (12/12/2026): ogni TESTO V3 sentito in voce si vede sulla seriale, cosi' si sa se la richiesta e' arrivata
+      v3::mesh::Testo t;
+      if (v3::mesh::decodeTesto(buf, n, &t)) Serial.printf("[nodo] TESTO V3 sentito da %s: \"%s\" (%u byte, RSSI %.0f, SNR %.1f)\n", t.call, t.text, static_cast<unsigned>(n), *rssi, *snr);
+    }
+    return n;
+  }
   bool busy() override { return radio.channelBusyV2(); }
   uint32_t crcErrors() override { return radio.rxErrors(); }
   // BEACON con l'ora a R10 (voice_repeater.h, sendTimeBeacon10): si cambia gradino, si fa il CAD a R10 e, se e' libero, si trasmette; leaveRung torna al gradino della voce (R5)
