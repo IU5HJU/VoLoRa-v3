@@ -1228,6 +1228,12 @@ void setup() {
     if (m == 255) m = kVoiceStd;                          // provvisoria) diventano la voce standard. Mai scelto un modo (scheda nuova o cancellata): si parte in VOCE STANDARD (decisione del 09/12/2026), non nei Dati
     if (m == 3) m = kVoiceStd;
     if (m < 0 || m > 2) m = 0;
+    // Accensione, tasto di reset, caduta di tensione, blocco: SEMPRE in Voce standard, mai in Voce diretta (12/12/2026, richiesta dell'autore). La voce diretta si annuncia da sola a R10 (ricerca delle stazioni):
+    // una scheda che si accende da sola in Diretta senza antenna trasmetterebbe da sola. Dopo un riavvio fatto dal firmware (cambio di modo, impostazioni) si resta dov'era.
+    if (m == kVoiceDirect && esp_reset_reason() != ESP_RST_SW) {
+      m = kVoiceStd; prefs.putUChar("vmode", static_cast<uint8_t>(kVoiceStd)); prefs.putUChar("vsub", static_cast<uint8_t>(kVoiceStd));
+      Serial.println("[avvio] accesa in Voce diretta: riparte in VOCE STANDARD (la diretta si sceglie dal menu)");
+    }
     curMode = m;
     snprintf(lastPeer, sizeof(lastPeer), "%.9s", prefs.getString("vlast", "").c_str()); }
 #endif
