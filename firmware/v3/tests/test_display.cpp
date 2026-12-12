@@ -231,8 +231,13 @@ int main() {
     { Input w = v; w.voice = Voice::Idle; w.voicePeer = "IK5PWR"; build(w, &sc); dump("voce V3: in ascolto", sc);
       CHECK(std::strcmp(sc.head, "IU5HJU 433.475") == 0 && std::strcmp(sc.big, "CERCO...") == 0 && std::strcmp(sc.l38, "Nessuno trovato (R10)") == 0 && std::strcmp(sc.l47, "Menu: Chiama l'ultimo") == 0 && sc.badge == 'D' && fits(sc), "voce diretta in ricerca, nessuno trovato: CERCO, e suggerisce l'ultimo");
       w.voicePeer = ""; build(w, &sc); CHECK(std::strcmp(sc.l47, "o chiama dal telefono") == 0 && fits(sc), "ricerca senza nessuno trovato e senza ultimo: si puo' anche chiamare dal telefono");
+      w.voiceSearchTx = true; build(w, &sc); CHECK(std::strcmp(sc.big, "CERCO...TX") == 0 && fits(sc), "ricerca, appena trasmesso un annuncio: CERCO...TX");
+      w.voiceSearchTx = false; w.voiceSearchRx = true; build(w, &sc); CHECK(std::strcmp(sc.big, "CERCO...RX") == 0 && fits(sc), "ricerca, appena sentito un annuncio: CERCO...RX");
+      w.voiceSearchRx = false;
       w.voiceFoundN = 1; w.voiceFoundIdx = 0; w.voiceTarget = "IK5PWR"; w.voiceTargetInfo = "JN53ml 4,6km -95dBm"; build(w, &sc); dump("voce V3: ricerca, una stazione trovata", sc);
       CHECK(std::strcmp(sc.big, "IK5PWR") == 0 && std::strcmp(sc.l38, "JN53ml 4,6km -95dBm") == 0 && std::strcmp(sc.l47, "Menu: Chiama") == 0 && fits(sc), "ricerca: la stazione trovata col nominativo grande, locatore, distanza e livello");
+      w.voiceSearchTx = true; build(w, &sc); CHECK(std::strcmp(sc.big, "IK5PWR TX") == 0 && fits(sc), "con una stazione trovata: il nominativo e TX in fondo");
+      w.voiceSearchTx = false; w.voiceSearchRx = true; build(w, &sc); CHECK(std::strcmp(sc.big, "IK5PWR RX") == 0, "... e RX"); w.voiceSearchRx = false;
       w.voiceFoundN = 3; w.voiceFoundIdx = 1; w.voiceTarget = "IZ5FSN"; build(w, &sc);
       CHECK(std::strcmp(sc.big, "IZ5FSN") == 0 && std::strcmp(sc.l47, "2/3 Menu: Chiama") == 0 && fits(sc), "ricerca: con piu' stazioni dice quale e' la scelta (2/3)");
       w = v; w.voice = Voice::Connected; w.voicePeer = "IK5PWR"; w.voiceTxMode = w.voiceRxMode = 2; w.voiceTalk = 1; build(w, &sc);

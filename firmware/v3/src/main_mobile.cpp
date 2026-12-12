@@ -450,6 +450,7 @@ static void updateDisplay(double now) {
         refreshFound();
         static char tInfo[40];
         in.voiceFoundN = foundN; in.voiceFoundIdx = foundIdx; in.voiceTarget = foundTarget;
+        in.voiceSearchTx = se.searchTxRecent(nw); in.voiceSearchRx = !in.voiceSearchTx && se.searchRxRecent(nw);
         if (foundN) { foundInfo(foundList[foundIdx], tInfo, sizeof(tInfo)); in.voiceTargetInfo = tInfo; }
         break; }
       case vd::State::Calling: in.voice = Voice::Calling; in.voiceElapsedS = static_cast<int>(se.elapsed(nw)); in.voiceEstS = static_cast<int>(vd::kCallTimeoutS); break;

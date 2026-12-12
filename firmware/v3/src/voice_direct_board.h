@@ -121,7 +121,7 @@ class Board {
     sess_.setClock(utcValid_, utcMs_, clkSigma_, clkHops_, now);                  // l'ora UTC per gli slot della ricerca e per il CQ
     if (sess_.poll(now, &o) && o.tx) {
       if (o.announce && radio_->channelBusyV2()) { sess_.deferAnnounce(now); announceBusy_++; }   // annuncio di ricerca: canale occupato, si riprova fra poco
-      else { radio_->benchSend(o.frame, o.n); if (o.announce) announced_++; else Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
+      else { radio_->benchSend(o.frame, o.n); if (o.announce) { announced_++; sess_.announceSent(now); } else Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
     }
     applyRung();
     // 2) la radio

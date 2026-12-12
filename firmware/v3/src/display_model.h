@@ -93,6 +93,7 @@ struct Input {
   uint8_t voiceTalk = 0;                  // in conversazione: 0 nessuno parla, 1 parlo io (TX), 2 parla l'altra (RX)
   // ricerca automatica della voce diretta (11/12/2026): le stazioni trovate a R10 e quella scelta
   int voiceFoundN = 0, voiceFoundIdx = 0;  // quante stazioni trovate e quale e' la scelta (0 = la piu' forte)
+  bool voiceSearchTx = false, voiceSearchRx = false;   // la scheda ha appena trasmesso (TX) o sentito (RX) un annuncio di ricerca: si scrive in fondo alla riga grande
   const char* voiceTarget = "";            // nominativo scelto fra le trovate
   const char* voiceTargetInfo = "";        // «JN53ml 4,6km -95dBm»
   bool voicePeerLeft = false;             // l'altra mobile ha chiuso (ESCI): resto dove sono finche' non esco io
@@ -208,12 +209,14 @@ inline void buildVoice(const Input& in, Screen* s) {
       else put(s->l47, sizeof(s->l47), "Menu: Voce diretta");
     } else {
       if (in.voiceFoundN > 0 && in.voiceTarget[0]) {            // la ricerca ha trovato qualcuno: il nominativo grande, sotto locatore, distanza e livello, e che cosa fare
-        std::snprintf(s->big, sizeof(s->big), "%.12s", in.voiceTarget);
+        if (in.voiceSearchTx) std::snprintf(s->big, sizeof(s->big), "%.9s TX", in.voiceTarget);        // la scheda trasmette da sola ogni 10 s: lo dice
+        else if (in.voiceSearchRx) std::snprintf(s->big, sizeof(s->big), "%.9s RX", in.voiceTarget);
+        else std::snprintf(s->big, sizeof(s->big), "%.12s", in.voiceTarget);
         put(s->l38, sizeof(s->l38), in.voiceTargetInfo[0] ? in.voiceTargetInfo : "Trovata");
         if (in.voiceFoundN > 1) std::snprintf(b, sizeof(b), "%d/%d Menu: Chiama", in.voiceFoundIdx + 1, in.voiceFoundN); else std::snprintf(b, sizeof(b), "Menu: Chiama");
         put(s->l47, sizeof(s->l47), b);
       } else {
-        std::snprintf(s->big, sizeof(s->big), "CERCO...");
+        std::snprintf(s->big, sizeof(s->big), "CERCO...%s", in.voiceSearchTx ? "TX" : in.voiceSearchRx ? "RX" : "");       // TX: ha appena trasmesso il suo annuncio; RX: ne ha appena sentito uno
         put(s->l38, sizeof(s->l38), "Nessuno trovato (R10)");
         put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "o chiama dal telefono");
       }

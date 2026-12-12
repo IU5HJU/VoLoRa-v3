@@ -336,6 +336,10 @@ class Session {
   }
   // ----- ricerca automatica delle stazioni (R10)
   void setSearch(bool on) { search_ = on; }
+  // per lo schermo: la scheda ha appena trasmesso un annuncio di ricerca (TX) o ne ha appena sentito uno (RX): «CERCO...TX» / «CERCO...RX», perche' ogni 10 s trasmette da sola
+  void announceSent(double now) { lastCqTx_ = now; }                   // il guscio lo chiama quando l'annuncio e' DAVVERO uscito (non rimandato per canale occupato)
+  bool searchTxRecent(double now, double secs = 2.5) const { return lastCqTx_ >= 0 && now - lastCqTx_ <= secs; }
+  bool searchRxRecent(double now, double secs = 2.0) const { return lastCqRx_ >= 0 && now - lastCqRx_ <= secs; }
   bool searching() const { return search_ && !locked_ && st_ == State::Listening; }
   // l'ora UTC (secondi) in questo istante `now`; senza ora valida gli annunci escono a tempo con ritardo casuale
   void setUtc(bool valid, double utcSec, double now) { setClock(valid, static_cast<uint64_t>(utcSec > 0 ? utcSec * 1000.0 : 0), 50, 0, now); }
@@ -472,7 +476,7 @@ class Session {
     switch (s.kind) {
       case kSessCq:
         if (rung == kCallRung && sameCall(s.to, "CQ")) {
-          addFound(s, rssi, snr, lvl, now);
+          addFound(s, rssi, snr, lvl, now); lastCqRx_ = now;
           if (s.hasTime) { rxTime_.utcMs = s.utcMs; rxTime_.sigmaMs = s.sigmaMs; rxTime_.hops = s.hops; rxTime_.len = kSessCqTimeLen; rxTime_.rung = rung; rxTimeValid_ = true; }
         }
         break;
@@ -648,6 +652,7 @@ class Session {
   }
 
   bool search_ = true, utcValid_ = false, rxTimeValid_ = false; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeRef rxTime_;
+  double lastCqTx_ = -1, lastCqRx_ = -1;
   double utcOff_ = 0, nextAnn_ = 0, holdUntil_ = 0; long lastCycle_ = -1; uint32_t annN_ = 0;
   Found found_[kMaxFound];
   char me_[9] = "", peer_[9] = "";

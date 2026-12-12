@@ -357,6 +357,15 @@ static void searchTests() {
     CHECK(s.found(f, 8, 6.0) == 4, "un annuncio sentito a un altro gradino non conta");
     CHECK(s.call("IZ5FSN", 7.0) && s.state() == State::Calling, "si chiama la stazione scelta dall'elenco"); }
 
+  // 5b) TX e RX per lo schermo (12/12/2026): TX solo se l'annuncio e' davvero uscito; RX quando se ne sente uno; passano dopo qualche secondo
+  { World2 w(-95, -95); w.run(15.0);
+    CHECK(w.a.s.searchRxRecent(w.now, 20.0) && w.b.s.searchRxRecent(w.now, 20.0), "dopo 15 s ognuna ha sentito l'annuncio dell'altra");
+    Session s; s.begin("IU5HJU", posA()); s.setUtc(false, 0, 0); Out o; double t = 0; while (!(s.poll(t, &o) && o.tx) && t < 5) t += 0.05;
+    CHECK(!s.searchTxRecent(t), "poll da solo non dice TX: lo dice il guscio quando l'annuncio e' uscito");
+    s.announceSent(t); CHECK(s.searchTxRecent(t + 1.0) && !s.searchTxRecent(t + 3.0), "TX per 2,5 s dopo l'annuncio, poi sparisce");
+    uint8_t b[kSessLen]; encSess(b, sizeof b, kSessCq, "IK5PWR", "CQ", posB(), 0, 0, 0); double rssi, snr; levels(-90, kCallRung, &rssi, &snr); s.onFrame(b, kSessLen, rssi, snr, kCallRung, t + 10);
+    CHECK(s.searchRxRecent(t + 11) && !s.searchRxRecent(t + 13), "RX per 2 s dopo un annuncio sentito, poi sparisce"); }
+
   // 6) canale occupato (CAD): l'annuncio si rimanda e non si perde
   { Session s; s.begin("IU5HJU", posA()); s.setUtc(false, 0, 0);
     Out o; double t = 0; while (!(s.poll(t, &o) && o.tx) && t < 5) t += 0.05;
