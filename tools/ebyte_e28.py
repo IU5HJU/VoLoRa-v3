@@ -19,6 +19,11 @@ FORBIDDEN_IN_DATA = (WINDOW_E2, WINDOW_E3)                       # non devono ma
 MAX_PACKET = 121                                                  # byte per pacchetto d'aria (FIFO, modo a sotto-pacchetti); 221 in trasmissione continua
 
 
+# Impostazione di riferimento del progetto, fissata il 12/12/2026 dalle prove con due moduli veri vicini (docs/modulo-2g4-uart.md, sezione 10b): 2430 MHz,
+# 2M FSK, 115200 baud 8N1, 17 dBm. NON provata a distanza: e' il valore di partenza, non una scelta definitiva per la portata.
+REFERENCE = dict(mhz=2430.0, air_code=7, baud=115200, parity="8N1", power_dbm=17, addr=0, lbt=False)
+
+
 def build_config(addr=0, parity="8N1", baud=9600, air_code=3, chan=0x18, fixed=False, lbt=False, push_pull=True, power_dbm=27, save=True):
     if parity not in ("8N1", "8O1", "8E1") or baud not in BAUDS or not 0 <= air_code <= 7 or power_dbm not in POWERS_DBM or not 0 <= chan <= 255:
         raise ValueError("parametro non valido")

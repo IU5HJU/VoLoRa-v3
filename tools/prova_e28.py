@@ -96,6 +96,11 @@ def cmd_leggi(a):
 
 
 def cmd_scrivi(a):
+    if a.canale is None:                            # di base si ragiona in MHz: il canale si calcola dalla velocita' d'aria
+        a.canale, err = chan_for_mhz(a.mhz, a.aria, a.baud)
+        if err:
+            out(f"ERR {err}")
+            return 2
     p = dict(addr=a.indirizzo, parity=a.parita, baud=a.baud, air_code=a.aria, chan=a.canale, fixed=False, lbt=a.lbt, power_dbm=a.potenza)
     try:
         cmd = eb.build_config(**p)
@@ -313,9 +318,12 @@ def build_parser():
     sub.add_parser("porte").set_defaults(f=cmd_porte)
     p = sub.add_parser("leggi"); p.add_argument("porta"); p.set_defaults(f=cmd_leggi)           # noqa: E702
     p = sub.add_parser("scrivi"); p.add_argument("porta")                                      # noqa: E702
-    p.add_argument("--canale", type=int, default=0x18); p.add_argument("--aria", type=int, default=3, help="codice velocita' d'aria 0-7 (3 = 10k)")      # noqa: E702
-    p.add_argument("--potenza", type=int, default=27, choices=eb.POWERS_DBM); p.add_argument("--baud", type=int, default=9600, choices=eb.BAUDS)        # noqa: E702
-    p.add_argument("--parita", default="8N1", choices=("8N1", "8O1", "8E1")); p.add_argument("--indirizzo", type=int, default=0)                       # noqa: E702
+    R = eb.REFERENCE                                # impostazione di riferimento (ebyte_e28.REFERENCE): senza opzioni si scrive questa
+    p.add_argument("--mhz", type=float, default=R["mhz"], help="frequenza in MHz (%g): il canale si calcola dalla velocita' d'aria" % R["mhz"])       # noqa: E702
+    p.add_argument("--canale", type=int, default=None, help="numero di canale: da' la precedenza a --mhz")                                          # noqa: E702
+    p.add_argument("--aria", type=int, default=R["air_code"], help="codice velocita' d'aria 0-7 (%d = %s; 3 = 10k)" % (R["air_code"], eb.AIR_NAMES[R["air_code"]]))   # noqa: E702
+    p.add_argument("--potenza", type=int, default=R["power_dbm"], choices=eb.POWERS_DBM); p.add_argument("--baud", type=int, default=R["baud"], choices=eb.BAUDS)      # noqa: E702
+    p.add_argument("--parita", default=R["parity"], choices=("8N1", "8O1", "8E1")); p.add_argument("--indirizzo", type=int, default=R["addr"])           # noqa: E702
     p.add_argument("--lbt", action="store_true"); p.add_argument("--fuori-banda", action="store_true", dest="fuori_banda"); p.set_defaults(f=cmd_scrivi)   # noqa: E702
     for name, fn in (("prova", cmd_prova), ("pacchetto", cmd_pacchetto)):
         p = sub.add_parser(name); p.add_argument("porta_tx"); p.add_argument("porta_rx"); common(p); p.set_defaults(f=fn)       # noqa: E702

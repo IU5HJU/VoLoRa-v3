@@ -1119,7 +1119,7 @@ class App:
                   justify="left").pack(anchor="w", padx=8, pady=(6, 2))
         r = ttk.Frame(f); r.pack(fill="x", padx=8, pady=3)
         self.u_vars = {}
-        for label, key, val, w in (("Porta TX", "ptx", "", 16), ("Porta RX", "prx", "", 16), ("Baud", "baud", "9600", 7), ("Byte per frame", "size", "100", 6),
+        for label, key, val, w in (("Porta TX", "ptx", "", 16), ("Porta RX", "prx", "", 16), ("Baud", "baud", str(eb.REFERENCE["baud"]), 7), ("Byte per frame", "size", "100", 6),
                                    ("Frame", "count", "50", 5), ("Intervallo s", "interval", "0.1", 5), ("Attesa finale s", "wait", "5", 4)):
             ttk.Label(r, text=label).pack(side="left")
             v = tk.StringVar(value=val)
@@ -1151,19 +1151,19 @@ class App:
         self.c_port_cb = ttk.Combobox(c1, textvariable=self.c_vars["port"], values=serialio_ports(), width=16)
         self.c_port_cb.pack(side="left", padx=(2, 8))
         ttk.Label(c1, text="Canale").pack(side="left")
-        self.c_vars["chan"] = tk.StringVar(value="24")
+        self.c_vars["chan"] = tk.StringVar(value=str(round((eb.REFERENCE["mhz"] - 2400) / eb.channel_step_mhz(eb.REFERENCE["air_code"], eb.REFERENCE["baud"]))))
         ttk.Entry(c1, textvariable=self.c_vars["chan"], width=4).pack(side="left", padx=(2, 8))
         ttk.Label(c1, text="Velocità d'aria").pack(side="left")
         self.c_air = ttk.Combobox(c1, state="readonly", width=22, values=[f"{i} - {n}" for i, n in enumerate(eb.AIR_NAMES)])
-        self.c_air.current(3)
+        self.c_air.current(eb.REFERENCE["air_code"])
         self.c_air.pack(side="left", padx=(2, 8))
         ttk.Label(c1, text="Baud").pack(side="left")
         self.c_baud = ttk.Combobox(c1, state="readonly", width=7, values=[str(b) for b in eb.BAUDS])
-        self.c_baud.set("9600")
+        self.c_baud.set(str(eb.REFERENCE["baud"]))
         self.c_baud.pack(side="left", padx=(2, 8))
         ttk.Label(c1, text="Potenza dBm").pack(side="left")
         self.c_pow = ttk.Combobox(c1, state="readonly", width=4, values=[str(p) for p in eb.POWERS_DBM])
-        self.c_pow.set("27")
+        self.c_pow.set(str(eb.REFERENCE["power_dbm"]))
         self.c_pow.pack(side="left", padx=(2, 8))
         self.c_lbt = tk.BooleanVar(value=False)
         ttk.Checkbutton(c1, text="LBT", variable=self.c_lbt).pack(side="left")

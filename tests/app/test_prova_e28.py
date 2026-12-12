@@ -46,6 +46,15 @@ csvp = os.path.join(tmp, "p.csv")
 # leggi: valori di fabbrica
 lines.clear()
 check(pe.main(["--si", "leggi", "C1"]) == 0 and any("uguale ai valori di fabbrica" in x for x in lines), "leggi: configurazione di fabbrica riconosciuta")
+# scrivi senza opzioni = impostazione di riferimento (2430 MHz, 2M FSK, 115200, 17 dBm), in MHz e non in canali
+lines.clear()
+rc = pe.main(["--si", "scrivi", "C1"])
+cfg = eb.parse_config(cfgmods["C1"].cfg)
+check(rc == 0 and cfg["chan"] == 6 and cfg["air_code"] == 7 and cfg["baud"] == 115200 and cfg["power_dbm"] == 17 and eb.channel_mhz(cfg["chan"], cfg["air_code"], cfg["baud"]) == 2430,
+      "scrivi senza opzioni: riferimento 2430 MHz (CHAN 6), 2M FSK, 115200, 17 dBm")
+check(pe.main(["--si", "scrivi", "C1", "--mhz", "2425", "--aria", "5"]) == 2 and pe.main(["--si", "scrivi", "C1", "--mhz", "2426", "--aria", "5"]) == 0
+      and eb.parse_config(cfgmods["C1"].cfg)["chan"] == 13, "scrivi --mhz: 2425 MHz non e' sulla griglia a 100k (passo 2 MHz), 2426 MHz si (CHAN 13)")
+check(pe.main(["--si", "scrivi", "C1", "--mhz", "2431"]) == 2 and pe.main(["--si", "scrivi", "C1", "--mhz", "2455"]) == 2, "scrivi --mhz: 2431 MHz (a 2M passo 5) e 2455 MHz (fuori banda) rifiutate")
 # scrivi e rilettura
 lines.clear()
 rc = pe.main(["--si", "scrivi", "C1", "--canale", "20", "--aria", "4", "--potenza", "17"])

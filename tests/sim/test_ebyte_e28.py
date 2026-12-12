@@ -42,5 +42,11 @@ try:
     check(False, "risposta non valida: errore")
 except ValueError:
     check(True, "risposta non valida: errore")
+R = eb.REFERENCE
+step = eb.channel_step_mhz(R["air_code"], R["baud"])
+chan_r = (R["mhz"] - 2400) / step
+check(chan_r == int(chan_r) and 2400 <= R["mhz"] <= 2450 and R["power_dbm"] in eb.POWERS_DBM and R["baud"] in eb.BAUDS,
+      f"impostazione di riferimento: {R['mhz']:g} MHz = CHAN {int(chan_r)} a {eb.AIR_NAMES[R['air_code']]} (passo {step} MHz), dentro 2400-2450 MHz e sulla griglia")
+check(eb.parse_config(eb.build_config(chan=int(chan_r), air_code=R["air_code"], baud=R["baud"], power_dbm=R["power_dbm"]))["chan"] == int(chan_r), "impostazione di riferimento: la parola C0 si costruisce e si rilegge")
 print("modulo Ebyte: tutte le prove passate" if not fails else f"{fails} prove fallite")
 sys.exit(1 if fails else 0)

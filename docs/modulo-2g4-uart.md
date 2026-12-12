@@ -31,7 +31,7 @@
 | Modo | M2 M1 M0 | Cosa fa |
 |---|---|---|
 | 0 Trasmissione | 1 0 0 | seriale e radio attive, trasmissione trasparente continua |
-| 1 RSSI | 1 0 1 | come il modo 0 più **l'RSSI del canale ogni 100 ms** sulla seriale (il manuale scrive "formato HEX complement": da capire con una lettura vera): è la qualità del **canale**, non del singolo pacchetto |
+| 1 RSSI | 1 0 1 | **l'RSSI del canale ogni 100 ms** sulla seriale (il manuale scrive "formato HEX complement"): è la qualità del **canale**, non del singolo pacchetto. **Misurato il 12/12/2026 con due moduli veri: in questo modo sulla seriale escono solo i byte RSSI (250 byte in 25 s mentre l'altro modulo trasmetteva frame da 400 byte), nessun dato ricevuto**; il manuale (non riletto: vedi 10b) lo descriveva "come il modo 0 più l'RSSI" |
 | 2 Ranging | 1 1 0 | riservato |
 | 3 Configurazione | 1 1 1 | radio spenta, **seriale fissa 9600 8N1** |
 | 4 Basso consumo | 0 x x | consumo minimo |
@@ -56,7 +56,7 @@ Tutto questo è codificato in [`tools/ebyte_e28.py`](../tools/ebyte_e28.py) e pr
 2. **Trappola nei dati:** `E2 E2 E2` e `E3 E3 E3` aprirebbero la finestra di configurazione. L'incapsulamento ([`tools/uart_frame.py`](../tools/uart_frame.py)) usa un byte di **seme** che mescola i dati finché quelle sequenze non compaiono sul filo; provato su 3000 payload ricchi di E2 e E3.
 3. **Cambio di canale o di velocità durante il trasferimento:** richiede la finestra E2 e **almeno 10 s**: il BAND-SET va mandato con ora UTC di partenza (`BAND_AT_UTC`) **almeno 15 s** dopo. Una riconfigurazione a ogni raffica non è praticabile: **un solo canale e una sola velocità per trasferimento**.
 4. **Velocità reale:** il baud limita: a 115200 baud la seriale porta al massimo circa **92 kbit/s** (10 bit per byte), a 921600 circa 737 kbit/s; il manuale dice che in trasmissione continua il baud va da 1200 a 115200. La velocità d'aria va da 1 kbps a 2 Mbps: **da misurare** quanto si ottiene davvero.
-5. **Qualità del collegamento:** il modulo **non dà l'RSSI di ogni pacchetto**. Nel modo 1 dà l'**RSSI del canale ogni 100 ms**: utile per **scegliere il canale meno occupato** dal Wi-Fi (scansione), da fare prima del BAND-SET. La soglia `M_banda` si valuta sul collegamento a 433 MHz, non sul modulo.
+5. **Qualità del collegamento:** il modulo **non dà l'RSSI di ogni pacchetto** (affermazione di questo documento, **non riverificata** sul manuale il 12/12/2026: il sito che lo ospita ha bloccato l'accesso; vedi 10b). Nel modo 1 dà l'**RSSI del canale ogni 100 ms**: utile per **scegliere il canale meno occupato** dal Wi-Fi (scansione), da fare prima del BAND-SET. La soglia `M_banda` si valuta sul collegamento a 433 MHz, non sul modulo.
 6. **LBT:** il modulo può ascoltare prima di trasmettere (bit di OPTION); da attivare per i trasferimenti, da verificare l'effetto sulla velocità (il manuale avverte che può disturbare la trasmissione continua).
 
 ## 5. L'applicazione: scheda "Modulo 2,4 GHz (UART)"
@@ -241,4 +241,33 @@ Il baud 115200 funziona sui due moduli (scritto in modo 3 a 9600, poi usato in m
   Il fondo è uguale; a 2424 MHz i picchi sono più numerosi e più alti. È coerente con la perdita residua vista a 2424 MHz (5-8,5 %, contro 0 % a 2430 MHz), ma **una sola misura da 30 s per frequenza** e la causa dei picchi **non è identificata**.
 - **Ambiente (nota dell'autore, 12/12/2026):** vicino alle schede ci sono **almeno 10 dispositivi Wi-Fi a brevissima distanza, tutti in trasferimento dati**. Le prove di questa sezione sono quindi fatte **in un ambiente reale e carico**, non a banco silenzioso: la tenuta a 2430 MHz (200 su 200 a 10k, 100 su 100 a ogni velocità, nessuna perdita fino a 64 kbit/s a 2M) vale in queste condizioni, e i picchi dell'RSSI sono compatibili con il traffico Wi-Fi presente. Questo rafforza la lettura dell'RSSI come misura reale del canale, ma il confronto 2424/2430 MHz resta una misura sola.
 
-**Non provato su moduli veri:** capacità a 50k e 100k, ripetibilità delle prove di capacità a 1M, baud sopra 115200, pause fra 0 e 0,01 s, significato in dBm dell'RSSI (confronto con livello noto), ripetibilità del confronto 2424/2430 MHz, potenza 27 dBm con attenuatore, portata e distanza (la **prova a distanza** `eco`/`distanza` e il riquadro della scheda esistono dal 12/12/2026 ma **non sono mai stati provati con moduli veri**), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; `tests/app/test_gui.py` rilanciato il 12/12/2026 sul desktop reale (manca `xvfb-run`): 62 prove, tutte passate, due volte su due.
+**Non provato su moduli veri:** valutazione del segnale per pacchetto e calibrazione in dBm dell'RSSI, 2425 MHz, scansione della banda, capacità a 50k e 100k, ripetibilità delle prove di capacità a 1M, baud sopra 115200, pause fra 0 e 0,01 s, significato in dBm dell'RSSI (confronto con livello noto), ripetibilità del confronto 2424/2430 MHz, potenza 27 dBm con attenuatore, portata e distanza (la **prova a distanza** `eco`/`distanza` e il riquadro della scheda esistono dal 12/12/2026 ma **non sono mai stati provati con moduli veri**), finestra E2 (10 s), tempo di cambio di modo con AUX, LBT. Provato solo a modulo vicino e a 17 dBm; `tests/app/test_gui.py` rilanciato il 12/12/2026 sul desktop reale (manca `xvfb-run`): 62 prove, tutte passate, due volte su due.
+
+### 10b. Impostazione di riferimento e valutazione del segnale (12/12/2026)
+
+**Come valutare il segnale ricevuto: che cosa si può fare oggi.**
+- **Per pacchetto: niente di provato.** Il documento (sezione 4, punto 5) dice che il modulo non dà RSSI né SNR di ogni pacchetto; in trasmissione trasparente i byte che escono dalla seriale sono solo i dati. **Non l'ho riverificato sul manuale:** il sito che lo ospita (manualshive.com) ha risposto con una pagina di blocco, e le sezioni "RSSI Mode", byte OPTION e sensibilità per velocità non sono state rilette. Se incolli quelle pagine o il PDF del manuale, si controlla.
+- **RSSI del canale (modo 1):** un byte ogni 100 ms, **campione istantaneo**, e in questo modo **non escono dati**. Reagisce al modulo che trasmette (provato: 9 campioni su 147 alti durante la trasmissione, nessuno prima e dopo). Come misuratore del segnale ricevuto serve così: A in modo 1 che legge, B in modo 0 che trasmette di continuo; si guardano massimo e percentili. **Non calibrato:** il significato in dBm del byte (ipotesi: complemento a due, `0xa2` = −94 dBm) non è verificato.
+- **Calibrazione possibile senza attenuatori:** cambiare la potenza di B (17, 20, 23 dBm: gradini di 3 e 3 dB) e vedere di quanto si sposta il massimo del byte; a distanza di qualche metro, non a pochi centimetri.
+- **Indicatori che funzionano già:** perdita e CRC scartati (`prova`, `distanza`), tempo di andata e ritorno, perdita **per direzione** (`distanza`). **Margine di collegamento** abbassando la potenza (27, 23, 20, 17 dBm = 10 dB di escursione): la potenza minima senza perdite dice quanto margine resta. Il cambio di potenza si scrive in modo 3, quindi oggi con i ponticelli a mano.
+
+**Impostazione di riferimento, fissata dalle prove di questo documento** (`ebyte_e28.REFERENCE`, di base per `scrivi` e per la scheda "Modulo 2,4 GHz" dell'app):
+
+| Parametro | Valore |
+|---|---|
+| Frequenza | **2430 MHz** (CHAN 6 a 2M; sulla griglia anche a 10k, 50k, 100k e 1M) |
+| Velocità d'aria | **2M (FSK)**, codice 7 |
+| Seriale | **115200 8N1** (a 9600 la seriale limita a circa 7 kbit/s) |
+| Potenza | **17 dBm** (con i moduli vicini; 27 dBm solo con attenuatore) |
+
+**Dati su cui poggia** (tutte le righe sono nel CSV `docs/misure/prova_e28.csv`):
+- **Frequenza, 2430 contro 2424 MHz:** a 10k, frame da 250 byte, pausa 0,6 s: 2424 MHz **183/200**, 2430 MHz **200/200**. Con pausa 0,35 s a 2424 MHz 190/200. Con pausa 0,05 s la perdita è alta a tutte e due (76-79/200 e 82/200): dipende dal ritmo di invio, non dalla frequenza. RSSI del canale a 100k, 30 s: campioni ≥ `0xb0` 13/300 a 2424 MHz, 4/300 a 2430 MHz.
+- **Velocità d'aria, a 2430 MHz:** con 100 frame da 100 byte e pausa 0,1 s **100/100 a 10k, 50k, 100k, 1M e 2M** (nessuna differenza di perdita; a 10k la latenza è di 894 ms, da 50k in su 52-69 ms). Con 200 frame, pausa 0,01 s: **2M 200/200 e 200/200**, 1M 200/200 e 199/200; con pausa 0,03 s stesso risultato. Con pausa 0 perdono tutti e 1M molto più di 2M (51 % e 81,5 % contro 8,5 % e 15,5 %). 2M ha quindi la perdita più bassa fra quelle provate a ritmo alto, a pari capacità.
+
+**Che cosa questa scelta NON dimostra:**
+- **Solo moduli vicini, 17 dBm, nessuna distanza.** A distanza una velocità d'aria più bassa darà in generale più margine di collegamento: **non misurato**, e la sensibilità per velocità non è stata riletta sul manuale. La scelta di 2M vale per il collegamento a cortissima distanza; la prova `distanza` serve a verificarla.
+- **Una sola misura per frequenza** (2424 e 2430 MHz); **2425 MHz (CHAN 5 a 2M, sotto 2427) non è mai stato provato**.
+- **Piano di banda (9a):** 2430 MHz cade dentro **2427-2443 MHz, dove il piano ammette l'ATV se non c'è attività via satellite**; la sezione 9 consigliava canali sotto 2427 MHz. Le misure dicono 2430 MHz meglio di 2424 MHz in questo ambiente (Wi-Fi vicino); l'ambiente è uno solo.
+- 50k e 100k non hanno prove di capacità; nessuna prova ripetuta.
+
+**Per scegliere la frequenza con più efficienza serve una scansione RSSI della banda** (modo 1 a ogni frequenza della griglia, a una velocità d'aria sola), con il modulo nel posto dove si userà. Oggi richiede **due cambi di ponticelli per frequenza** (modo 3 per scrivere il canale, modo 1 per leggere), quindi poche frequenze alla volta.
