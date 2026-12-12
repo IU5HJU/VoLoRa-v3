@@ -8,10 +8,13 @@ import os
 import queue
 import random
 import struct
+import sys
 import threading
 import time
 
-from . import core  # noqa: F401  (porta tools/ in sys.path)
+_TOOLS = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+if _TOOLS not in sys.path:        # tools/ in sys.path (prima lo faceva core.py, che si porta dietro altri moduli: cosi' il pacchetto E28 resta piccolo)
+    sys.path.insert(0, _TOOLS)
 import ebyte_e28 as eb  # noqa: E402
 import uart_frame as uf  # noqa: E402
 
