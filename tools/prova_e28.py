@@ -18,6 +18,9 @@ Comandi:
   giri PORTA_TX PORTA_RX --aria-lista 3,4,5,6,7 [--mhz 2430]   guidata (stessa frequenza a ogni velocita', il canale si calcola; rifiuta frequenze fuori banda o fuori griglia): per ogni velocita' d'aria riconfigura i due moduli (modo 3), poi prova (modo 0); salva il CSV
   rssi PORTA [--secondi S]           (modo 1) mostra i byte grezzi dell'RSSI del canale (il formato va capito con una lettura vera)
   ascolta PORTA / invia PORTA        solo ascolto o solo invio, per due computer diversi
+  eco PORTA                          stazione FISSA: rimanda ogni frame (con i suoi contatori) a chi misura; si ferma con Ctrl-C
+  distanza PORTA                     stazione MOBILE: manda un frame alla volta, aspetta la risposta; tempo di andata e ritorno, perdita
+                                     di andata e di ritorno; riga nel CSV con il punto e la distanza (--punto, --km); --frame 0 = fino a Ctrl-C
 Tutti i risultati sono anche scritti in un CSV (--csv FILE, di base prova_e28_<data>.csv)."""
 import argparse
 import csv
@@ -246,6 +249,54 @@ def cmd_invia(a):
     return 0
 
 
+def run_until_ctrl_c(fn, stop):
+    """Esegue fn() in un filo e aspetta; con Ctrl-C alza `stop` e aspetta che finisca (i risultati non si perdono). Ritorna il risultato di fn."""
+    import threading
+    res = {}
+    th = threading.Thread(target=lambda: res.update(r=fn()), daemon=True)
+    th.start()
+    try:
+        while th.is_alive():
+            th.join(0.2)
+    except KeyboardInterrupt:
+        out("Ctrl-C: mi fermo e riporto i risultati...")
+        stop.set()
+        th.join(60)
+    return res.get("r")
+
+
+def cmd_eco(a):
+    import threading
+    wait_mode("Stazione FISSA: modulo in MODO 0 (stesso canale e stessa velocita' d'aria dell'altra stazione). Ctrl-C per fermare.", a.si)
+    s = opener(a.porta, a.baud, "N")
+    stop = threading.Event()
+    try:
+        r = run_until_ctrl_c(lambda: ul.run_echo(s, stop, on_event=lambda e: out(f"sessione {e['sid']:5d}  frame {e['seq']:5d}  ({e['size']} byte)  ricevuti {e['rx_ok']}  scartati {e['rx_bad']}")), stop)
+    finally:
+        s.close()
+    out(f"ECO frame_ricevuti={r['pings']} risposte={r['replied']} sessioni={r['sessions']} crc_scartati={r['bad_crc']} altri_frame={r['foreign']}")
+    return 0
+
+
+def cmd_distanza(a):
+    import threading
+    wait_mode("Stazione MOBILE: modulo in MODO 0, stesso canale e stessa velocita' d'aria della stazione fissa (che lancia 'eco'). Ctrl-C per fermare.", a.si)
+    s = opener(a.porta, a.baud, "N")
+    stop = threading.Event()
+
+    def show(k, rtt, late):
+        out(f"frame {k:5d}: " + ("nessuna risposta" if rtt is None else f"risposta in {rtt:.0f} ms" + (" (tardiva)" if late else "")))
+    try:
+        r = run_until_ctrl_c(lambda: ul.run_ping(s, a.frame, a.byte, a.pausa, a.attesa, stop, on_reply=show), stop)
+    finally:
+        s.close()
+    out(ul.ping_summary_line(r) + f"  (byte sul filo per frame: {r['wire_bytes']})")
+    if r["sent"]:
+        ul.save_dist_csv(a.csv_distanza, [ul.dist_row(r, a.punto, a.km, a.baud, a.nota)])
+        out(f"risultati salvati in {a.csv_distanza}")
+    return 0 if r["replies"] else 1
+
+
 def build_parser():
     ap = argparse.ArgumentParser(description="Prova dei moduli E28 a 2,4 GHz", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--si", action="store_true", help="non aspettare INVIO dopo la richiesta di cambio modo")
@@ -275,6 +326,12 @@ def build_parser():
     p.set_defaults(f=cmd_rssi)
     for name, fn in (("ascolta", cmd_ascolta), ("invia", cmd_invia)):
         p = sub.add_parser(name); p.add_argument("porta"); common(p); p.set_defaults(f=fn)                                          # noqa: E702
+    p = sub.add_parser("eco"); p.add_argument("porta"); p.add_argument("--baud", type=int, default=9600, choices=eb.BAUDS); p.set_defaults(f=cmd_eco)   # noqa: E702
+    p = sub.add_parser("distanza"); p.add_argument("porta"); common(p)                                                             # noqa: E702
+    p.add_argument("--punto", default="", help="nome del punto di misura"); p.add_argument("--km", type=float, default=None, help="distanza dalla stazione fissa, km")   # noqa: E702
+    p.add_argument("--nota", default="", help="nota libera (potenza, antenne, ostacoli...)")                                      # noqa: E702
+    p.add_argument("--csv-distanza", default="distanza_e28_%s.csv" % datetime.date.today().isoformat(), dest="csv_distanza")   # noqa: E702
+    p.set_defaults(f=cmd_distanza)
     return ap
 
 

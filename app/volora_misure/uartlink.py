@@ -2,6 +2,9 @@
 La prova manda frame numerati incapsulati (tools/uart_frame.py) da un modulo all'altro e conta ricevuti, scartati, tempi e velocita'. Non usa nessuna
 funzione particolare del modulo: vale per qualunque radio che porti byte da una seriale all'altra. Provata sul PC con moduli finti (tests/app/test_uartlink.py),
 NON con moduli veri."""
+import csv
+import datetime
+import os
 import queue
 import random
 import struct
@@ -250,3 +253,174 @@ def summary_line(r):
     lat = "" if r["lat_mean_ms"] is None else f" lat_medio={r['lat_mean_ms']:.0f}ms lat_max={r['lat_max_ms']:.0f}ms"
     return (f"UARTSUM inviati={r['sent']} ricevuti={r['ok']} crc_scartati={r['bad_crc']} perdita={r['loss_pct']:.1f}% "
             f"velocita={r['bps'] / 1000:.1f}kbit/s{lat}")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+# Prova a distanza: un modulo per computer. La stazione fissa fa da risponditore (rimanda ogni frame con i suoi contatori); la stazione mobile
+# manda un frame alla volta e aspetta la risposta. Il tempo di andata e ritorno si misura con un solo orologio (nessuna sincronizzazione) e le
+# perdite di andata e di ritorno si ricavano dai contatori che il risponditore mette nella risposta. Provata SOLO con moduli finti.
+PING_MAGIC, ECHO_MAGIC = b"VP", b"VQ"
+PING_HEADER = struct.Struct(">2sHHHIHH")      # magic, sessione, numero, totale, ms di invio, ricevuti dal risponditore, scartati dal risponditore
+PING_MIN = PING_HEADER.size
+
+
+def _fill(seq, n):
+    return bytes((seq * 31 + i * 7) & 0xFF for i in range(n))
+
+
+def make_ping(sid, seq, total, size, t_ms, magic=PING_MAGIC, rx_ok=0, rx_bad=0):
+    """Frame di andata (VP) o di risposta (VQ) di `size` byte, con riempimento ricalcolabile."""
+    size = max(size, PING_MIN)
+    return PING_HEADER.pack(magic, sid & 0xFFFF, seq & 0xFFFF, total & 0xFFFF, t_ms & 0xFFFFFFFF, rx_ok & 0xFFFF, rx_bad & 0xFFFF) + _fill(seq & 0xFFFF, size - PING_MIN)
+
+
+def check_ping(p):
+    """Dizionario (kind 'ping' o 'echo', sid, seq, total, t_ms, rx_ok, rx_bad, size) se il payload e' valido, altrimenti None."""
+    if len(p) < PING_MIN:
+        return None
+    magic, sid, seq, total, t_ms, rx_ok, rx_bad = PING_HEADER.unpack(p[:PING_MIN])
+    if magic not in (PING_MAGIC, ECHO_MAGIC) or p[PING_MIN:] != _fill(seq, len(p) - PING_MIN):
+        return None
+    return {"kind": "ping" if magic == PING_MAGIC else "echo", "sid": sid, "seq": seq, "total": total, "t_ms": t_ms, "rx_ok": rx_ok, "rx_bad": rx_bad, "size": len(p)}
+
+
+def run_echo(stream, stop=None, on_event=None, idle_s=None, now=time.monotonic):
+    """Risponditore della stazione fissa: per ogni frame di andata valido rimanda subito un frame di risposta della stessa lunghezza, con quanti frame
+    diversi della sessione ha ricevuto e quanti ne ha scartati per il CRC. Si ferma con `stop`, o dopo `idle_s` secondi senza dati se e' dato.
+    Ritorna i contatori totali."""
+    dec = uf.Decoder()
+    st = {"pings": 0, "replied": 0, "sessions": 0, "bad_crc": 0, "foreign": 0}
+    sid = None
+    seen = set()
+    bad0 = 0
+    last_data = now()
+    while True:
+        if stop is not None and stop.is_set():
+            break
+        if idle_s is not None and now() - last_data > idle_s:
+            break
+        chunk = stream.read(256)
+        if chunk:
+            last_data = now()
+        for p in dec.feed(chunk):
+            r = check_ping(p)
+            if r is None or r["kind"] != "ping":
+                st["foreign"] += 1
+                continue
+            st["pings"] += 1
+            if r["sid"] != sid:
+                sid, seen, bad0 = r["sid"], set(), dec.bad
+                st["sessions"] += 1
+            seen.add(r["seq"])
+            rx_ok, rx_bad = len(seen), dec.bad - bad0
+            stream.write(uf.encode_frame(make_ping(r["sid"], r["seq"], r["total"], r["size"], r["t_ms"], ECHO_MAGIC, rx_ok, rx_bad)))
+            st["replied"] += 1
+            if on_event is not None:
+                on_event({"sid": sid, "seq": r["seq"], "total": r["total"], "size": r["size"], "rx_ok": rx_ok, "rx_bad": rx_bad})
+    st["bad_crc"] = dec.bad
+    return st
+
+
+def run_ping(stream, count, size, interval_s=0.0, timeout_s=5.0, stop=None, on_reply=None, sid=None, now=time.monotonic):
+    """Stazione mobile: manda un frame alla volta e aspetta la risposta fino a `timeout_s`; poi passa al successivo dopo `interval_s`. `count` = 0: fino a
+    `stop`. Una risposta tardiva (dopo il tempo massimo) conta lo stesso e porta il suo tempo vero. `on_reply(numero, rtt_ms o None, tardiva)` e' chiamata
+    a ogni frame. Le perdite per direzione sono una STIMA dai contatori dell'ultima risposta (seq piu' alta ricevuta)."""
+    sid = random.getrandbits(16) if sid is None else sid & 0xFFFF
+    dec = uf.Decoder()
+    pending = {}                 # numero (16 bit) -> (n, istante di invio)
+    answered = {}                # n -> (rtt_ms, rx_ok, rx_bad)
+    t_start = now()
+    n = 0
+    sent = 0
+    while (count == 0 or n < count) and not (stop is not None and stop.is_set()):
+        seq = n & 0xFFFF
+        t_send = now()
+        pending[seq] = (n, t_send)
+        stream.write(uf.encode_frame(make_ping(sid, seq, count, size, int((t_send - t_start) * 1000))))
+        sent += 1
+        got_now = False
+        deadline = t_send + timeout_s
+        while now() < deadline and not (stop is not None and stop.is_set()):
+            for p in dec.feed(stream.read(256)):
+                r = check_ping(p)
+                if r is None or r["kind"] != "echo" or r["sid"] != sid or r["seq"] not in pending:
+                    continue
+                k, ts = pending[r["seq"]]
+                if k in answered:
+                    continue
+                rtt = (now() - ts) * 1000.0
+                answered[k] = (rtt, r["rx_ok"], r["rx_bad"])
+                late = k != n
+                if on_reply is not None:
+                    on_reply(k, rtt, late)
+                if k == n:
+                    got_now = True
+            if got_now:
+                break
+        if not got_now and n not in answered and on_reply is not None and not (stop is not None and stop.is_set()):
+            on_reply(n, None, False)
+        n += 1
+        if interval_s > 0 and (count == 0 or n < count):
+            if stop is not None:
+                stop.wait(interval_s)
+            else:
+                time.sleep(interval_s)
+    # risposte che arrivano dopo l'ultimo frame
+    t_end = now() + (min(timeout_s, 2.0) if sent else 0.0)
+    while now() < t_end and len(answered) < sent and not (stop is not None and stop.is_set()):
+        for p in dec.feed(stream.read(256)):
+            r = check_ping(p)
+            if r is not None and r["kind"] == "echo" and r["sid"] == sid and r["seq"] in pending and pending[r["seq"]][0] not in answered:
+                k, ts = pending[r["seq"]]
+                answered[k] = ((now() - ts) * 1000.0, r["rx_ok"], r["rx_bad"])
+                if on_reply is not None:
+                    on_reply(k, answered[k][0], True)
+    rtts = [v[0] for v in answered.values()]
+    res = {"sid": sid, "sent": sent, "replies": len(answered), "size": size, "wire_bytes": len(uf.encode_frame(make_ping(sid, 0, count, size, 0))),
+           "bad_crc": dec.bad, "duration_s": now() - t_start,
+           "loss_pct": 100.0 * (sent - len(answered)) / sent if sent else 0.0,
+           "rtt_min_ms": min(rtts) if rtts else None, "rtt_mean_ms": sum(rtts) / len(rtts) if rtts else None, "rtt_max_ms": max(rtts) if rtts else None,
+           "resp_ok": None, "resp_bad": None, "fwd_loss_pct": None, "ret_loss_pct": None}
+    if answered:
+        last = max(answered)
+        _, a, b = answered[last]
+        fwd = max(0, (last + 1) - a)
+        ret = max(0, a - len([k for k in answered if k <= last]))
+        res.update(resp_ok=a, resp_bad=b, fwd_loss_pct=100.0 * fwd / (last + 1), ret_loss_pct=(100.0 * ret / a) if a else 0.0)
+    return res
+
+
+def ping_summary_line(r):
+    def f(v, fmt):
+        return "?" if v is None else fmt % v
+    return (f"UARTPING inviati={r['sent']} risposte={r['replies']} perdita_andata_ritorno={r['loss_pct']:.1f}% perdita_andata={f(r['fwd_loss_pct'], '%.1f')}% "
+            f"perdita_ritorno={f(r['ret_loss_pct'], '%.1f')}% crc_scartati_qui={r['bad_crc']} crc_scartati_risponditore={f(r['resp_bad'], '%d')} "
+            f"rtt_min={f(r['rtt_min_ms'], '%.0f')}ms rtt_medio={f(r['rtt_mean_ms'], '%.0f')}ms rtt_max={f(r['rtt_max_ms'], '%.0f')}ms")
+
+
+DIST_COLUMNS = ["tempo", "punto", "distanza_km", "baud", "frame", "byte", "inviati", "risposte", "perdita_pct", "perdita_andata_pct", "perdita_ritorno_pct",
+                "crc_scartati_qui", "crc_scartati_risponditore", "rtt_min_ms", "rtt_medio_ms", "rtt_max_ms", "note"]
+
+
+def dist_row(r, punto="", km=None, baud="", note=""):
+    """Riga di CSV di una misura a distanza (`run_ping`). I campi sconosciuti restano vuoti."""
+    def v(x, nd=0):
+        return "" if x is None else round(x, nd)
+    return dict(tempo=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), punto=punto, distanza_km="" if km is None else round(km, 3), baud=baud, frame=r["sent"],
+                byte=r["size"], inviati=r["sent"], risposte=r["replies"], perdita_pct=round(r["loss_pct"], 1), perdita_andata_pct=v(r["fwd_loss_pct"], 1),
+                perdita_ritorno_pct=v(r["ret_loss_pct"], 1), crc_scartati_qui=r["bad_crc"], crc_scartati_risponditore=v(r["resp_bad"]), rtt_min_ms=v(r["rtt_min_ms"]),
+                rtt_medio_ms=v(r["rtt_mean_ms"]), rtt_max_ms=v(r["rtt_max_ms"]), note=note)
+
+
+def save_dist_csv(path, rows):
+    """Aggiunge le righe al CSV (intestazione se il file e' nuovo); se esiste con un'altra intestazione rifiuta, per non mescolare colonne."""
+    new = not os.path.exists(path) or os.path.getsize(path) == 0
+    if not new:
+        with open(path, encoding="utf-8") as f:
+            if f.readline().strip().split(";") != DIST_COLUMNS:
+                raise ValueError(f"{path} esiste con colonne diverse: scegli un altro nome")
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=DIST_COLUMNS, delimiter=";")
+        if new:
+            w.writeheader()
+        w.writerows(rows)

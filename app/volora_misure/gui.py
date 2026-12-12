@@ -1172,6 +1172,26 @@ class App:
         ttk.Button(c2, text="Scrivi parametri (salvati)", command=self.uart_cfg_write).pack(side="left", padx=2)
         self.c_info = ttk.Label(c2, text="")
         self.c_info.pack(side="left", padx=8)
+        df = ttk.LabelFrame(f, text="Prova a DISTANZA: un modulo per computer. La stazione fissa risponde, la mobile misura (baud, parità, byte, frame, intervallo e "
+                                    "attesa sono quelli della riga in alto; frame 0 = fino a Ferma; l'attesa è il tempo massimo per la risposta)")
+        df.pack(fill="x", padx=8, pady=3)
+        d1 = ttk.Frame(df); d1.pack(fill="x", padx=4, pady=2)
+        self.d_vars = {}
+        ttk.Label(d1, text="Porta del modulo").pack(side="left")
+        self.d_vars["port"] = tk.StringVar()
+        self.d_port_cb = ttk.Combobox(d1, textvariable=self.d_vars["port"], values=serialio_ports(), width=16)
+        self.d_port_cb.pack(side="left", padx=(2, 8))
+        for label, key, val, w in (("Punto", "point", "", 16), ("Distanza km (vuota: dalle posizioni)", "km", "", 7), ("Nota", "note", "", 22)):
+            ttk.Label(d1, text=label).pack(side="left")
+            self.d_vars[key] = tk.StringVar(value=val)
+            ttk.Entry(d1, textvariable=self.d_vars[key], width=w).pack(side="left", padx=(2, 8))
+        d2 = ttk.Frame(df); d2.pack(fill="x", padx=4, pady=2)
+        ttk.Label(d2, text="File CSV").pack(side="left")
+        self.d_vars["csv"] = tk.StringVar(value=os.path.join(os.path.expanduser("~"), f"distanza_e28_{time.strftime('%Y-%m-%d')}.csv"))
+        ttk.Entry(d2, textvariable=self.d_vars["csv"], width=48).pack(side="left", padx=(2, 8))
+        ttk.Button(d2, text="Stazione fissa: avvia il risponditore", command=lambda: self.uart_dist("eco")).pack(side="left", padx=2)
+        ttk.Button(d2, text="Stazione mobile: misura a distanza", command=lambda: self.uart_dist("ping")).pack(side="left", padx=2)
+        ttk.Button(d2, text="Ferma", command=lambda: self.uart_stop.set()).pack(side="left", padx=2)
         self.u_log = tk.Text(f, height=12, wrap="word")
         self.u_log.pack(fill="both", expand=True, padx=8, pady=4)
 
@@ -1257,6 +1277,67 @@ class App:
                 self.post(lambda: self.uart_log(f"Errore: {e}"))
             finally:
                 for s in opened:
+                    try:
+                        s.close()
+                    except Exception:  # noqa
+                        pass
+                self.busy.clear()
+        threading.Thread(target=job, daemon=True).start()
+
+    def _dist_km(self):
+        """Distanza in km: quella scritta a mano, altrimenti dalle due posizioni (mia dal GPS o scritta, del collega scritta); None se manca."""
+        t = self.d_vars["km"].get().strip().replace(",", ".")
+        if t:
+            return float(t)
+        me, rem = self.my_position(), self._parse_pos(self.rem_pos.get())
+        return geo.haversine_km(me[0], me[1], rem[0], rem[1]) if me and rem else None
+
+    def uart_dist(self, role):
+        """role 'eco': stazione fissa, risponde ai frame. role 'ping': stazione mobile, un frame alla volta, misura andata e ritorno. Provata solo con moduli finti."""
+        if self.busy.is_set():
+            self.set_status("Una prova e' gia' in corso.")
+            return
+        port = self.d_vars["port"].get().strip()
+        if not port:
+            self.set_status("Scegli la porta del modulo.")
+            return
+        try:
+            size, count = int(self.u_vars["size"].get()), int(self.u_vars["count"].get())
+            interval, wait, baud = float(self.u_vars["interval"].get()), float(self.u_vars["wait"].get()), int(self.u_vars["baud"].get())
+            km = self._dist_km()
+        except ValueError:
+            messagebox.showwarning("Prova a distanza", "Controlla i campi numerici (anche la distanza).")
+            return
+        par, point, note, csvp = self.u_par.get(), self.d_vars["point"].get().strip(), self.d_vars["note"].get().strip(), self.d_vars["csv"].get().strip()
+        self.uart_stop.clear()
+        self.busy.set()
+        def job():
+            s = None
+            try:
+                s = self.uart_opener(port, baud, par)
+                if role == "eco":
+                    self.post(lambda: self.uart_log("Stazione fissa: risponditore acceso (modulo in modo 0). Ferma per spegnerlo."))
+                    r = uartlink.run_echo(s, self.uart_stop, on_event=lambda e: self.post(
+                        lambda e=e: self.uart_log(f"sessione {e['sid']} frame {e['seq']} ({e['size']} byte): ricevuti {e['rx_ok']}, scartati {e['rx_bad']}")))
+                    self.post(lambda: self.uart_log(f"ECO frame_ricevuti={r['pings']} risposte={r['replied']} sessioni={r['sessions']} crc_scartati={r['bad_crc']} altri_frame={r['foreign']}"))
+                else:
+                    dist = "" if km is None else f", distanza {km:.3f} km"
+                    self.post(lambda: self.uart_log(f"Stazione mobile{(' - ' + point) if point else ''}{dist}: {'senza fine' if count == 0 else count} frame da {size} byte, "
+                                                    f"risposta attesa al massimo {wait:g} s…"))
+                    def show(k, rtt, late):
+                        self.post(lambda: self.uart_log(f"frame {k}: " + ("nessuna risposta" if rtt is None else f"risposta in {rtt:.0f} ms" + (" (tardiva)" if late else ""))))
+                    r = uartlink.run_ping(s, count, size, interval, wait, self.uart_stop, on_reply=show)
+                    self.post(lambda: self.uart_log(uartlink.ping_summary_line(r) + f"  (byte sul filo per frame: {r['wire_bytes']})"))
+                    if r["sent"] and csvp:
+                        try:
+                            uartlink.save_dist_csv(csvp, [uartlink.dist_row(r, point, km, baud, note)])
+                            self.post(lambda: self.uart_log(f"Riga aggiunta a {csvp}"))
+                        except (OSError, ValueError) as e:
+                            self.post(lambda: self.uart_log(f"CSV non scritto: {e}"))
+            except Exception as e:  # noqa: porta non apribile e simili
+                self.post(lambda: self.uart_log(f"Errore: {e}"))
+            finally:
+                if s is not None:
                     try:
                         s.close()
                     except Exception:  # noqa

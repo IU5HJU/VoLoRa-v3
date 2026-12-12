@@ -117,5 +117,52 @@ class Mute:
 pe.opener = lambda p, b, par: Mute()
 lines.clear()
 check(pe.main(["--si", "leggi", "X"]) == 1 and any(x.startswith("ERR nessuna risposta") for x in lines), "leggi: modulo muto -> messaggio con le cause probabili")
+# eco (stazione fissa) e distanza (stazione mobile): un modulo per computer
+import threading  # noqa: E402
+pair3 = ul.FakeModulePair(seed=9)
+ends3 = {"FISSA": pair3.b, "MOBILE": pair3.a}
+pe.opener = lambda p, b, par: ends3[p]
+orig_run = pe.run_until_ctrl_c
+def stop_dopo(secondi):
+    def f(fn, stop):
+        threading.Timer(secondi, stop.set).start()
+        return orig_run(fn, stop)
+    return f
+eco_lines, eco_res = [], {}
+def fai_eco():
+    pe.run_until_ctrl_c = stop_dopo(3.0)
+    eco_res["rc"] = pe.main(["--si", "eco", "FISSA"])
+th = threading.Thread(target=fai_eco, daemon=True)
+th.start()
+import time  # noqa: E402
+time.sleep(0.3)
+pe.run_until_ctrl_c = orig_run
+d = tempfile.mkdtemp()
+dist_csv = os.path.join(d, "dist.csv")
+lines.clear()
+rc = pe.main(["--si", "distanza", "MOBILE", "--frame", "8", "--byte", "100", "--pausa", "0.02", "--attesa", "1.0", "--punto", "Monte Test", "--km", "1.25", "--nota", "17 dBm",
+              "--csv-distanza", dist_csv])
+th.join(10)
+check(rc == 0 and any(x.startswith("UARTPING inviati=8 risposte=8") for x in lines), "distanza: 8 su 8 con il risponditore finto")
+check(sum(1 for x in lines if "risposta in" in x) == 8, "distanza: una riga per frame con il tempo di andata e ritorno")
+rows = open(dist_csv, encoding="utf-8").read().splitlines()
+check(rows[0].split(";") == ul.DIST_COLUMNS and len(rows) == 2 and "Monte Test" in rows[1] and ";1.25;" in rows[1] and "17 dBm" in rows[1], "distanza: riga nel CSV con punto, distanza e nota")
+pe.main(["--si", "distanza", "MOBILE", "--frame", "2", "--attesa", "0.3", "--csv-distanza", dist_csv])
+check(len(open(dist_csv, encoding="utf-8").read().splitlines()) == 3, "distanza: seconda misura aggiunta al CSV senza ripetere l'intestazione")
+check(eco_res.get("rc") == 0, "eco: si ferma e riporta i contatori")
+# CSV con altre colonne: rifiutato
+other = os.path.join(d, "altro.csv")
+open(other, "w", encoding="utf-8").write("a;b\n1;2\n")
+try:
+    ul.save_dist_csv(other, [ul.dist_row({"sent": 1, "size": 100, "replies": 1, "loss_pct": 0.0, "fwd_loss_pct": 0.0, "ret_loss_pct": 0.0, "bad_crc": 0, "resp_bad": 0,
+                                          "rtt_min_ms": 5.0, "rtt_mean_ms": 5.0, "rtt_max_ms": 5.0})])
+    check(False, "CSV con altre colonne rifiutato")
+except ValueError:
+    check(True, "CSV con altre colonne rifiutato")
+# nessun risponditore: esce con 1
+lonely = ul.FakeModulePair(seed=10)
+pe.opener = lambda p, b, par: lonely.a
+lines.clear()
+check(pe.main(["--si", "distanza", "X", "--frame", "2", "--attesa", "0.2", "--csv-distanza", os.path.join(d, "d2.csv")]) == 1 and any("nessuna risposta" in x for x in lines), "distanza: senza risponditore, nessuna risposta e codice 1")
 print("PROVA_E28: " + ("tutto ok" if not fails else f"{fails} falliti"))
 sys.exit(1 if fails else 0)

@@ -95,6 +95,42 @@ for _ in range(60):
         break
 txt = app.u_log.get("1.0", "end")
 check("Scritti e riletti" in txt and "canale 30" in txt and "115200" in txt and "2460 MHz" in txt, "scheda Modulo 2,4 GHz: scrittura e rilettura dei parametri con un modulo finto")
+# prova a distanza: stazione mobile contro un risponditore finto, poi stazione fissa accesa e fermata
+import tempfile  # noqa: E402
+import threading  # noqa: E402
+paird = uartlink.FakeModulePair(seed=2)
+app.uart_opener = lambda port, baud, parity: {"/dev/fakeM": paird.a, "/dev/fakeF": paird.b}[port]
+stop_echo = threading.Event()
+th_echo = threading.Thread(target=lambda: uartlink.run_echo(paird.b, stop_echo), daemon=True)
+th_echo.start()
+csvd = os.path.join(tempfile.mkdtemp(), "dist.csv")
+app.d_vars["port"].set("/dev/fakeM"); app.d_vars["point"].set("Monte Test"); app.d_vars["km"].set("1,5"); app.d_vars["note"].set("17 dBm"); app.d_vars["csv"].set(csvd)
+app.u_vars["count"].set("6"); app.u_vars["size"].set("60"); app.u_vars["interval"].set("0.02"); app.u_vars["wait"].set("1")
+app.u_log.delete("1.0", "end")
+app.uart_dist("ping")
+for _ in range(100):
+    pump(root, 0.2)
+    if "Riga aggiunta" in app.u_log.get("1.0", "end"):
+        break
+txt = app.u_log.get("1.0", "end")
+check("UARTPING inviati=6 risposte=6" in txt and "risposta in" in txt, "scheda a distanza: stazione mobile, 6 su 6 con un risponditore finto")
+rows_d = open(csvd, encoding="utf-8").read().splitlines()
+check(len(rows_d) == 2 and "Monte Test" in rows_d[1] and ";1.5;" in rows_d[1], "scheda a distanza: riga nel CSV con punto e distanza (virgola decimale accettata)")
+stop_echo.set(); th_echo.join(5)
+app.u_log.delete("1.0", "end")
+app.d_vars["port"].set("/dev/fakeF")
+app.uart_dist("eco")
+pump(root, 0.3)
+app.uart_stop.set()
+for _ in range(60):
+    pump(root, 0.2)
+    if "ECO frame_ricevuti" in app.u_log.get("1.0", "end"):
+        break
+check("ECO frame_ricevuti" in app.u_log.get("1.0", "end"), "scheda a distanza: stazione fissa accesa e fermata")
+# le variabili Tk rimaste da applicazioni di prova chiuse vanno liberate dal filo principale: se il garbage collector scatta in un filo di lavoro (per
+# esempio quello del GPS finto, piu' sotto) la liberazione resta bloccata e la prova del GPS fallisce (12/12/2026, Python 3.14 con Tk 9)
+import gc  # noqa: E402
+gc.collect()
 # serie con F10
 app.series_modes.set("L4,L5"); app.series_count.set("5"); app.vars["att"].set("100")
 app.action("F10")
