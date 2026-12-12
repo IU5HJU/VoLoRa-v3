@@ -45,6 +45,12 @@ L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le sch
 - `docs/terminali-nascosti.md`: terminali nascosti e perché il protocollo usa turni dall'orologio e veto del destinatario.
 - `docs/protocollo-immagini.md`, `docs/simulatore-immagini.md`, `docs/scala-modi.md`: protocollo e numeri dei gradini; `docs/modi-radio-v3.md` (pagina `site/modi.html`): guida per tutti ai modi radio; `docs/pdf/modi-e-negoziazione-v3.pdf`: PDF su modi e negoziazione; `docs/modalita-invio-v3.md`: punto-punto, CQ di gruppo, via nodo (decisioni del 30/11/2026); `docs/fontana-mobili.md`: studio della fontana fra mobili e nodi ISO; `docs/studio-cq-immagini.md`: studio delle casistiche CQ e della linea di stazioni; `docs/allineamento-mesh.md`: differenze fra il Mesh e gli studi del 30/11/2026 e punti di allineamento.
 
+## CI: l'errore Maven 429 del job dell'app Android (noto, 12/12/2026)
+- Il job **«App Android (APK, Bluetooth LE)»** scarica le librerie da `repo.maven.apache.org` e spesso riceve **429 Too Many Requests**. **Non è un errore del codice.** Lo si riconosce dal log: `Could not GET 'https://repo.maven.apache.org/...' Received status code 429`. Se il log dice altro, non è questo caso e si indaga.
+- **Che cosa fare:** rilanciare solo quel job (`gh run rerun <id> --failed`), al massimo due volte; dire all'utente **in una riga** che è l'errore Maven noto; aspettare. **Non rianalizzarlo ogni volta, non cercare cause nel codice, non rispiegarlo per esteso.**
+- **Attenzione, una conseguenza da dire sempre:** quel job blocca «Pubblica su GitHub Pages». Finché non passa, **i firmware nuovi non sono sul sito** e l'utente non può caricarli dalla pagina di installazione.
+- **Non aggirarlo:** non modificare il workflow, non togliere o saltare il job, non aggiungere mirror o ritentativi, non pubblicare il sito a parte. Se dopo due rilanci è ancora rosso: dirlo e aspettare; un'eventuale correzione del workflow la decide l'utente.
+
 ## Per il resto
 - Lingua dei documenti e dei messaggi: italiano.
 - Il progetto è uno **studio** (protocollo VoLoRa V3): dichiarare sempre cosa è provato su schede vere e cosa no.
