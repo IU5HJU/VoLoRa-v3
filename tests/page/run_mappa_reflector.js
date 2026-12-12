@@ -18,6 +18,7 @@ const status = {
   const srv = http.createServer((req, res) => {
     const u = req.url.split('?')[0];
     const f = { '/mappa/leaflet.js': ['site/vendor/leaflet/leaflet.js', 'text/javascript'], '/mappa/leaflet.css': ['site/vendor/leaflet/leaflet.css', 'text/css'], '/mappa': ['reflector/mappa_pubblica.html', 'text/html'] }[u];
+    if (f && u === '/mappa') { const t = fs.readFileSync(path.join(root, 'site/mappa-tracce.js'), 'utf8'); res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, f[0]), 'utf8').replace('<!--TRACCE-->', '<script>' + t + '</script>')); return; }      // come reflector/gen_map_header.py
     if (u === '/status.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status)); return; }
     if (!f) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': f[1] }); fs.createReadStream(path.join(root, f[0])).pipe(res);
@@ -39,10 +40,20 @@ const status = {
   check(await page.evaluate(() => { const bg = t => { const e = [...document.querySelectorAll('#map .mk')].find(x => x.textContent === t); return getComputedStyle(e).backgroundColor; }; return bg('N3/N') === bg('N2/N'); }), 'un nodo V3 che trasmette ha il fondo rosso come gli altri TX (il bordo arancione dice V3)');
   check(await page.evaluate(() => nn('IU5HJU/N') + '|' + nn('iu5hju/n') + '|' + nn('IU5HJU') + '|' + nn('')) === 'IU5HJU/N|iu5hju/n|IU5HJU/N|', '/N non si raddoppia');
   check((await page.textContent('#info')).includes('I0MA → N1/N') && (await page.textContent('#info')).includes('N1/N → N3/N') && (await page.textContent('#info')).includes('I0MB · N2/N'), 'anche l\'elenco sotto la mappa scrive i nodi CALL/N');
-  check(await page.locator('#map path.leaflet-interactive').count() === 4, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3');
+  check(await page.locator('#map path.leaflet-interactive').count() === 5, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3 (4) e il primo punto della traccia di I0MA (1 cerchietto)');
   check((await page.textContent('#info')).includes('I0MA → I0MC · consegnato') && (await page.textContent('#info')).includes('destinatario non trovato'), 'i percorsi V3 sono elencati con l\'esito');
   check(await page.getAttribute('#apk', 'href') === 'https://example.org/volora.apk' && await page.isVisible('#apk'), 'il link per scaricare l\'APK compare');
   check((await page.textContent('#info')).includes('INTERNET'), 'la tratta via Internet e\' segnalata');
+  // tracce (12/12/2026, come aprs.fi): la stazione che parla si sposta, i punti si uniscono con una retta; restano nel browser
+  check(await page.evaluate(() => trk.count() === 1 && trk.visible(Date.now()).I0MA.length === 1), 'tracce: il primo punto di I0MA e\' registrato');
+  status.talking.lat = 44.02; status.talking.lon = 11.42;                                  // circa 11 km piu' in la
+  check(await page.waitForFunction(() => trk.count() === 2, null, { timeout: 6000 }).then(() => true, () => false), 'tracce: dopo lo spostamento il secondo punto e\' registrato');
+  check(await page.locator('#map path.leaflet-interactive').count() === 7, 'tracce: sulla mappa ci sono la retta e i due cerchietti (4 tratte + 3)');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('vl.refl.tracce') || 'null') !== null) || await page.waitForFunction(() => localStorage.getItem('vl.refl.tracce'), null, { timeout: 7000 }).then(() => true, () => false), 'tracce: restano nel browser (localStorage)');
+  await page.selectOption('#tracce', '900000');
+  check(await page.evaluate(() => trk.getWindow() === 900000 && localStorage.getItem('vl.refl.tracce.finestra') === '900000'), 'tracce: la finestra scelta vale subito e si ricorda');
+  await page.selectOption('#tracce', '3600000');
+  check(await page.evaluate(() => { document.getElementById('tracceno').click(); return trk.count() === 0 && !localStorage.getItem('vl.refl.tracce'); }) && await page.locator('#map path.leaflet-interactive').count() === 4, 'tracce: «Cancella» le toglie dalla mappa e dal browser');
   // la legenda (09/12/2026): sul telefono (390 px) parte chiusa, il pulsante la apre; dice colori, frequenza e linee; resta anche quando l'elenco sotto cambia
   check(await page.isVisible('#legbtn') && !(await page.isVisible('#legenda')), 'legenda: sul telefono parte chiusa, il pulsante Legenda si vede');
   await page.click('#legbtn');
