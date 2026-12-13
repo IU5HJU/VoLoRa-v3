@@ -288,6 +288,7 @@ static double nowS() { return esp_timer_get_time() / 1e6; }
 
 static bool sendTextNow(const char* text, size_t len);
 static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void* ctx);
+static bool directAsk(const char* to, uint8_t kind, uint32_t size, void* ctx);
 static void benchBack();
 static void rebuild() {
   if (!call[0]) return;
@@ -298,6 +299,7 @@ static void rebuild() {
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
   bridge->setClock(&utcClock);
+  if (rxCap > 0) bridge->setDirectAskHook(directAsk, nullptr);          // modo Dati: invio diretto (CQ o nominativo): avviso a R5 per chi e' in voce
   if (rxCap > 0) bridge->setViaAskHook(viaAskNode, nullptr);            // modo Dati: con VIA si chiede al nodo di aprire i dati (TESTO V3 a R5, senza riavvio)
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
   station->setClock(&utcClock, 0.0);
@@ -906,6 +908,12 @@ static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void*) {
   if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiedo a %s di aprire i dati (%u byte)", node, static_cast<unsigned>(size)); }
   return ok;
 }
+static bool directAsk(const char* to, uint8_t kind, uint32_t size, void*) {
+  if (!call[0]) return false;
+  const bool ok = dlg.beginDirect(call, to, kind, size, nowSec());
+  if (ok) { setNotice("AVVISO A R5"); tlog.addf(nowSec(), "avviso diretto a %s (%u byte)", to, static_cast<unsigned>(size)); }
+  return ok;
+}
 // L'HELLO a R10 non parte subito dopo il SI (13/12/2026, prove su schede vere con il log del nodo): il nodo manda ancora la seconda copia del SI (un secondo dopo la prima) e passa ai dati (R10) mezzo
 // secondo dopo; un HELLO partito prima si perde (il nodo restava a «frame sentiti 0») e l'HELLO si ripete dopo 5 s: 12-13 s buttati su 23. Si aspetta il tempo della copia e del cambio di gradino.
 static constexpr double kGoDelayS = 2.5;
@@ -914,8 +922,14 @@ static void dialogTick(double now) { if (dlgGoAt > 0 && now >= dlgGoAt) { dlgGoA
 static void dialogLoop(double now) {
   if (!dlg.active()) return;
   dlgCarrier.service();
+  const bool direct = dlg.direct();
   const v3::dd::Result r = dlg.poll(now);
-  if (r == v3::dd::Result::Go) { Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
+  if (direct && (r == v3::dd::Result::Go || r == v3::dd::Result::NoAnswer)) {          // avviso diretto finito (CQ dopo 20 s, SI, o nessuna risposta): l'HELLO parte. Chi e' in Dati lo sente a R10
+    Serial.printf("[avviso] %s: parte l'HELLO a R10\n", r == v3::dd::Result::Go ? "fatto" : "nessuna risposta (il destinatario puo' essere in Dati)");
+    tlog.addf(now, "avviso diretto: HELLO");
+    dlgGoAt = now + (r == v3::dd::Result::Go ? kGoDelayS : 0.0) + 0.001;
+  }
+  else if (r == v3::dd::Result::Go) { Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
   else if (r == v3::dd::Result::Denied) { Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
   else if (r == v3::dd::Result::NoAnswer) { Serial.println("[dialogo] il nodo non ha risposto"); tlog.addf(now, "dialogo: nessuna risposta del nodo"); bridge->askResult(v3::ble::ERR_ASK_TIMEOUT); }
 }

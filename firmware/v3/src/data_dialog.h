@@ -23,6 +23,7 @@ class Carrier {
 };
 
 enum class Result : uint8_t { Idle, Working, Go, Denied, NoAnswer };
+constexpr double kDirectWaitS = 10.0;     // avviso diretto a un nominativo: quanto si aspetta un SI o un NO prima di partire comunque
 
 class Dialog {
  public:
@@ -31,10 +32,22 @@ class Dialog {
   // Comincia: richiesta a `to` (il nodo) per un oggetto di `kind` e `size` byte. false = un dialogo e' gia' in corso o la radio non puo'.
   bool begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
     if (active_ || !dr::validCall(to) || !c_->enter()) return false;
+    asker_.timing(dr::kAskWaitS, dr::kRetryS, dr::kTextTryS);
     asker_.begin(own, to, kind, size, now);
-    active_ = true; reason_[0] = 0;
+    active_ = true; direct_ = false; reason_[0] = 0;
     return true;
   }
+  // Avviso a R5 prima di un invio DIRETTO dalla mobile in modo Dati (14/12/2026): `to` e' il destinatario, o CQ (stringa vuota o «CQ»). Chi e' in voce lo sente subito (PTT = SI e passa ai dati), chi e' in Dati
+  // ascolta a R10 e non lo sente: per questo non e' un permesso. CQ: 20 s di avviso e poi Go. Nominativo: una sola richiesta, 10 s di attesa; con NoAnswer l'invio parte lo stesso (il destinatario puo' essere in Dati).
+  bool beginDirect(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
+    const bool cq = !to[0] || dr::sameCall(to, "CQ");
+    if (active_ || (!cq && !dr::validCall(to)) || !c_->enter()) return false;
+    asker_.timing(kDirectWaitS, kDirectWaitS + 100.0, dr::kTextTryS);
+    asker_.begin(own, cq ? "" : to, kind, size, now);
+    active_ = true; direct_ = true; reason_[0] = 0;
+    return true;
+  }
+  bool direct() const { return direct_; }                       // l'ultimo dialogo era un avviso diretto (NoAnswer = l'invio parte lo stesso)
   // Un giro. Ritorna Working finche' dura, poi UNA volta Go / Denied / NoAnswer (la radio e' gia' tornata ai dati) e poi Idle.
   Result poll(double now) {
     if (!active_) return Result::Idle;
@@ -55,7 +68,7 @@ class Dialog {
   const char* reason() const { return reason_; }                // il motivo del NO, se il nodo l'ha detto
   int secsLeft(double now) const { return active_ ? asker_.secsLeft(now) : 0; }
  private:
-  Carrier* c_; dr::Asker asker_; bool active_ = false; char reason_[12] = "";
+  Carrier* c_; dr::Asker asker_; bool active_ = false, direct_ = false; char reason_[12] = "";
 };
 
 }  // namespace dd

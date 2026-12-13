@@ -487,6 +487,22 @@ int main() {
       rf.brA.onCommand(bf.data(), bf.size()); rf.brA.askResult(ERR_ASK_NO);
       rf.brA.onCommand(bf.data(), bf.size());
       CHECK(af.n == 2 && !rf.brA.busy(), "dopo un NO il BEGIN non passa: si chiede di nuovo");
+      {                                                                      // invio diretto in modo Dati (14/12/2026): CQ o nominativo, prima l'avviso a R5; senza VIA
+        Rig rc(26, -100.0); Ask ad; ad.accept = true; rc.position(rc.brA); rc.brA.setDirectAskHook(&Ask::hook, &ad); rc.brA.setViaAskHook(&Ask::hook, &av); rc.pA.errs.clear();
+        auto bc = encBegin(14, kKindImage, data, {static_cast<uint32_t>(data.size())}, "CQ");
+        rc.brA.onCommand(bc.data(), bc.size());
+        CHECK(ad.n == 1 && ad.dest == "CQ" && av.n == 1 && rc.pA.errs.size() == 1 && rc.pA.errs[0] == ERR_ASKING && !rc.brA.busy(), "diretto a CQ in Dati: l'avviso a R5 prima (non quello del VIA)");
+        rc.brA.askGo(); rc.brA.onCommand(bc.data(), bc.size());
+        CHECK(ad.n == 1 && rc.brA.busy() && rc.pA.errs.size() == 2 && rc.pA.errs[1] == ERR_ASK_GO, "con l'avviso finito il BEGIN rimandato parte senza chiedere di nuovo");
+        Rig rm(27, -100.0); Ask am; am.accept = true; rm.position(rm.brA); rm.brA.setDirectAskHook(&Ask::hook, &am); rm.pA.errs.clear();
+        auto bm = encBegin(15, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR");
+        rm.brA.onCommand(bm.data(), bm.size());
+        CHECK(am.n == 1 && am.dest == "IK5PWR" && rm.pA.errs.size() == 1 && rm.pA.errs[0] == ERR_ASKING, "diretto a un nominativo in Dati: avviso a R5");
+        Rig rv(28, -100.0); Ask avv; avv.accept = true; Ask adv; adv.accept = true; rv.position(rv.brA); rv.brA.setDirectAskHook(&Ask::hook, &adv); rv.brA.setViaAskHook(&Ask::hook, &avv); rv.pA.errs.clear();
+        auto bw = encBegin(16, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5PWR", "", "IU5HJU/N");
+        rv.brA.onCommand(bw.data(), bw.size());
+        CHECK(avv.n == 1 && adv.n == 0, "con VIA conta solo la richiesta al nodo");
+      }
     }
     r.brA.setObjectsEnabled(true);                                           // modo Dati: nessuna richiesta
     bg = encBegin(8, kKindFile, data, {static_cast<uint32_t>(data.size())});

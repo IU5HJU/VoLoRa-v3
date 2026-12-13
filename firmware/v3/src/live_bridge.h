@@ -72,6 +72,8 @@ class LiveBridge : public img::ObjectSource {
   // data_dialog.h). Se la richiesta parte risponde ERR_ASKING; con il SI del nodo si chiama askGo(): il telefono riceve ERR_ASK_GO e rimanda lo stesso C_BEGIN, che stavolta parte; con il NO o
   // senza risposta si chiama askResult(ERR_ASK_NO / ERR_ASK_TIMEOUT).
   void setViaAskHook(AskFn fn, void* ctx) { viaAskFn_ = fn; viaAskCtx_ = ctx; }
+  // Invio diretto (CQ o un nominativo, senza VIA) in modo Dati (14/12/2026): prima un avviso a R5 per chi e' in voce (stesso schema del VIA: ERR_ASKING, poi ERR_ASK_GO e il BEGIN rimandato passa).
+  void setDirectAskHook(AskFn fn, void* ctx) { directAskFn_ = fn; directAskCtx_ = ctx; }
   void askGo() { viaAskPassed_ = true; err(askObj_, ERR_ASK_GO); }
   // Testi (03/12/2026): i testi predeterminati stanno nell'app; la scheda riceve C_TEXT_SEND [lunghezza, testo] e li manda come frame TESTO (la scheda costruisce il frame con la sua posizione, due copie).
   // Risposta E_TEXT [esito (1 = invio partito)]. I testi ricevuti dalla radio arrivano come E_TEXT_RX.
@@ -373,6 +375,10 @@ class LiveBridge : public img::ObjectSource {
       if (viaAskPassed_) viaAskPassed_ = false;
       else { char d[13]; const size_t cl = vl < sizeof(d) - 1 ? vl : sizeof(d) - 1; memcpy(d, viaPtr, cl); d[cl] = 0; askObj_ = obj; err(obj, viaAskFn_(d, kind, size, viaAskCtx_) ? ERR_ASKING : ERR_BUSY); return true; }
     }
+    if (directAskFn_ && !viaPtr && dl > 0) {                                    // diretto in modo Dati: prima l'avviso a R5 (una volta: il BEGIN rimandato passa)
+      if (viaAskPassed_) viaAskPassed_ = false;
+      else { char d[13]; const size_t cl = dl < sizeof(d) - 1 ? dl : sizeof(d) - 1; memcpy(d, destPtr, cl); d[cl] = 0; askObj_ = obj; err(obj, directAskFn_(d, kind, size, directAskCtx_) ? ERR_ASKING : ERR_BUSY); return true; }
+    }
     // sessione
     obj_ = obj; kind_ = kind; size_ = size; crc_ = crc;
     { const size_t cl = dl < sizeof(dest_) - 1 ? dl : sizeof(dest_) - 1; memcpy(dest_, destPtr, cl); dest_[cl] = 0; }
@@ -506,6 +512,7 @@ class LiveBridge : public img::ObjectSource {
   char dest_[13] = "";
   char via_[13] = "";
   AskFn viaAskFn_ = nullptr; void* viaAskCtx_ = nullptr; bool viaAskPassed_ = false;
+  AskFn directAskFn_ = nullptr; void* directAskCtx_ = nullptr;
   bool radioOnly_ = false;
   bool objectsOn_ = true;
   bool radioOn_ = false, radioDirty_ = false;

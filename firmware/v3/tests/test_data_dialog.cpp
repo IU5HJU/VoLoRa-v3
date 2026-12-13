@@ -56,5 +56,14 @@ int main() {
   { Chan c; dd::Dialog d(&c); CHECK(!d.begin("IU5HJU", "X", 2, 100, 0) && !c.entered && "un nominativo non valido non apre il dialogo");
     CHECK(d.begin("IU5HJU", "IU5HJU/N", 2, 100, 0) && !d.begin("IU5HJU", "IU5HJU/N", 2, 100, 0) && "un dialogo alla volta");
     d.cancel(); CHECK(!d.active() && !c.entered && c.leaves == 1 && "annullato: la radio torna ai dati"); }
+  {   // avviso diretto in modo Dati (14/12/2026)
+    Chan c; c.lose = 99; dd::Dialog d(&c);                                                       // nessuno risponde mai: chi e' in Dati non sente R5
+    CHECK(d.beginDirect("IU5HJU", "IK5PWR", 2, 9000, 0) && d.direct() && "avviso diretto a un nominativo");
+    CHECK(run(d, c, 30) == dd::Result::NoAnswer && c.sends == 1 && c.now < 13.0 && !c.entered && c.leaves == 1 && "nominativo: 10 s, un solo testo, NoAnswer (l'invio parte lo stesso); la radio torna ai dati"); }
+  { Chan c; dd::Dialog d(&c);
+    CHECK(d.beginDirect("IU5HJU", "CQ", 2, 9000, 0) && d.direct() && "avviso diretto a CQ");
+    CHECK(run(d, c, 40) == dd::Result::Go && c.sends == 1 && c.now > 19.0 && c.now < 22.0 && c.leaves == 1 && "CQ: un testo, dopo 20 s Go e la radio torna ai dati"); }
+  { Chan c; dd::Dialog d(&c); CHECK(d.beginDirect("IU5HJU", "", 2, 100, 0) && "destinatario vuoto = CQ"); d.cancel();
+    CHECK(!d.beginDirect("IU5HJU", "X", 2, 100, 0) && "un nominativo non valido non apre l'avviso"); CHECK(d.begin("IU5HJU", "IU5HJU/N", 2, 100, 0) && !d.direct() && "il dialogo con il nodo non e' diretto"); }
   TEST_MAIN_END();
 }
