@@ -5,7 +5,12 @@
 package it.iu5hju.volora3;
 
 import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
@@ -73,6 +78,30 @@ public class GpsTimePlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject("servizio non avviato: " + e.getMessage());
+        }
+    }
+
+    // Notifica del sistema (14/12/2026): l'avviso del nodo e l'arrivo di un'immagine si sentono e si vedono anche se la pagina e' in fondo o l'app e' in secondo piano. Suono e vibrazione di sistema; un tocco riapre l'app.
+    @PluginMethod
+    public void notifica(final PluginCall call) {
+        final Context ctx = getContext();
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) { call.reject("notifiche non disponibili"); return; }
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel("volora_avvisi", "Avvisi e ricezioni", NotificationManager.IMPORTANCE_HIGH);
+                ch.enableVibration(true);
+                nm.createNotificationChannel(ch);
+            }
+            Intent apri = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+            PendingIntent pi = apri == null ? null : PendingIntent.getActivity(ctx, 0, apri, PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(ctx, "volora_avvisi") : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+            b.setContentTitle(call.getString("titolo", "VoLoRa")).setContentText(call.getString("testo", "")).setSmallIcon(android.R.drawable.ic_dialog_info).setAutoCancel(true);
+            if (pi != null) b.setContentIntent(pi);
+            nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), b.build());
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("notifica non riuscita: " + e.getMessage());
         }
     }
 

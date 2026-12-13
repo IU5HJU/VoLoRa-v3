@@ -25,7 +25,9 @@ const MOCK = require('./mock_board.js');
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     await page.addInitScript(MOCK);
+    await page.addInitScript(() => { window.__notifiche = []; window.__notifica = (t, x) => window.__notifiche.push([t, x]); });      // la notifica del sistema dell'app (qui solo registrata)
     await page.goto(`http://127.0.0.1:${port}/telefono.html`);
+    await page.evaluate(() => { window.__suoni = []; const o = window.suona; window.suona = t => { window.__suoni.push(t); o(t); }; });      // i suoni (qui solo registrati)
     check(!(await page.evaluate(() => document.body.classList.contains('expert'))) && await page.isHidden('#sysopsec'), `[${scheme}] di base l'app e' in modo base (il Sysop non si vede)`);
     await page.click('#m_exp');                                       // le prove che seguono usano anche il Sysop e il registro: modo esperto (il modo base si prova piu' sotto)
     const B = () => page.evaluate(() => { const b = window.__board; return { pos: b.pos, done: b.done.map(d => ({ ...d, data: Array.from(d.data) })), writes: b.writes, maxWrite: b.maxWrite, resumed: b.resumed, log: b.log, requestCount: b.requestCount, filters: b.filters, rxAck: b.rxAck }; });
@@ -328,6 +330,16 @@ const MOCK = require('./mock_board.js');
     await page.evaluate(() => window.__board.radioReceive(0x0ABC, 0, new TextEncoder().encode('Risposta da IK5XYZ via radio'), 'IK5XYZ'));
     check(await wait(() => document.getElementById('ricevuti').textContent.includes('Risposta da IK5XYZ via radio')), `[${scheme}] testo ricevuto dalla radio: mostrato con il CRC giusto`);
     check(await wait(() => window.__board.rxAck === 0x0ABC) && (await page.textContent('#ricevuti')).includes('CRC giusto'), `[${scheme}] la pagina conferma alla scheda (RX_ACK)`);
+    // arrivo visibile ovunque (14/12/2026): riquadro fisso in alto, numerino sulla barra in basso, suono e notifica del sistema
+    check(await wait(() => !document.getElementById('toast').hidden && /Ricevuto da IK5XYZ: un testo/.test(document.getElementById('toasttxt').textContent)), `[${scheme}] all'arrivo compare il riquadro «Ricevuto da IK5XYZ»`);
+    check(await page.evaluate(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(), st = getComputedStyle(t); return st.position === 'fixed' && r.top >= 0 && r.top < 20; }), `[${scheme}] il riquadro e' fisso in alto: si vede anche se la pagina e' scrollata in basso`);
+    await page.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); });
+    check(await page.evaluate(() => { const r = document.getElementById('toast').getBoundingClientRect(); return r.top >= 0 && r.bottom > 0 && r.top < 20; }), `[${scheme}] scrollati in fondo il riquadro resta in cima alla finestra`);
+    check(await page.evaluate(() => window.__notifiche && window.__notifiche.length >= 1 && /ricevuto da IK5XYZ/.test(window.__notifiche[0][0])), `[${scheme}] nell'app arriva anche la notifica del sistema`);
+    check(await page.evaluate(() => window.__suoni && window.__suoni.includes('arrivo')), `[${scheme}] suona il segnale di arrivo`);
+    check(await page.isVisible('#nav') && (await page.$$eval('#nav a', a => a.map(x => x.textContent.replace(/\d+$/, '')))).join('|') === 'Scheda|Invia|Ricevuti|Mappa', `[${scheme}] la barra in basso porta alle quattro parti`);
+    await page.click('#toastvai');
+    check(await wait(() => document.getElementById('toast').hidden), `[${scheme}] «Vedi» chiude il riquadro e porta ai ricevuti`);
 
     // immagine: compressione nel telefono
     await page.click('#t_img');
@@ -358,7 +370,9 @@ const MOCK = require('./mock_board.js');
     const p3 = await ctx3.newPage();
     await p3.addInitScript(MOCK);
     await p3.addInitScript(() => { window.__svc = []; window.__posServizio = on => window.__svc.push(on); });      // il servizio in primo piano dell'app (qui solo contato)
+    await p3.addInitScript(() => { window.__notifiche = []; window.__notifica = (t, x) => window.__notifiche.push([t, x]); });      // la notifica del sistema dell'app (qui solo registrata)
     await p3.goto(`http://127.0.0.1:${port}/telefono.html`);
+    await p3.evaluate(() => { window.__suoni = []; const o = window.suona; window.suona = t => { window.__suoni.push(t); o(t); }; });      // i suoni (qui solo registrati)
     await p3.click('#connetti');
     const ok3 = await p3.waitForFunction(() => window.__board && window.__board.pos && /GPS assoluta/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false);
     check(ok3, 'con il GPS consentito: alla connessione la posizione (GPS assoluta) passa da sola alla scheda');
@@ -393,6 +407,7 @@ const MOCK = require('./mock_board.js');
     check(await p3.isHidden('#avviso'), 'avviso del nodo: senza avviso il riquadro non si vede');
     await p3.evaluate(() => { window.__board.avviso = { da: 'IU5HJU/N', cosa: 'IMG 9KB', orig: 'IZ5FSN', sec: 17 }; });
     check(await p3.waitForFunction(() => !document.getElementById('avviso').hidden && /IU5HJU\/N vuole mandarti IMG 9KB \(da IZ5FSN\)\. Accetti\? \(ancora 17 s\)/.test(document.getElementById('avvtesto').textContent), null, { timeout: 8000 }).then(() => true, () => false), 'avviso del nodo: la pagina mostra chi, cosa e da chi, con i secondi che restano');
+    check(await p3.evaluate(() => getComputedStyle(document.getElementById('avviso')).position === 'fixed' && window.__suoni.includes('avviso') && window.__notifiche.some(n => /avviso dal nodo/.test(n[0]))), 'avviso del nodo: riquadro fisso in alto, suono di avviso e notifica del sistema');
     await p3.click('#avvsi');
     check(await p3.waitForFunction(() => window.__board.avvisoRisposta === 'SI' && document.getElementById('avviso').hidden, null, { timeout: 5000 }).then(() => true, () => false), 'avviso del nodo: «SÌ» risponde alla scheda e chiude il riquadro');
     await p3.evaluate(() => { window.__board.avvisoRisposta = null; window.__board.avviso = { da: 'IU5HJU/N', cosa: 'IMG 9KB', orig: '', sec: 9 }; });

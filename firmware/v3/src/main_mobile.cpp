@@ -123,8 +123,14 @@ static char noticeText[24] = "";
 static uint32_t noticeUntilMs = 0;
 static void setNotice(const char* t) { snprintf(noticeText, sizeof(noticeText), "%.21s", t); noticeUntilMs = millis() + v3::disp::kNoticeMs; }
 
+#if defined(VL3_VOICE_V2)
+static void soundArrival();                              // il segnale di un oggetto che arriva dalla radio (definito piu' sotto)
+#endif
 struct PhoneSink : ble::LiveSink {
   void evt(const uint8_t* d, size_t n) override {
+#if defined(VL3_VOICE_V2)
+    if (n >= 1 && d[0] == ble::E_RX) soundArrival();                                  // un oggetto sta arrivando dalla radio: lo si sente (anche con il telefono in tasca)
+#endif
     if (n >= 4 && d[0] == ble::E_DONE) setNotice(d[3] == ble::DONE_DELIVERED ? "CONSEGNATO" : d[3] == ble::DONE_CANCELLED ? "ANNULLATO" : "INVIO FALLITO");
     else if (n >= 4 && d[0] == ble::E_ERR) setNotice(d[3] == ble::ERR_NO_POSITION ? "MANCA LA POSIZIONE" : d[3] == ble::ERR_NO_CALL ? "IMPOSTA NOMINATIVO" : d[3] == ble::ERR_BUSY ? "OCCUPATO" : d[3] == ble::ERR_ASKING ? "CHIEDO IN VOCE..." : d[3] == ble::ERR_ASK_NO ? "RIFIUTATO" : d[3] == ble::ERR_ASK_TIMEOUT ? "NESSUNA RISPOSTA" : "ERRORE DEL TELEFONO");
     if (!bleConnected) return;
@@ -212,6 +218,19 @@ static v3::dr::Responder askIn;
 static bool askShown = false, askYesToDati = false;
 static double askIgnoreUntil = 0;                           // dopo una risposta le ripetizioni dello stesso avviso non riaprono il dialogo
 static uint32_t askSeenText = 0;
+#if defined(VL3_VOICE_V2)
+// Suoni dell'avviso e dell'arrivo (14/12/2026): una breve sequenza di toni, un tono ogni 240 ms; in voce suona l'altoparlante della voce, in Dati quello dei tasti.
+static uint32_t askSeqMs = 0;                                                       // l'ultimo segnale dell'avviso (si ripete ogni 8 s)
+static uint16_t sndHz[6]; static uint8_t sndN = 0, sndI = 0; static uint32_t sndAt = 0;
+static void playSeq(const uint16_t* hz, uint8_t n) { if (n > 6) n = 6; for (uint8_t i = 0; i < n; i++) sndHz[i] = hz[i]; sndN = n; sndI = 0; sndAt = millis(); }
+static void soundPump() {
+  if (sndI >= sndN || millis() < sndAt) return;
+  const uint16_t hz = sndHz[sndI++]; sndAt = millis() + 240;
+  if (curMode != 0 && hub && hub->ok() && hub->audio()) hub->audio()->beep(hz, 140); else keyBeeper.beep(hz, 140);
+}
+static void soundNotice() { static const uint16_t q[3] = {880, 1100, 1320}; playSeq(q, 3); }       // un avviso per me: tre toni che salgono (si ripete finche' non si risponde)
+static void soundArrival() { static const uint16_t q[2] = {660, 990}; playSeq(q, 2); }             // un oggetto in arrivo: due toni
+#endif
 static void askFeed(const char* text) {
   v3::dr::Msg m;
   if (!call[0] || !v3::dr::parse(text, &m) || m.type != v3::dr::Type::Request || v3::dr::isVoiceKind(m.kind)) return;
@@ -219,6 +238,9 @@ static void askFeed(const char* text) {
   if (now < askIgnoreUntil || askIn.state() == v3::dr::Responder::St::Reply) return;
   if (askIn.onMsg(m, call, now) && !askShown) {
     askShown = true;
+#if defined(VL3_VOICE_V2)
+    soundNotice(); askSeqMs = millis();
+#endif
     Serial.printf("[avviso] %s vuole mandarmi %s%s%s: PTT = SI, oppure dal telefono (AVVISO SI / AVVISO NO)\n", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig());
     tlog.addf(now, "avviso da %s: %s%s%s", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig());
   }
@@ -685,6 +707,10 @@ static void askPump() {
     if (station->textCount() != askSeenText) { askSeenText = station->textCount(); askFeed(station->lastText().text); }
   }
   askIn.poll(now);
+#if defined(VL3_VOICE_V2)
+  soundPump();
+  if (askIn.dialog() && askShown && millis() - askSeqMs >= 8000) { askSeqMs = millis(); soundNotice(); }       // il segnale si ripete ogni 8 s finche' non si risponde
+#endif
   if (askIn.dialog()) {                                     // l'avviso resta sul display finche' si decide (due righe che si alternano)
     static uint32_t lastN = 0;
     if (millis() - lastN >= 1000) { lastN = millis(); char b[24]; if ((millis() / 2000) % 2) snprintf(b, sizeof(b), "%.9s %.10s", askIn.from(), askIn.what()); else snprintf(b, sizeof(b), "AVVISO: PTT = SI"); setNotice(b); }

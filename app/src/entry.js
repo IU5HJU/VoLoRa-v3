@@ -15,3 +15,5 @@ window.__gpsTime = () => GpsTime.get();
 window.__permessi = () => GpsTime.richiediPermessi();
 // Servizio in primo piano «posizione attiva»: la pagina lo accende quando il GPS del telefono segue il movimento e lo spegne quando smette (android-src/PosizioneService.java). Se non parte, la pagina resta a schermo acceso.
 window.__posServizio = async on => { try { if (on) await GpsTime.servizioAvvia(); else await GpsTime.servizioFerma(); } catch (e) { /* senza servizio la pagina funziona lo stesso, con lo schermo acceso */ } };
+// Notifica del sistema (android-src/GpsTimePlugin.java, notifica): l'avviso del nodo e l'arrivo di un'immagine, anche con l'app in secondo piano.
+window.__notifica = (titolo, testo) => { GpsTime.notifica({ titolo, testo }).catch(() => { /* senza permesso la pagina ha comunque riquadro, suono e vibrazione */ }); };

@@ -37,6 +37,16 @@
   body:not(.expert) .exp { display:none !important; }
   body:not(.expert) .hint:not(.st) { display:none; }
   [hidden] { display:none !important; }
+  /* avvisi sempre in vista (14/12/2026): fissi in alto, qualunque sia il punto della pagina; barra in basso per saltare fra le parti */
+  main { padding-bottom:76px; }
+  #avviso, #toast { position:fixed; top:8px; left:8px; right:8px; max-width:744px; margin:0 auto; z-index:1000; box-shadow:0 4px 18px rgba(0,0,0,.35); }
+  #toast { background:var(--card); border:2px solid var(--ok); border-radius:10px; padding:10px 14px; }
+  #toast.err { border-color:var(--err); }
+  #toast button { margin:.3em .4em 0 0; padding:6px 14px; }
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:900; display:flex; background:var(--card); border-top:1px solid var(--line); }
+  #nav a { flex:1; text-align:center; padding:12px 4px; color:var(--accent); text-decoration:none; font-weight:600; position:relative; }
+  #nav a + a { border-left:1px solid var(--line); }
+  #navbadge { position:absolute; top:4px; margin-left:4px; min-width:1.3em; padding:0 5px; border-radius:1em; background:var(--err); color:#fff; font-size:.75rem; line-height:1.5; }
   #mapasec .stato { font-weight:600; margin:.2rem 0; }
   #mapapp { height:300px; border:1px solid #ccc; border-radius:6px; background:#e8eef2; }
   #mapasec.grande #mapapp { height:55vh; }
@@ -47,6 +57,8 @@
 </style>
 </head>
 <body>
+<div id="toast" hidden role="status" aria-live="assertive"><div id="toasttxt"></div><button type="button" id="toastvai">Vedi</button><button type="button" class="sec" id="toastchiudi">Chiudi</button></div>
+<nav id="nav" aria-label="Sezioni"><a href="#sec1">Scheda</a><a href="#sec3">Invia</a><a href="#sec4" id="navric">Ricevuti<span id="navbadge" hidden>0</span></a><a href="#mapasec">Mappa</a></nav>
 <main>
   <h1>VoLoRa V3: telefono</h1>
   <div class="modebar" role="group" aria-label="Modo dell'app">Modo dell'app: <button type="button" id="m_base" class="on">Base</button><button type="button" id="m_exp">Esperto</button></div>
@@ -55,14 +67,14 @@
 
   <p class="hint"><strong>Firmware sperimentali con la voce</strong> (<code>mobile_voce_*</code>): la scheda ha tre modi, <strong>Voce standard</strong>, <strong>Voce diretta</strong> e <strong>Dati</strong>. Le <strong>immagini si mandano e si ricevono in modo Dati</strong> (la RAM serve alle immagini): passa ai Dati dal menu della scheda o da qui (riavvio). I testi e le impostazioni funzionano in ogni modo. La richiesta in voce prima dell&rsquo;invio (il dialogo V2 con PTT = SI) <strong>non c&rsquo;è più</strong>: la voce V2 è stata tolta il 08/12/2026 e il dialogo sarà rifatto con i testi V3. Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
-  <section id="avviso" hidden style="border:2px solid #e69500;background:#fff6e0;color:#14181f">
+  <section id="avviso" hidden style="border:3px solid #e69500;background:#fff6e0;color:#14181f">
     <h2 style="margin-top:0">Avviso dal nodo</h2>
     <p id="avvtesto"></p>
     <button type="button" id="avvsi">SÌ, ricevo</button> <button type="button" class="sec" id="avvno">NO</button>
     <p id="avvmsg" class="muted" role="status"></p>
   </section>
 
-  <section>
+  <section id="sec1">
     <h2>1. Collegamento e posizione</h2>
     <div id="nobt" class="warn" hidden>Questo browser non supporta il Bluetooth LE dalle pagine web (Web Bluetooth). Usa <strong>l'app Android VoLoRa-V3</strong> oppure Chrome su Android o su computer. <strong>L'iPhone non è supportato</strong> (il Wi-Fi della scheda e la pagina per iPhone sono stati tolti).</div>
     <button type="button" id="connetti">Collega la scheda</button>
@@ -118,7 +130,7 @@
   </section>
 
 
-  <section>
+  <section id="sec3">
     <h2>3. Invia</h2>
     <label for="dest">Destinatario (nominativo, al massimo 12 caratteri; CQ per tutti)</label>
     <input id="dest" type="text" maxlength="12" value="CQ" autocomplete="off" spellcheck="false">
@@ -158,7 +170,7 @@
     <ol id="fasi" class="fasi" aria-live="polite" hidden></ol>
   </section>
 
-  <section>
+  <section id="sec4">
     <h2>4. Ricevuti dalla radio</h2>
     <p class="hint">Quello che arriva dalla radio mentre il telefono è collegato. Senza telefono collegato la scheda non accetta oggetti: chi li manda li ripete quando il telefono c'è.</p>
     <div id="ricevuti"><p class="muted">Niente per ora.</p></div>
@@ -395,8 +407,10 @@ setInterval(() => { if (S.cfg && S.cfg.mode === '2' && S.connected && !document.
 const AVV_RE = /^AVVISO DA (\S+) (.+?)(?: MITTENTE (\S+))? (\d+) s$/m;
 function avvisoShow(t) {
   const m = AVV_RE.exec((t || '').trim());
+  const era = !$('avviso').hidden;
   $('avviso').hidden = !m;
-  if (!m) return;
+  if (!m) { clearInterval(S.avvSuono); S.avvSuono = null; return; }
+  if (!era) { suona('avviso'); notificaSistema('VoLoRa: avviso dal nodo', m[1] + ' vuole mandarti ' + m[2] + (m[3] ? ' (da ' + m[3] + ')' : '')); S.avvSuono = setInterval(() => { if (!$('avviso').hidden) suona('avviso'); }, 8000); }   // il suono si ripete finche' non si risponde
   $('avvtesto').textContent = m[1] + ' vuole mandarti ' + m[2] + (m[3] ? ' (da ' + m[3] + ')' : '') + '. Accetti? (ancora ' + m[4] + ' s)';
 }
 async function avvisoPoll() {
@@ -802,12 +816,44 @@ $('mapacentra').addEventListener('click', () => { const m = mapa(); if (m) m.rec
 $('mapatraccia').addEventListener('change', () => { const v = $('mapatraccia').value; try { localStorage.setItem(TRK.keyWin, v); } catch (e) { /* solo per questa sessione */ } const m = mapa(); if (m) m.setTrackWindow(+v); });
 $('mapatracciacancella').addEventListener('click', () => { const m = mapa(); if (m) m.clearTracks(); try { localStorage.removeItem(TRK.keyData); } catch (e) { /* niente da togliere */ } });
 
+// ---------------------------------------------------------------- avvisi in vista, suoni, notifica del telefono (14/12/2026)
+// Quello che arriva dalla radio (l'avviso del nodo, un'immagine) si vede SEMPRE: riquadro fisso in alto, numerino sulla barra in basso, suono, vibrazione e, nell'app Android, una notifica del sistema.
+let audioCtx = null;
+function audioSblocca() { try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { /* senza audio: restano riquadro e vibrazione */ } }
+['click', 'touchstart', 'keydown'].forEach(t => document.addEventListener(t, audioSblocca, { passive: true }));      // il browser vuole un gesto dell'utente prima del primo suono
+function bip(freqs, ms) {
+  audioSblocca(); if (!audioCtx) return;
+  let t = audioCtx.currentTime + 0.02;
+  for (const f of freqs) {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + ms / 1000 + 0.02); t += ms / 1000 + 0.06;
+  }
+}
+function suona(tipo) {
+  try { bip(tipo === 'avviso' ? [880, 1100, 1320] : [660, 990], tipo === 'avviso' ? 150 : 180); } catch (e) { /* ignorato */ }
+  try { if (navigator.vibrate) navigator.vibrate(tipo === 'avviso' ? [250, 120, 250, 120, 250] : [300]); } catch (e) { /* ignorato */ }
+}
+function notificaSistema(titolo, testo) { try { if (typeof window.__notifica === 'function') window.__notifica(titolo, testo); } catch (e) { /* senza notifica del sistema */ } }
+let toastTimer = null, nonLetti = 0;
+function toast(testo, opz) {
+  opz = opz || {};
+  $('toasttxt').textContent = testo; $('toast').className = opz.err ? 'err' : ''; $('toast').hidden = false;
+  $('toastvai').hidden = !opz.vai; $('toastvai').onclick = () => { $('toast').hidden = true; const e = document.getElementById(opz.vai); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (opz.vai === 'sec4') segnaLetti(); };
+  clearTimeout(toastTimer); if (!opz.fisso) toastTimer = setTimeout(() => { $('toast').hidden = true; }, 15000);
+}
+$('toastchiudi').addEventListener('click', () => { $('toast').hidden = true; });
+function badge() { $('navbadge').hidden = nonLetti === 0; $('navbadge').textContent = String(nonLetti); }
+function segnaLetti() { nonLetti = 0; badge(); }
+$('navric').addEventListener('click', segnaLetti);
+if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (es.some(e => e.isIntersecting && e.intersectionRatio > 0.3)) segnaLetti(); }, { threshold: 0.3 }).observe($('sec4'));
 // ---------------------------------------------------------------- ricezione dalla radio
 function riceviOfferta(ev) {
   S.rx[ev.obj] = { ...ev, buf: new Uint8Array(ev.size), got: 0, el: null };
   const box = $('ricevuti'); if (box.querySelector('p.muted')) box.innerHTML = '';
   const el = document.createElement('div'); el.className = 'rx'; el.textContent = `Da ${ev.from}: in arrivo (${ev.size} byte)…`; box.prepend(el);
   S.rx[ev.obj].el = el;
+  toast('In arrivo da ' + ev.from + ': ' + (ev.kind === KIND.img ? 'un\'immagine' : ev.kind === KIND.testo ? 'un testo' : 'un file') + ' di ' + ev.size + ' byte…', { vai: 'sec4' });
 }
 function onDataOut(b) {
   if (b.length <= 5) return;
@@ -827,6 +873,9 @@ function finisciRx(r) {
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.buf])); a.download = 'ricevuto-' + r.obj + '.bin'; a.textContent = 'Scarica il file'; r.el.append(a); }
   }
   writeCmd(cmdObj(C.RX_ACK, r.obj)).catch(() => {});
+  const cosa = r.kind === KIND.img ? 'un\'immagine' : r.kind === KIND.testo ? 'un testo' : 'un file';
+  if (ok) { nonLetti++; badge(); suona('arrivo'); notificaSistema('VoLoRa: ricevuto da ' + r.from, cosa.charAt(0).toUpperCase() + cosa.slice(1) + ' di ' + r.size + ' byte'); }
+  toast(ok ? 'Ricevuto da ' + r.from + ': ' + cosa + ' (' + r.size + ' byte)' : 'Da ' + r.from + ': ' + cosa + ' ricevuta con il CRC sbagliato', { vai: 'sec4', err: !ok, fisso: ok });
 }
 
 // ---------------------------------------------------------------- posizione
