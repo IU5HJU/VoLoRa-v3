@@ -46,6 +46,7 @@ struct World {
   struct Ev { int kind; int to; std::vector<uint8_t> f; int rungAtTx; double t0; std::function<void()> fn; };   // 0 fine trasmissione, 1 consegna, 2 funzione (telefono)
   std::multimap<double, Ev> q;
   int framesLost = 0, framesHeard = 0;
+  std::function<bool(int, const std::vector<uint8_t>&)> dropHook;     // true = il frame diretto alla stazione `to` si perde (prove di perdite mirate)
   std::function<void(double)> tickHook;                 // dopo ogni giro di poll (ponte, telefono)
   std::function<double(double)> wakeHook;               // entro quando serve un altro giro
   void schedule(double delay, std::function<void()> fn) { q.insert({t + delay, Ev{2, 0, {}, 0, t, std::move(fn)}}); }
@@ -62,6 +63,7 @@ struct World {
     SimRadio& tx = radio[1 - e.to];
     const bool overlap = rx.txEnd > e.t0 && rx.txStart < t;          // l'altra stazione stava trasmettendo: non puo' sentire
     if (rx.rung != e.rungAtTx || overlap) { framesLost++; return; }
+    if (dropHook && dropHook(e.to, e.f)) { framesLost++; return; }
     const double prx = ch.prx0 - lossExtra(t) + std::normal_distribution<double>(0.0, 1.5)(rng);
     const double x = prx - sensitivityDbm(e.rungAtTx);
     double pOk = 1.0 / (1.0 + std::exp(-x / 0.8));

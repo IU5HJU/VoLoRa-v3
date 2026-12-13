@@ -843,7 +843,11 @@ class Sender {
       while (!s.lost_) { VL_CO_YIELD(s.wait(1.0)); }          // il mittente entra in ricerca con lo stesso timer del ricevitore
       for (;;) {
         VL_CO_YIELD(s.mkHello());
-        if (s.ans_.kind == Answer::FrameIn) { s.kNow_ = s.kFor(s.rung_); s.justReconnected_ = true; VL_CO_FINISH; }
+        if (s.ans_.kind == Answer::FrameIn) {
+          s.kNow_ = s.kFor(s.rung_);
+          if (s.ans_.msg.hasMeasure) { s.hasHelloMetrics_ = true; s.helloRssi_ = levelDbm(s.ans_.msg.rssi, s.ans_.msg.snr, s.rung_); s.helloSnr_ = s.ans_.msg.snr; }       // 14/12/2026: dopo la ricerca si rinegozia il gradino, non si riparte dal gradino di incontro
+          VL_CO_FINISH;
+        }
         VL_CO_YIELD(s.simple(Action::Rand));
         VL_CO_YIELD(s.wait(frameAirtimeS(s.rung_, 25) * (1.0 + s.ans_.rnd)));
         {
@@ -863,7 +867,7 @@ class Sender {
     Action step(Sender& s) {
       VL_CO_BEGIN
       nAl = s.allowed(al);
-      if (s.justReconnected_) { s.justReconnected_ = false; VL_CO_FINISH; }
+      if (s.justReconnected_) { s.justReconnected_ = false; s.hasHelloMetrics_ = false; VL_CO_FINISH; }      // solo dopo un OFFER senza risposta: il collegamento era buono, non serve rinegoziare
       fails = 0;
       for (attempt = 0; attempt < 8; attempt++) {
         if (s.hasHelloMetrics_) { m_ok = true; rec = 1; exp = 1; rssi = s.helloRssi_; snr = s.helloSnr_; s.hasHelloMetrics_ = false; }
@@ -977,6 +981,7 @@ class Sender {
         haveAcc = s.ans_.kind == Answer::FrameIn;
         if (haveAcc) break;
         VL_CO_AWAIT(resync, );
+        s.justReconnected_ = true;
         VL_CO_AWAIT(neg, );
       }
       if (!haveAcc) VL_CO_FAIL(FAIL_OFFER);
