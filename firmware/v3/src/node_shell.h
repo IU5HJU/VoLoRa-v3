@@ -50,6 +50,7 @@ struct Ports {
 constexpr double kAskAgainS = 600.0;       // la destinataria ha detto NO: la si riavvisa fra 10 minuti
 constexpr double kFwdTimeoutS = 120.0;       // un inoltro che non risponde entro 2 minuti si considera fallito (il prossimo tentativo e' gia' in calendario)
 constexpr double kR10WaitS = 45.0, kR10RetryS = 20.0, kR10TryS = 25.0;       // avviso a R10: un testo dura circa 3 s e chi risponde decide con calma (la ripetizione non deve cadere sulla risposta); 25 s per passare ai dati
+constexpr double kGoDelayS = 2.5;           // pausa fra il SI della destinataria e l'HELLO del nodo (la stessa che usa la mobile verso il nodo)
 constexpr double kHelloGiveUpS = 90.0;       // dopo il SI: se in 90 s la destinataria non risponde all'HELLO si lascia perdere (la radio torna alla voce). Un mobile in voce che passa ai dati si riavvia: servono una decina di secondi
 constexpr double kSendTimeoutS = 1800.0;     // una trasmissione dati dalla SD non oltre mezz'ora (64 kB al gradino piu' lento sono circa 20 minuti)
 constexpr double kHeardS = 600.0;          // una mobile si considera «sotto il nodo» per 10 minuti dall'ultimo ascolto (come la rubrica del reflector)
@@ -72,7 +73,7 @@ inline bool makeNodeCall(const char* in, char* out, size_t cap) {
 
 class Shell {
  public:
-  enum class Act : uint8_t { Idle, Ask, SendLocal, Fwd, CqAnn, CqSend };
+  enum class Act : uint8_t { Idle, Ask, GoWait, SendLocal, Fwd, CqAnn, CqSend };
   Shell(const char* call, Ports* p) : call_(), p_(p), resp_(call) { std::snprintf(call_, sizeof(call_), "%s", call); }
 
   // ---- eventi dalla radio e dalla rete ----
@@ -119,6 +120,7 @@ class Shell {
     syncListening();
     switch (act_) {
       case Act::Ask: case Act::CqAnn: runAsk(now); return;
+      case Act::GoWait: if (now >= goAt_) { const nodestore::Entry g = store_.entry(idx_); p_->sendObject(g.id, g.fin); act_ = Act::SendLocal; actAt_ = now; if (manual_) manualStage_ = Stage::Sending; } return;
       case Act::SendLocal: runSendLocal(now); return;
       case Act::Fwd: runFwd(now); return;
       case Act::CqSend: runCqSend(now); return;
@@ -222,7 +224,7 @@ class Shell {
     const nodestore::Entry e = store_.entry(i);
     if (st == dr::Asker::St::Go) {
       if (act_ == Act::CqAnn) { p_->sendObject(e.id, ""); act_ = Act::CqSend; actAt_ = now; }
-      else { p_->sendObject(e.id, e.fin); act_ = Act::SendLocal; actAt_ = now; if (manual_) manualStage_ = Stage::Sending; }
+      else { act_ = Act::GoWait; goAt_ = now + kGoDelayS; actAt_ = now; if (manual_) manualStage_ = Stage::Sending; }      // 14/12/2026: l'HELLO non parte subito dopo il SI: la mobile manda ancora la seconda copia del SI (un secondo dopo la prima) e un HELLO che ci cade si perde (16 s dal SI al primo trasferimento, contro 6 quando inizia la mobile)
       asker_.reset();
       if (r10_) { r10_ = false; p_->noticeR10(false); }                // la radio e' gia' sui dati: l'invio parte da li'
     } else if (st == dr::Asker::St::Denied) {
@@ -276,7 +278,7 @@ class Shell {
   dr::Asker asker_;
   Act act_ = Act::Idle;
   int idx_ = -1;
-  double actAt_ = 0;
+  double actAt_ = 0, goAt_ = 0;
   bool listening_ = false;
   bool manual_ = false, r10_ = false, coldCall_ = false, callR10_ = true;      // coldCall_: la chiamata da sola la accende il firmware (setColdCall)
   Manual manualState_ = Manual::None; Stage manualStage_ = Stage::R5; char manualFin_[13] = "";

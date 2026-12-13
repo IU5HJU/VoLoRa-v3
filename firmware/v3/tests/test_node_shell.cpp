@@ -80,7 +80,7 @@ static void fullPath() {
   nb.step(23.0);
   CHECK(pb.said("V3 IK5PWR/N>IK5PWR IMG 38KB IU5HJU") && "la richiesta del nodo dice da chi viene l'oggetto");
   nb.onText("V3 IK5PWR>IK5PWR/N SI", 24.0);
-  nb.step(24.5);
+  nb.step(24.5); nb.step(27.5);       // dopo il SI il nodo aspetta kGoDelayS prima dell'HELLO
   CHECK(nb.act() == Shell::Act::SendLocal && pb.sent.size() == 1 && pb.sent[0].to == "IK5PWR" && "PTT = SI: l'oggetto parte dalla SD alla destinataria");
   pb.sendRes = Res::Ok; nb.step(30.0);
   CHECK(pb.delivered.size() == 1 && pb.delivered[0].second == "IK5PWR" && pb.removed.size() == 1 && nb.store().count() == 0 && "scaricato: NB lo dice a NA, cancella l'oggetto");
@@ -104,7 +104,7 @@ static void recipientNo() {
   CHECK(nb.act() == Shell::Act::Idle && "ancora prima dei 10 minuti dal NO: non la riavvisa");
   nb.onHeard("IK5PWR", 650.0); nb.step(651.0);
   CHECK(nb.act() == Shell::Act::Ask && "dopo 10 minuti dal NO la riavvisa");
-  nb.step(652.0); nb.onText("V3 IK5PWR>IK5PWR/N SI", 653.0); nb.step(654.0);
+  nb.step(652.0); nb.onText("V3 IK5PWR>IK5PWR/N SI", 653.0); nb.step(654.0); nb.step(657.0);
   CHECK(nb.act() == Shell::Act::SendLocal && "ora accetta: parte");
 }
 
@@ -179,7 +179,7 @@ static void timeouts() {
   n.step(125.0); CHECK(n.act() == Shell::Act::Idle && "oltre 2 minuti senza risposta: fallito, il nodo e' libero");
   FakePorts q; q.peerKnown = true; Shell m("IK5PWR/N", &q);       // la destinataria ha risposto all'HELLO: una trasmissione lunga non si abbandona
   m.onHeard("IK5PWR", 0.0); m.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 18, 0.0, true);
-  m.step(1.0); m.step(2.0); m.onText("V3 IK5PWR>IK5PWR/N SI", 3.0); m.step(4.0);
+  m.step(1.0); m.step(2.0); m.onText("V3 IK5PWR>IK5PWR/N SI", 3.0); m.step(4.0); m.step(7.0);
   CHECK(m.act() == Shell::Act::SendLocal && "trasmissione avviata");
   m.step(1000.0); CHECK(m.act() == Shell::Act::SendLocal && "dopo 1000 s ancora in corso");
   m.step(2000.0); CHECK(m.act() == Shell::Act::Idle && "oltre mezz'ora senza esito: fallita, il nodo e' libero");
@@ -236,6 +236,8 @@ static void callRecipient() {
   CHECK(s.deliverNow(7, 3.0) == Shell::DeliverStart::Busy && "una chiamata per volta");
   // 2) la destinataria risponde SI a R5: i dati partono, senza passare da R10
   s.onText(kYes, 4.0); s.step(4.5);
+  CHECK(p.sent.empty() && s.act() == Shell::Act::GoWait && "dopo il SI il nodo aspetta 2,5 s: l'HELLO non cade sulla seconda copia del SI");
+  s.step(7.5);
   CHECK(p.sent.size() == 1 && p.sent[0].id == 7 && p.sent[0].to == "IK5FKA" && s.act() == Shell::Act::SendLocal && s.manualStage() == Shell::Stage::Sending && p.r10Texts.empty() && "SI a R5: parte l'invio dati alla destinataria");
   // 3) l'HELLO non ha risposta in 90 s: si lascia perdere, la radio torna alla voce
   s.step(60.0); CHECK(p.aborts == 0 && s.act() == Shell::Act::SendLocal && "dopo 56 s si aspetta ancora");
@@ -248,7 +250,7 @@ static void callRecipient() {
   t.deliverNow(7, 10.0);
   for (double x = 10.0; x < 80.0 && q.r10Texts.empty(); x += 1.0) t.step(x);
   CHECK(q.r10On && !q.r10Texts.empty() && q.r10Texts[0] == kReq && t.manualStage() == Shell::Stage::R10 && t.act() == Shell::Act::Ask && "nessuna risposta a R5 (con la ripetizione): lo stesso avviso a R10, radio sui dati");
-  q.r10In.push_back(kYes); t.step(95.0); t.step(95.5);
+  q.r10In.push_back(kYes); t.step(95.0); t.step(95.5); t.step(99.0);
   CHECK(q.sent.size() == 1 && q.sent[0].to == "IK5FKA" && !q.r10On && t.manualStage() == Shell::Stage::Sending && "SI a R10: l'invio parte dai dati, l'avviso a R10 si chiude");
   // 5) nessuna risposta ne' a R5 ne' a R10: finita, senza inoltro a mano
   FakePorts u; Shell v("IU5HJU/N", &u);

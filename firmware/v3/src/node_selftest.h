@@ -88,7 +88,7 @@ inline int runSelfTest(const SelfTestEnv& env, int* total = nullptr) {
     s.onHeard("IK5PWR", 0.0); s.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 103, 0.0, true);
     s.step(1.0); s.step(2.0);
     chk(std::strstr(p.lastText, "V3 IK5PWR/N>IK5PWR IMG 5KB IU5HJU") != nullptr, "D1 la richiesta del nodo dice da chi viene l'oggetto");
-    s.onText("V3 IK5PWR>IK5PWR/N SI", 3.0); s.step(4.0); s.step(5.0);
+    s.onText("V3 IK5PWR>IK5PWR/N SI", 3.0); s.step(4.0); s.step(5.0); s.step(8.0); s.step(9.0);
     chk(p.sends == 1 && p.delivered == 1 && s.store().count() == 0 && !env.objExists(103), "D2 la destinataria accetta: consegnato, l'altro nodo avvisato, file cancellato");
   }
   {   // E. NET spento: solo radio anche con Internet
