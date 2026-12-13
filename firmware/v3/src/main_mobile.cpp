@@ -819,11 +819,16 @@ static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void*) {
   if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiedo a %s di aprire i dati (%u byte)", node, static_cast<unsigned>(size)); }
   return ok;
 }
+// L'HELLO a R10 non parte subito dopo il SI (13/12/2026, prove su schede vere con il log del nodo): il nodo manda ancora la seconda copia del SI (un secondo dopo la prima) e passa ai dati (R10) mezzo
+// secondo dopo; un HELLO partito prima si perde (il nodo restava a «frame sentiti 0») e l'HELLO si ripete dopo 5 s: 12-13 s buttati su 23. Si aspetta il tempo della copia e del cambio di gradino.
+static constexpr double kGoDelayS = 2.5;
+static double dlgGoAt = 0;
+static void dialogTick(double now) { if (dlgGoAt > 0 && now >= dlgGoAt) { dlgGoAt = 0; bridge->askGo(); } }
 static void dialogLoop(double now) {
   if (!dlg.active()) return;
   dlgCarrier.service();
   const v3::dd::Result r = dlg.poll(now);
-  if (r == v3::dd::Result::Go) { Serial.println("[dialogo] il nodo ha detto SI: invio"); tlog.addf(now, "dialogo: il nodo ha detto SI"); bridge->askGo(); }
+  if (r == v3::dd::Result::Go) { Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
   else if (r == v3::dd::Result::Denied) { Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
   else if (r == v3::dd::Result::NoAnswer) { Serial.println("[dialogo] il nodo non ha risposto"); tlog.addf(now, "dialogo: nessuna risposta del nodo"); bridge->askResult(v3::ble::ERR_ASK_TIMEOUT); }
 }
@@ -1399,6 +1404,7 @@ void loop() {
 #if defined(VL3_VOICE_V2)
   if (curMode == 0 && bridge) bridge->setRadio(3, 0, 0);         // modo Dati: la voce e' spenta (E_RADIO modo 3)
 #endif
+  dialogTick(now);                                               // il via al BEGIN dopo il SI, con l'attesa di kGoDelayS
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
   else if (dataMode) { radio.service(*station, now); station->poll(now); }
   bridge->poll(now);
