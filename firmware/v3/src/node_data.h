@@ -153,6 +153,17 @@ class NodeData {
     if (st_->textCount() == seenText_) return false;
     seenText_ = st_->textCount(); std::snprintf(out, cap, "%s", st_->lastText().text); return true;
   }       // l'HELLO ha avuto risposta: la destinataria c'e'
+  // Chi si sente in Dati (14/12/2026): l'autore di un testo a R10 e il mittente della sessione in corso. Alimentano i «sentiti» del nodo, quindi l'annuncio al reflector: senza, una mobile che
+  // sta in Dati e non parla a R5 non e' mai «sentita» dal suo nodo e il reflector non sa dove portarle un oggetto (NON TROVATO).
+  bool takeHeard(char* out, size_t cap) {
+    if (st_->textCount() < heardText_) heardText_ = 0;
+    if (st_->textCount() != heardText_) { heardText_ = st_->textCount(); std::snprintf(out, cap, "%.12s", st_->lastText().call); return out[0] != 0; }
+    const img::Receiver& rx = st_->receiver();
+    if (listening_ && rx.receiving() && rx.peerCallLen() > 0) {
+      if (!heardSess_) { heardSess_ = true; const size_t l = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen(); const size_t m = l < cap - 1 ? l : cap - 1; std::memcpy(out, rx.peerCall(), m); out[m] = 0; return true; }
+    } else heardSess_ = false;
+    return false;
+  }
   static constexpr double kSendBudgetS = 1500.0;
 
  private:
@@ -161,7 +172,7 @@ class NodeData {
   FsStore* store_;
   FsSource* src_ = nullptr;
   uint16_t id_ = 0, idCounter_ = 0;
-  int seenDone_ = 0; uint32_t seenText_ = 0;
+  int seenDone_ = 0; uint32_t seenText_ = 0, heardText_ = 0; bool heardSess_ = false;
   bool listening_ = false, got_ = false, sending_ = false, havePos_ = false;
   uint8_t pos_[7] = {0};
 };

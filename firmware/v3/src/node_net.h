@@ -8,6 +8,7 @@
 // Il reflector manda un ESITO a ogni busta: CONSEGNATO si ignora, NON TROVATO o RIFIUTATO per la destinazione dell'invio in corso lo fa fallire subito (il guscio ritentera' a scalare).
 // STUDIO: provato sul PC contro il VERO reflector C++ su socket UDP (tests/interop/test_node_net.py); mai su una scheda.
 #pragma once
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -45,6 +46,8 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   NodeNet(const char* nodeCall, const refl::ReflClient::Config& cfg, uint32_t boot, uint32_t (*rng)(), Udp* udp, Fs* fs, NodeEnv* env)
       : udp_(udp), fs_(fs), env_(env), rng_(rng), client_(cfg, boot, rng) { std::snprintf(call_, sizeof(call_), "%.8s", nodeCall); }
   void bind(Shell* sh) { shell_ = sh; }
+  // Diario dell'inoltro fra nodi (14/12/2026): senza, la prima prova su schede non dice dove si ferma l'oggetto. Una riga per evento, non per pacchetto.
+  void setLog(void (*fn)(const char*)) { log_ = fn; }
   // Il ponte della voce (09/12/2026): la stazione ripetitore manda su la voce sentita in aria e trasmette quella che arriva dal reflector.
   void setRepeater(vs::Repeater* r) { rep_ = r; client_.setVoice(r != nullptr); if (r) r->setUplink(this); }
   void voiceUp(const uint8_t* f, size_t n) override { if (client_.sendVoice(f, n)) upOk_++; }
@@ -73,13 +76,13 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   bool online() override { return client_.linkUp(ms_); }
   void forward(const char* from, const char* fin, uint16_t id, uint32_t size, uint8_t kind) override {
     tx_ = Tx(); tx_.res = Res::Pending;
-    if (!online() || size == 0 || size > NodeData::kMaxObject) { tx_.res = Res::Fail; return; }
+    if (!online() || size == 0 || size > NodeData::kMaxObject) { tx_.res = Res::Fail; note("inoltro di %u byte per %s non partito: %s", static_cast<unsigned>(size), fin, !online() ? "reflector non collegato" : "dimensione non ammessa"); return; }
     tx_.active = true; tx_.id = id; tx_.size = size; tx_.kind = kind;
     std::snprintf(tx_.from, sizeof(tx_.from), "%.12s", from); std::snprintf(tx_.fin, sizeof(tx_.fin), "%.12s", fin);
     tx_.sess = static_cast<uint16_t>(rng_() & 0xFFFF); if (!tx_.sess) tx_.sess = 1;
     uint32_t c = 0; uint8_t b[64];
     for (uint32_t off = 0; off < size; off += sizeof(b)) { const size_t m = size - off < sizeof(b) ? size - off : sizeof(b); if (!fs_->read(id, off, m, b)) { tx_.res = Res::Fail; tx_.active = false; return; } c = img::crc32(b, m, c); }
-    tx_.crc = c; tx_.lastProgress = tx_.lastSend = nowS_(); sendStart();
+    tx_.crc = c; tx_.lastProgress = tx_.lastSend = nowS_(); note("inoltro: %u byte (tipo %u) di %s per %s, sessione %u", static_cast<unsigned>(size), static_cast<unsigned>(kind), from, fin, static_cast<unsigned>(tx_.sess)); sendStart();
   }
   Res forwardResult() override { const Res r = tx_.res; if (r != Res::Pending) tx_ = Tx(); return r == Res::Pending ? Res::Pending : r; }
   void notifyDelivered(const char* from, const char* fin) override {
@@ -100,7 +103,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     const refl::ReflClient::Event ev = client_.onDatagram(d, n, ms_);
     if (ev.type == refl::ReflClient::Event::GotVoice) { if (rep_) rep_->downlink(ev.voice, ev.voiceLen, now); return; }
     if (ev.type == refl::ReflClient::Event::GotEsito) {
-      if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; }
+      if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; note("inoltro per %s: il reflector dice %s", tx_.fin, ev.code == refl::kEsitoNonTrovato ? "NON TROVATO (nessun nodo l'ha sentita di recente)" : "RIFIUTATO"); }
       return;
     }
     if (ev.type != refl::ReflClient::Event::GotInoltro) return;
@@ -110,16 +113,16 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     const uint16_t sess = len >= 5 ? static_cast<uint16_t>((in[3] << 8) | in[4]) : 0;
     switch (in[2]) {
       case kNobjStart: onStart(src, in, len, now); break;
-      case kNobjStartAck: if (tx_.active && sess == tx_.sess && len >= 6) { if (in[5] == 0) { tx_.started = true; tx_.lastProgress = now; } else { tx_.res = Res::Fail; tx_.active = false; } } break;
+      case kNobjStartAck: if (tx_.active && sess == tx_.sess && len >= 6) { if (in[5] == 0) { tx_.started = true; tx_.lastProgress = now; note("inoltro: l'altro nodo ha accettato (START_ACK), partono i dati"); } else { tx_.res = Res::Fail; tx_.active = false; note("inoltro: l'altro nodo ha RIFIUTATO (occupato, SD piena o oggetto troppo grande)"); } } break;
       case kNobjData: onData(src, in, len, now); break;
       case kNobjAck: if (tx_.active && sess == tx_.sess && len >= 9) {
           const uint32_t next = (static_cast<uint32_t>(in[5]) << 16) | (in[6] << 8) | in[7]; const uint8_t st = in[8];
-          if (st == 1) { tx_.res = Res::Ok; tx_.active = false; }
-          else if (st == 2) { tx_.res = Res::Fail; tx_.active = false; }
+          if (st == 1) { tx_.res = Res::Ok; tx_.active = false; note("inoltro riuscito: %u byte, CRC giusto dall'altro nodo", static_cast<unsigned>(tx_.size)); }
+          else if (st == 2) { tx_.res = Res::Fail; tx_.active = false; note("inoltro fallito: l'altro nodo dice CRC sbagliato o errore di scrittura"); }
           else if (next > tx_.acked) { tx_.acked = next; tx_.lastProgress = now; }
         } break;
       case kNobjDelivered: if (len >= 17) {
-          char f[9], g[9]; if (mesh::unpackCall(in + 5, f) && mesh::unpackCall(in + 11, g) && shell_) shell_->onDeliveredNotice(f, g, now);
+          char f[9], g[9]; if (mesh::unpackCall(in + 5, f) && mesh::unpackCall(in + 11, g) && shell_) { shell_->onDeliveredNotice(f, g, now); note("avviso dall'altro nodo: l'oggetto di %s e' stato consegnato a %s", f, g); }
           uint8_t a[5] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjDeliveredAck, in[3], in[4]};
           client_.sendInoltro(src, call_, kNobjTtl, a, sizeof(a));
         } break;
@@ -136,7 +139,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     const uint32_t crc = (static_cast<uint32_t>(in[8]) << 24) | (static_cast<uint32_t>(in[9]) << 16) | (in[10] << 8) | in[11];
     if (rx_.active && rx_.sess == sess) { sendStartAck(origin, sess, 0); return; }       // lo START si e' ripetuto: la conferma non e' arrivata
     if (sess == lastDoneSess_) { sendAck(origin, sess, size, 1); return; }
-    if (rx_.active || size == 0 || size > NodeData::kMaxObject || env_->sdFree() < size + (1ull << 20) || !shell_) { sendStartAck(origin, sess, 1); return; }
+    if (rx_.active || size == 0 || size > NodeData::kMaxObject || env_->sdFree() < size + (1ull << 20) || !shell_) { note("da %s rifiutato: %s", origin, rx_.active ? "ne sto gia' ricevendo un altro" : (size == 0 || size > NodeData::kMaxObject) ? "dimensione non ammessa" : "SD senza spazio"); sendStartAck(origin, sess, 1); return; }
     Rx r; r.active = true; r.sess = sess; r.size = size; r.crc = crc; r.kind = in[12]; r.radioOnly = (in[25] & 1) != 0; r.lastAct = now;
     if (!mesh::unpackCall(in + 13, r.from) || !mesh::unpackCall(in + 19, r.fin)) { sendStartAck(origin, sess, 1); return; }
     std::snprintf(r.origin, sizeof(r.origin), "%s", origin);
@@ -144,6 +147,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     r.id = id;
     if (!fs_->create(id)) { sendStartAck(origin, sess, 1); return; }
     rx_ = r;
+    note("in arrivo da %s: %u byte (tipo %u) di %s per %s", origin, static_cast<unsigned>(size), static_cast<unsigned>(r.kind), r.from, r.fin);
     sendStartAck(origin, sess, 0);
   }
   void onData(const char* origin, const uint8_t* in, size_t len, double now) {
@@ -162,6 +166,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
           const Rx r = rx_; rx_ = Rx(); lastDoneSess_ = r.sess; lastDoneSize_ = r.size;
           sendAck(origin, r.sess, r.size, 1);
           rememberOrigin(r);
+          note("ricevuto da %s: %u byte, CRC giusto, in archivio per %s", origin, static_cast<unsigned>(r.size), r.fin);
           shell_->onObjectReceived(r.from, r.fin, r.size, r.kind, r.id, now, true, r.radioOnly);
         } else fail(origin);
         return;
@@ -169,8 +174,8 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
       if (rx_.chunks % 2 == 0) { sendAck(origin, rx_.sess, rx_.next, 0); rx_.lastAck = now; }
     } else if (now - rx_.lastAck >= 0.5) { sendAck(origin, rx_.sess, rx_.next, 0); rx_.lastAck = now; }       // fuori ordine o doppione: si dice dove siamo
   }
-  void fail(const char* origin) { sendAck(origin, rx_.sess, rx_.next, 2); fs_->remove(rx_.id); rx_ = Rx(); }
-  void rxTimeout(double now) { if (rx_.active && now - rx_.lastAct > kNobjRxIdleS) { fs_->remove(rx_.id); rx_ = Rx(); } }
+  void fail(const char* origin) { note("ricezione da %s fallita (CRC o scrittura)", origin); sendAck(origin, rx_.sess, rx_.next, 2); fs_->remove(rx_.id); rx_ = Rx(); }
+  void rxTimeout(double now) { if (rx_.active && now - rx_.lastAct > kNobjRxIdleS) { note("ricezione da %s lasciata: nessun dato da %d s", rx_.origin, static_cast<int>(kNobjRxIdleS)); fs_->remove(rx_.id); rx_ = Rx(); } }
   void sendStartAck(const char* to, uint16_t sess, uint8_t st) { uint8_t a[6] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjStartAck, static_cast<uint8_t>(sess >> 8), static_cast<uint8_t>(sess), st}; client_.sendInoltro(to, call_, kNobjTtl, a, sizeof(a)); }
   void sendAck(const char* to, uint16_t sess, uint32_t next, uint8_t st) { uint8_t a[9] = {static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh), kSubNobj, kNobjAck, static_cast<uint8_t>(sess >> 8), static_cast<uint8_t>(sess), static_cast<uint8_t>(next >> 16), static_cast<uint8_t>(next >> 8), static_cast<uint8_t>(next), st}; client_.sendInoltro(to, call_, kNobjTtl, a, sizeof(a)); }
 
@@ -184,7 +189,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   }
   void txPump(double now) {
     if (!tx_.active || tx_.res != Res::Pending) return;
-    if (now - tx_.lastProgress > kNobjTimeoutS) { tx_.res = Res::Fail; tx_.active = false; return; }
+    if (now - tx_.lastProgress > kNobjTimeoutS) { tx_.res = Res::Fail; tx_.active = false; note("inoltro per %s: nessun progresso da %d s (%s)", tx_.fin, static_cast<int>(kNobjTimeoutS), tx_.started ? "i dati non vengono confermati" : "l'altro nodo non risponde allo START"); return; }
     if (!tx_.started) { if (now - tx_.lastSend >= kNobjRetryS) { tx_.lastSend = now; sendStart(); } return; }
     if (tx_.sent < tx_.acked) tx_.sent = tx_.acked;
     if (now - tx_.lastSend >= kNobjRetryS && tx_.acked < tx_.size && tx_.sent > tx_.acked) { tx_.sent = tx_.acked; }       // niente conferme da 3 s: si riparte dal primo non confermato
@@ -222,6 +227,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     const int h = shell_->heardList(calls, ages, refl::kMaxAnnounce - 1, now);
     for (int i = 0; i < h && n < refl::kMaxAnnounce; i++) { std::snprintf(e[n].call, sizeof(e[n].call), "%.8s", calls[i]); e[n].ageS = static_cast<uint16_t>(ages[i] > 65535 ? 65535 : ages[i]); n++; }
     client_.sendAnnuncio(e, n);
+    if (n != annLastN_) { annLastN_ = n; char b[96]; int k = 0; for (int i = 0; i < n && k < 80; i++) k += std::snprintf(b + k, sizeof(b) - k, "%s%s", i ? " " : "", e[i].call); note("annuncio al reflector: %d stazioni (%s)", n, b); }
   }
   double nowS_() const { return ms_ / 1000.0; }
 
@@ -238,6 +244,11 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     if (!infoSent_ || ms_ - infoLastMs_ >= 600000) { if (client_.sendNodeInfo(infoLat_, infoLon_, infoKhz_, 4, infoSsid_, infoText_)) { infoSent_ = true; infoLastMs_ = ms_; } }
   }
   Shell* shell_ = nullptr;
+  void (*log_)(const char*) = nullptr; int annLastN_ = -1;
+  void note(const char* fmt, ...) {
+    if (!log_) return;
+    char b[160]; va_list ap; va_start(ap, fmt); std::vsnprintf(b, sizeof(b), fmt, ap); va_end(ap); log_(b);
+  }
   char call_[13];
   uint32_t ms_ = 0;
   double annAt_ = 0;

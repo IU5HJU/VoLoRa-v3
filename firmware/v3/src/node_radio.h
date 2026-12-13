@@ -82,6 +82,7 @@ class NodeRadio : public Ports {
     } else leaveWaitFrom_ = -1;
     if (curMode_ == Mode::Data) {
       if (!sessStarted_ && data_->receiving() && shell_) { shell_->onSessionStarted(); sessStarted_ = true; }     // da qui l'attesa dei 2 minuti non taglia piu' la sessione
+      { char hc[13]; while (data_->takeHeard(hc, sizeof(hc))) if (shell_) shell_->onHeard(hc, now); }      // chi si sente in Dati vale come «sentito» (annuncio al reflector)
       NodeData::Rx rx;
       if (data_->poll(&rx)) {
         kind_[kindNext_ % kKinds] = {rx.id, rx.kind}; kindNext_++;

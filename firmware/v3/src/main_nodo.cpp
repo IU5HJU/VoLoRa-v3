@@ -375,6 +375,7 @@ static v3::node::Shell* ensureShell() {
     for (int i = 0; i < 16; i++) { char b[3] = {reflKey[2 * i], reflKey[2 * i + 1], 0}; rc.key[i] = static_cast<uint8_t>(strtoul(b, nullptr, 16)); }
     wifiUdp.config(reflHost, reflPort);
     nodeNet = new v3::node::NodeNet(nodeCall(), rc, esp_random(), espRng, &wifiUdp, &sdFs, &sdEnv);
+    nodeNet->setLog([](const char* m) { Serial.printf("[rete] %s\n", m); });
     netLink = nodeNet;
     Serial.printf("[nodo] reflector %s:%u, id nodo %u: la rete e' VERA\n", reflHost, static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId));
   } else Serial.println("[nodo] nessun reflector configurato (REFLETTORE <host> <porta> <idnodo> <chiave>): la rete e' simulata dal banco (RETE ON|OFF)");

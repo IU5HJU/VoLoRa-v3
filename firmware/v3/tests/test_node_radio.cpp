@@ -131,6 +131,7 @@ static void callRecipientRadio() {
   CHECK(r.saw("V3 IU5HJU/N>IK5PWR IMG 3KB IZ5FSN") && "l'avviso e' uscito prima a R5, in voce, con il mittente originale");
   CHECK(heard == "V3 IU5HJU/N>IK5PWR IMG 3KB IZ5FSN" && replies >= 1 && "poi a R10: la mobile destinataria lo sente dai dati e risponde SI");
   CHECK(r.shell->manualState() == Shell::Manual::Delivered && r.storeM.joined(obj.size()) == obj && "il nodo manda l'immagine e la mobile la riceve identica");
+  CHECK(r.shell->isHeard("IK5PWR", r.w.t) && "la destinataria che risponde a R10 (in Dati) vale come «sentita»: finisce nell'annuncio al reflector");
 }
 
 static void busyVoice() {
