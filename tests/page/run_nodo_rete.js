@@ -10,6 +10,8 @@ const log = { salva: [], cfg: 0 };
 // il nodo finto dell'OTA: tiene i pezzi, verifica quando richiesto (a modo suo: busta che comincia per VL3F e firma «buona» se il byte 70 e' 1), applica
 const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, pezzi: [], buf: Buffer.alloc(0), valida: false, versione: 0, verifica: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0 };
 const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, chiave: nodo.skey, ricevuti: Math.ceil(ota.buf.length / 256), pezzi: ota.total ? Math.ceil(ota.total / 256) : 0, prossimo: -1, valida: ota.valida, versione: ota.versione, verifica: ota.verifica > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
+const sdPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), sdTxt = Buffer.from('Sono arrivato in vetta, qui IZ5FSN');
+const sdUp = [], sdLog = { file: [], up: [], togli: [] }; let sdFull = false;
 let downUntil = 0;
 const server = http.createServer((req, res) => {
   if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, 'firmware/v3/web/nodo.html'))); return; }
@@ -29,6 +31,25 @@ const server = http.createServer((req, res) => {
   if (req.url === '/api/ota/verifica' && req.method === 'POST') { ota.verifica = 2; ota.msg = 'Verifica in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Verifica in corso.' })); return; }
   if (req.url === '/api/ota/applica' && req.method === 'POST') { ota.applied++; ota.msg = 'Installazione in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: ota.valida, msg: ota.valida ? 'Installazione in corso.' : 'Non c\'e\' nessuna immagine valida da installare.' })); ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 700); return; }
   if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.buf = Buffer.alloc(0); ota.valida = false; ota.total = 0; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Appoggio svuotato.' })); return; }
+  // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina
+  if (req.url === '/api/sd' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ sd: true, totale: 7766000000, usati: 4200000, troncato: false,
+    oggetti: [{ id: 1, dim: sdPng.length, mime: 'image/png', ext: 'png', da: 'IZ5FSN', a: 'IK5XYZ', tipo: 2 }, { id: 2, dim: sdTxt.length, mime: 'text/plain; charset=utf-8', ext: 'txt', da: 'IZ5FSN', a: 'IU5HJU/N', tipo: 0 }, { id: 3, dim: 40, mime: 'application/octet-stream', ext: 'bin', da: '', a: '', tipo: -1 }],
+    caricati: sdUp.map(f => ({ nome: f.nome, dim: f.dati.length, mime: f.mime, ext: f.nome.split('.').pop() })) })); return; }
+  if (req.url.startsWith('/api/sd/file') && req.method === 'GET') {
+    const u = new URL(req.url, 'http://x'); sdLog.file.push(req.url);
+    let body, mime; if (u.searchParams.get('o') === '1') { body = sdPng; mime = 'image/png'; } else if (u.searchParams.get('o') === '2') { body = sdTxt; mime = 'text/plain; charset=utf-8'; } else if (u.searchParams.get('o') === '3') { body = Buffer.alloc(40, 7); mime = 'application/octet-stream'; }
+    else { const f = sdUp.find(x => x.nome === u.searchParams.get('c')); if (f) { body = f.dati; mime = f.mime; } }
+    if (!body) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': mime, 'Content-Disposition': (u.searchParams.has('scarica') ? 'attachment' : 'inline') + '; filename="x"' }); res.end(body); return; }
+  if (req.url === '/api/sd/carica' && req.method === 'POST') {
+    const chunks = []; req.on('data', d => chunks.push(d)); req.on('end', () => {
+      const b = Buffer.concat(chunks), txt = b.toString('latin1'), m = /filename="([^"]*)"/.exec(txt), name = m ? m[1] : '';
+      const start = b.indexOf('\r\n\r\n') + 4, end = b.lastIndexOf('\r\n--'); sdLog.up.push({ name, bytes: end - start });
+      if (sdFull) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, salvati: 0, scartati: 1, msg: 'spazio sulla SD insufficiente' })); return; }
+      sdUp.push({ nome: name.replace(/[^A-Za-z0-9._-]/g, '_'), dati: b.subarray(start, end), mime: /\.png$/i.test(name) ? 'image/png' : 'text/plain; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, salvati: 1, scartati: 0, msg: '' }));
+    }); return; }
+  if (req.url.startsWith('/api/sd/togli') && req.method === 'POST') { const n = new URL(req.url, 'http://x').searchParams.get('c'); const i = sdUp.findIndex(x => x.nome === n); if (i >= 0) sdUp.splice(i, 1); sdLog.togli.push(n); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: i >= 0 })); return; }
   if (req.url === '/api/salva' && req.method === 'POST') {
     let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
       const f = Object.fromEntries(new URLSearchParams(b)); log.salva.push(f);
@@ -110,6 +131,43 @@ const server = http.createServer((req, res) => {
   check(/IN PROVA/.test(await page.textContent('#otast')), 'lo stato mostra il firmware in prova');
   await page.click('#otaclear');
   check(await wait(() => /Appoggio svuotato/.test(document.getElementById('otamsg').textContent)), '«Svuota l\'appoggio»');
+  // ---- archivio della SD: elenco, anteprime, scarico, caricamento con trascina e rilascia, cancellazione (13/12/2026)
+  check(await wait(() => document.querySelectorAll('#sdobj .sdc').length === 3), 'SD: l\'elenco mostra i tre oggetti arrivati dalla radio');
+  check(/SD: .* usati su /.test(await page.textContent('#sdst')), 'SD: spazio usato e totale');
+  const cards = await page.$$eval('#sdobj .sdc .info > div:first-child', e => e.map(x => x.textContent));
+  check(cards[0].includes('#3') && cards[1].includes('#2 da IZ5FSN') && cards[2].includes('#1 da IZ5FSN per IK5XYZ') && cards[2].includes('immagine'), 'SD: mittente, destinatario e tipo di ogni oggetto, i piu\' recenti per primi: ' + cards.join(' | '));
+  check(await wait(() => { const i = document.querySelector('#sdobj img'); return i && i.complete && i.naturalWidth === 1; }), 'SD: la foto ha l\'anteprima (immagine vera dal nodo)');
+  check(await wait(() => /Sono arrivato in vetta/.test(document.querySelector('#sdobj pre').textContent)), 'SD: il testo ha l\'anteprima');
+  const links = await page.$$eval('#sdobj .sdc:nth-child(3) a', a => a.map(x => [x.textContent, x.getAttribute('href'), x.getAttribute('download')]));
+  check(links[0][1] === '/api/sd/file?o=1' && links[1][1] === '/api/sd/file?o=1&scarica=1' && links[1][2] === 'IZ5FSN_1.png', 'SD: «Apri» e «Scarica» (nome IZ5FSN_1.png): ' + JSON.stringify(links));
+  check(await page.$eval('#sdobj .sdc', e => e.draggable), 'SD: le voci si possono trascinare fuori dalla pagina');
+  const dt = await page.evaluate(() => { const c = document.querySelector('#sdobj .sdc:nth-child(3)'), d = new DataTransfer(); c.dispatchEvent(new DragEvent('dragstart', { dataTransfer: d, bubbles: true })); return d.getData('DownloadURL'); });
+  check(/^image\/png:IZ5FSN_1\.png:http:\/\/127\.0\.0\.1:\d+\/api\/sd\/file\?o=1&scarica=1$/.test(dt), 'SD: trascinando fuori il browser riceve tipo, nome e indirizzo per scaricare: ' + dt);
+  // rilascio di due file sulla zona
+  await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])], 'foto bella.png', { type: 'image/png' })); d.items.add(new File(['ciao dal PC'], 'nota.txt', { type: 'text/plain' }));
+    const z = document.getElementById('drop'); z.dispatchEvent(new DragEvent('dragover', { dataTransfer: d, bubbles: true, cancelable: true })); z.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); });
+  check(await wait(() => document.querySelectorAll('#sdup .sdc').length === 2), 'SD: due file rilasciati sulla zona vengono caricati e compaiono in «Caricati da qui»');
+  check(sdLog.up.length === 2 && sdLog.up[0].name === 'foto bella.png' && sdLog.up[0].bytes === 11 && sdLog.up[1].name === 'nota.txt' && sdLog.up[1].bytes === 11, 'SD: il nodo riceve i due file interi: ' + JSON.stringify(sdLog.up));
+  check(/2 file sulla SD/.test(await page.textContent('#sdmsg')) && await page.getAttribute('#sdmsg', 'class') === 'hint ok', 'SD: messaggio «2 file sulla SD»');
+  const names = await page.$$eval('#sdup .sdc .info > div:first-child', e => e.map(x => x.textContent));
+  check(names.includes('foto_bella.png') && names.includes('nota.txt'), 'SD: il nome e\' ripulito (spazio -> _): ' + names.join(','));
+  // file troppo grande: rifiutato dalla pagina senza mandarlo
+  const upBefore = sdLog.up.length;
+  await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'enorme.bin')); document.getElementById('drop').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); });
+  check(await wait(() => /Non caricati: enorme\.bin \(oltre 8\.0 MB\)/.test(document.getElementById('sdmsg').textContent)) && sdLog.up.length === upBefore, 'SD: oltre 8 MB la pagina rifiuta e non manda niente');
+  // il nodo rifiuta (SD piena): il messaggio del nodo si vede
+  sdFull = true;
+  await page.setInputFiles('#sdfile', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+  check(await wait(() => /Non caricati: x\.txt \(spazio sulla SD insufficiente\)/.test(document.getElementById('sdmsg').textContent)) && await page.getAttribute('#sdmsg', 'class') === 'hint err', 'SD: se il nodo rifiuta (SD piena) la pagina lo dice');
+  sdFull = false;
+  // un file lasciato fuori dalla zona non fa aprire il file nel browser
+  const prevented = await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['a'], 'a.txt')); const e = new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; });
+  check(prevented, 'SD: un file lasciato fuori dalla zona non fa lasciare la pagina');
+  // togliere un file caricato
+  page.once('dialog', d => d.accept());
+  await page.click('#sdup .sdc:first-child button.lnk');
+  check(await wait(() => document.querySelectorAll('#sdup .sdc').length === 1) && sdLog.togli.length === 1, 'SD: «Togli dalla SD» toglie il file caricato (con conferma)');
+  check(await page.$$eval('#sdobj .sdc button.lnk', b => b.length) === 0, 'SD: gli oggetti dell\'archivio non hanno il pulsante per toglierli');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di rete del nodo: tutte le prove passate');

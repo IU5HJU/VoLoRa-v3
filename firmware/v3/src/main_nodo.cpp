@@ -863,6 +863,129 @@ static void webApply() {                                               // dal ci
   Serial.println("[web] impostazioni salvate dalla pagina: riavvio");
   restartNow();
 }
+// ---- l'archivio della SD dalla pagina di rete (13/12/2026): vedere, scaricare e caricare (trascina e rilascia) foto, testi e file.
+// Gli oggetti arrivati dalla radio stanno in /oggetti/<id>.bin (non si toccano da qui: li gestisce l'archivio del nodo); i file caricati dalla pagina stanno in /caricati/ (restano sulla SD, non vanno in radio).
+// Il tipo si riconosce dai primi byte, mai dall'estensione: la pagina non serve mai HTML o SVG (un oggetto arrivato dalla radio non puo' eseguire niente nella pagina del nodo).
+static const char* kUploadDir = "/caricati";
+static constexpr uint32_t kUploadMax = 8u * 1024u * 1024u;     // al massimo 8 MB per file
+static constexpr int kSdListMax = 60;                         // voci per elenco (la memoria del nodo e' poca con Wi-Fi e Bluetooth accesi)
+static const char* sdSniff(const uint8_t* b, size_t n, const char** ext) {
+  if (n >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) { *ext = "jpg"; return "image/jpeg"; }
+  if (n >= 8 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) { *ext = "png"; return "image/png"; }
+  if (n >= 6 && (!memcmp(b, "GIF87a", 6) || !memcmp(b, "GIF89a", 6))) { *ext = "gif"; return "image/gif"; }
+  if (n >= 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) { *ext = "webp"; return "image/webp"; }
+  if (n >= 5 && !memcmp(b, "%PDF-", 5)) { *ext = "pdf"; return "application/pdf"; }
+  bool text = n > 0;
+  for (size_t i = 0; i < n && text; i++) { const uint8_t c = b[i]; if (c < 9 || (c > 13 && c < 32) || c == 127) text = false; }
+  if (text) { *ext = "txt"; return "text/plain; charset=utf-8"; }
+  *ext = "bin"; return "application/octet-stream";
+}
+static bool sdSafeName(const char* n) {                       // nome di un file caricato: lettere, cifre, punto, trattino, sottolineato; non comincia per punto
+  const size_t l = strlen(n); if (l == 0 || l > 60 || n[0] == '.') return false;
+  for (size_t i = 0; i < l; i++) { const char c = n[i]; if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_')) return false; }
+  return true;
+}
+static void sdCleanName(const char* in, char* out, size_t cap) {  // dal nome scelto dall'utente a un nome sicuro (tolto il percorso, caratteri strani a «_»)
+  const char* b = in; for (const char* p = in; *p; p++) if (*p == '/' || *p == '\\') b = p + 1;
+  size_t k = 0; for (const char* p = b; *p && k + 1 < cap && k < 60; p++) { const char c = *p; out[k++] = ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_') ? c : '_'; }
+  out[k] = 0; while (out[0] == '.') memmove(out, out + 1, strlen(out)); if (!out[0]) snprintf(out, cap, "file");
+}
+static void sdSniffFile(const char* path, const char** mime, const char** ext, uint32_t* size) {
+  *mime = "application/octet-stream"; *ext = "bin"; *size = 0;
+  File f = SD.open(path, FILE_READ); if (!f) return;
+  uint8_t h[32]; const size_t n = f.read(h, sizeof(h)); *size = static_cast<uint32_t>(f.size()); f.close();
+  *mime = sdSniff(h, n, ext);
+}
+static void sdListJson(AsyncWebServerRequest* r) {
+  AsyncResponseStream* o = r->beginResponseStream("application/json");
+  o->addHeader("Cache-Control", "no-store");
+  if (!sdOk) { o->print("{\"sd\":false,\"oggetti\":[],\"caricati\":[]}"); r->send(o); return; }
+  const uint64_t tot = SD.totalBytes(), used = SD.usedBytes();
+  o->printf("{\"sd\":true,\"totale\":%llu,\"usati\":%llu,\"oggetti\":[", static_cast<unsigned long long>(tot), static_cast<unsigned long long>(used));
+  int n = 0; bool cut = false;
+  { File dir = SD.open(v3::sdl::kObjectsDir);
+    if (dir && dir.isDirectory()) {
+      for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        if (f.isDirectory()) continue;
+        const char* nm = f.name(); char* end = nullptr; const unsigned long id = strtoul(nm, &end, 10);
+        if (end == nm || strcmp(end, ".bin") != 0 || id == 0 || id > 65535) continue;
+        if (n >= kSdListMax) { cut = true; break; }
+        uint8_t h[32]; const size_t k = f.read(h, sizeof(h)); const uint32_t sz = static_cast<uint32_t>(f.size());
+        const char* ext; const char* mime = sdSniff(h, k, &ext);
+        char from[16] = "", fin[16] = ""; int kind = -1;
+        if (shell) { const v3::nodestore::Store& st = shell->store(); for (int i = 0; i < v3::nodestore::Store::kN; i++) { const v3::nodestore::Entry& e = st.entry(i); if (e.st != v3::nodestore::St::Free && e.id == id) { snprintf(from, sizeof(from), "%s", e.from); snprintf(fin, sizeof(fin), "%s", e.fin); kind = e.kind; break; } } }
+        o->printf("%s{\"id\":%lu,\"dim\":%lu,\"mime\":\"%s\",\"ext\":\"%s\",\"da\":\"%s\",\"a\":\"%s\",\"tipo\":%d}", n ? "," : "", id, static_cast<unsigned long>(sz), mime, ext, from, fin, kind);
+        n++;
+      }
+    } }
+  o->print("],\"caricati\":[");
+  int m = 0;
+  { File dir = SD.open(kUploadDir);
+    if (dir && dir.isDirectory()) {
+      for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        if (f.isDirectory() || !sdSafeName(f.name())) continue;
+        if (m >= kSdListMax) { cut = true; break; }
+        uint8_t h[32]; const size_t k = f.read(h, sizeof(h)); const uint32_t sz = static_cast<uint32_t>(f.size());
+        const char* ext; const char* mime = sdSniff(h, k, &ext);
+        o->printf("%s{\"nome\":\"%s\",\"dim\":%lu,\"mime\":\"%s\",\"ext\":\"%s\"}", m ? "," : "", f.name(), static_cast<unsigned long>(sz), mime, ext);
+        m++;
+      }
+    } }
+  o->printf("],\"troncato\":%s}", cut ? "true" : "false");
+  r->send(o);
+}
+// un file dell'archivio (?o=<id>) o caricato (?c=<nome>), in linea o da scaricare (&scarica=1)
+static void sdServe(AsyncWebServerRequest* r) {
+  if (!sdOk) { r->send(404, "text/plain", "SD non pronta"); return; }
+  char path[96], name[96]; bool object = false;
+  if (r->hasParam("o")) {
+    const unsigned long id = strtoul(r->getParam("o")->value().c_str(), nullptr, 10);
+    if (id == 0 || id > 65535) { r->send(400, "text/plain", "id non valido"); return; }
+    snprintf(path, sizeof(path), "%s/%lu.bin", v3::sdl::kObjectsDir, id); object = true;
+  } else if (r->hasParam("c")) {
+    const String c = r->getParam("c")->value();
+    if (!sdSafeName(c.c_str())) { r->send(400, "text/plain", "nome non valido"); return; }
+    snprintf(path, sizeof(path), "%s/%s", kUploadDir, c.c_str()); snprintf(name, sizeof(name), "%s", c.c_str());
+  } else { r->send(400, "text/plain", "manca o oppure c"); return; }
+  if (!SD.exists(path)) { r->send(404, "text/plain", "non trovato"); return; }
+  const char* mime; const char* ext; uint32_t sz; sdSniffFile(path, &mime, &ext, &sz);
+  if (object) {                                                                   // nome del file scaricato: mittente_id.estensione
+    char from[16] = "oggetto"; const unsigned long id = strtoul(r->getParam("o")->value().c_str(), nullptr, 10);
+    if (shell) { const v3::nodestore::Store& st = shell->store(); for (int i = 0; i < v3::nodestore::Store::kN; i++) { const v3::nodestore::Entry& e = st.entry(i); if (e.st != v3::nodestore::St::Free && e.id == id && e.from[0]) { sdCleanName(e.from, from, sizeof(from)); break; } } }
+    snprintf(name, sizeof(name), "%s_%lu.%s", from, id, ext);
+  }
+  const bool dl = r->hasParam("scarica");
+  AsyncWebServerResponse* resp = r->beginResponse(SD, path, mime);
+  resp->addHeader("X-Content-Type-Options", "nosniff");
+  resp->addHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+  String cd = String(dl ? "attachment" : "inline") + "; filename=\"" + name + "\""; resp->addHeader("Content-Disposition", cd);
+  r->send(resp);
+}
+static File sdUpFile; static bool sdUpOk = false; static char sdUpPath[96] = ""; static int sdUpSaved = 0, sdUpFailed = 0; static char sdUpMsg[96] = "";
+static void sdUploadChunk(AsyncWebServerRequest* r, const String& filename, size_t index, uint8_t* data, size_t len, bool final) {
+  if (!r->authenticate("volora", webPass)) return;
+  if (index == 0) {
+    if (sdUpFile) sdUpFile.close();
+    sdUpOk = false; sdUpPath[0] = 0;
+    if (!sdOk) { snprintf(sdUpMsg, sizeof(sdUpMsg), "SD non pronta"); }
+    else if (r->contentLength() > kUploadMax + 4096u) { snprintf(sdUpMsg, sizeof(sdUpMsg), "troppo grande (massimo %u MB)", static_cast<unsigned>(kUploadMax >> 20)); }
+    else if (sdArchiveFree() < static_cast<uint64_t>(r->contentLength()) + 1024ull * 1024ull) { snprintf(sdUpMsg, sizeof(sdUpMsg), "spazio sulla SD insufficiente"); }
+    else {
+      if (!SD.exists(kUploadDir)) SD.mkdir(kUploadDir);
+      char clean[64]; sdCleanName(filename.c_str(), clean, sizeof(clean));
+      snprintf(sdUpPath, sizeof(sdUpPath), "%s/%s", kUploadDir, clean);
+      for (int k = 1; SD.exists(sdUpPath) && k < 100; k++) snprintf(sdUpPath, sizeof(sdUpPath), "%s/%d_%s", kUploadDir, k, clean);       // nome gia' preso: non si sovrascrive
+      sdUpFile = SD.open(sdUpPath, FILE_WRITE); sdUpOk = static_cast<bool>(sdUpFile);
+      if (!sdUpOk) snprintf(sdUpMsg, sizeof(sdUpMsg), "non riesco a scrivere sulla SD");
+    }
+  }
+  if (sdUpOk && len) { if (sdUpFile.write(data, len) != len) { sdUpOk = false; snprintf(sdUpMsg, sizeof(sdUpMsg), "scrittura sulla SD fallita (piena?)"); } }
+  if (final) {
+    if (sdUpFile) sdUpFile.close();
+    if (sdUpOk) { sdUpSaved++; Serial.printf("[web] file caricato sulla SD: %s\n", sdUpPath); }
+    else { sdUpFailed++; if (sdUpPath[0] && sdOk) SD.remove(sdUpPath); }
+  }
+}
 static void webStart() {
   if (webServer) return;
   { const String w = prefs.getString("webpass", ""); if (w.length() == 8) snprintf(webPass, sizeof(webPass), "%s", w.c_str()); else { snprintf(webPass, sizeof(webPass), "%08lu", static_cast<unsigned long>(esp_random() % 100000000UL)); prefs.putString("webpass", webPass); } }
@@ -875,6 +998,24 @@ static void webStart() {
     s.link = nodeNet && nodeNet->client().linkUp(millis()); s.v3 = nodeNet && nodeNet->client().reflectorIsV3();
     char j[700]; v3::nodoweb::cfgJson(j, sizeof(j), c, s, prefs.getString("wpass", "").length() > 0);
     r->send(200, "application/json", j);
+  });
+  // ---- archivio della SD (13/12/2026): elenco, lettura, caricamento (trascina e rilascia) e cancellazione dei soli file caricati
+  webServer->on("/api/sd", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdListJson(r); });
+  webServer->on("/api/sd/file", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdServe(r); });
+  webServer->on("/api/sd/carica", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    char m[128], j[260]; v3::nodoweb::jsonEsc(m, sizeof(m), sdUpMsg);
+    snprintf(j, sizeof(j), "{\"ok\":%s,\"salvati\":%d,\"scartati\":%d,\"msg\":\"%s\"}", sdUpSaved > 0 && sdUpFailed == 0 ? "true" : "false", sdUpSaved, sdUpFailed, sdUpFailed ? m : "");
+    sdUpSaved = 0; sdUpFailed = 0; sdUpMsg[0] = 0;
+    r->send(200, "application/json", j);
+  }, sdUploadChunk);
+  webServer->on("/api/sd/togli", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    const String c = r->hasParam("c") ? r->getParam("c")->value() : String("");
+    if (!sdOk || !sdSafeName(c.c_str())) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Nome non valido o SD non pronta.\"}"); return; }
+    char path[96]; snprintf(path, sizeof(path), "%s/%s", kUploadDir, c.c_str());
+    const bool ok = SD.exists(path) && SD.remove(path);
+    r->send(200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false,\"msg\":\"File non trovato.\"}");
   });
   webServer->on("/api/identifica", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
