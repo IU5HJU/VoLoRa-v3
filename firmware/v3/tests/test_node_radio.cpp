@@ -105,20 +105,32 @@ static void deliver() {
   CHECK(!r.fs.exists(40) && r.shell->store().count() == 0 && "e cancella l'oggetto dalla SD");
 }
 
-// 13/12/2026: consegna a mano, con la radio e la mobile destinataria vere (Station): il nodo manda l'oggetto dalla SD senza avviso in voce, e la mobile lo riceve intero
-static void manualDeliver() {
+// 13/12/2026: la chiamata della destinataria con la radio vera e la sua mobile (Station): avviso a R5 senza risposta, avviso a R10 (dati), la mobile risponde SI e riceve l'immagine intera
+static void callRecipientRadio() {
   Rig r(11, "IK5PWR", "IU5HJU/N");
   std::vector<uint8_t> obj(2500); std::mt19937 rg(5); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
-  r.fs.f[40] = obj; r.net.up = false;                 // senza Internet: l'inoltro non parte e l'oggetto resta qui
+  r.fs.f[40] = obj; r.net.up = false;                 // senza Internet: l'inoltro non parte
   CHECK(r.shell->onObjectReceived("IZ5FSN", "IK5PWR", 2500, 2, 40, 0.0) && "oggetto per IK5PWR in archivio");
   r.w.run(2.0, never);
-  CHECK(r.shell->deliverNow(40, r.w.t) == Shell::DeliverStart::Started && "consegna a mano partita");
-  g_stop = false;
-  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.shell->manualState() == Shell::Manual::Delivered) g_stop = true; };
+  CHECK(r.shell->deliverNow(40, r.w.t) == Shell::DeliverStart::Started && "chiamata partita");
+  g_stop = false; uint32_t seenTxt = 0; int replies = 0; double replyAt = -1; std::string heard;
+  r.w.tickHook = [&](double t) {
+    r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode();
+    if (r.mob.textCount() != seenTxt) {                 // la mobile destinataria sente l'avviso a R10 e risponde SI (come la sua risposta SI dal telefono)
+      seenTxt = r.mob.textCount(); heard = r.mob.lastText().text;
+      v3::dr::Msg m; if (v3::dr::parse(heard.c_str(), &m) && m.type == v3::dr::Type::Request && v3::dr::sameCall(m.to, "IK5PWR") && replyAt < 0) replyAt = t + 8.0;       // l'utente decide: qualche secondo
+    }
+    if (replyAt >= 0 && t >= replyAt) {
+      replyAt = -1; const uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'm', 'l'}; uint8_t f[100];
+      const size_t n = v3::mesh::encTesto(f, sizeof(f), "IK5PWR", pos, 9, "V3 IK5PWR>IU5HJU/N SI", 21);
+      if (r.mob.sendText(f, n, t)) replies++; else replyAt = t + 1.0;
+    }
+    if (r.shell->manualState() == Shell::Manual::Delivered) g_stop = true;
+  };
   r.w.run(900.0, stopFlag);
-  CHECK(r.shell->manualState() == Shell::Manual::Delivered && r.storeM.joined(obj.size()) == obj && "la mobile destinataria riceve l'oggetto identico, senza nessun avviso in voce");
-  bool avviso = false; for (auto& t : r.sent) if (t.find("IK5PWR") != std::string::npos) avviso = true;
-  CHECK(!avviso && "il nodo non ha mandato nessun avviso in voce alla destinataria (solo, al piu', il suo testo di identificazione)");
+  CHECK(r.saw("V3 IU5HJU/N>IK5PWR IMG 3KB IZ5FSN") && "l'avviso e' uscito prima a R5, in voce, con il mittente originale");
+  CHECK(heard == "V3 IU5HJU/N>IK5PWR IMG 3KB IZ5FSN" && replies >= 1 && "poi a R10: la mobile destinataria lo sente dai dati e risponde SI");
+  CHECK(r.shell->manualState() == Shell::Manual::Delivered && r.storeM.joined(obj.size()) == obj && "il nodo manda l'immagine e la mobile la riceve identica");
 }
 
 static void busyVoice() {
@@ -209,6 +221,6 @@ static void repeater() {
 }
 
 int main() {
-  receiveAndForward(); deliver(); manualDeliver(); busyVoice(); repeater();
+  receiveAndForward(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

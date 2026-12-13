@@ -32,6 +32,11 @@ struct FakePorts : Ports {
   std::vector<Info> infos;
   void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override { infos.push_back({id, from, fin, size, kind, inbound, radioOnly}); }
   bool peerKnown = false; int aborts = 0;
+  bool r10On = false; std::vector<std::string> r10Texts; std::vector<std::string> r10In;       // il trasporto a R10 (dati)
+  void noticeR10(bool on) override { r10On = on; }
+  bool noticeR10Ready() override { return r10On; }
+  bool sendTextR10(const char* t) override { if (!r10On) return false; r10Texts.push_back(t); return true; }
+  bool takeTextR10(char* out, size_t cap) override { if (r10In.empty()) return false; snprintf(out, cap, "%s", r10In.front().c_str()); r10In.erase(r10In.begin()); return true; }
   void abortSend() override { aborts++; sendRes = Res::Fail; }
   bool sendPeerKnown() override { return peerKnown; }
   void dataListen(const char* peer) override { listening = true; listens.push_back(peer); }
@@ -172,7 +177,7 @@ static void timeouts() {
   CHECK(n.act() == Shell::Act::Fwd && "inoltro avviato");
   n.step(100.0); CHECK(n.act() == Shell::Act::Fwd && "dopo 100 s ancora in attesa");
   n.step(125.0); CHECK(n.act() == Shell::Act::Idle && "oltre 2 minuti senza risposta: fallito, il nodo e' libero");
-  FakePorts q; Shell m("IK5PWR/N", &q);
+  FakePorts q; q.peerKnown = true; Shell m("IK5PWR/N", &q);       // la destinataria ha risposto all'HELLO: una trasmissione lunga non si abbandona
   m.onHeard("IK5PWR", 0.0); m.onObjectReceived("IU5HJU", "IK5PWR", 5000, 2, 18, 0.0, true);
   m.step(1.0); m.step(2.0); m.onText("V3 IK5PWR>IK5PWR/N SI", 3.0); m.step(4.0);
   CHECK(m.act() == Shell::Act::SendLocal && "trasmissione avviata");
@@ -217,32 +222,61 @@ static void objectInfoSaved() {
   CHECK(s.onObjectReceived("IK5XYZ", "IU5HJU/N", 500, 0, 8, 6.0) == false && p.infos.size() == 1 && "un oggetto per il nodo stesso non entra in archivio e non lascia il file di accompagnamento");
   CHECK(s.onObjectReceived("IK5ABC", "IK5FKA", 300, 0, 9, 7.0, true, true) && p.infos.size() == 2 && p.infos[1].inbound && p.infos[1].radioOnly && "arrivato dall'altro nodo e solo radio: segnato");
 }
-// 13/12/2026: consegna a mano (dalla pagina di rete): il nodo prova subito, senza sentire la destinataria in voce; se non risponde in 60 s lascia perdere
-static void manualDelivery() {
+// 13/12/2026: la chiamata della destinataria (logica dell'autore): avviso a R5 come fa una mobile con il nodo, poi a R10; con il SI parte l'invio; senza il SI si lascia perdere
+static const char* kReq = "V3 IU5HJU/N>IK5FKA IMG 9KB IZ5FSN";
+static const char* kYes = "V3 IK5FKA>IU5HJU/N SI";
+static void callRecipient() {
   FakePorts p; Shell s("IU5HJU/N", &p);
   CHECK(s.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0) && "oggetto per IK5FKA in archivio");
   CHECK(s.deliverNow(99, 2.0) == Shell::DeliverStart::NoObject && "un id che non c'e': nessun oggetto");
-  CHECK(s.deliverNow(7, 2.0) == Shell::DeliverStart::Started && s.act() == Shell::Act::SendLocal && p.sent.size() == 1 && p.sent[0].id == 7 && p.sent[0].to == "IK5FKA" && s.manualState() == Shell::Manual::Working && "parte subito l'invio dati alla destinataria, senza avviso in voce");
-  CHECK(s.deliverNow(7, 3.0) == Shell::DeliverStart::Busy && "una consegna per volta");
-  s.step(30.0); CHECK(s.act() == Shell::Act::SendLocal && p.aborts == 0 && "a 28 s dall'inizio si aspetta ancora");
-  s.step(70.0);
-  CHECK(p.aborts == 1 && s.act() == Shell::Act::Idle && s.manualState() == Shell::Manual::NoAnswer && "nessuna risposta all'HELLO in 60 s: si lascia perdere e la radio torna alla voce");
-  CHECK(s.store().count() == 1 && "l'oggetto resta in archivio, si puo' riprovare");
-  // seconda prova: risponde e consegna
-  p.sendRes = Res::Pending; p.peerKnown = false;
-  CHECK(s.deliverNow(7, 100.0) == Shell::DeliverStart::Started && "si puo' riprovare");
-  p.peerKnown = true; s.step(190.0);
-  CHECK(p.aborts == 1 && s.act() == Shell::Act::SendLocal && "se la destinataria ha risposto non si lascia perdere, anche dopo i 60 s");
-  p.sendRes = Res::Ok; s.step(200.0);
-  CHECK(s.act() == Shell::Act::Idle && s.manualState() == Shell::Manual::Delivered && "consegnato");
-  // oggetto per il nodo stesso o per CQ: niente consegna a mano
-  CHECK(s.onObjectReceived("IK5ABC", "CQ", 500, 2, 8, 210.0) && s.deliverNow(8, 211.0) == Shell::DeliverStart::NoObject && "un CQ non si consegna a mano (non e' un oggetto da archivio)");
+  // 1) a mano: l'avviso parte a R5, nel modo di sempre
+  CHECK(s.deliverNow(7, 2.0) == Shell::DeliverStart::Started && s.act() == Shell::Act::Ask && s.manualStage() == Shell::Stage::R5 && "la chiamata parte da R5");
+  s.step(2.0);
+  CHECK(p.said(kReq) && p.sent.empty() && !p.r10On && "a R5 va l'avviso «V3 N>B IMG 9KB A» (con il mittente originale), niente dati");
+  CHECK(s.deliverNow(7, 3.0) == Shell::DeliverStart::Busy && "una chiamata per volta");
+  // 2) la destinataria risponde SI a R5: i dati partono, senza passare da R10
+  s.onText(kYes, 4.0); s.step(4.5);
+  CHECK(p.sent.size() == 1 && p.sent[0].id == 7 && p.sent[0].to == "IK5FKA" && s.act() == Shell::Act::SendLocal && s.manualStage() == Shell::Stage::Sending && p.r10Texts.empty() && "SI a R5: parte l'invio dati alla destinataria");
+  // 3) l'HELLO non ha risposta in 90 s: si lascia perdere, la radio torna alla voce
+  s.step(60.0); CHECK(p.aborts == 0 && s.act() == Shell::Act::SendLocal && "dopo 56 s si aspetta ancora");
+  s.step(100.0);
+  CHECK(p.aborts == 1 && s.act() == Shell::Act::Idle && s.manualState() == Shell::Manual::NoAnswer && "HELLO senza risposta in 90 s: si lascia perdere");
+  CHECK(s.store().count() == 1 && "l'oggetto resta in archivio");
+  // 4) nessuna risposta a R5: si riprova a R10 con lo stesso avviso
+  FakePorts q; Shell t("IU5HJU/N", &q);
+  t.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
+  t.deliverNow(7, 10.0);
+  for (double x = 10.0; x < 80.0 && q.r10Texts.empty(); x += 1.0) t.step(x);
+  CHECK(q.r10On && !q.r10Texts.empty() && q.r10Texts[0] == kReq && t.manualStage() == Shell::Stage::R10 && t.act() == Shell::Act::Ask && "nessuna risposta a R5 (con la ripetizione): lo stesso avviso a R10, radio sui dati");
+  q.r10In.push_back(kYes); t.step(95.0); t.step(95.5);
+  CHECK(q.sent.size() == 1 && q.sent[0].to == "IK5FKA" && !q.r10On && t.manualStage() == Shell::Stage::Sending && "SI a R10: l'invio parte dai dati, l'avviso a R10 si chiude");
+  // 5) nessuna risposta ne' a R5 ne' a R10: finita, senza inoltro a mano
+  FakePorts u; Shell v("IU5HJU/N", &u);
+  v.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
+  v.deliverNow(7, 10.0);
+  for (double x = 10.0; x < 200.0 && v.manualState() == Shell::Manual::Working; x += 1.0) v.step(x);
+  CHECK(v.manualState() == Shell::Manual::NoAnswer && v.act() == Shell::Act::Idle && !u.r10On && u.fwds.empty() && u.sent.empty() && "nessuna risposta a R5 e a R10: la chiamata a mano finisce, niente dati, niente inoltro");
+  // 6) NO: l'oggetto resta, si riprova piu' tardi
+  FakePorts w; Shell x("IU5HJU/N", &w);
+  x.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
+  x.deliverNow(7, 10.0); x.step(10.0); x.onText("V3 IK5FKA>IU5HJU/N NO", 11.0); x.step(11.5);
+  CHECK(x.manualState() == Shell::Manual::Denied && w.sent.empty() && w.r10Texts.empty() && x.store().count() == 1 && "NO: niente dati e niente R10");
+  // 7) la chiamata da sola (a ogni tentativo dell'archivio), poi l'inoltro via Internet
+  FakePorts y; Shell z("IU5HJU/N", &y); z.setColdCall(true);
+  z.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
+  z.step(1.0); z.step(1.5);
+  CHECK(y.said(kReq) && z.act() == Shell::Act::Ask && y.fwds.empty() && "da sola: il nodo chiama la destinataria senza che nessuno la senta");
+  for (double d = 2.0; d < 200.0 && y.fwds.empty(); d += 1.0) z.step(d);
+  CHECK(!y.r10Texts.empty() && y.fwds.size() == 1 && y.fwds[0].viaNet && "dopo R5 e R10 senza risposta, con Internet, parte l'inoltro all'altro nodo");
+  // 8) un oggetto per un CQ non si chiama
+  CHECK(s.onObjectReceived("IK5ABC", "CQ", 500, 2, 8, 210.0) && s.deliverNow(8, 211.0) == Shell::DeliverStart::NoObject && "un CQ non si consegna a mano");
 }
+
 int main() {
   nodeCallsign();
   netFlag();
   timeouts();
-  objectInfoSaved(); manualDelivery();
+  objectInfoSaved(); callRecipient();
   fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
   TEST_MAIN_END();
 }

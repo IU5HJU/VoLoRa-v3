@@ -118,6 +118,14 @@ class NodeRadio : public Ports {
     wantData_ = true;
     startSendPending_ = true;
   }
+  void noticeR10(bool on) override { if (on) { data_->skipTexts(); wantData_ = true; } else if (!sending_) wantData_ = false; }
+  bool noticeR10Ready() override { return curMode_ == Mode::Data; }
+  bool sendTextR10(const char* t) override {
+    if (curMode_ != Mode::Data || data_->textBusy()) return false;
+    uint8_t f[200]; const size_t n = mesh::encTesto(f, sizeof(f), call_, repPos_, static_cast<uint8_t>(++noticeIdent_), t, std::strlen(t));
+    return n && data_->sendText(f, n, lastNow_);
+  }
+  bool takeTextR10(char* out, size_t cap) override { return curMode_ == Mode::Data && data_->takeText(out, cap); }
   void abortSend() override { data_->abortSend(); sending_ = false; startSendPending_ = false; wantData_ = false; }
   bool sendPeerKnown() override { return !startSendPending_ && data_->peerKnown(); }
   Res sendResult() override {
@@ -172,7 +180,7 @@ class NodeRadio : public Ports {
   bool sessStarted_ = false;
   bool wantData_ = false, txBusy_ = false, sending_ = false, startSendPending_ = false, sendFail_ = false;
   int copiesLeft_ = 0;
-  double copyAt_ = 0, lastFrameAt_ = 0, leaveWaitFrom_ = -1;
+  double copyAt_ = 0, lastFrameAt_ = 0, leaveWaitFrom_ = -1; uint8_t noticeIdent_ = 0;
   static constexpr double kLeaveGraceS = 3.0;      // quanto si aspetta, al massimo, che la stazione finisca di trasmettere prima di tornare alla voce
   uint8_t wire_[128] = {0}; size_t wireLen_ = 0;
   uint16_t session_ = 0x5A31, sendId_ = 0;

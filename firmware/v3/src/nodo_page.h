@@ -201,7 +201,7 @@ function sdCard(it, own) {
   const dl = document.createElement('a'); dl.href = url + '&scarica=1'; dl.download = fname; dl.textContent = 'Scarica';
   info.append(open, dl);
   if (!own && it.a && it.a !== 'CQ' && it.tipo >= 0 && !(cur && cur.call && it.a.toUpperCase() === cur.call.toUpperCase())) {       // non per il nodo stesso
-    const go = document.createElement('button'); go.type = 'button'; go.className = 'lnk'; go.textContent = 'Consegna a ' + it.a;
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'lnk'; go.textContent = 'Invia a ' + it.a;
     go.addEventListener('click', () => sdDeliver(it));
     info.appendChild(go);
   }
@@ -216,10 +216,11 @@ function sdCard(it, own) {
   }
   card.append(th, info); return card;
 }
-// Consegna a mano: il nodo passa ai dati e manda l'oggetto alla destinataria SENZA avviso in voce (la sua mobile deve essere in modo Dati; accetta dal telefono). Se non risponde in un minuto lascia perdere.
+// Invio a mano alla destinataria (prova N -> B): lo stesso che il nodo fa da solo. Prima le manda l'avviso in voce a R5 (come una mobile con il nodo); se non risponde, lo stesso a R10 (se e' gia' in modo Dati).
+// Con il SI il nodo passa ai dati e comincia la negoziazione. Dopo il SI, se l'HELLO non ha risposta in 90 s lascia perdere.
 let sdDelTimer = null;
 async function sdDeliver(it) {
-  if (!confirm('Il nodo passa ai dati e prova a consegnare l\'oggetto #' + it.id + ' a ' + it.a + '.\n\nLa mobile di ' + it.a + ' deve essere in modo DATI e il telefono deve accettare. Se non risponde entro un minuto il nodo lascia perdere e torna alla voce. Durante la consegna il nodo non ripete la voce. Procedo?')) return;
+  if (!confirm('Il nodo prova a mandare l\'oggetto #' + it.id + ' a ' + it.a + '.\n\n1) Avviso in voce a R5: la mobile di ' + it.a + ' (in voce) mostra la richiesta e risponde SI con il PTT o dall\'app.\n2) Se non risponde, lo stesso avviso a R10 (mobile gia\' in modo Dati).\n3) Con il SI il nodo passa ai dati e manda l\'immagine.\n\nPuo\' durare un paio di minuti; durante l\'avviso a R10 e l\'invio il nodo non ripete la voce. Procedo?')) return;
   try {
     const j = await (await fetch('/api/sd/consegna?o=' + it.id, { method: 'POST' })).json();
     if (!j.ok) { sdSay(j.msg || 'Non riuscito.', 'err'); return; }
@@ -230,7 +231,8 @@ async function sdDeliver(it) {
 async function sdDelPoll() {
   try {
     const j = await (await fetch('/api/sd/consegna', { cache: 'no-store' })).json();
-    const T = { attesa: ['Richiesta in coda…', 'wait'], inCorso: ['Consegna a ' + j.a + ' in corso: il nodo cerca la sua mobile (fino a un minuto)…', 'wait'], consegnato: ['Consegnato a ' + j.a + '.', 'ok'], nessunaRisposta: [j.a + ' non ha risposto entro un minuto: il nodo è tornato alla voce. Controlla che la sua mobile sia in modo Dati.', 'err'], fallita: ['Consegna a ' + j.a + ' non riuscita (la mobile ha rifiutato o il collegamento è caduto).', 'err'], errore: [j.msg || 'Non riuscito.', 'err'] };
+    const FASE = { R5: 'Avviso in voce (R5) a ' + j.a + ': aspetto il suo SI (circa 30 s)…', R10: 'Nessuna risposta a R5: avviso a R10 (dati) a ' + j.a + ' (fino a 45 s)…', invio: j.a + ' ha detto SI: il nodo passa ai dati e manda l\'immagine…' };
+    const T = { attesa: ['Richiesta in coda…', 'wait'], inCorso: [FASE[j.fase] || 'In corso…', 'wait'], consegnato: ['Consegnato a ' + j.a + '.', 'ok'], nessunaRisposta: [j.fase === 'invio' ? j.a + ' ha detto SI ma non ha risposto all\'HELLO a R10 entro 90 s: il nodo è tornato alla voce.' : j.a + ' non ha risposto né a R5 né a R10: il nodo è tornato alla voce.', 'err'], rifiutata: [j.a + ' ha risposto NO.', 'err'], fallita: ['Invio a ' + j.a + ' non riuscito (il collegamento è caduto).', 'err'], errore: [j.msg || 'Non riuscito.', 'err'] };
     const t = T[j.stato]; if (!t) { clearInterval(sdDelTimer); return; }
     sdSay(t[0], t[1]);
     if (!['attesa', 'inCorso'].includes(j.stato)) { clearInterval(sdDelTimer); sdLoad(); }

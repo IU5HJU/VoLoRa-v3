@@ -204,6 +204,32 @@ static uint32_t loopMaxUs = 0;                       // durata massima di un gir
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
 static char call[13] = "";
+
+// ---- L'AVVISO DEL NODO (13/12/2026, logica dell'autore): il nodo che ha un oggetto per me mi chiama con lo stesso testo con cui una mobile chiama il nodo, «V3 N>B IMG 9KB A», prima a R5 (se sono in voce)
+// e poi a R10 (se sono gia' in modo Dati). Rispondo SI con il PTT o dal telefono (AVVISO SI): in voce la risposta esce a R5 e la scheda passa al modo Dati (riavvio); in Dati resto cosi'. Poi il nodo comincia
+// la negoziazione a R10 e l'immagine arriva come da qualunque mittente (con il telefono collegato). NO dal telefono (AVVISO NO) o ignorando l'avviso per 20 s. Logica del testo: data_request.h (Responder).
+static v3::dr::Responder askIn;
+static bool askShown = false, askYesToDati = false;
+static double askIgnoreUntil = 0;                           // dopo una risposta le ripetizioni dello stesso avviso non riaprono il dialogo
+static uint32_t askSeenText = 0;
+static void askFeed(const char* text) {
+  v3::dr::Msg m;
+  if (!call[0] || !v3::dr::parse(text, &m) || m.type != v3::dr::Type::Request || v3::dr::isVoiceKind(m.kind)) return;
+  const double now = nowSec();
+  if (now < askIgnoreUntil || askIn.state() == v3::dr::Responder::St::Reply) return;
+  if (askIn.onMsg(m, call, now) && !askShown) {
+    askShown = true;
+    Serial.printf("[avviso] %s vuole mandarmi %s%s%s: PTT = SI, oppure dal telefono (AVVISO SI / AVVISO NO)\n", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig());
+    tlog.addf(now, "avviso da %s: %s%s%s", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig());
+  }
+}
+static void askAnswer(bool yes) {
+  if (!askIn.answer(yes, nowSec())) return;
+  askYesToDati = yes && curMode != 0;                       // SI in voce: dopo la risposta si passa ai dati
+  askIgnoreUntil = nowSec() + 40.0;
+  Serial.printf("[avviso] rispondo %s a %s\n", yes ? "SI" : "NO", askIn.from());
+  tlog.addf(nowSec(), "avviso: risposto %s a %s", yes ? "SI" : "NO", askIn.from());
+}
 #if defined(VL3_VOICE_V2)
 // L'ora sentita in radio nei modi Voce (11/12/2026): un BEACON con l'ora del nodo (o di un'altra stazione) e il CQ della voce diretta con l'ora di chi si annuncia. Come nei Dati:
 // vince l'incertezza minore, +10 ms per salto, al massimo 4 salti (beacon_time.h). Fuori dai Dati nessuna Station ascolta i BEACON: senza questo l'ora arrivava solo dal GPS o dal telefono.
@@ -217,6 +243,12 @@ struct MobTimeSink : v3::vdb::Board::TimeSink {
       const bool had = utcClock.valid();
       if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis()) && timeLogDue(had)) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
     }
+    return true;
+  }
+  bool onTextFrame(const uint8_t* f, size_t n, int rung) override {                    // un TESTO V3 sentito in voce a R5 (o R10): se e' un avviso per me si apre il dialogo
+    (void)rung; v3::mesh::Testo t;
+    if (!v3::mesh::decodeTesto(f, n, &t)) return false;
+    askFeed(t.text);
     return true;
   }
   void onTimeRef(const v3::vd::TimeRef& t) override {
@@ -644,10 +676,39 @@ static void volumeStepUp() {
   Serial.printf("[audio] volume %d/10\n", next);
 }
 #endif
+static uint8_t askIdent = 0;
+// Un giro dell'avviso: i testi sentiti in Dati (la Station), la risposta da mandare, il display e il passaggio ai dati dopo il SI in voce.
+static void askPump() {
+  const double now = nowSec();
+  if (station) {                                            // modo Dati: i testi li sente la Station
+    if (station->textCount() < askSeenText) askSeenText = 0;
+    if (station->textCount() != askSeenText) { askSeenText = station->textCount(); askFeed(station->lastText().text); }
+  }
+  askIn.poll(now);
+  if (askIn.dialog()) {                                     // l'avviso resta sul display finche' si decide (due righe che si alternano)
+    static uint32_t lastN = 0;
+    if (millis() - lastN >= 1000) { lastN = millis(); char b[24]; if ((millis() / 2000) % 2) snprintf(b, sizeof(b), "%.9s %.10s", askIn.from(), askIn.what()); else snprintf(b, sizeof(b), "AVVISO: PTT = SI"); setNotice(b); }
+  } else if (askIn.state() == v3::dr::Responder::St::Idle) askShown = false;
+  if (const char* t = askIn.textToSend()) {                 // la risposta: due copie a un secondo (come ogni testo)
+    uint8_t pos7[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}; posBlock7(pos7);
+    uint8_t fr[120]; const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, static_cast<uint8_t>(++askIdent), t, strlen(t));
+    bool ok = false;
+#if defined(VL3_VOICE_V2)
+    if (curMode != 0) ok = hub && hub->ok() && hub->queueText(fr, len);
+    else
+#endif
+      ok = station && station->sendText(fr, len, now);
+    if (ok) askIn.textSent();
+  }
+#if defined(VL3_VOICE_V2)
+  if (askYesToDati && curMode != 0 && askIn.state() == v3::dr::Responder::St::Idle && hub && hub->textIdle()) { askYesToDati = false; Serial.println("[avviso] risposta uscita: passo al modo Dati per ricevere l'immagine"); switchMode(0); }
+#endif
+}
 static void checkButtons(uint32_t ms) {
   const bool pttRaw = digitalRead(pins::kPtt) == LOW;
   if (!pttRaw) pttArmed = true;
-  const auto pttEvent = pttButton.update(pttArmed && pttRaw, ms);
+  auto pttEvent = pttButton.update(pttArmed && pttRaw, ms);
+  if (askIn.dialog() && pttEvent == v3::menu::PttButton::Event::Pressed) { askAnswer(true); pttEvent = v3::menu::PttButton::Event::None; pttArmed = false; }       // PTT = SI all'avviso del nodo (e il PTT non parla finche' non si rilascia)
   const bool volRaw = digitalRead(pins::kVolume) == LOW;
   if (!volRaw) volumeArmed = true;
   const auto volEvent = volumeButton.update(volumeArmed && volRaw, ms);
@@ -950,6 +1011,13 @@ static void handleLine(char* line) {
       else if (hub->session().call(who, nowS())) { snprintf(lastPeer, sizeof(lastPeer), "%s", who); Serial.printf("OK chiamo %s (25 s)\n", who); }
       else Serial.println("ERR VCALL: nominativo non valido o chiamata gia' in corso");
     }
+  } else if (!strncasecmp(line, "AVVISO", 6) && (line[6] == 0 || line[6] == ' ')) {             // l'avviso del nodo: AVVISO (stato), AVVISO SI, AVVISO NO
+    const char* a = line + 6; while (*a == ' ') a++;
+    if (!strcasecmp(a, "SI") || !strcasecmp(a, "NO")) {
+      if (askIn.dialog()) { askAnswer(!strcasecmp(a, "SI")); Serial.printf("OK risposta %s al nodo %s\n", !strcasecmp(a, "SI") ? "SI" : "NO", askIn.from()); }
+      else Serial.println("ERR AVVISO: nessun avviso in attesa");
+    } else if (askIn.dialog()) Serial.printf("AVVISO DA %s %s%s%s %d s\n", askIn.from(), askIn.what(), askIn.orig()[0] ? " MITTENTE " : "", askIn.orig(), askIn.secsLeft(nowSec()));
+    else Serial.println("AVVISO NESSUNO");
   } else if (!strcasecmp(line, "VTROVATE") || !strcasecmp(line, "VRICERCA")) {       // le stazioni trovate dalla ricerca automatica (voce diretta, R10): una riga ciascuna, la prima e' quella scelta per «Chiama»
     if (curMode != kVoiceDirect || !hub || !hub->ok()) Serial.println("ERR VTROVATE: serve il modo Voce diretta (MODO VDIR) con l'audio partito");
     else {
@@ -1352,6 +1420,7 @@ void loop() {
   if (restartPending && cmdActive) restartReqMs = millis();                                                       // la risposta e' ancora in invio: il conto riparte
   if (restartPending && !cmdActive && millis() - restartReqMs >= 600) { Serial.flush(); delay(200); ESP.restart(); }       // risposta uscita (o comando da seriale): ora si riavvia
   checkButtons(millis());
+  askPump();
 #if defined(VL3_VOICE_V2)
   if (curMode != 0) {                                         // modi Voce (standard e diretta): l'audio, i turni e la sessione; niente Station ne' immagini
     const double nw = nowS();

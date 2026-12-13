@@ -55,6 +55,13 @@
 
   <p class="hint"><strong>Firmware sperimentali con la voce</strong> (<code>mobile_voce_*</code>): la scheda ha tre modi, <strong>Voce standard</strong>, <strong>Voce diretta</strong> e <strong>Dati</strong>. Le <strong>immagini si mandano e si ricevono in modo Dati</strong> (la RAM serve alle immagini): passa ai Dati dal menu della scheda o da qui (riavvio). I testi e le impostazioni funzionano in ogni modo. La richiesta in voce prima dell&rsquo;invio (il dialogo V2 con PTT = SI) <strong>non c&rsquo;è più</strong>: la voce V2 è stata tolta il 08/12/2026 e il dialogo sarà rifatto con i testi V3. Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
+  <section id="avviso" hidden style="border:2px solid #e69500;background:#fff6e0;color:#14181f">
+    <h2 style="margin-top:0">Avviso dal nodo</h2>
+    <p id="avvtesto"></p>
+    <button type="button" id="avvsi">SÌ, ricevo</button> <button type="button" class="sec" id="avvno">NO</button>
+    <p id="avvmsg" class="muted" role="status"></p>
+  </section>
+
   <section>
     <h2>1. Collegamento e posizione</h2>
     <div id="nobt" class="warn" hidden>Questo browser non supporta il Bluetooth LE dalle pagine web (Web Bluetooth). Usa <strong>l'app Android VoLoRa-V3</strong> oppure Chrome su Android o su computer. <strong>L'iPhone non è supportato</strong> (il Wi-Fi della scheda e la pagina per iPhone sono stati tolti).</div>
@@ -384,6 +391,31 @@ async function refreshFound() {
   try { renderFound((await boardCmd('VTROVATE')) || ''); } catch (e) { /* la scheda e' occupata: si riprova */ } finally { S.foundBusy = false; }
 }
 setInterval(() => { if (S.cfg && S.cfg.mode === '2' && S.connected && !document.hidden) refreshFound(); }, 5000);
+// L'avviso del nodo (13/12/2026): il nodo che ha un oggetto per questa scheda la chiama con «V3 N>B IMG 9KB A»; la scheda lo tiene aperto 20 s. SI/NO anche dal PTT (SI). In voce, con il SI la scheda passa ai dati (si riavvia).
+const AVV_RE = /^AVVISO DA (\S+) (.+?)(?: MITTENTE (\S+))? (\d+) s$/m;
+function avvisoShow(t) {
+  const m = AVV_RE.exec((t || '').trim());
+  $('avviso').hidden = !m;
+  if (!m) return;
+  $('avvtesto').textContent = m[1] + ' vuole mandarti ' + m[2] + (m[3] ? ' (da ' + m[3] + ')' : '') + '. Accetti? (ancora ' + m[4] + ' s)';
+}
+async function avvisoPoll() {
+  if (S.avvBusy || !S.connected || S.restarting) return;
+  S.avvBusy = true;
+  try { avvisoShow(await boardCmd('AVVISO')); } catch (e) { /* la scheda e' occupata: si riprova */ } finally { S.avvBusy = false; }
+}
+async function avvisoRisposta(si) {
+  $('avvsi').disabled = $('avvno').disabled = true;
+  try {
+    const r = ((await boardCmd('AVVISO ' + (si ? 'SI' : 'NO'))) || '').trim();
+    $('avvmsg').textContent = /^ERR/m.test(r) ? r : (si ? 'Risposto SÌ. Se la scheda era in voce passa ai dati (si riavvia): l\'immagine arriva dopo.' : 'Risposto NO.');
+    $('avviso').hidden = true;
+  } catch (e) { $('avvmsg').textContent = 'La scheda non risponde: ' + (e && e.message || e); }
+  $('avvsi').disabled = $('avvno').disabled = false;
+}
+$('avvsi').addEventListener('click', () => avvisoRisposta(true));
+$('avvno').addEventListener('click', () => avvisoRisposta(false));
+setInterval(() => { if (S.connected && !document.hidden) avvisoPoll(); }, 3000);
 async function setCmd(text, ask) {
   if (ask && !confirm(ask)) return;
   try {

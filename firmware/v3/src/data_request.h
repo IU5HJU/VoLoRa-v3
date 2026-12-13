@@ -155,9 +155,12 @@ class Asker {
     else encodeRequest(text_, sizeof(text_), own, to, kind, size);
   }
   void reset() { st_ = St::Idle; }
+  // I tempi (di base quelli di R5, dove un testo dura meno di mezzo secondo). A R10 un testo dura circa 3 s e la destinataria decide con calma: si aspetta di piu' e si ripete piu' tardi,
+  // altrimenti la ripetizione cade sulla sua risposta (13/12/2026).
+  void timing(double waitS, double retryS, double tryS) { waitS_ = waitS; retryS_ = retryS; tryS_ = tryS; }
   void goNow() { st_ = St::Go; }                                     // i dati partono senza dialogo (radio gia' sui dati)
   const char* textToSend() const { return st_ == St::Ask ? text_ : nullptr; }
-  void textSent(double now) { if (st_ == St::Ask) { st_ = St::Wait; sentAt_ = now; until_ = now + (cq_ ? kCqAnnounceS : kAskWaitS); } }
+  void textSent(double now) { if (st_ == St::Ask) { st_ = St::Wait; sentAt_ = now; until_ = now + (cq_ ? kCqAnnounceS : waitS_); } }
   bool retried() const { return retried_; }
   void onReply(const Msg& m) {
     if (st_ != St::Wait || cq_ || m.type != Type::Reply || !sameCall(m.from, to_) || !sameCall(m.to, own_)) return;
@@ -167,16 +170,16 @@ class Asker {
   St poll(double now) {
     if (st_ == St::Ask && retried_) {                                // la ripetizione non e' riuscita a partire (canale occupato): si resta in attesa della risposta alla prima
       if (now >= until_) st_ = St::NoAnswer;
-      else if (now - began_ >= kTextTryS) st_ = St::Wait;
-    } else if (st_ == St::Ask && now - began_ >= kTextTryS) st_ = St::NoAnswer;
-    else if (st_ == St::Wait && !cq_ && !retried_ && now - sentAt_ >= kRetryS && now < until_) { retried_ = true; st_ = St::Ask; began_ = now; }   // nessuna risposta: la richiesta si rimanda una volta
+      else if (now - began_ >= tryS_) st_ = St::Wait;
+    } else if (st_ == St::Ask && now - began_ >= tryS_) st_ = St::NoAnswer;
+    else if (st_ == St::Wait && !cq_ && !retried_ && now - sentAt_ >= retryS_ && now < until_) { retried_ = true; st_ = St::Ask; began_ = now; }   // nessuna risposta: la richiesta si rimanda una volta
     else if (st_ == St::Wait && now >= until_) st_ = cq_ ? St::Go : St::NoAnswer;
     return st_;
   }
   int secsLeft(double now) const { return st_ == St::Wait ? static_cast<int>(until_ - now + 0.999) : 0; }
  private:
   St st_ = St::Idle;
-  double began_ = 0, until_ = 0, sentAt_ = 0;
+  double began_ = 0, until_ = 0, sentAt_ = 0, waitS_ = kAskWaitS, retryS_ = kRetryS, tryS_ = kTextTryS;
   bool cq_ = false, retried_ = false;
   uint8_t kind_ = 0;
   uint32_t size_ = 0;
@@ -191,6 +194,7 @@ class Responder {
   St state() const { return st_; }
   bool dialog() const { return st_ == St::Asked || st_ == St::AskedCq; }
   const char* from() const { return from_; }
+  const char* orig() const { return orig_; }       // il mittente originale (la richiesta del nodo: «V3 N>B IMG 9KB A»), vuoto se non c'e'
   const char* what() const { return what_; }
   uint8_t kind() const { return kind_; }
   uint32_t size() const { return size_; }          // diretta standard: frequenza in kHz
@@ -200,7 +204,7 @@ class Responder {
     if (m.type == Type::Request && sameCall(m.to, own)) st_ = St::Asked;
     else if (m.type == Type::Cq && !sameCall(m.from, own)) st_ = St::AskedCq;
     else return false;
-    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); kind_ = m.kind; size_ = m.size; formatWhat(what_, sizeof(what_), m.kind, m.size);
+    std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); std::snprintf(orig_, sizeof(orig_), "%s", m.orig); kind_ = m.kind; size_ = m.size; formatWhat(what_, sizeof(what_), m.kind, m.size);
     until_ = now + (st_ == St::AskedCq && m.secs ? static_cast<double>(m.secs) : kPendingS);
     return true;
   }
@@ -225,7 +229,7 @@ class Responder {
   bool answeredYes_ = false, wasCq_ = false;
   uint8_t kind_ = 0;
   uint32_t size_ = 0;
-  char own_[13] = "", from_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
+  char own_[13] = "", from_[13] = "", orig_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";
 };
 
 }  // namespace dr

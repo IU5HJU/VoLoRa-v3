@@ -115,6 +115,11 @@ int main() {
   a.goNow(); CHK(a.state() == Asker::St::Go, "radio gia' sui dati: via subito");
 
   // il destinatario
+  { Responder rr; Msg q; parse("V3 IU5HJU/N>IK5FKA IMG 9KB IZ5FSN", &q);       // l'avviso del nodo porta il mittente originale (13/12/2026)
+    CHK(rr.onMsg(q, "IK5FKA", 1.0) && rr.dialog() && std::strcmp(rr.from(), "IU5HJU/N") == 0 && std::strcmp(rr.orig(), "IZ5FSN") == 0 && rr.size() == 9000, "l'avviso del nodo: chi lo manda, il mittente originale e la dimensione");
+    Msg q2; parse("V3 IU5HJU/N>IK5FKA IMG 9KB", &q2); Responder r2; r2.onMsg(q2, "IK5FKA", 1.0);
+    CHK(r2.orig()[0] == 0, "senza mittente originale orig() e' vuoto");
+    rr.answer(true, 2.0); CHK(std::strcmp(rr.textToSend(), "V3 IK5FKA>IU5HJU/N SI") == 0, "la risposta SI al nodo ha il formato che il nodo aspetta"); }
   Responder r;
   parse("V3 IU5HJU>IK5ABC IMG 38KB", &m);
   CHK(!r.onMsg(m, "IK5XYZ", 10.0) && r.state() == Responder::St::Idle, "una richiesta per un altro non apre il dialogo");

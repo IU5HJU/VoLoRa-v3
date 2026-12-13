@@ -53,7 +53,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, salvati: 1, scartati: 0, msg: '' }));
     }); return; }
   if (req.url.startsWith('/api/sd/consegna') && req.method === 'POST') { deliv.req.push(new URL(req.url, 'http://x').searchParams.get('o')); deliv.state = 'inCorso'; deliv.polls = 0; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'In coda.' })); return; }
-  if (req.url === '/api/sd/consegna' && req.method === 'GET') { if (deliv.state === 'inCorso' && ++deliv.polls >= 2) deliv.state = deliv.mode === 'ok' ? 'consegnato' : 'nessunaRisposta'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ stato: deliv.state, a: 'IK5XYZ', msg: '' })); return; }
+  if (req.url === '/api/sd/consegna' && req.method === 'GET') { if (deliv.state === 'inCorso' && ++deliv.polls >= 4) deliv.state = deliv.mode === 'ok' ? 'consegnato' : 'nessunaRisposta'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ stato: deliv.state, fase: deliv.state === 'inCorso' ? (deliv.polls <= 1 ? 'R5' : 'R10') : (deliv.mode === 'ok' ? 'invio' : 'R10'), a: 'IK5XYZ', msg: '' })); return; }
   if (req.url.startsWith('/api/sd/togli') && req.method === 'POST') { const n = new URL(req.url, 'http://x').searchParams.get('c'); const i = sdUp.findIndex(x => x.nome === n); if (i >= 0) sdUp.splice(i, 1); sdLog.togli.push(n); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: i >= 0 })); return; }
   if (req.url === '/api/salva' && req.method === 'POST') {
     let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
@@ -188,14 +188,15 @@ const server = http.createServer((req, res) => {
   await page.uncheck('#sdresize');
   // consegna a mano: il pulsante c'e' solo sugli oggetti con una destinataria; si conferma, si segue lo stato, esito positivo e negativo
   const goBtns = await page.$$eval('#sdobj .sdc button.lnk', b => b.map(x => x.textContent));
-  check(goBtns.length === 1 && goBtns[0] === 'Consegna a IK5XYZ', 'SD: «Consegna a IK5XYZ» solo sull\'oggetto che ha una destinataria: ' + JSON.stringify(goBtns));
+  check(goBtns.length === 1 && goBtns[0] === 'Invia a IK5XYZ', 'SD: «Invia a IK5XYZ» solo sull\'oggetto che ha una destinataria: ' + JSON.stringify(goBtns));
   let dlgText = ''; page.once('dialog', d => { dlgText = d.message(); d.accept(); });
   await page.click('#sdobj .sdc button.lnk');
-  check(await wait(() => /Consegna a IK5XYZ in corso/.test(document.getElementById('sdmsg').textContent), 6000) && /modo DATI/.test(dlgText) && deliv.req[0] === '1', 'SD: la consegna chiede conferma (con l\'avviso sul modo Dati) e parte per l\'oggetto 1');
+  check(await wait(() => /Avviso in voce \(R5\) a IK5XYZ/.test(document.getElementById('sdmsg').textContent), 6000) && /R5/.test(dlgText) && /R10/.test(dlgText) && deliv.req[0] === '1', 'SD: l\'invio chiede conferma (spiega R5, R10 e dati) e parte per l\'oggetto 1, con la fase R5 sulla pagina');
+  check(await wait(() => /avviso a R10 \(dati\) a IK5XYZ/.test(document.getElementById('sdmsg').textContent), 8000), 'SD: la pagina segue la fase: dopo R5 senza risposta, avviso a R10');
   check(await wait(() => /Consegnato a IK5XYZ\./.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint ok', 'SD: a consegna finita la pagina lo dice');
   deliv.mode = 'no'; page.once('dialog', d => d.accept());
   await page.click('#sdobj .sdc button.lnk');
-  check(await wait(() => /IK5XYZ non ha risposto entro un minuto/.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint err', 'SD: se la destinataria non risponde la pagina lo dice');
+  check(await wait(() => /IK5XYZ non ha risposto né a R5 né a R10/.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint err', 'SD: se la destinataria non risponde la pagina lo dice');
   page.once('dialog', d => d.dismiss()); const nreq = deliv.req.length;
   await page.click('#sdobj .sdc button.lnk'); await page.waitForTimeout(300);
   check(deliv.req.length === nreq, 'SD: rispondendo No alla conferma non parte niente');

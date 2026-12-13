@@ -36,6 +36,12 @@ struct Ports {
   virtual Res sendResult() = 0;
   virtual void abortSend() {}                                     // lascia perdere l'invio dati in corso (consegna a mano senza risposta): la radio torna alla voce
   virtual bool sendPeerKnown() { return true; }                   // la destinataria ha risposto all'HELLO
+  // Avviso a R10 (13/12/2026): la destinataria in modo Dati ascolta a R10 e non sente un testo a R5. noticeR10(true) tiene la radio sui dati; con la radio pronta sendTextR10 manda il testo (due copie)
+  // e takeTextR10 restituisce i testi sentiti (le risposte). Di base nulla: il nodo chiama solo a R5.
+  virtual void noticeR10(bool on) { (void)on; }
+  virtual bool noticeR10Ready() { return false; }
+  virtual bool sendTextR10(const char* t) { (void)t; return false; }
+  virtual bool takeTextR10(char* out, size_t cap) { (void)out; (void)cap; return false; }
   virtual void forward(const char* from, const char* fin, uint16_t id, uint32_t size, bool viaNet) = 0;   // verso l'altro nodo: reflector se viaNet, altrimenti radio (mesh, GRUPPO, 2,4 GHz)
   virtual Res forwardResult() = 0;
   virtual void notifyDelivered(const char* from, const char* fin) = 0;     // all'altro nodo: la destinataria ha scaricato l'oggetto di `from`
@@ -43,7 +49,8 @@ struct Ports {
 
 constexpr double kAskAgainS = 600.0;       // la destinataria ha detto NO: la si riavvisa fra 10 minuti
 constexpr double kFwdTimeoutS = 120.0;       // un inoltro che non risponde entro 2 minuti si considera fallito (il prossimo tentativo e' gia' in calendario)
-constexpr double kManualHelloS = 60.0;       // consegna a mano: se in 60 s la destinataria non risponde all'HELLO si lascia perdere (la radio torna alla voce)
+constexpr double kR10WaitS = 45.0, kR10RetryS = 20.0, kR10TryS = 25.0;       // avviso a R10: un testo dura circa 3 s e chi risponde decide con calma (la ripetizione non deve cadere sulla risposta); 25 s per passare ai dati
+constexpr double kHelloGiveUpS = 90.0;       // dopo il SI: se in 90 s la destinataria non risponde all'HELLO si lascia perdere (la radio torna alla voce). Un mobile in voce che passa ai dati si riavvia: servono una decina di secondi
 constexpr double kSendTimeoutS = 1800.0;     // una trasmissione dati dalla SD non oltre mezz'ora (64 kB al gradino piu' lento sono circa 20 minuti)
 constexpr double kHeardS = 600.0;          // una mobile si considera «sotto il nodo» per 10 minuti dall'ultimo ascolto (come la rubrica del reflector)
 
@@ -124,10 +131,11 @@ class Shell {
   }
 
   Act act() const { return act_; }
-  // CONSEGNA A MANO (13/12/2026): il nodo prova subito a consegnare l'oggetto `id` alla sua destinataria finale, senza aspettare di sentirla in voce. Serve quando la destinataria e' in modo Dati
-  // (ascolta a R10, non puo' sentire un avviso a R5 ne' farsi sentire in voce). Niente avviso in voce: l'OFFER arriva alla sua mobile, che accetta dal telefono. Se in kManualHelloS non risponde nessuno
-  // l'invio si lascia perdere e la radio torna alla voce (il nodo non resta sordo per i 10 minuti dell'HELLO).
-  enum class Manual : uint8_t { None, Working, Delivered, NoAnswer, Failed };
+  // CHIAMATA DELLA DESTINATARIA (13/12/2026, logica dell'autore): il nodo non aspetta di sentire la destinataria. Prima le manda l'avviso a R5, come fa una mobile con il nodo («V3 N>B IMG 9KB A»):
+  // la sua mobile, in voce, mostra la richiesta e con SI passa al modo Dati. Se a R5 non risponde nessuno, lo stesso avviso a R10 (la destinataria puo' essere gia' in modo Dati). Con il SI il nodo
+  // comincia la negoziazione a R10 e manda l'immagine. Parte da sola a ogni tentativo dell'archivio (startCall(..., false)) e a mano dalla pagina di rete (deliverNow).
+  enum class Manual : uint8_t { None, Working, Delivered, NoAnswer, Denied, Failed };
+  enum class Stage : uint8_t { R5, R10, Sending };
   enum class DeliverStart : uint8_t { Started, NoObject, Busy, NoRecipient };
   DeliverStart deliverNow(uint16_t id, double now) {
     if (act_ != Act::Idle || resp_.phase() != nodedlg::Phase::Voice || resp_.hasReply()) return DeliverStart::Busy;
@@ -135,11 +143,14 @@ class Shell {
       const nodestore::Entry& e = store_.entry(i);
       if ((e.st != nodestore::St::Stored && e.st != nodestore::St::Forwarded) || e.id != id) continue;       // anche uno gia' inoltrato via Internet: la destinataria puo' essere qui sotto
       if (!e.fin[0] || dr::sameCall(e.fin, "CQ") || dr::sameCall(e.fin, call_)) return DeliverStart::NoRecipient;
-      idx_ = i; p_->sendObject(e.id, e.fin); act_ = Act::SendLocal; actAt_ = now; manual_ = true; manualState_ = Manual::Working; std::snprintf(manualFin_, sizeof(manualFin_), "%s", e.fin);
+      startCall(i, now, true);
       return DeliverStart::Started;
     }
     return DeliverStart::NoObject;
   }
+  Stage manualStage() const { return manualStage_; }
+  void setColdCall(bool on) { coldCall_ = on; }
+  void setCallR10(bool on) { callR10_ = on; }
   Manual manualState() const { return manualState_; }
   const char* manualFin() const { return manualFin_; }
   // Il destinatario finale dell'oggetto su cui il nodo sta lavorando (per l'OLED); vuoto se non sta consegnando.
@@ -173,13 +184,9 @@ class Shell {
     const int i = a.idx; const nodestore::Entry e = store_.entry(i);
     switch (a.type) {
       case nodestore::Action::TryForward:
-        if (e.inbound || isHeard(e.fin, now)) {
-          if (!isHeard(e.fin, now)) return;                            // la destinataria non e' qui adesso: si aspetta che si faccia sentire
-          asker_.begin(call_, e.fin, e.kind, e.size, now, e.from); act_ = Act::Ask; idx_ = i;
-        } else {
-          // NET spento nell'app (opzione 11): solo radio anche se il nodo e' online
-          p_->forward(e.from, e.fin, e.id, e.size, p_->online() && !e.radioOnly); act_ = Act::Fwd; idx_ = i; actAt_ = now;
-        }
+        if (isHeard(e.fin, now)) { asker_.timing(dr::kAskWaitS, dr::kRetryS, dr::kTextTryS); asker_.begin(call_, e.fin, e.kind, e.size, now, e.from); r10_ = false; act_ = Act::Ask; idx_ = i; }
+        else if (coldCall_) startCall(i, now, false);                  // la destinataria non si e' fatta sentire: la si chiama (avviso a R5 e, se non risponde, a R10)
+        else if (!e.inbound) startForward(i, now);
         break;
       case nodestore::Action::SendCq:
         asker_.begin(call_, "", e.kind, e.size, now); act_ = Act::CqAnn; idx_ = i;
@@ -197,22 +204,48 @@ class Shell {
       default: break;
     }
   }
+  void startCall(int i, double now, bool manual) {
+    const nodestore::Entry e = store_.entry(i);
+    asker_.timing(dr::kAskWaitS, dr::kRetryS, dr::kTextTryS); asker_.begin(call_, e.fin, e.kind, e.size, now, e.from); r10_ = false; act_ = Act::Ask; idx_ = i; actAt_ = now;
+    manual_ = manual; manualStage_ = Stage::R5;
+    if (manual) { manualState_ = Manual::Working; std::snprintf(manualFin_, sizeof(manualFin_), "%s", e.fin); }
+  }
+  void startForward(int i, double now) {
+    const nodestore::Entry e = store_.entry(i);
+    p_->forward(e.from, e.fin, e.id, e.size, p_->online() && !e.radioOnly); act_ = Act::Fwd; idx_ = i; actAt_ = now;     // NET spento nell'app (opzione 11): solo radio anche se il nodo e' online
+  }
   void runAsk(double now) {
-    if (const char* t = asker_.textToSend()) { if (!p_->voiceBusy() && p_->sendText(t)) asker_.textSent(now); }
+    if (const char* t = asker_.textToSend()) { if (r10_ ? p_->sendTextR10(t) : (!p_->voiceBusy() && p_->sendText(t))) asker_.textSent(now); }
+    if (r10_) { char b[120]; while (p_->takeTextR10(b, sizeof(b))) { dr::Msg m; if (dr::parse(b, &m)) asker_.onReply(m); } }       // le risposte a R10 arrivano dai dati
     const dr::Asker::St st = asker_.poll(now);
     const int i = idx_;
     const nodestore::Entry e = store_.entry(i);
     if (st == dr::Asker::St::Go) {
       if (act_ == Act::CqAnn) { p_->sendObject(e.id, ""); act_ = Act::CqSend; actAt_ = now; }
-      else { p_->sendObject(e.id, e.fin); act_ = Act::SendLocal; actAt_ = now; }
+      else { p_->sendObject(e.id, e.fin); act_ = Act::SendLocal; actAt_ = now; if (manual_) manualStage_ = Stage::Sending; }
       asker_.reset();
-    } else if (st == dr::Asker::St::Denied) { store_.deferTo(i, now + kAskAgainS); asker_.reset(); act_ = Act::Idle; }
-    else if (st == dr::Asker::St::NoAnswer) { asker_.reset(); act_ = Act::Idle; }
+      if (r10_) { r10_ = false; p_->noticeR10(false); }                // la radio e' gia' sui dati: l'invio parte da li'
+    } else if (st == dr::Asker::St::Denied) {
+      store_.deferTo(i, now + kAskAgainS); asker_.reset(); act_ = Act::Idle;
+      if (r10_) { r10_ = false; p_->noticeR10(false); }
+      if (manual_) { manual_ = false; manualState_ = Manual::Denied; }
+    } else if (st == dr::Asker::St::NoAnswer) {
+      asker_.reset();
+      if (act_ == Act::Ask && !r10_ && callR10_) {                     // nessuna risposta a R5: si riprova a R10 (la destinataria puo' essere in modo Dati)
+        r10_ = true; manualStage_ = Stage::R10; p_->noticeR10(true);
+        asker_.timing(kR10WaitS, kR10RetryS, kR10TryS); asker_.begin(call_, e.fin, e.kind, e.size, now, e.from);
+      } else {
+        act_ = Act::Idle;
+        if (r10_) { r10_ = false; p_->noticeR10(false); }
+        if (manual_) { manual_ = false; manualState_ = Manual::NoAnswer; }
+        else if (!e.inbound) startForward(i, now);                     // non e' qui: se c'e' Internet si prova l'altro nodo
+      }
+    }
   }
   void runSendLocal(double now) {
     Res r = p_->sendResult(); if (r == Res::Pending && now - actAt_ > kSendTimeoutS) r = Res::Fail;
     bool noAnswer = false;
-    if (r == Res::Pending && manual_ && now - actAt_ > kManualHelloS && !p_->sendPeerKnown()) { p_->abortSend(); r = Res::Fail; noAnswer = true; }       // consegna a mano: la destinataria non risponde, si torna alla voce
+    if (r == Res::Pending && now - actAt_ > kHelloGiveUpS && !p_->sendPeerKnown()) { p_->abortSend(); r = Res::Fail; noAnswer = true; }       // dopo il SI la destinataria non risponde all'HELLO: si lascia perdere e la radio torna alla voce
     if (r == Res::Pending) return;
     const int i = idx_; const nodestore::Entry e = store_.entry(i);
     act_ = Act::Idle;
@@ -245,7 +278,8 @@ class Shell {
   int idx_ = -1;
   double actAt_ = 0;
   bool listening_ = false;
-  bool manual_ = false; Manual manualState_ = Manual::None; char manualFin_[13] = "";
+  bool manual_ = false, r10_ = false, coldCall_ = false, callR10_ = true;      // coldCall_: la chiamata da sola la accende il firmware (setColdCall)
+  Manual manualState_ = Manual::None; Stage manualStage_ = Stage::R5; char manualFin_[13] = "";
   Heard heard_[kHeardN];
 };
 

@@ -394,6 +394,7 @@ static v3::node::Shell* ensureShell() {
     Serial.printf("[nodo] voce standard V3 attiva (%s, %.3f MHz, R5): ascolto sempre, rete %s, ripetitore isofrequenza %s; nessun Codec2 e nessun audio in RAM\n", nodeCall(), radio.frequencyKhz() / 1000.0, nodeNet ? "collegata" : "non collegata", isoMode ? "ACCESO" : "spento");
   }
   shell = new v3::node::Shell(nodeCall(), nodeRadio);
+  shell->setColdCall(true);                                               // chiama la destinataria da solo: avviso a R5 e, se non risponde, a R10 (13/12/2026)
   nodeRadio->bind(shell);
   if (nodeNet) { nodeNet->bind(shell); pushNodeInfo(); }
   boardMode.toVoice();                                                    // il nodo sta in voce: ascolta i testi V2
@@ -1041,9 +1042,10 @@ static void webStart() {
   webServer->on("/api/sd/consegna", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     const v3::node::Shell::Manual m = shell ? shell->manualState() : v3::node::Shell::Manual::None;
-    const char* st = webDeliverReq ? "attesa" : webDeliverMsg[0] ? "errore" : m == v3::node::Shell::Manual::Working ? "inCorso" : m == v3::node::Shell::Manual::Delivered ? "consegnato" : m == v3::node::Shell::Manual::NoAnswer ? "nessunaRisposta" : m == v3::node::Shell::Manual::Failed ? "fallita" : "nessuna";
-    char e[140], j[320]; v3::nodoweb::jsonEsc(e, sizeof(e), webDeliverMsg);
-    snprintf(j, sizeof(j), "{\"stato\":\"%s\",\"a\":\"%s\",\"msg\":\"%s\"}", st, shell ? shell->manualFin() : "", e);
+    const char* st = webDeliverReq ? "attesa" : webDeliverMsg[0] ? "errore" : m == v3::node::Shell::Manual::Working ? "inCorso" : m == v3::node::Shell::Manual::Delivered ? "consegnato" : m == v3::node::Shell::Manual::NoAnswer ? "nessunaRisposta" : m == v3::node::Shell::Manual::Denied ? "rifiutata" : m == v3::node::Shell::Manual::Failed ? "fallita" : "nessuna";
+    const v3::node::Shell::Stage sg = shell ? shell->manualStage() : v3::node::Shell::Stage::R5;
+    char e[140], j[360]; v3::nodoweb::jsonEsc(e, sizeof(e), webDeliverMsg);
+    snprintf(j, sizeof(j), "{\"stato\":\"%s\",\"fase\":\"%s\",\"a\":\"%s\",\"msg\":\"%s\"}", st, sg == v3::node::Shell::Stage::R5 ? "R5" : sg == v3::node::Shell::Stage::R10 ? "R10" : "invio", shell ? shell->manualFin() : "", e);
     r->send(200, "application/json", j);
   });
   webServer->on("/api/sd/togli", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -1134,7 +1136,7 @@ static void webTick() {
   if (webDeliverReq) {
     webDeliverReq = false;
     const v3::node::Shell::DeliverStart d = shell ? shell->deliverNow(webDeliverId, nowS()) : v3::node::Shell::DeliverStart::Busy;
-    if (d == v3::node::Shell::DeliverStart::Started) { webDeliverMsg[0] = 0; Serial.printf("[web] consegna a mano dell'oggetto %u a %s\n", static_cast<unsigned>(webDeliverId), shell->manualFin()); }
+    if (d == v3::node::Shell::DeliverStart::Started) { webDeliverMsg[0] = 0; Serial.printf("[web] invio a mano dell'oggetto %u a %s: avviso a R5, poi a R10\n", static_cast<unsigned>(webDeliverId), shell->manualFin()); }
     else { snprintf(webDeliverMsg, sizeof(webDeliverMsg), "%s", d == v3::node::Shell::DeliverStart::NoObject ? "L'oggetto non e' nell'archivio del nodo (dopo un riavvio il nodo non sa piu' a chi era destinato)." : d == v3::node::Shell::DeliverStart::NoRecipient ? "L'oggetto non ha una destinataria." : "Il nodo sta facendo altro (voce, ricezione o un'altra consegna): riprova fra poco."); Serial.printf("[web] consegna a mano rifiutata: %s\n", webDeliverMsg); }
   }
   if (idNowFlag) { idNowFlag = false; bool ok; Serial.printf("[web] identificativo a mano: %s\n", identifyNow(&ok)); }

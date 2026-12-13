@@ -389,6 +389,16 @@ const MOCK = require('./mock_board.js');
     check(await p3.waitForFunction(() => /aggiornata alle/.test(document.getElementById('pos').textContent) && /43\.87601/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'il GPS torna: la pagina mostra di nuovo la posizione aggiornata');
     await p3.click('#mapatracciacancella');
     check(await p3.evaluate(() => MAPPA.m.tracks().count() === 0 && !localStorage.getItem('vl_tracce')), 'tracce: «Cancella le tracce» le toglie dalla mappa e dalla memoria');
+    // l'avviso del nodo (13/12/2026): il nodo ha un oggetto per questa scheda; la pagina lo mostra con SI e NO e risponde alla scheda
+    check(await p3.isHidden('#avviso'), 'avviso del nodo: senza avviso il riquadro non si vede');
+    await p3.evaluate(() => { window.__board.avviso = { da: 'IU5HJU/N', cosa: 'IMG 9KB', orig: 'IZ5FSN', sec: 17 }; });
+    check(await p3.waitForFunction(() => !document.getElementById('avviso').hidden && /IU5HJU\/N vuole mandarti IMG 9KB \(da IZ5FSN\)\. Accetti\? \(ancora 17 s\)/.test(document.getElementById('avvtesto').textContent), null, { timeout: 8000 }).then(() => true, () => false), 'avviso del nodo: la pagina mostra chi, cosa e da chi, con i secondi che restano');
+    await p3.click('#avvsi');
+    check(await p3.waitForFunction(() => window.__board.avvisoRisposta === 'SI' && document.getElementById('avviso').hidden, null, { timeout: 5000 }).then(() => true, () => false), 'avviso del nodo: «SÌ» risponde alla scheda e chiude il riquadro');
+    await p3.evaluate(() => { window.__board.avvisoRisposta = null; window.__board.avviso = { da: 'IU5HJU/N', cosa: 'IMG 9KB', orig: '', sec: 9 }; });
+    check(await p3.waitForFunction(() => !document.getElementById('avviso').hidden && !/\(da /.test(document.getElementById('avvtesto').textContent), null, { timeout: 8000 }).then(() => true, () => false), 'avviso del nodo: senza mittente originale non scrive «da»');
+    await p3.click('#avvno');
+    check(await p3.waitForFunction(() => window.__board.avvisoRisposta === 'NO' && document.getElementById('avviso').hidden, null, { timeout: 5000 }).then(() => true, () => false), 'avviso del nodo: «NO» risponde alla scheda');
     // fasi dell'invio dalla scheda (E_PHASE): la negoziazione si vede passo per passo, con l'FSK in evidenza
     await p3.evaluate(() => { window.__board.phases = true; });
     await p3.fill('#testo', 'Prova delle fasi');

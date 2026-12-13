@@ -143,7 +143,16 @@ class NodeData {
     return st_->sendOk() ? Res::Ok : Res::Fail;
   }
   void abortSend() { if (sending_) { st_->cancelSend(); sending_ = false; } }
-  bool peerKnown() const { return st_->negPeerKnown(); }       // l'HELLO ha avuto risposta: la destinataria c'e'
+  bool peerKnown() const { return st_->negPeerKnown(); }
+  // testi a R10 (avviso alla destinataria in modo Dati e sua risposta): la Station li manda in due copie e tiene l'ultimo ricevuto
+  bool textBusy() const { return st_->textSending(); }
+  bool sendText(const uint8_t* f, size_t n, double now) { return st_->sendText(f, n, now); }
+  void skipTexts() { seenText_ = st_->textCount(); }
+  bool takeText(char* out, size_t cap) {
+    if (st_->textCount() < seenText_) seenText_ = 0;
+    if (st_->textCount() == seenText_) return false;
+    seenText_ = st_->textCount(); std::snprintf(out, cap, "%s", st_->lastText().text); return true;
+  }       // l'HELLO ha avuto risposta: la destinataria c'e'
   static constexpr double kSendBudgetS = 1500.0;
 
  private:
@@ -152,7 +161,7 @@ class NodeData {
   FsStore* store_;
   FsSource* src_ = nullptr;
   uint16_t id_ = 0, idCounter_ = 0;
-  int seenDone_ = 0;
+  int seenDone_ = 0; uint32_t seenText_ = 0;
   bool listening_ = false, got_ = false, sending_ = false, havePos_ = false;
   uint8_t pos_[7] = {0};
 };

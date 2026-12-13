@@ -106,8 +106,15 @@ class Board {
     virtual ~TimeSink() = default;
     virtual bool onBeaconFrame(const uint8_t* f, size_t n, int rung) = 0;                     // true se il frame e' un BEACON (non va alla sessione)
     virtual void onTimeRef(const vd::TimeRef& t) = 0;
+    virtual bool onTextFrame(const uint8_t* f, size_t n, int rung) { (void)f; (void)n; (void)rung; return false; }       // un TESTO V3 sentito (l'avviso del nodo): true se e' stato preso, la sessione non lo vede
   };
   void setTimeSink(TimeSink* t) { timeSink_ = t; }
+  // Un TESTO V3 da mandare in voce (la risposta SI/NO all'avviso del nodo, 13/12/2026): due copie a un secondo, solo a canale libero e senza una voce in corso. false = ce n'e' gia' uno in coda.
+  bool queueText(const uint8_t* f, size_t n) {
+    if (txtLeft_ > 0 || n == 0 || n > sizeof(txtBuf_)) return false;
+    memcpy(txtBuf_, f, n); txtLen_ = n; txtLeft_ = 2; txtDue_ = 0; return true;
+  }
+  bool textIdle() const { return txtLeft_ == 0; }
   uint32_t announced() const { return announced_; }             // annunci di ricerca trasmessi
   uint32_t announceBusy() const { return announceBusy_; }       // annunci rimandati per canale occupato
   void setMicFloor(int db) { if (audio_) audio_->setMicFloor(db); }
@@ -130,6 +137,7 @@ class Board {
     if (n) {
       rxPackets_++;
       if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
+      else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
       else {
         sess_.onFrame(buf, n, rssi, snr, rung_, now);
         vd::TimeRef tr; if (timeSink_ && sess_.takeTime(&tr)) timeSink_->onTimeRef(tr);        // l'ora portata da un CQ
@@ -137,6 +145,7 @@ class Board {
     }
     sess_.tick(now);
     applyRung();
+    pumpText(now);
     // 3) l'ultimo pacchetto di un turno in voce standard, atteso fino alla cadenza (la copia del ripetitore del pacchetto prima lo coprirebbe)
     sendParityIfDue(now);
     if (lastPending_ && now >= lastDue_) { lastPending_ = false; sendPacket(true, now); }
@@ -147,6 +156,10 @@ class Board {
   }
 
  private:
+  void pumpText(double now) {
+    if (txtLeft_ <= 0 || now < txtDue_ || busy() || radio_->channelBusyV2()) return;
+    radio_->benchSend(txtBuf_, txtLen_); txtLeft_--; txtDue_ = now + 1.0;
+  }
   void applyRung() {
     const int r = sess_.rungNow();
     if (r != rung_) {
@@ -279,6 +292,7 @@ class Board {
   int rung_ = -1;
   uint8_t parBuf_[vd::kParityLen]; double parDue_ = 0, talkStartS_ = 0;
   static constexpr double kPttHoldS = 0.300;      // come la v2 (kPttClickMaxMs): una pressione piu' breve e' un clic e non trasmette
+  uint8_t txtBuf_[120] = {0}; size_t txtLen_ = 0; int txtLeft_ = 0; double txtDue_ = 0;
   bool utcValid_ = false; uint64_t utcMs_ = 0; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeSink* timeSink_ = nullptr; uint32_t announced_ = 0, announceBusy_ = 0;
   bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
   static constexpr size_t kPreBuffer = 2;
