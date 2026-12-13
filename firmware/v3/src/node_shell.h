@@ -28,6 +28,8 @@ struct Ports {
   virtual uint64_t sdFree() = 0;                                  // byte liberi dell'ARCHIVIO (SD tolta l'area OTA)
   virtual uint64_t archiveTotal() = 0;                            // capacita' dell'archivio
   virtual void removeObject(uint16_t id) = 0;                     // cancella l'oggetto dalla SD
+  // Un oggetto e' arrivato: chi lo sa fare salva sulla SD, accanto al file, chi l'ha mandato, a chi va e di che tipo (la memoria dell'archivio si perde al riavvio, il file no). Di base niente.
+  virtual void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) { (void)id; (void)from; (void)fin; (void)size; (void)kind; (void)inbound; (void)radioOnly; }
   virtual void dataListen(const char* peer) = 0;                  // la radio passa ai dati ad ascoltare la sessione di `peer` ("" = un CQ)
   virtual void dataStop() = 0;                                    // torna alla voce
   virtual void sendObject(uint16_t id, const char* to) = 0;       // trasmette l'oggetto dalla SD ai dati: `to` = la destinataria, "" = un CQ (una sola volta)
@@ -95,6 +97,7 @@ class Shell {
     const int i = store_.add(from, fin, size, id, now, inbound);
     if (i < 0) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }
     store_.setKind(i, kind); store_.setRadioOnly(i, radioOnly);
+    p_->objectInfo(id, from, fin, size, kind, inbound, radioOnly);
     return true;
   }
 

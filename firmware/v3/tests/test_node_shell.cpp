@@ -28,6 +28,9 @@ struct FakePorts : Ports {
   uint64_t sdFree() override { return free_; }
   uint64_t archiveTotal() override { return total; }
   void removeObject(uint16_t id) override { removed.push_back(id); }
+  struct Info { uint16_t id; std::string from, fin; uint32_t size; uint8_t kind; bool inbound, radioOnly; };
+  std::vector<Info> infos;
+  void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override { infos.push_back({id, from, fin, size, kind, inbound, radioOnly}); }
   void dataListen(const char* peer) override { listening = true; listens.push_back(peer); }
   void dataStop() override { listening = false; }
   void sendObject(uint16_t id, const char* to) override { sent.push_back({id, to}); sendRes = Res::Pending; }
@@ -203,10 +206,19 @@ static void nodeCallsign() {
   CHECK(makeNodeCall("IU5HJU", o, sizeof o) && v3::dr::validCall(o) && "il risultato e' un nominativo valido per i testi V2 e i frame");
 }
 
+// 13/12/2026: alla ricezione il nodo passa a chi gestisce la SD mittente, destinatario finale, tipo e byte (il file di accompagnamento che sopravvive al riavvio); un oggetto «per il nodo» o rifiutato non lo salva
+static void objectInfoSaved() {
+  FakePorts p; Shell s("IU5HJU/N", &p);
+  CHECK(s.onObjectReceived("IZ5FSN", "IK5FKA", 9807, 2, 7, 5.0) && "oggetto con destinatario finale: in archivio");
+  CHECK(p.infos.size() == 1 && p.infos[0].id == 7 && p.infos[0].from == "IZ5FSN" && p.infos[0].fin == "IK5FKA" && p.infos[0].size == 9807 && p.infos[0].kind == 2 && !p.infos[0].inbound && !p.infos[0].radioOnly && "le informazioni vanno alla SD: id, mittente, destinatario, byte, tipo");
+  CHECK(s.onObjectReceived("IK5XYZ", "IU5HJU/N", 500, 0, 8, 6.0) == false && p.infos.size() == 1 && "un oggetto per il nodo stesso non entra in archivio e non lascia il file di accompagnamento");
+  CHECK(s.onObjectReceived("IK5ABC", "IK5FKA", 300, 0, 9, 7.0, true, true) && p.infos.size() == 2 && p.infos[1].inbound && p.infos[1].radioOnly && "arrivato dall'altro nodo e solo radio: segnato");
+}
 int main() {
   nodeCallsign();
   netFlag();
   timeouts();
+  objectInfoSaved();
   fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
   TEST_MAIN_END();
 }

@@ -220,7 +220,7 @@ struct SdFs : v3::node::Fs {
     char f[32]; path(f, sizeof(f), id); File fl = SD.open(f, FILE_READ); if (!fl) return 0;
     const size_t n = fl.size(); fl.close(); szOk = true; szId = id; sz = n; return n;
   }
-  void remove(uint16_t id) override { closeAll(); if (szId == id) szOk = false; char f[32]; path(f, sizeof(f), id); if (sdOk) SD.remove(f); Serial.printf("[nodo] oggetto %u cancellato dalla SD\n", static_cast<unsigned>(id)); }
+  void remove(uint16_t id) override { closeAll(); if (szId == id) szOk = false; char f[32]; path(f, sizeof(f), id); if (sdOk) { SD.remove(f); char m[40]; snprintf(m, sizeof(m), "%s/%u.txt", v3::sdl::kObjectsDir, static_cast<unsigned>(id)); SD.remove(m); } Serial.printf("[nodo] oggetto %u cancellato dalla SD\n", static_cast<unsigned>(id)); }
   bool exists(uint16_t id) override { if (!sdOk) return false; char f[32]; path(f, sizeof(f), id); return SD.exists(f); }
 };
 static SdFs sdFs;
@@ -228,6 +228,15 @@ struct SdEnv : v3::node::NodeEnv {
   uint64_t sdFree() override { return sdArchiveFree(); }
   uint64_t archiveTotal() override { return sdOk ? SD.cardSize() - v3::sdl::kOtaReserveBytes : 0; }
   void removeObject(uint16_t id) override { sdFs.remove(id); }
+  // a fianco di /oggetti/<id>.bin un /oggetti/<id>.txt di una riga: «mittente destinatario tipo byte arrivato-da-altro-nodo solo-radio» («-» = non noto). Serve alla pagina di rete dopo un riavvio.
+  void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override {
+    if (!sdOk) return;
+    char f[40]; snprintf(f, sizeof(f), "%s/%u.txt", v3::sdl::kObjectsDir, static_cast<unsigned>(id));
+    SD.remove(f);
+    File fl = SD.open(f, FILE_WRITE); if (!fl) return;
+    fl.printf("%s %s %u %u %d %d\n", from[0] ? from : "-", fin[0] ? fin : "-", static_cast<unsigned>(kind), static_cast<unsigned>(size), inbound ? 1 : 0, radioOnly ? 1 : 0);
+    fl.close();
+  }
 };
 static SdEnv sdEnv;
 
@@ -896,6 +905,15 @@ static void sdSniffFile(const char* path, const char** mime, const char** ext, u
   uint8_t h[32]; const size_t n = f.read(h, sizeof(h)); *size = static_cast<uint32_t>(f.size()); f.close();
   *mime = sdSniff(h, n, ext);
 }
+// mittente, destinatario finale e tipo di un oggetto: dalla memoria dell'archivio se c'e' ancora, altrimenti dal file di accompagnamento sulla SD (sopravvive al riavvio)
+static void sdMeta(unsigned long id, char* from, size_t fc, char* fin, size_t nc, int* kind) {
+  if (shell) { const v3::nodestore::Store& st = shell->store(); for (int i = 0; i < v3::nodestore::Store::kN; i++) { const v3::nodestore::Entry& e = st.entry(i); if (e.st != v3::nodestore::St::Free && e.id == id) { snprintf(from, fc, "%s", e.from); snprintf(fin, nc, "%s", e.fin); *kind = e.kind; return; } } }
+  char mf[40]; snprintf(mf, sizeof(mf), "%s/%lu.txt", v3::sdl::kObjectsDir, id);
+  File f = SD.open(mf, FILE_READ); if (!f) return;
+  char line[96]; const size_t k = f.readBytes(line, sizeof(line) - 1); line[k] = 0; f.close();
+  char a[16], b[16]; unsigned kd = 0;
+  if (sscanf(line, "%15s %15s %u", a, b, &kd) == 3) { if (strcmp(a, "-")) snprintf(from, fc, "%s", a); if (strcmp(b, "-")) snprintf(fin, nc, "%s", b); *kind = static_cast<int>(kd); }
+}
 static void sdListJson(AsyncWebServerRequest* r) {
   AsyncResponseStream* o = r->beginResponseStream("application/json");
   o->addHeader("Cache-Control", "no-store");
@@ -913,7 +931,7 @@ static void sdListJson(AsyncWebServerRequest* r) {
         uint8_t h[32]; const size_t k = f.read(h, sizeof(h)); const uint32_t sz = static_cast<uint32_t>(f.size());
         const char* ext; const char* mime = sdSniff(h, k, &ext);
         char from[16] = "", fin[16] = ""; int kind = -1;
-        if (shell) { const v3::nodestore::Store& st = shell->store(); for (int i = 0; i < v3::nodestore::Store::kN; i++) { const v3::nodestore::Entry& e = st.entry(i); if (e.st != v3::nodestore::St::Free && e.id == id) { snprintf(from, sizeof(from), "%s", e.from); snprintf(fin, sizeof(fin), "%s", e.fin); kind = e.kind; break; } } }
+        sdMeta(id, from, sizeof(from), fin, sizeof(fin), &kind);
         o->printf("%s{\"id\":%lu,\"dim\":%lu,\"mime\":\"%s\",\"ext\":\"%s\",\"da\":\"%s\",\"a\":\"%s\",\"tipo\":%d}", n ? "," : "", id, static_cast<unsigned long>(sz), mime, ext, from, fin, kind);
         n++;
       }
@@ -951,7 +969,7 @@ static void sdServe(AsyncWebServerRequest* r) {
   const char* mime; const char* ext; uint32_t sz; sdSniffFile(path, &mime, &ext, &sz);
   if (object) {                                                                   // nome del file scaricato: mittente_id.estensione
     char from[16] = "oggetto"; const unsigned long id = strtoul(r->getParam("o")->value().c_str(), nullptr, 10);
-    if (shell) { const v3::nodestore::Store& st = shell->store(); for (int i = 0; i < v3::nodestore::Store::kN; i++) { const v3::nodestore::Entry& e = st.entry(i); if (e.st != v3::nodestore::St::Free && e.id == id && e.from[0]) { sdCleanName(e.from, from, sizeof(from)); break; } } }
+    { char fr[16] = "", fi[16] = ""; int kd = -1; sdMeta(id, fr, sizeof(fr), fi, sizeof(fi), &kd); if (fr[0]) sdCleanName(fr, from, sizeof(from)); }
     snprintf(name, sizeof(name), "%s_%lu.%s", from, id, ext);
   }
   const bool dl = r->hasParam("scarica");

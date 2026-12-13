@@ -40,6 +40,7 @@ struct NodeEnv {                              // la SD
   virtual uint64_t sdFree() = 0;
   virtual uint64_t archiveTotal() = 0;
   virtual void removeObject(uint16_t id) = 0;
+  virtual void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) { (void)id; (void)from; (void)fin; (void)size; (void)kind; (void)inbound; (void)radioOnly; }
 };
 
 class NodeRadio : public Ports {
@@ -107,6 +108,7 @@ class NodeRadio : public Ports {
   uint64_t sdFree() override { return env_->sdFree(); }
   uint64_t archiveTotal() override { return env_->archiveTotal(); }
   void removeObject(uint16_t id) override { env_->removeObject(id); }
+  void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override { env_->objectInfo(id, from, fin, size, kind, inbound, radioOnly); }
   void dataListen(const char* peer) override { data_->listen(peer); wantData_ = true; sessStarted_ = false; }
   void dataStop() override { wantData_ = false; if (curMode_ == Mode::Voice) data_->stop(); }
   void sendObject(uint16_t id, const char* to) override {
