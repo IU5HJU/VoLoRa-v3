@@ -734,6 +734,7 @@ class Sender {
           s.kNow_ = s.kFor(kRendezvous); s.tHello_ = s.t_ - t0;
           VL_CO_FINISH;
         }
+        if (s.rung_ != kRendezvous) VL_CO_YIELD(s.mkSetRung(kRendezvous));      // 14/12/2026: il primo HELLO esce dove la radio e' rimasta (puo' essere il gradino dell'ultima sessione con la stessa stazione); se nessuno risponde si va al gradino di incontro, dove l'altra stazione ascolta a riposo (log: 86 s di HELLO a R0)
         VL_CO_YIELD(s.simple(Action::Rand));
         VL_CO_YIELD(s.wait(wait * (0.8 + 0.4 * s.ans_.rnd)));
         wait = wait * 2 < 60.0 ? wait * 2 : 60.0;

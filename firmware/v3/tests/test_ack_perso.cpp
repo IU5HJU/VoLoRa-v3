@@ -73,6 +73,22 @@ int main(int argc, char** argv) {
     w.run(t1 + 300.0, [](World&) { return false; });
     CHECK(b.link().rung == kRendezvous, "in ascolto a riposo il gradino deve restare R%d, e' R%d", kRendezvous, b.link().rung);
   }
+  {   // 14/12/2026 (log delle 23:18): la mobile A resta a R0 dopo una ricezione e il suo primo HELLO esce a R0 mentre B ascolta a R10: l'invio deve partire presto
+    for (uint64_t seed = 1; seed <= 3; seed++) {
+      World w(seed, ChannelParams{-35.0, 0, 0, 1, "fisso"});
+      MemStore sa, sb;
+      const uint8_t ca[] = {'I', 'U', '5', 'H', 'J', 'U'}, cb[] = {'I', 'K', '5', 'X', 'Y', 'Z'};
+      Station a(ca, 6, false, false, &w.radio[0], &sa), b(cb, 6, false, false, &w.radio[1], &sb);
+      w.st[0] = &a; w.st[1] = &b;
+      a.parkAtRung(0);
+      std::vector<uint8_t> obj(3000, 0x33);
+      uint16_t ends[1] = {static_cast<uint16_t>((3000 + kPiece - 1) / kPiece)};
+      a.startSend(obj.data(), obj.size(), ends, 1, 600.0, static_cast<uint16_t>(90 + seed));
+      w.run(300.0, senderDone);
+      std::printf("HELLO da R0 con B a R10, seme %llu: %s in %.0f s\n", (unsigned long long)seed, a.sendOk() ? "consegnato" : "NON consegnato", w.t);
+      CHECK(a.sendOk() && w.t < 40.0, "seme %llu: l'invio con la radio ferma a R0 deve partire presto (%.0f s, consegnato %d)", (unsigned long long)seed, w.t, a.sendOk());
+    }
+  }
   std::printf("%d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

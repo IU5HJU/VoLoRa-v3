@@ -176,6 +176,7 @@ class Station {
   Receiver& receiver() { return rx_; }
   const Link& link() const { return link_; }
   // Il nodo, finita una sessione, riporta la stazione sul gradino di incontro prima di rimettersi in ascolto dei dati (07/12/2026)
+  void parkAtRung(int r) { link_ = Link(); setRung(r); }      // per le prove: la radio resta su un gradino senza collegamento, come dopo una sessione con un'altra stazione
   void toRendezvous() { link_ = Link(); setRung(kRendezvous); }      // collegamento nuovo: la ricerca a calendario di una sessione chiusa non deve portare il nodo a R11 (14/12/2026)
 
   // ----- eventi -----
