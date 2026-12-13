@@ -143,6 +143,7 @@ class NodeData {
     return st_->sendOk() ? Res::Ok : Res::Fail;
   }
   void abortSend() { if (sending_) { st_->cancelSend(); sending_ = false; } }
+  bool peerKnown() const { return st_->negPeerKnown(); }       // l'HELLO ha avuto risposta: la destinataria c'e'
   static constexpr double kSendBudgetS = 1500.0;
 
  private:

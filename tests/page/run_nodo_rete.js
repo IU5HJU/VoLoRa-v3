@@ -11,6 +11,7 @@ const log = { salva: [], cfg: 0 };
 const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, pezzi: [], buf: Buffer.alloc(0), valida: false, versione: 0, verifica: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0 };
 const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, chiave: nodo.skey, ricevuti: Math.ceil(ota.buf.length / 256), pezzi: ota.total ? Math.ceil(ota.total / 256) : 0, prossimo: -1, valida: ota.valida, versione: ota.versione, verifica: ota.verifica > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
 const sdPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), sdTxt = Buffer.from('Sono arrivato in vetta, qui IZ5FSN');
+const deliv = { req: [], state: 'nessuna', polls: 0, mode: 'ok' };
 const sdUp = [], sdLog = { file: [], up: [], togli: [] }; let sdFull = false;
 let downUntil = 0;
 const server = http.createServer((req, res) => {
@@ -51,6 +52,8 @@ const server = http.createServer((req, res) => {
       sdUp.push({ nome: name.replace(/[^A-Za-z0-9._-]/g, '_'), dati: b.subarray(start, end), mime: /\.png$/i.test(name) ? 'image/png' : 'text/plain; charset=utf-8' });
       res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, salvati: 1, scartati: 0, msg: '' }));
     }); return; }
+  if (req.url.startsWith('/api/sd/consegna') && req.method === 'POST') { deliv.req.push(new URL(req.url, 'http://x').searchParams.get('o')); deliv.state = 'inCorso'; deliv.polls = 0; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'In coda.' })); return; }
+  if (req.url === '/api/sd/consegna' && req.method === 'GET') { if (deliv.state === 'inCorso' && ++deliv.polls >= 2) deliv.state = deliv.mode === 'ok' ? 'consegnato' : 'nessunaRisposta'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ stato: deliv.state, a: 'IK5XYZ', msg: '' })); return; }
   if (req.url.startsWith('/api/sd/togli') && req.method === 'POST') { const n = new URL(req.url, 'http://x').searchParams.get('c'); const i = sdUp.findIndex(x => x.nome === n); if (i >= 0) sdUp.splice(i, 1); sdLog.togli.push(n); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: i >= 0 })); return; }
   if (req.url === '/api/salva' && req.method === 'POST') {
     let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
@@ -83,6 +86,7 @@ const server = http.createServer((req, res) => {
   const page = await (await browser.newContext({ viewport: { width: 420, height: 1000 } })).newPage();
   const errors = []; page.on('pageerror', e => errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const waitN = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await page.waitForTimeout(40); } return false; };
   const wait = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(f)) return true; await page.waitForTimeout(40); } return false; };
   check(await wait(() => /NOMINATIVO NON IMPOSTATO/.test(document.getElementById('stato').textContent)), 'la pagina legge le impostazioni e dice che il nominativo non c\'e\'');
   check(await page.inputValue('#freq') === '433.475' && await page.inputValue('#pow') === '17' && (await page.$$eval('#pow option', o => o.length)) === 6, 'frequenza e potenza di adesso nei campi (potenze da 17 a 2 dBm)');
@@ -166,11 +170,41 @@ const server = http.createServer((req, res) => {
   // un file lasciato fuori dalla zona non fa aprire il file nel browser
   const prevented = await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['a'], 'a.txt')); const e = new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; });
   check(prevented, 'SD: un file lasciato fuori dalla zona non fa lasciare la pagina');
+  // ridimensionamento prima del caricamento (stesso metodo del telefono)
+  check(await page.isVisible('#sdresize') && !(await page.isChecked('#sdresize')) && await page.inputValue('#sdmax') === '10', 'SD: la casella «ridimensiona» c\'e\', spenta di base, con 10 kB');
+  const grande = () => page.evaluate(async () => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const x = c.getContext('2d'); for (let i = 0; i < 4000; i++) { x.fillStyle = 'hsl(' + (i * 37 % 360) + ',70%,50%)'; x.fillRect((i * 97) % 900, (i * 61) % 600, 40, 25); } const b = await new Promise(r => c.toBlob(r, 'image/png')); window.__g = new File([b], 'paesaggio grande.png', { type: 'image/png' }); return window.__g.size; });
+  const pngSize = await grande();
+  const dropGrande = () => page.evaluate(() => { const d = new DataTransfer(); d.items.add(window.__g); document.getElementById('drop').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); });
+  await dropGrande();                                                                                // con la casella spenta: arriva com'e'
+  check(await wait(() => /1 file sulla SD/.test(document.getElementById('sdmsg').textContent)) && sdLog.up[sdLog.up.length - 1].name === 'paesaggio grande.png' && Math.abs(sdLog.up[sdLog.up.length - 1].bytes - pngSize) < 2, 'SD: senza la casella la foto arriva intera (' + pngSize + ' byte)');
+  await page.check('#sdresize'); await page.fill('#sdmax', '6'); await page.dispatchEvent('#sdmax', 'change');
+  await dropGrande();
+  check(await wait(() => /Ridimensionate: paesaggio grande\.png/.test(document.getElementById('sdmsg').textContent), 15000), 'SD: con la casella accesa la pagina dice cosa ha ridimensionato');
+  const last = sdLog.up[sdLog.up.length - 1];
+  check(last.name === 'paesaggio grande.jpg' && last.bytes > 500 && last.bytes <= 6000, 'SD: la foto arriva come JPEG sotto i 6 kB (' + last.bytes + ' byte, ' + pngSize + ' prima)');
+  await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['solo testo'], 'appunti.txt', { type: 'text/plain' })); document.getElementById('drop').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); });
+  check(await waitN(() => sdLog.up.length && sdLog.up[sdLog.up.length - 1].name === 'appunti.txt') && sdLog.up[sdLog.up.length - 1].bytes === 10, 'SD: un file che non e\' una foto non si tocca');
+  check(await page.evaluate(() => localStorage.getItem('vl_sdresize') === '1' && localStorage.getItem('vl_sdmax') === '6'), 'SD: la scelta della casella e dei kB si ricorda');
+  await page.uncheck('#sdresize');
+  // consegna a mano: il pulsante c'e' solo sugli oggetti con una destinataria; si conferma, si segue lo stato, esito positivo e negativo
+  const goBtns = await page.$$eval('#sdobj .sdc button.lnk', b => b.map(x => x.textContent));
+  check(goBtns.length === 1 && goBtns[0] === 'Consegna a IK5XYZ', 'SD: «Consegna a IK5XYZ» solo sull\'oggetto che ha una destinataria: ' + JSON.stringify(goBtns));
+  let dlgText = ''; page.once('dialog', d => { dlgText = d.message(); d.accept(); });
+  await page.click('#sdobj .sdc button.lnk');
+  check(await wait(() => /Consegna a IK5XYZ in corso/.test(document.getElementById('sdmsg').textContent), 6000) && /modo DATI/.test(dlgText) && deliv.req[0] === '1', 'SD: la consegna chiede conferma (con l\'avviso sul modo Dati) e parte per l\'oggetto 1');
+  check(await wait(() => /Consegnato a IK5XYZ\./.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint ok', 'SD: a consegna finita la pagina lo dice');
+  deliv.mode = 'no'; page.once('dialog', d => d.accept());
+  await page.click('#sdobj .sdc button.lnk');
+  check(await wait(() => /IK5XYZ non ha risposto entro un minuto/.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint err', 'SD: se la destinataria non risponde la pagina lo dice');
+  page.once('dialog', d => d.dismiss()); const nreq = deliv.req.length;
+  await page.click('#sdobj .sdc button.lnk'); await page.waitForTimeout(300);
+  check(deliv.req.length === nreq, 'SD: rispondendo No alla conferma non parte niente');
   // togliere un file caricato
   page.once('dialog', d => d.accept());
+  const nUp = await page.locator('#sdup .sdc').count();
   await page.click('#sdup .sdc:first-child button.lnk');
-  check(await wait(() => document.querySelectorAll('#sdup .sdc').length === 1) && sdLog.togli.length === 1, 'SD: «Togli dalla SD» toglie il file caricato (con conferma)');
-  check(await page.$$eval('#sdobj .sdc button.lnk', b => b.length) === 0, 'SD: gli oggetti dell\'archivio non hanno il pulsante per toglierli');
+  check(await waitN(() => sdLog.togli.length === 1) && await wait(() => true) && (await page.waitForFunction(n => document.querySelectorAll('#sdup .sdc').length === n - 1, nUp, { timeout: 8000 }).then(() => true, () => false)), 'SD: «Togli dalla SD» toglie il file caricato (con conferma)');
+  check(await page.$$eval('#sdobj .sdc button.lnk', b => b.filter(x => /Togli/.test(x.textContent)).length) === 0, 'SD: gli oggetti dell\'archivio non hanno il pulsante per toglierli');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di rete del nodo: tutte le prove passate');

@@ -85,6 +85,8 @@ button.sec{background:#5b6573}
 <p class="hint" id="sdst">Leggo la SD…</p>
 <div id="drop" tabindex="0">Trascina qui i file da mettere sulla SD<br><span class="hint">oppure <button type="button" class="sec" id="sdpick" style="width:auto;display:inline;margin:0;padding:.2rem .6rem">scegli dal computer</button></span></div>
 <input id="sdfile" type="file" multiple hidden>
+<label style="font-weight:400"><input type="checkbox" id="sdresize"> ridimensiona le foto prima di caricarle, al massimo <input id="sdmax" type="number" min="2" max="64" value="10" style="width:4.5rem;display:inline"> kB</label>
+<p class="hint">Come nel telefono: la foto si rimpicciolisce (lato fino a 320 punti) e si ricomprime in JPEG finché sta nei kB scelti. Si risparmia spazio sulla SD e tempo di caricamento; un file che non è una foto resta com'è.</p>
 <p id="sdmsg" class="hint"></p>
 <h3>Arrivati dalla radio</h3>
 <div id="sdobj"></div>
@@ -198,6 +200,11 @@ function sdCard(it, own) {
   const open = document.createElement('a'); open.href = url; open.target = '_blank'; open.rel = 'noopener'; open.textContent = 'Apri';
   const dl = document.createElement('a'); dl.href = url + '&scarica=1'; dl.download = fname; dl.textContent = 'Scarica';
   info.append(open, dl);
+  if (!own && it.a && it.a !== 'CQ' && it.tipo >= 0 && !(cur && cur.call && it.a.toUpperCase() === cur.call.toUpperCase())) {       // non per il nodo stesso
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'lnk'; go.textContent = 'Consegna a ' + it.a;
+    go.addEventListener('click', () => sdDeliver(it));
+    info.appendChild(go);
+  }
   if (own) {
     const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'lnk'; rm.textContent = 'Togli dalla SD';
     rm.addEventListener('click', async () => {
@@ -208,6 +215,26 @@ function sdCard(it, own) {
     info.appendChild(rm);
   }
   card.append(th, info); return card;
+}
+// Consegna a mano: il nodo passa ai dati e manda l'oggetto alla destinataria SENZA avviso in voce (la sua mobile deve essere in modo Dati; accetta dal telefono). Se non risponde in un minuto lascia perdere.
+let sdDelTimer = null;
+async function sdDeliver(it) {
+  if (!confirm('Il nodo passa ai dati e prova a consegnare l\'oggetto #' + it.id + ' a ' + it.a + '.\n\nLa mobile di ' + it.a + ' deve essere in modo DATI e il telefono deve accettare. Se non risponde entro un minuto il nodo lascia perdere e torna alla voce. Durante la consegna il nodo non ripete la voce. Procedo?')) return;
+  try {
+    const j = await (await fetch('/api/sd/consegna?o=' + it.id, { method: 'POST' })).json();
+    if (!j.ok) { sdSay(j.msg || 'Non riuscito.', 'err'); return; }
+    sdSay(j.msg, 'wait'); clearInterval(sdDelTimer);
+    sdDelTimer = setInterval(sdDelPoll, 1500);
+  } catch (e) { sdSay('Il nodo non risponde: ' + e.message, 'err'); }
+}
+async function sdDelPoll() {
+  try {
+    const j = await (await fetch('/api/sd/consegna', { cache: 'no-store' })).json();
+    const T = { attesa: ['Richiesta in coda…', 'wait'], inCorso: ['Consegna a ' + j.a + ' in corso: il nodo cerca la sua mobile (fino a un minuto)…', 'wait'], consegnato: ['Consegnato a ' + j.a + '.', 'ok'], nessunaRisposta: [j.a + ' non ha risposto entro un minuto: il nodo è tornato alla voce. Controlla che la sua mobile sia in modo Dati.', 'err'], fallita: ['Consegna a ' + j.a + ' non riuscita (la mobile ha rifiutato o il collegamento è caduto).', 'err'], errore: [j.msg || 'Non riuscito.', 'err'] };
+    const t = T[j.stato]; if (!t) { clearInterval(sdDelTimer); return; }
+    sdSay(t[0], t[1]);
+    if (!['attesa', 'inCorso'].includes(j.stato)) { clearInterval(sdDelTimer); sdLoad(); }
+  } catch (e) { /* il nodo e' occupato: si riprova */ }
 }
 async function sdLoad() {
   try {
@@ -223,11 +250,31 @@ async function sdLoad() {
     for (const it of j.caricati.slice().sort((a, b) => a.nome.localeCompare(b.nome))) $('sdup').appendChild(sdCard(it, true));
   } catch (e) { $('sdst').textContent = 'Il nodo non risponde: ' + e.message; }
 }
+async function sdFit(file, maxKB) {                           // stesso metodo del telefono (site/telefono.html, comprimi): lato 320...32, qualita' 0,85...0,15, il primo JPEG che sta nel limite
+  if (!/^image\//.test(file.type)) return file;
+  const target = maxKB * 1000;
+  if (file.type === 'image/jpeg' && file.size <= target) return file;     // gia' abbastanza piccola: non si tocca
+  let bmp; try { bmp = await createImageBitmap(file); } catch (e) { return file; }
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d');
+  for (const lato of [320, 256, 192, 160, 128, 96, 64, 48, 32]) {
+    const k = Math.min(1, lato / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    cv.width = w; cv.height = h; cx.drawImage(bmp, 0, 0, w, h);
+    for (const q of [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15]) {
+      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
+      if (blob && blob.size <= target) return new File([blob], file.name.replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' });
+    }
+  }
+  return file;                                                 // neanche a 32 punti ci sta: si carica l'originale
+}
+try { $('sdresize').checked = localStorage.getItem('vl_sdresize') === '1'; const m = localStorage.getItem('vl_sdmax'); if (m && +m >= 2 && +m <= 64) $('sdmax').value = m; } catch (e) { /* senza memoria: valori di base */ }
+const sdSaveOpt = () => { try { localStorage.setItem('vl_sdresize', $('sdresize').checked ? '1' : '0'); localStorage.setItem('vl_sdmax', $('sdmax').value); } catch (e) { /* solo per questa sessione */ } };
+$('sdresize').addEventListener('change', sdSaveOpt); $('sdmax').addEventListener('change', sdSaveOpt);
 async function sdUpload(files) {
   files = Array.from(files); if (!files.length) return;
-  let ok = 0, bad = [];
+  let ok = 0, bad = [], resized = [];
   for (let i = 0; i < files.length; i++) {
-    const f = files[i];
+    let f = files[i];
+    if ($('sdresize').checked) { const mx = Math.max(2, Math.min(64, +$('sdmax').value || 10)); sdSay('Ridimensiono ' + f.name + '…'); const before = f.size, orig = f.name; f = await sdFit(f, mx); if (f.size < before) resized.push(orig + ' ' + fmtB(before) + ' → ' + fmtB(f.size)); }
     if (f.size > SD_MAX) { bad.push(f.name + ' (oltre ' + fmtB(SD_MAX) + ')'); continue; }
     sdSay('Carico ' + (i + 1) + ' di ' + files.length + ': ' + f.name + '…');
     try {
@@ -236,7 +283,7 @@ async function sdUpload(files) {
       if (j.ok) ok++; else bad.push(f.name + (j.msg ? ' (' + j.msg + ')' : ''));
     } catch (e) { bad.push(f.name + ' (il nodo non risponde)'); }
   }
-  sdSay((ok ? ok + ' file sulla SD. ' : '') + (bad.length ? 'Non caricati: ' + bad.join(', ') + '.' : ''), bad.length ? 'err' : 'ok');
+  sdSay((ok ? ok + ' file sulla SD. ' : '') + (resized.length ? 'Ridimensionate: ' + resized.join(', ') + '. ' : '') + (bad.length ? 'Non caricati: ' + bad.join(', ') + '.' : ''), bad.length ? 'err' : 'ok');
   sdLoad();
 }
 const dz = $('drop');

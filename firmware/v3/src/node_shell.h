@@ -34,6 +34,8 @@ struct Ports {
   virtual void dataStop() = 0;                                    // torna alla voce
   virtual void sendObject(uint16_t id, const char* to) = 0;       // trasmette l'oggetto dalla SD ai dati: `to` = la destinataria, "" = un CQ (una sola volta)
   virtual Res sendResult() = 0;
+  virtual void abortSend() {}                                     // lascia perdere l'invio dati in corso (consegna a mano senza risposta): la radio torna alla voce
+  virtual bool sendPeerKnown() { return true; }                   // la destinataria ha risposto all'HELLO
   virtual void forward(const char* from, const char* fin, uint16_t id, uint32_t size, bool viaNet) = 0;   // verso l'altro nodo: reflector se viaNet, altrimenti radio (mesh, GRUPPO, 2,4 GHz)
   virtual Res forwardResult() = 0;
   virtual void notifyDelivered(const char* from, const char* fin) = 0;     // all'altro nodo: la destinataria ha scaricato l'oggetto di `from`
@@ -41,6 +43,7 @@ struct Ports {
 
 constexpr double kAskAgainS = 600.0;       // la destinataria ha detto NO: la si riavvisa fra 10 minuti
 constexpr double kFwdTimeoutS = 120.0;       // un inoltro che non risponde entro 2 minuti si considera fallito (il prossimo tentativo e' gia' in calendario)
+constexpr double kManualHelloS = 60.0;       // consegna a mano: se in 60 s la destinataria non risponde all'HELLO si lascia perdere (la radio torna alla voce)
 constexpr double kSendTimeoutS = 1800.0;     // una trasmissione dati dalla SD non oltre mezz'ora (64 kB al gradino piu' lento sono circa 20 minuti)
 constexpr double kHeardS = 600.0;          // una mobile si considera «sotto il nodo» per 10 minuti dall'ultimo ascolto (come la rubrica del reflector)
 
@@ -121,6 +124,24 @@ class Shell {
   }
 
   Act act() const { return act_; }
+  // CONSEGNA A MANO (13/12/2026): il nodo prova subito a consegnare l'oggetto `id` alla sua destinataria finale, senza aspettare di sentirla in voce. Serve quando la destinataria e' in modo Dati
+  // (ascolta a R10, non puo' sentire un avviso a R5 ne' farsi sentire in voce). Niente avviso in voce: l'OFFER arriva alla sua mobile, che accetta dal telefono. Se in kManualHelloS non risponde nessuno
+  // l'invio si lascia perdere e la radio torna alla voce (il nodo non resta sordo per i 10 minuti dell'HELLO).
+  enum class Manual : uint8_t { None, Working, Delivered, NoAnswer, Failed };
+  enum class DeliverStart : uint8_t { Started, NoObject, Busy, NoRecipient };
+  DeliverStart deliverNow(uint16_t id, double now) {
+    if (act_ != Act::Idle || resp_.phase() != nodedlg::Phase::Voice || resp_.hasReply()) return DeliverStart::Busy;
+    for (int i = 0; i < nodestore::Store::kN; i++) {
+      const nodestore::Entry& e = store_.entry(i);
+      if ((e.st != nodestore::St::Stored && e.st != nodestore::St::Forwarded) || e.id != id) continue;       // anche uno gia' inoltrato via Internet: la destinataria puo' essere qui sotto
+      if (!e.fin[0] || dr::sameCall(e.fin, "CQ") || dr::sameCall(e.fin, call_)) return DeliverStart::NoRecipient;
+      idx_ = i; p_->sendObject(e.id, e.fin); act_ = Act::SendLocal; actAt_ = now; manual_ = true; manualState_ = Manual::Working; std::snprintf(manualFin_, sizeof(manualFin_), "%s", e.fin);
+      return DeliverStart::Started;
+    }
+    return DeliverStart::NoObject;
+  }
+  Manual manualState() const { return manualState_; }
+  const char* manualFin() const { return manualFin_; }
   // Il destinatario finale dell'oggetto su cui il nodo sta lavorando (per l'OLED); vuoto se non sta consegnando.
   const char* currentFin() const { return (act_ != Act::Idle && idx_ >= 0) ? store_.entry(idx_).fin : ""; }
   nodedlg::Responder& responder() { return resp_; }
@@ -190,9 +211,12 @@ class Shell {
   }
   void runSendLocal(double now) {
     Res r = p_->sendResult(); if (r == Res::Pending && now - actAt_ > kSendTimeoutS) r = Res::Fail;
+    bool noAnswer = false;
+    if (r == Res::Pending && manual_ && now - actAt_ > kManualHelloS && !p_->sendPeerKnown()) { p_->abortSend(); r = Res::Fail; noAnswer = true; }       // consegna a mano: la destinataria non risponde, si torna alla voce
     if (r == Res::Pending) return;
     const int i = idx_; const nodestore::Entry e = store_.entry(i);
     act_ = Act::Idle;
+    if (manual_) { manual_ = false; manualState_ = r == Res::Ok ? Manual::Delivered : noAnswer ? Manual::NoAnswer : Manual::Failed; }
     if (r == Res::Fail) return;                                        // il prossimo tentativo e' gia' in calendario
     store_.attemptDone(i, true);
     if (e.inbound) { p_->notifyDelivered(e.from, e.fin); release(i); }   // l'altro nodo lo sapra' e avvisera' il mittente
@@ -221,6 +245,7 @@ class Shell {
   int idx_ = -1;
   double actAt_ = 0;
   bool listening_ = false;
+  bool manual_ = false; Manual manualState_ = Manual::None; char manualFin_[13] = "";
   Heard heard_[kHeardN];
 };
 

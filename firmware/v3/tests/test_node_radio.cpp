@@ -105,6 +105,22 @@ static void deliver() {
   CHECK(!r.fs.exists(40) && r.shell->store().count() == 0 && "e cancella l'oggetto dalla SD");
 }
 
+// 13/12/2026: consegna a mano, con la radio e la mobile destinataria vere (Station): il nodo manda l'oggetto dalla SD senza avviso in voce, e la mobile lo riceve intero
+static void manualDeliver() {
+  Rig r(11, "IK5PWR", "IU5HJU/N");
+  std::vector<uint8_t> obj(2500); std::mt19937 rg(5); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+  r.fs.f[40] = obj; r.net.up = false;                 // senza Internet: l'inoltro non parte e l'oggetto resta qui
+  CHECK(r.shell->onObjectReceived("IZ5FSN", "IK5PWR", 2500, 2, 40, 0.0) && "oggetto per IK5PWR in archivio");
+  r.w.run(2.0, never);
+  CHECK(r.shell->deliverNow(40, r.w.t) == Shell::DeliverStart::Started && "consegna a mano partita");
+  g_stop = false;
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.shell->manualState() == Shell::Manual::Delivered) g_stop = true; };
+  r.w.run(900.0, stopFlag);
+  CHECK(r.shell->manualState() == Shell::Manual::Delivered && r.storeM.joined(obj.size()) == obj && "la mobile destinataria riceve l'oggetto identico, senza nessun avviso in voce");
+  bool avviso = false; for (auto& t : r.sent) if (t.find("IK5PWR") != std::string::npos) avviso = true;
+  CHECK(!avviso && "il nodo non ha mandato nessun avviso in voce alla destinataria (solo, al piu', il suo testo di identificazione)");
+}
+
 static void busyVoice() {
   Rig r(9, "IU5HJU", "IU5HJU/N");
   r.mode.busy = true;                                   // una voce V2 in corso
@@ -193,6 +209,6 @@ static void repeater() {
 }
 
 int main() {
-  receiveAndForward(); deliver(); busyVoice(); repeater();
+  receiveAndForward(); deliver(); manualDeliver(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

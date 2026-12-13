@@ -31,6 +31,9 @@ struct FakePorts : Ports {
   struct Info { uint16_t id; std::string from, fin; uint32_t size; uint8_t kind; bool inbound, radioOnly; };
   std::vector<Info> infos;
   void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override { infos.push_back({id, from, fin, size, kind, inbound, radioOnly}); }
+  bool peerKnown = false; int aborts = 0;
+  void abortSend() override { aborts++; sendRes = Res::Fail; }
+  bool sendPeerKnown() override { return peerKnown; }
   void dataListen(const char* peer) override { listening = true; listens.push_back(peer); }
   void dataStop() override { listening = false; }
   void sendObject(uint16_t id, const char* to) override { sent.push_back({id, to}); sendRes = Res::Pending; }
@@ -214,11 +217,32 @@ static void objectInfoSaved() {
   CHECK(s.onObjectReceived("IK5XYZ", "IU5HJU/N", 500, 0, 8, 6.0) == false && p.infos.size() == 1 && "un oggetto per il nodo stesso non entra in archivio e non lascia il file di accompagnamento");
   CHECK(s.onObjectReceived("IK5ABC", "IK5FKA", 300, 0, 9, 7.0, true, true) && p.infos.size() == 2 && p.infos[1].inbound && p.infos[1].radioOnly && "arrivato dall'altro nodo e solo radio: segnato");
 }
+// 13/12/2026: consegna a mano (dalla pagina di rete): il nodo prova subito, senza sentire la destinataria in voce; se non risponde in 60 s lascia perdere
+static void manualDelivery() {
+  FakePorts p; Shell s("IU5HJU/N", &p);
+  CHECK(s.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0) && "oggetto per IK5FKA in archivio");
+  CHECK(s.deliverNow(99, 2.0) == Shell::DeliverStart::NoObject && "un id che non c'e': nessun oggetto");
+  CHECK(s.deliverNow(7, 2.0) == Shell::DeliverStart::Started && s.act() == Shell::Act::SendLocal && p.sent.size() == 1 && p.sent[0].id == 7 && p.sent[0].to == "IK5FKA" && s.manualState() == Shell::Manual::Working && "parte subito l'invio dati alla destinataria, senza avviso in voce");
+  CHECK(s.deliverNow(7, 3.0) == Shell::DeliverStart::Busy && "una consegna per volta");
+  s.step(30.0); CHECK(s.act() == Shell::Act::SendLocal && p.aborts == 0 && "a 28 s dall'inizio si aspetta ancora");
+  s.step(70.0);
+  CHECK(p.aborts == 1 && s.act() == Shell::Act::Idle && s.manualState() == Shell::Manual::NoAnswer && "nessuna risposta all'HELLO in 60 s: si lascia perdere e la radio torna alla voce");
+  CHECK(s.store().count() == 1 && "l'oggetto resta in archivio, si puo' riprovare");
+  // seconda prova: risponde e consegna
+  p.sendRes = Res::Pending; p.peerKnown = false;
+  CHECK(s.deliverNow(7, 100.0) == Shell::DeliverStart::Started && "si puo' riprovare");
+  p.peerKnown = true; s.step(190.0);
+  CHECK(p.aborts == 1 && s.act() == Shell::Act::SendLocal && "se la destinataria ha risposto non si lascia perdere, anche dopo i 60 s");
+  p.sendRes = Res::Ok; s.step(200.0);
+  CHECK(s.act() == Shell::Act::Idle && s.manualState() == Shell::Manual::Delivered && "consegnato");
+  // oggetto per il nodo stesso o per CQ: niente consegna a mano
+  CHECK(s.onObjectReceived("IK5ABC", "CQ", 500, 2, 8, 210.0) && s.deliverNow(8, 211.0) == Shell::DeliverStart::NoObject && "un CQ non si consegna a mano (non e' un oggetto da archivio)");
+}
 int main() {
   nodeCallsign();
   netFlag();
   timeouts();
-  objectInfoSaved();
+  objectInfoSaved(); manualDelivery();
   fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
   TEST_MAIN_END();
 }

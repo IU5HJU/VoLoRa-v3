@@ -118,6 +118,8 @@ class NodeRadio : public Ports {
     wantData_ = true;
     startSendPending_ = true;
   }
+  void abortSend() override { data_->abortSend(); sending_ = false; startSendPending_ = false; wantData_ = false; }
+  bool sendPeerKnown() override { return !startSendPending_ && data_->peerKnown(); }
   Res sendResult() override {
     if (!sending_) return Res::Fail;
     if (startSendPending_) {

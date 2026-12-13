@@ -842,6 +842,7 @@ static void otaTick() {
   }
 }
 static v3::nodoweb::Plan webPending; static volatile bool webPendingFlag = false;
+static volatile bool webDeliverReq = false; static volatile uint16_t webDeliverId = 0; static char webDeliverMsg[120] = "";      // consegna a mano chiesta dalla pagina (si esegue nel ciclo principale)
 static volatile bool idNowFlag = false;                                   // identificativo a mano richiesto dalla pagina web (si esegue nel ciclo principale)
 static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   v3::nodoweb::Current c;
@@ -1028,6 +1029,23 @@ static void webStart() {
     sdUpSaved = 0; sdUpFailed = 0; sdUpMsg[0] = 0;
     r->send(200, "application/json", j);
   }, sdUploadChunk);
+  // consegna a mano di un oggetto alla sua destinataria (che e' in modo Dati): POST ?o=<id> la chiede, GET dice a che punto e'
+  webServer->on("/api/sd/consegna", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    const unsigned long id = r->hasParam("o") ? strtoul(r->getParam("o")->value().c_str(), nullptr, 10) : 0;
+    if (id == 0 || id > 65535) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Oggetto non valido.\"}"); return; }
+    if (webDeliverReq) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Una richiesta e' gia' in coda.\"}"); return; }
+    webDeliverMsg[0] = 0; webDeliverId = static_cast<uint16_t>(id); webDeliverReq = true;
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"In coda: il nodo prova entro un secondo.\"}");
+  });
+  webServer->on("/api/sd/consegna", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    const v3::node::Shell::Manual m = shell ? shell->manualState() : v3::node::Shell::Manual::None;
+    const char* st = webDeliverReq ? "attesa" : webDeliverMsg[0] ? "errore" : m == v3::node::Shell::Manual::Working ? "inCorso" : m == v3::node::Shell::Manual::Delivered ? "consegnato" : m == v3::node::Shell::Manual::NoAnswer ? "nessunaRisposta" : m == v3::node::Shell::Manual::Failed ? "fallita" : "nessuna";
+    char e[140], j[320]; v3::nodoweb::jsonEsc(e, sizeof(e), webDeliverMsg);
+    snprintf(j, sizeof(j), "{\"stato\":\"%s\",\"a\":\"%s\",\"msg\":\"%s\"}", st, shell ? shell->manualFin() : "", e);
+    r->send(200, "application/json", j);
+  });
   webServer->on("/api/sd/togli", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     const String c = r->hasParam("c") ? r->getParam("c")->value() : String("");
@@ -1113,6 +1131,12 @@ static void webTick() {
   static uint32_t last = 0;
   if (!webServer && WiFi.status() == WL_CONNECTED && millis() - last > 3000) { last = millis(); webStart(); }
   webApply();
+  if (webDeliverReq) {
+    webDeliverReq = false;
+    const v3::node::Shell::DeliverStart d = shell ? shell->deliverNow(webDeliverId, nowS()) : v3::node::Shell::DeliverStart::Busy;
+    if (d == v3::node::Shell::DeliverStart::Started) { webDeliverMsg[0] = 0; Serial.printf("[web] consegna a mano dell'oggetto %u a %s\n", static_cast<unsigned>(webDeliverId), shell->manualFin()); }
+    else { snprintf(webDeliverMsg, sizeof(webDeliverMsg), "%s", d == v3::node::Shell::DeliverStart::NoObject ? "L'oggetto non e' nell'archivio del nodo (dopo un riavvio il nodo non sa piu' a chi era destinato)." : d == v3::node::Shell::DeliverStart::NoRecipient ? "L'oggetto non ha una destinataria." : "Il nodo sta facendo altro (voce, ricezione o un'altra consegna): riprova fra poco."); Serial.printf("[web] consegna a mano rifiutata: %s\n", webDeliverMsg); }
+  }
   if (idNowFlag) { idNowFlag = false; bool ok; Serial.printf("[web] identificativo a mano: %s\n", identifyNow(&ok)); }
 }
 
