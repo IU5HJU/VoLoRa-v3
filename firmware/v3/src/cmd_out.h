@@ -25,10 +25,12 @@ class CmdOut {
     cap_ = true; n_ = 0; buf_[0] = 0; trunc_ = false;
   }
   void release() { cap_ = false; free(buf_); buf_ = nullptr; n_ = 0; }
+  // Interrogazioni a intervalli (AVVISO ogni 3 s, VTROVATE ogni 5 s): la risposta va solo all'app, non alla seriale (14/12/2026: riempivano il registro di «AVVISO NESSUNO»). Vale solo mentre si raccoglie.
+  void quiet(bool on) { quiet_ = on; }
   const char* captured() const { return buf_ ? buf_ : ""; }
   size_t capturedLen() const { return n_; }
   bool truncated() const { return trunc_; }
-  size_t write(const uint8_t* b, size_t n) { s_.write(b, n); append(reinterpret_cast<const char*>(b), n); return n; }
+  size_t write(const uint8_t* b, size_t n) { if (!(quiet_ && cap_)) s_.write(b, n); append(reinterpret_cast<const char*>(b), n); return n; }
   size_t print(const char* t) { return write(reinterpret_cast<const uint8_t*>(t), strlen(t)); }
   size_t println(const char* t) { const size_t n = print(t); return n + print("\n"); }
   size_t println() { return print("\n"); }
@@ -60,7 +62,7 @@ class CmdOut {
     buf_[n_] = 0;
   }
   HardwareSerial& s_;
-  bool cap_ = false, trunc_ = false;
+  bool cap_ = false, trunc_ = false, quiet_ = false;
   size_t n_ = 0;
   char* buf_ = nullptr;
 };

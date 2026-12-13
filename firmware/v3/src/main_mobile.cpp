@@ -1278,9 +1278,12 @@ static void runBleCommand(const uint8_t* d, size_t n) {
   if (k > sizeof(l) - 1) k = sizeof(l) - 1;
   memcpy(l, d + 2, k); l[k] = 0;
   while (k && (l[k - 1] == '\r' || l[k - 1] == '\n')) l[--k] = 0;
-  Serial.printf("[app] comando: %s\n", l);
+  const bool poll = !strcasecmp(l, "AVVISO") || !strcasecmp(l, "VTROVATE");       // interrogazioni a intervalli: non si scrivono sulla seriale (riempirebbero il registro)
+  if (!poll) Serial.printf("[app] comando: %s\n", l);
   Serial.capture(true);
+  Serial.quiet(poll);
   handleLine(l);
+  Serial.quiet(false);
   Serial.capture(false);
   cmdLen = Serial.capturedLen();
   free(cmdReply); cmdReply = static_cast<char*>(malloc((cmdLen > 3 ? cmdLen : 3) + 4));
