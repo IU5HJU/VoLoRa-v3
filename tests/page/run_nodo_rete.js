@@ -32,7 +32,9 @@ const server = http.createServer((req, res) => {
   if (req.url === '/api/ota/applica' && req.method === 'POST') { ota.applied++; ota.msg = 'Installazione in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: ota.valida, msg: ota.valida ? 'Installazione in corso.' : 'Non c\'e\' nessuna immagine valida da installare.' })); ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 700); return; }
   if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.buf = Buffer.alloc(0); ota.valida = false; ota.total = 0; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Appoggio svuotato.' })); return; }
   // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina
-  if (req.url === '/api/sd' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ sd: true, totale: 7766000000, usati: 4200000, troncato: false,
+  // il server vero (ESPAsyncWebServer) fa rispondere /api/sd anche a /api/sd/file: l'elenco sta su /api/sd/elenco e un /api/sd senza altro non esiste
+  if (req.url === '/api/sd' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"sbagliato":true}'); return; }
+  if (req.url === '/api/sd/elenco' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ sd: true, totale: 7766000000, usati: 4200000, troncato: false,
     oggetti: [{ id: 1, dim: sdPng.length, mime: 'image/png', ext: 'png', da: 'IZ5FSN', a: 'IK5XYZ', tipo: 2 }, { id: 2, dim: sdTxt.length, mime: 'text/plain; charset=utf-8', ext: 'txt', da: 'IZ5FSN', a: 'IU5HJU/N', tipo: 0 }, { id: 3, dim: 40, mime: 'application/octet-stream', ext: 'bin', da: '', a: '', tipo: -1 }],
     caricati: sdUp.map(f => ({ nome: f.nome, dim: f.dati.length, mime: f.mime, ext: f.nome.split('.').pop() })) })); return; }
   if (req.url.startsWith('/api/sd/file') && req.method === 'GET') {
@@ -137,6 +139,7 @@ const server = http.createServer((req, res) => {
   const cards = await page.$$eval('#sdobj .sdc .info > div:first-child', e => e.map(x => x.textContent));
   check(cards[0].includes('#3') && cards[1].includes('#2 da IZ5FSN') && cards[2].includes('#1 da IZ5FSN per IK5XYZ') && cards[2].includes('immagine'), 'SD: mittente, destinatario e tipo di ogni oggetto, i piu\' recenti per primi: ' + cards.join(' | '));
   check(await wait(() => { const i = document.querySelector('#sdobj img'); return i && i.complete && i.naturalWidth === 1; }), 'SD: la foto ha l\'anteprima (immagine vera dal nodo)');
+  check(await page.evaluate(() => document.querySelectorAll('#sdobj .th img').length) === 1 && (await page.evaluate(() => document.querySelector('#sdobj img').src)).startsWith('blob:'), 'SD: l\'anteprima arriva con una richiesta, non con un caricamento diretto dell\'immagine');
   check(await wait(() => /Sono arrivato in vetta/.test(document.querySelector('#sdobj pre').textContent)), 'SD: il testo ha l\'anteprima');
   const links = await page.$$eval('#sdobj .sdc:nth-child(3) a', a => a.map(x => [x.textContent, x.getAttribute('href'), x.getAttribute('download')]));
   check(links[0][1] === '/api/sd/file?o=1' && links[1][1] === '/api/sd/file?o=1&scarica=1' && links[1][2] === 'IZ5FSN_1.png', 'SD: «Apri» e «Scarica» (nome IZ5FSN_1.png): ' + JSON.stringify(links));

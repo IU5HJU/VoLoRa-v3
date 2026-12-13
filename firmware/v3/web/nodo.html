@@ -152,6 +152,16 @@ const SD_MAX = 8 * 1024 * 1024;
 const fmtB = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' kB' : (n / 1048576).toFixed(1) + ' MB';
 const sdSay = (t, cls) => { $('sdmsg').textContent = t; $('sdmsg').className = 'hint ' + (cls || ''); };
 const KIND = { 0: 'testo', 1: 'file', 2: 'immagine' };
+// Le anteprime si caricano UNA alla volta (il nodo ha poca memoria: sei richieste insieme alla SD non le regge) e un errore si legge nel riquadro invece di restare vuoto.
+const sdQ = []; let sdBusy = false, sdGen = 0;
+function sdPump() {
+  if (sdBusy || !sdQ.length) return; sdBusy = true;
+  const job = sdQ.shift();
+  const done = () => { sdBusy = false; sdPump(); };
+  if (job.gen !== sdGen) { done(); return; }
+  job.run().catch(() => {}).then(done);
+}
+function sdLater(run) { sdQ.push({ gen: sdGen, run }); sdPump(); }
 function sdCard(it, own) {
   const url = own ? '/api/sd/file?c=' + encodeURIComponent(it.nome) : '/api/sd/file?o=' + it.id;
   const fname = own ? it.nome : ((it.da || 'oggetto') + '_' + it.id + '.' + it.ext).replace(/[^A-Za-z0-9._-]/g, '_');
@@ -159,7 +169,18 @@ function sdCard(it, own) {
   card.addEventListener('dragstart', ev => { try { ev.dataTransfer.setData('DownloadURL', it.mime.split(';')[0] + ':' + fname + ':' + new URL(url + '&scarica=1', location.href).href); } catch (e) { /* il browser non lo permette */ } });
   const th = document.createElement('div'); th.className = 'th';
   const info = document.createElement('div'); info.className = 'info';
-  if (it.mime.startsWith('image/')) { const im = document.createElement('img'); im.loading = 'lazy'; im.alt = fname; im.src = url; th.appendChild(im); }
+  if (it.mime.startsWith('image/')) {
+    th.textContent = '…';
+    sdLater(async () => {
+      try {
+        const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+        const b = await r.blob(), im = document.createElement('img'), u = URL.createObjectURL(b);
+        im.alt = fname; im.onerror = () => { th.textContent = 'immagine non leggibile'; };
+        im.onload = () => { th.textContent = ''; th.appendChild(im); };
+        im.src = u;
+      } catch (e) { th.textContent = 'non si carica (' + e.message + ')'; }
+    });
+  }
   else if (it.mime.startsWith('text/')) { th.textContent = 'testo'; }
   else th.textContent = it.ext.toUpperCase();
   const t = document.createElement('div');
@@ -168,7 +189,7 @@ function sdCard(it, own) {
   info.append(t, sz);
   if (it.mime.startsWith('text/') && it.dim <= 65536) {
     const pre = document.createElement('pre'); pre.textContent = '…'; info.appendChild(pre);
-    fetch(url).then(r => r.text()).then(x => { pre.textContent = x.length > 400 ? x.slice(0, 400) + '…' : x; }).catch(() => { pre.textContent = '(non leggibile)'; });
+    sdLater(async () => { try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); const x = await r.text(); pre.textContent = x.length > 400 ? x.slice(0, 400) + '…' : x; } catch (e) { pre.textContent = '(non leggibile: ' + e.message + ')'; } });
   }
   const open = document.createElement('a'); open.href = url; open.target = '_blank'; open.rel = 'noopener'; open.textContent = 'Apri';
   const dl = document.createElement('a'); dl.href = url + '&scarica=1'; dl.download = fname; dl.textContent = 'Scarica';
@@ -186,7 +207,8 @@ function sdCard(it, own) {
 }
 async function sdLoad() {
   try {
-    const j = await (await fetch('/api/sd', { cache: 'no-store' })).json();
+    const j = await (await fetch('/api/sd/elenco', { cache: 'no-store' })).json();
+    sdGen++; sdQ.length = 0;
     $('sdobj').textContent = ''; $('sdup').textContent = '';
     if (!j.sd) { $('sdst').textContent = 'SD non pronta (non c\'è o non si legge).'; return; }
     $('sdst').textContent = 'SD: ' + fmtB(j.usati) + ' usati su ' + fmtB(j.totale) + (j.troncato ? ' · elenco troncato (troppe voci)' : '') + '.';

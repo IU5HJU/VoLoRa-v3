@@ -1000,7 +1000,8 @@ static void webStart() {
     r->send(200, "application/json", j);
   });
   // ---- archivio della SD (13/12/2026): elenco, lettura, caricamento (trascina e rilascia) e cancellazione dei soli file caricati
-  webServer->on("/api/sd", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdListJson(r); });
+  // ATTENZIONE: ESPAsyncWebServer fa rispondere un percorso anche a tutto cio' che comincia con «percorso/»: l'elenco NON puo' stare su /api/sd (prenderebbe /api/sd/file). Per questo e' /api/sd/elenco.
+  webServer->on("/api/sd/elenco", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdListJson(r); });
   webServer->on("/api/sd/file", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdServe(r); });
   webServer->on("/api/sd/carica", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
