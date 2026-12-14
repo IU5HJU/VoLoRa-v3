@@ -22,7 +22,7 @@ Il diario cronologico con tutti i passaggi (e le idee scartate) è nella storia 
 | 9 | **Tono di «pronto»** al primo PTT, **niente registrazione** durante l'attesa | |
 | 10 | **La voce vince sui dati sempre**, **senza altri interventi** (opzione D) | rischio accettato, vedi §7 |
 | 11 | Quando la voce interrompe i dati il nodo manda un **frame «interrotto per voce, riprova fra N s»** | circa +1 s alla sveglia, solo se c'era una sessione |
-| 12 | I **pezzi di oggetto ricevuti si tengono** e la sessione riprende | **codice nuovo** (oggi `NodeData::stop()` cancella il file incompleto) |
+| 12 | ~~Ripresa degli oggetti~~ **annullata il 14/12/2026** (per ora): un invio interrotto **si rifà da capo** e il nodo **cancella i file incompleti** | già così oggi (`NodeData::stop()` cancella il file se la sessione non è finita); nessun codice nuovo |
 | 13 | Le **finestre dati periodiche** sono superflue | **tolte il 14/12/2026** dal firmware (commit `7496305`) |
 
 ## 3. Stati del nodo
@@ -98,7 +98,7 @@ Durata in aria a R10 (calcolata con `frameAirtimeS`, preambolo da solo circa 0,4
 - **Durata di una sessione per 20 kB** (`scala-modi.md`, senza conferme né ritrasmissioni): R5 16 s, R6 28 s, R7 49 s, R8 98 s, R9 3 min, R10 12 min; gli oggetti arrivano a 64 kB (`NodeData::kMaxObject`), circa 3,2 volte di più.
 - **L'autore ha scelto D (nessun intervento):** la voce vince solo dove il nodo la sente. Un invio dati lento può bloccare la voce per minuti. Il rischio è accettato.
 - **Frame «interrotto per voce, riprova fra N s»** (circa 0,8-1 s a R10): lo manda il nodo prima di lasciare R10, solo se ha sentito la chiamata.
-- **Ripresa degli oggetti:** i pezzi ricevuti si tengono. Serve codice nuovo sul nodo e sul mittente (oggi il file incompleto si cancella; la busta OTA ha già una ripresa, gli oggetti no). Il mittente oggi aspetta fino a 900 s (`kGiveUpS`): va ridotto o informato.
+- **Ripresa degli oggetti: annullata per ora** (14/12/2026). Il mittente **riprova da capo** con una nuova sessione; il nodo **cancella il file incompleto** (come già fa). Il mittente oggi aspetta fino a 900 s (`kGiveUpS`) prima di arrendersi: con il frame «interrotto» deve sapere che riprovare fra N s è inutile prima, oppure si accorcia l'attesa.
 
 ## 8. BEACON
 - **BEACON del nodo a R5, ogni 10 minuti:** porta l'ora (come oggi) e annuncia «a riposo su R10» con la tenuta (proposta: `winIn = 255`, `winLen` = tenuta, §14). **La mobile non ne ha più bisogno per decidere se svegliare** (decisione 7 rivista): lo usa solo per l'ora e, se lo sente, per la tenuta; senza, usa 40 s.
@@ -112,7 +112,7 @@ Durata in aria a R10 (calcolata con `frameAirtimeS`, preambolo da solo circa 0,4
 5. **Compatibilità:** mobili con firmware vecchio non svegliano il nodo e non vengono ripetute (RELAYED non lo cambia); voce dal reflector solo a nodo già sveglio.
 6. **Voce diretta fra mobili:** i cicli da 10 s a R10 restano; verificare la sovrapposizione con il BEACON R10 del nodo.
 7. **Due chiamate insieme:** gli HELLO R10 si sovrappongono, nessuna conferma, nuovo tentativo a caso (come per il PTT).
-8. **Frame «interrotto per voce»** e **ripresa degli oggetti** (§7): formato, tempi, lato mittente.
+8. **Frame «interrotto per voce»** (§7): formato, tempi, lato mittente (pausa e nuovo tentativo da capo). La **ripresa degli oggetti** è annullata per ora.
 9. **Dati via nodo** (§7): ordine dei tentativi e dove sta il SÌ/NO.
 
 ## 10. Da misurare prima di costruire
@@ -124,7 +124,7 @@ Durata in aria a R10 (calcolata con `frameAirtimeS`, preambolo da solo circa 0,4
 Poi: simulatore del nodo a due stati con le mobili di `test_voice_repeater`, e solo dopo le schede.
 
 ## 11. Impatto sul lavoro (ampiezza, nessun codice)
-- **Nodo:** stato RIPOSO a R10, passaggio R10→R5 su sveglia, tenuta, ritorno con BEACON, BEACON dell'ora a R5 con uscita breve, frame «interrotto», ripresa degli oggetti, tenuta regolabile dalla pagina del nodo.
+- **Nodo:** stato RIPOSO a R10, passaggio R10→R5 su sveglia, tenuta, ritorno con BEACON, BEACON dell'ora a R5 con uscita breve, frame «interrotto», tenuta regolabile dalla pagina del nodo. (Ripresa degli oggetti: annullata per ora.)
 - **Mobile:** sveglia prima del PTT se il nodo non è «sveglio» (nessun RELAYED da 40 s), tono di «pronto», comando «Locale / Via nodo», dialogo dati a due passi.
 - **Protocollo:** segno «voce» nell'HELLO; nessuna modifica ai frame voce.
 
@@ -178,3 +178,10 @@ Con la regola «Via nodo chiama solo se il nodo è noto» (decisione 7), una mob
 - **Costo accettato:** in «Via nodo» senza nodo (o con un **nodo vecchio che riposa a R5 e ripete già da solo**) la sveglia costa 1,6 s al primo PTT di ogni QSO e 1,3 s di aria a R10, senza effetto. Durante la transizione ai nodi nuovi conviene aggiornare prima i nodi, o usare «Locale».
 - **Il BEACON R5** non serve più alla mobile per decidere; resta per l'ora (come oggi) e, se sentito, per la tenuta. Il marcatore `winIn = 255` («questo nodo riposa a R10») non è più necessario per evitare sveglie inutili; può restare come informazione.
 - **Cose che restano vere:** la conferma implicita (RELAYED sentito nei primi pacchetti) per accorgersi che la sveglia è fallita (da provare in aria); la ripetizione della sveglia a metà turno.
+
+### 14.4 Ripresa degli oggetti annullata (14/12/2026)
+- **Decisione 12 annullata per ora:** niente ripresa. «Nella realtà basta riprovare un invio»; il nodo cancella i file incompleti.
+- **Conseguenze:** nessun lavoro sul protocollo (niente «ho già N byte» nell'OFFER/ACCEPT, niente mappa dei pezzi sul nodo). **Era il lavoro più grande della lista** (§14 punto 8): la lista si accorcia.
+- **Resta:** il frame ABORT con motivo «interrotto per voce» + «riprova fra N s» (decisione 11) e l'azione del mittente «pausa N s, poi nuova sessione da capo».
+- **Costo accettato:** una sessione interrotta dopo molti pezzi si rifà intera (a gradini lenti può valere minuti di aria persi).
+- **Riapribile:** la ripresa si può riprendere in futuro; la nota di progetto (OFFER/ACCEPT con offset, mappa dei pezzi) è nel §14 punto 8.
