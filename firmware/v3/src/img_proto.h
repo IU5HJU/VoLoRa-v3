@@ -118,6 +118,12 @@ class Receiver {
   // Rifiuto con ABORT (14/12/2026, docs/hello-r10-nodo-v3.md 15.1): invece di tacere, un'OFFER non accettata riceve un ABORT con il motivo e la riprova. Solo per i nodi (le mobili restano
   // zitte). Motivi: GRANDE se l'oggetto supera `maxBytes`; TIPO se il tipo non e' fra quelli ammessi (`setTypeMask`); altrimenti il motivo impostato con `setRefusal` (di base OCCUPATO, riprova 20 s).
   // Mai per le OFFER di un CQ di gruppo (tutti risponderebbero insieme).
+  // L'ultimo oggetto che ho mandato io (dimensione e CRC32 dell'oggetto intero): se un nodo me lo ridistribuisce (CQ), non lo voglio indietro. L'OFFER uguale resta senza risposta (14/12/2026, log del CQ da
+  // IU5HJU: dopo la consegna al nodo la stessa mobile riceveva dal nodo la propria immagine, con tentativi ripetuti). Si azzera con un nuovo invio.
+  void setOwnObject(uint32_t size, uint32_t crc) { ownSet_ = true; ownSize_ = size; ownCrc_ = crc; }
+  void clearOwnObject() { ownSet_ = false; }
+  bool ownObjectSet() const { return ownSet_; }
+  uint32_t ownCrc() const { return ownCrc_; }
   void setRejectReply(bool on) { rejectReply_ = on; }
   void setRefusal(uint8_t reason, uint8_t retryS) { refuseReason_ = reason; refuseRetry_ = retryS; }
   void setTypeMask(uint32_t allowed) { typeMask_ = allowed; }       // bit n = tipo di oggetto n ammesso (tutti 1 = tutti)
@@ -230,6 +236,7 @@ class Receiver {
         r.len = encModeAck(buf_, sizeof(buf_), sess_, f.rung); r.frame = buf_; r.rungAfter = f.rung;
         return r;
       case OFFER:
+        if (ownSet_ && f.size == ownSize_ && f.crc == ownCrc_) { ignoreAppend(f.sess); return r; }       // e' il mio stesso oggetto che torna indietro: nessuna risposta
         if (!accepting_ || f.size > maxBytes_ || !typeAllowed(f.objType)) {                  // non accetta: tace (o, per i nodi, ABORT con motivo), anche per i frame successivi di questa sessione
           ignoreAppend(f.sess);
           const bool group = f.hasOpts && [&] { const uint8_t* gv; size_t gn; return detail::findOpt(f.opts, f.optsLen, kOptGroup, &gv, &gn); }();
@@ -401,6 +408,7 @@ class Receiver {
   bool radioOnly_ = false;
   char groupCall_[8][kMaxCall + 1] = {};
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
+  bool ownSet_ = false; uint32_t ownSize_ = 0, ownCrc_ = 0;
   bool rejectReply_ = false; uint8_t refuseReason_ = ABORT_BUSY, refuseRetry_ = 20; uint32_t typeMask_ = 0xFFFFFFFFu, aborts_ = 0, wakeCount_ = 0; double wakeAt_ = 0; char wakeCall_[kMaxCall + 1] = {0};
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
   uint32_t maxBytes_ = 0xFFFFFFFFu, objSize_ = 0, objCrc_ = 0, doneBytes_ = 0;

@@ -223,7 +223,7 @@ static void repeater() {
 
 
 // 14/12/2026 (log delle 07:20): un CQ mandato direttamente (senza VIA) che il nodo ha aperto non va buttato: il nodo lo conserva come oggetto per CQ e lo ridistribuisce (avviso, 20 s, una sola trasmissione)
-static void cqDirect() {
+static void cqDirectRun(bool originatorExcluded) {
   Rig r(21, "IU5HJU", "IU5HJU/N");
   r.text("IU5HJU", "V3 IU5HJU>CQ IMG 3KB 20S", 0.5);
   g_stop = false;
@@ -242,12 +242,16 @@ static void cqDirect() {
   const uint16_t id = r.shell->store().count() ? r.shell->store().entry(0).id : 0;
   CHECK(id && r.fs.exists(id) && r.fs.f[id] == obj && "sulla SD c'e' l'immagine identica");
   r.storeM.reset(0);
+  if (!originatorExcluded) r.mob.receiver().clearOwnObject();           // come se la mobile in ascolto fosse un'altra stazione, che non ha mandato quell'immagine
   g_stop = false;
   r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.shell->store().count() == 0) g_stop = true; };
   r.w.run(r.w.t + 900.0, stopFlag);
   CHECK(r.shell->store().count() == 0 && "dopo la ridistribuzione (una sola volta) il nodo la cancella");
-  CHECK(r.storeM.joined(obj.size()) == obj && "e chi e' in zona (qui la mobile in ascolto) riceve dal nodo l'immagine identica");
+  if (!originatorExcluded) CHECK(r.storeM.joined(obj.size()) == obj && "e chi e' in zona (qui un'altra mobile in ascolto) riceve dal nodo l'immagine identica");
+  else CHECK(r.storeM.joined(obj.size()) != obj && r.mob.receiver().ownObjectSet() && "la mobile che ha mandato l'immagine NON se la riceve indietro dal nodo (log del 14/12/2026)");
 }
+static void cqDirect() { cqDirectRun(false); }
+static void cqOriginator() { cqDirectRun(true); }
 
 // 14/12/2026: la mobile che aspetta il prossimo HELLO e sente un BEACON con la finestra dati aperta (winIn = 0) anticipa l'HELLO. (La finestra periodica del nodo che lo mandava e' stata tolta lo
 // stesso giorno, vedi docs/hello-r10-nodo-v3.md; l'anticipo resta: servira' al BEACON di ritorno a R10 del nodo.)
@@ -278,6 +282,6 @@ static void helloHurry() {
 }
 
 int main() {
-  receiveAndForward(); cqDirect(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
+  receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }
