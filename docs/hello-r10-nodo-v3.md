@@ -220,7 +220,7 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 1. **Il BEACON del nodo a R5 diventa indispensabile, non facoltativo.** Un nodo a riposo a R10 è muto a R5: una mobile non sa che esiste. Solo il BEACON dell'ora a R5 (ogni 10 minuti, come oggi) può dire «ci sono, sono a riposo a R10, chiamami con HELLO R10». Costo per il nodo: una breve uscita a R5 (circa 0,3 s) ogni 10 minuti. La mobile ritiene «nodo noto» per circa 25 minuti.
 2. **Zone senza nodo:** una mobile che non ha mai sentito un nodo non deve sprecare 1,6 s a ogni PTT. Regola: «Via nodo» chiama solo se un nodo è «noto» (punto 1); altrimenti parla direttamente.
 3. **Priorità fra voce e dati nel nodo.** Se il nodo è in una sessione dati a R10 e arriva un HELLO R10 «voce» sullo stesso gradino: **la voce interrompe i dati** (il mittente ritenta, ma una sessione lenta può valere minuti) oppure **i dati finiscono prima** (la voce resta senza ripetitore fino a 60 s)? Oggi la voce ha la precedenza solo prima che i dati comincino. **Da decidere.**
-4. **Il campo «nodo sveglio»:** se i bit 2, 3 e 4 del byte dei flag del frame voce sono liberi (**da verificare**), tre bit bastano: valore 1-7 × 8 s = fino a 56 s; 0 = non so. Con una tenuta di 40 s bastano valori fino a 5. La stazione che lo sente usa il **valore arrotondato per difetto** e sbaglia dalla parte «dorme». Tenute più lunghe → unità più grande.
+4. **Il campo «nodo sveglio»** (**ATTENZIONE: i bit 2-4 NON sono liberi, verificato il 14/12/2026, vedi §14**): se i bit 2, 3 e 4 del byte dei flag del frame voce sono liberi (**da verificare**), tre bit bastano: valore 1-7 × 8 s = fino a 56 s; 0 = non so. Con una tenuta di 40 s bastano valori fino a 5. La stazione che lo sente usa il **valore arrotondato per difetto** e sbaglia dalla parte «dorme». Tenute più lunghe → unità più grande.
 5. **Chi scrive il campo:** il nodo nei pacchetti ripetuti (autorevole, con la tenuta rimasta) e la mobile che ha appena svegliato il nodo nel proprio START (almeno la tenuta intera). Così lo sanno anche le stazioni che sentono solo la mobile.
 6. **Due nodi nella stessa zona e sulla stessa frequenza:** un solo HELLO R10 li sveglia tutti e due; poi si applica l'elezione di sempre (`docs/voting-isofrequenza.md`, ritardo per qualità).
 7. **Interferenza della sveglia su una voce locale in corso:** l'HELLO R10 dura 1,3 s e il CAD a R10 non vede la voce a R5. Se due mobili parlano in «Locale» a R5 e una terza sveglia il nodo, la sveglia può disturbare la loro ricezione (la reiezione fra SF12/125 kHz e SF7/250 kHz **non è misurata**). Mitigazione possibile: la mobile fa un CAD a R5 prima di mandare la sveglia.
@@ -286,3 +286,29 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 - **Campo «nodo sveglio» a 3 bit:** unità da 8 s (valori 1-5 bastano per 40 s, 1-7 fino a 56 s); arrotondamento per difetto, errore massimo 8 s. **Bit 2, 3, 4 ancora da verificare.**
 - **Regolabile dalla pagina del nodo: sì** (indicazione dell'autore, 14/12/2026). Valore di partenza 40 s.
 - **Il nodo resta sordo a R10 per 40 s dopo ogni QSO**, non per minuti.
+
+## 14. Verifica del byte dei flag del frame voce (14/12/2026, solo lettura del codice)
+**Risultato: i bit 2, 3 e 4 NON sono liberi.** Le ipotesi dei §9, §10, §13 («sembrano liberi») erano sbagliate.
+
+### 14.1 Come è fatto il byte 2 del frame VOCE 14/13 (`voice_direct.h`, `voice_std.h`)
+| Bit | Valore | Significato |
+|---|---|---|
+| 0 | 0x01 | START |
+| 1 | 0x02 | LAST |
+| 2-4 | 0x1C | **modo Codec2 (3 bit, `kModeShift = 2`)**: nella voce standard è sempre 0 (`kMode`) |
+| 5 | 0x20 | RELAYED (copia del ripetitore) |
+| 6 | 0x40 | RADIOONLY (solo radio, non in rete) |
+| 7 | 0x80 | PARITA' (frame di parità XOR) |
+- Il decodificatore della voce standard **scarta** un frame con modo diverso da 0 (`dec`: `return f->v.mode == kMode`). I bit 5 e 6 sono invece mascherati prima.
+- Il frame di parità richiede i bit 0-4 a zero (`isParity`: `!(b[2] & 0x1F)`).
+- Nel START (22 byte di intestazione) **tutti i campi del rapporto sono usati**: `lossPct`, `proposed` (= modo), `heard`. Il rapporto è regola fissa del progetto: non si toccano.
+
+### 14.2 Opzioni per far sapere «il nodo è sveglio» (nessuna scelta)
+1. **Bit 2-4 della voce standard** (il modo è fisso a 0, quindi sono «riservati a zero»): si maschera il campo come RELAYED e RADIOONLY, si accetta nel decoder e nei frame di parità. **Costo:** il firmware **già caricato** scarta i frame con il campo diverso da 0: le mobili e i nodi vecchi non sentirebbero la voce dei nuovi mentre il nodo è sveglio. Richiede aggiornare tutte le schede.
+2. **Nessun bit nuovo: RELAYED è già il segnale.** Una stazione che sente un frame RELAYED sa che **il nodo è sveglio adesso**; la tenuta (40 s, o il valore regolato) è annunciata nel BEACON del nodo a R5. «Sveglio fino a» = ultimo RELAYED sentito + tenuta. **Costo:** chi sente solo il mittente lontano e non il nodo non sa nulla e manda una sveglia inutile (1,3 s a R10, innocua; 1,6 s di ritardo).
+3. **Frame del nodo a parte** (per esempio il frame NODO 14/8 o un TESTO) mandato dal nodo appena sveglio, con «sveglio fino a». **Costo:** circa 0,03 s di aria a R5 per sveglia; nessun cambio ai frame voce.
+4. **Estendere il START con un byte:** sconsigliato, sposta l'inizio dell'audio e i decoder vecchi decodificano rumore.
+- **Mia lettura:** l'opzione 2 non tocca il formato e dà già il 90 % del risultato; si può aggiungere la 3 o la 1 dopo.
+
+### 14.3 Da decidere
+23. Quale opzione per il segnale «nodo sveglio»? (con l'opzione 1 si aggiornano tutte le schede insieme.)
