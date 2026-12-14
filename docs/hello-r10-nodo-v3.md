@@ -234,3 +234,30 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 4. BEACON R5 e regola «nodo noto» (punti 1-2), BEACON di ritorno a R10 (17).
 5. Tono di «pronto» (18).
 6. Poi **misure su schede** (commutazione, CAD a R10, reiezione) e solo dopo il simulatore a due stati.
+
+## 11. Priorità: la voce vince sui dati sempre (indicazione dell'autore, 14/12/2026)
+
+**Indicazione:** se il nodo sta facendo dati e arriva una chiamata «voce», **vince la voce**. Lo studio resta aperto.
+
+### 11.1 Limite fisico trovato (il nodo ha una radio sola)
+- Il nodo sente l'HELLO R10 «voce» **solo se in quel momento ascolta R10**.
+- **Sessione dati a R10:** la sente (stesso gradino) tra un frame e l'altro, salvo collisione. La voce può vincere.
+- **Sessione dati a un altro gradino** (R0-R9, quasi sempre dopo la negoziazione): la radio è su quel gradino, **non sente né R10 né R5**. La voce non può vincere finché la sessione non finisce o non si torna a R10.
+- Durata di una sessione per 20 kB (`scala-modi.md`, senza conferme né ritrasmissioni): R5 16 s, R6 28 s, R7 49 s, R8 98 s, R9 3 min, R10 12 min. Oggetti fino a 64 kB (`NodeData::kMaxObject`) sono circa 3,2 volte più lunghi.
+- Quindi «voce sempre» è garantito **solo a R10 e ai confini della sessione**.
+
+### 11.2 Come renderla vera (opzioni, nessuna scelta)
+- **A. Ascolto di R10 a intervalli durante la sessione.** Nodo e mittente tornano a R10 per circa 2 s ogni N secondi (accordato nella negoziazione). La voce attende al massimo N s. Costo: parte del tempo dei dati. Complicato.
+- **B. Sessioni a pezzi.** L'oggetto si manda in sessioni brevi (per esempio fino a 20-30 s di aria) con ritorno a R10 fra una e l'altra. Più semplice, ma serve la ripresa dell'oggetto (oggi `NodeData::stop()` cancella il file a metà).
+- **C. Limite alla durata dei dati** sul nodo (oggetti piccoli, o solo gradini veloci): la voce attende al massimo quel tempo.
+- **D. Nessun intervento:** la voce vince solo dove il nodo la sente. Il mittente di dati lento blocca la voce per minuti.
+
+### 11.3 Quando la voce interrompe i dati
+- **Il mittente dei dati non lo sa:** continua a mandare frame a un nodo che è passato a R5. Prima di lasciare R10 il nodo può mandare un frame breve «interrotto per voce, riprova fra N s» (circa 0,8-1 s a R10), che però **allunga di circa 1 s** la sveglia della voce solo quando c'era una sessione.
+- **L'oggetto a metà:** oggi il nodo butta il file incompleto. Con la voce che interrompe, conviene tenere i pezzi ricevuti e riprendere (la busta dell'OTA ha già una ripresa, gli oggetti no).
+- **Il mittente** oggi aspetta fino a 900 s (`kGiveUpS`) prima di arrendersi: va ridotto o informato.
+
+### 11.4 Da decidere
+20. Quale opzione fra A-D (o una combinazione)?
+21. Il nodo manda il frame «interrotto per voce» o resta in silenzio?
+22. Si tengono i pezzi ricevuti per riprendere?
