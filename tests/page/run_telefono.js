@@ -432,10 +432,21 @@ const MOCK = require('./mock_board.js');
     await p3.evaluate(() => { gpsFixMs = Date.now() - 150000; controllaEta(); });
     check(/ultimo punto di 3 min fa, 43\.87600/.test(await p3.textContent('#pos')), 'GPS che tace: la pagina scrive «ultimo punto di 3 min fa» con le coordinate');
     // tracce sulla mappa: la mia (punti mandati alla scheda) e quella di una stazione di cui arriva la posizione GPS in un testo
-    check(await p3.evaluate(() => MAPPA.m && MAPPA.m.tracks().count() >= 2) && await p3.locator('#mapapp path.leaflet-interactive').count() >= 3, 'tracce: la mia traccia ha almeno 2 punti e sulla mappa ci sono retta e cerchietti');
+    check(await p3.evaluate(() => MAPPA.m && MAPPA.m.tracks().count() >= 2) && await p3.locator('#mapapp path[stroke-width="5"]').count() >= 1 && await p3.locator('#mapapp path[fill="#e53935"]').count() >= 1 && await p3.locator('#mapapp .car').count() >= 1, 'tracce (stile aprs.fi): la mia traccia ha almeno 2 punti, sulla mappa ci sono la linea spessa, un pallino rosso per punto e l\'icona all\'ultimo');
     await p3.evaluate(() => { const t = new TextEncoder(), la = Math.round((44.1 + 90) / 180 * 16777216), lo = Math.round((11.2 + 180) / 360 * 16777216); const call = Array.from(t.encode('IK5XYZ')), txt = Array.from(t.encode('Sono in marcia')), pos = [1, la >> 16 & 255, la >> 8 & 255, la & 255, lo >> 16 & 255, lo >> 8 & 255, lo & 255]; window.__board.ev(0x8D, 0xB4, 7, call.length, call, pos, 9, txt.length, txt); });
     check(await p3.waitForFunction(() => { const v = MAPPA.m && MAPPA.m.tracks().visible(Date.now()); return v && v.IK5XYZ && v.IK5XYZ.length === 1 && Math.abs(v.IK5XYZ[0].lat - 44.1) < 0.001; }, null, { timeout: 4000 }).then(() => true, () => false), 'tracce: un testo con posizione GPS apre la traccia del mittente (IK5XYZ)');
     check((await p3.textContent('#mapapp')).includes('IK5XYZ') && (await p3.textContent('#mapapp')).includes('io'), 'tracce: sulla mappa si leggono «io» e il nominativo del mittente');
+    // segui una stazione (15/12/2026): un tocco sull'icona e la mappa resta sulla sua ultima posizione, a ogni punto nuovo, finche' non si preme «Smetti di seguire»
+    check(await p3.isHidden('#mapafollow'), 'segui: all\'inizio il banner non c\'e\'');
+    await p3.locator('#mapapp .mk.trk', { hasText: 'IK5XYZ' }).click();
+    check(await p3.isVisible('#mapafollow') && (await p3.textContent('#mapafollowcall')).includes('IK5XYZ'), 'segui: un tocco sull\'icona di IK5XYZ apre il banner «Segui IK5XYZ»');
+    check(await p3.evaluate(() => { const c = MAPPA.m.map().getCenter(); return Math.abs(c.lat - 44.1) < 0.002 && Math.abs(c.lng - 11.2) < 0.002; }), 'segui: la mappa si centra sulla sua ultima posizione');
+    await p3.evaluate(() => { MAPPA.m.map().setView([40.0, 9.0], 9, { animate: false }); MAPPA.m.addTrack('IK5XYZ', { lat: 44.12, lon: 11.22 }, Date.now() + 90000); });
+    check(await p3.evaluate(() => { const c = MAPPA.m.map().getCenter(); return Math.abs(c.lat - 44.12) < 0.002 && Math.abs(c.lng - 11.22) < 0.002; }), 'segui: con un punto nuovo la mappa torna sulla nuova ultima posizione anche se era stata spostata');
+    await p3.click('#mapasmetti');
+    check(await p3.isHidden('#mapafollow') && await p3.evaluate(() => MAPPA.m.following() === ''), 'segui: «Smetti di seguire» toglie il banner');
+    await p3.evaluate(() => { MAPPA.m.map().setView([40.0, 9.0], 9, { animate: false }); MAPPA.m.addTrack('IK5XYZ', { lat: 44.14, lon: 11.24 }, Date.now() + 180000); });
+    check(await p3.evaluate(() => Math.abs(MAPPA.m.map().getCenter().lat - 40.0) < 0.5), 'segui: dopo «Smetti di seguire» la mappa non si muove piu\' da sola');
     await p3.selectOption('#mapatraccia', '900000');
     check(await p3.evaluate(() => MAPPA.m.tracks().getWindow() === 900000 && localStorage.getItem('vl_tracce_finestra') === '900000'), 'tracce: la finestra scelta (15 minuti) vale subito e si ricorda');
     await p3.selectOption('#mapatraccia', '3600000');

@@ -101,7 +101,11 @@
   #mapasec .stato { font-weight:500; margin:4px 0; }
   #mapapp { height:300px; border:1px solid var(--line); border-radius:var(--r-m); background:#e8eef2; }
   #mapasec.grande #mapapp { height:55vh; }
-  .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.78rem; color:#fff; background:#666; white-space:nowrap; border:2px solid #fff; }
+  .mk { display:inline-block; transform:translate(-50%,-50%); padding:0 6px; border-radius:8px; font:500 10px/15px Roboto, system-ui, sans-serif; color:#fff; background:#666; white-space:nowrap; border:1.5px solid #fff; }
+  .car { transform:translate(-50%,-50%); display:block; }
+  .mk.trk { cursor:pointer; } .mk.trk.sel { box-shadow:0 0 0 3px #d9e2ff, 0 0 0 4px #1b5fbf; }
+  #mapafollow { display:flex; align-items:center; gap:12px; margin:0 0 8px; padding:10px 12px 10px 16px; border-radius:16px; background:#d9e2ff; color:#001a43; }
+  #mapafollow[hidden] { display:none; } #mapafollow .tx { flex:1; min-width:0; } #mapafollow b { display:block; font-size:16px; line-height:24px; font-weight:500; } #mapafollow small { display:block; font-size:12px; line-height:16px; }
   .mk.rub { background:#fff; color:#555; border:2px dashed #888; }
   .mk.trk { background:#555; font-weight:600; }
   .mk.tx { background:#d9534f; } .mk.rx { background:#2e7d32; } .mk.hop { background:#e69500; } .mk.idle { background:#555; }
@@ -236,6 +240,7 @@
     <h2>Mappa</h2>
     <p class="hint">Segue l'invio o la ricezione con i dati che la scheda manda già al telefono. Si inquadra da sola sulle stazioni che partecipano; se muovi la mappa si ferma finché non premi «Ricentra». Senza rete la mappa mostra solo le stazioni e il percorso, senza le strade.</p>
     <p class="stato" id="mapastato">In attesa di un invio.</p>
+    <div id="mapafollow" hidden role="status"><div class="tx"><b id="mapafollowcall">-</b><small>la mappa resta sulla sua ultima posizione</small></div><button type="button" id="mapasmetti">Smetti di seguire</button></div>
     <div id="mapapp"></div>
     <p><button type="button" id="mapacentra">Ricentra</button></p>
     <p><label for="mapatraccia">Tracce per</label>
@@ -821,7 +826,7 @@ function trkSalva(t) {
 }
 function mapa() {
   if (!MAPPA.m && window.L && window.MappaApp) {
-    MAPPA.m = MappaApp.create($('mapapp'), { trackWindowMs: trkWin(), onTrackChange: trkSalva });
+    MAPPA.m = MappaApp.create($('mapapp'), { trackWindowMs: trkWin(), onTrackChange: trkSalva, onFollowChange: c => { $('mapafollow').hidden = !c; $('mapafollowcall').textContent = c ? 'Segui ' + (c === 'IO' ? 'la tua stazione' : c) : '-'; } });
     $('mapatraccia').value = String(trkWin());
     try { const saved = localStorage.getItem(TRK.keyData); if (saved) MAPPA.m.loadTracks(saved); } catch (e) { /* nessuna traccia salvata */ }
   }
@@ -903,6 +908,7 @@ function mapaRadio(e) {
   }
 }
 function mapaFine(ok) { const m = MAPPA.m; if (!m) return; m.setState('idle'); $('mapastato').textContent = ok ? 'Consegnato.' : 'Invio terminato senza consegna completa.'; }
+$('mapasmetti').addEventListener('click', () => { const m = mapa(); if (m) m.unfollow(); });
 $('mapacentra').addEventListener('click', () => { const m = mapa(); if (m) m.recenter(); });
 $('mapatraccia').addEventListener('change', () => { const v = $('mapatraccia').value; try { localStorage.setItem(TRK.keyWin, v); } catch (e) { /* solo per questa sessione */ } const m = mapa(); if (m) m.setTrackWindow(+v); });
 $('mapatracciacancella').addEventListener('click', () => { const m = mapa(); if (m) m.clearTracks(); try { localStorage.removeItem(TRK.keyData); } catch (e) { /* niente da togliere */ } });
