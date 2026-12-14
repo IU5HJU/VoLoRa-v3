@@ -181,7 +181,7 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 - **Il SÌ/NO del nodo** (spazio SD, tipo ammesso) oggi sta nel dialogo a R5; con l'HELLO R10 deve stare nella risposta o in un rifiuto dell'OFFER. **Non verificato nel codice.**
 
 ### 9.8 Da decidere (aggiunte al §5)
-14. Frame di sveglia **dedicato di 4 byte** (≈1,1 s) o **HELLO esistente** (≈1,6 s)? Il dedicato richiede un tipo di frame nuovo e la sigla del nominativo (quanti bit bastano per non svegliare per errore).
+14. ~~Frame di sveglia dedicato di 4 byte (≈1,1 s) o HELLO esistente (≈1,6 s)?~~ **Indicazione dell'autore (14/12/2026): si usa l'HELLO esistente.** Ritardo del modello: **circa 1,6 s** sul primo pacchetto, una volta per QSO. Niente tipo di frame nuovo. Il segno «voce» va in un'opzione dell'HELLO (l'HELLO ha già il campo opzioni, `encHello(... opts, optsLen)`); **da definire: quale opzione e se la lunghezza resta 17 byte** (con le opzioni di destinatario arriva a 27 byte, 1,65 s). Il frame dedicato da 4 byte resta come ottimizzazione futura (−0,5 s).
 15. L'**apertura a R5** è lo START con il bit nuovo (nessun frame in più) o un HELLO R5 a parte?
 16. **Tenuta** del nodo in voce: 40 s, più lunga, o regolabile dalla pagina del nodo?
 17. **BEACON di ritorno a R10** del nodo (per far anticipare l'HELLO alle mobili lontane): sì o no?
