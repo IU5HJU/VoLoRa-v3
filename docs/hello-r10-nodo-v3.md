@@ -261,3 +261,9 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 20. Quale opzione fra A-D (o una combinazione)?
 21. Il nodo manda il frame «interrotto per voce» o resta in silenzio?
 22. Si tengono i pezzi ricevuti per riprendere?
+
+### 11.5 Risposte dell'autore (14/12/2026) — indicazioni, studio ancora aperto
+- **20 → D: nessun intervento.** La voce vince solo dove il nodo la sente (sessione a R10, confini della sessione, RIPOSO). Una sessione dati a un gradino diverso da R10 non viene interrotta e può bloccare la voce per la sua durata (da secondi a minuti, §11.1). **Il rischio è accettato dall'autore.**
+- **21 → sì:** quando la voce interrompe i dati, il nodo manda il frame breve «interrotto per voce, riprova fra N s» prima di lasciare R10 (circa +1 s alla sveglia, solo se c'era una sessione).
+- **22 → sì:** i pezzi di oggetto già ricevuti si tengono e la sessione riprende da dove era arrivata. **Serve codice nuovo** (oggi `NodeData::stop()` cancella il file incompleto): ripresa lato nodo e lato mittente.
+- **Conseguenza da ricordare:** con D il frame «interrotto» esiste solo nei casi in cui il nodo ha sentito la chiamata; negli altri il mittente trasmette nel vuoto fino al ritorno del nodo, e la ripresa (22) gli evita di ricominciare da capo.
