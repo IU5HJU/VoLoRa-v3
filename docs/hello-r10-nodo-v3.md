@@ -279,3 +279,10 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 - **17b → sì, BEACON «sono a R10»** quando il nodo torna a RIPOSO (`winIn = 0`), per far anticipare l'HELLO delle mobili in attesa (riusa `windowHurried`).
 - **18 → tono di «pronto»** quando il nodo è sveglio e si può parlare. Niente registrazione durante l'attesa.
 - **Ancora aperte:** il campo e l'unità del «nodo sveglio»; il tipo/opzione dell'HELLO «voce»; frame «interrotto per voce» e ripresa degli oggetti (§11.5, da definire); misure su schede (commutazione R5↔R10, CAD a R10, reiezione); poi simulatore a due stati.
+
+## 13. Tenuta accorciata a 40 s (indicazione dell'autore, 14/12/2026)
+- **16 (corretta): tenuta del nodo in voce = 40 s** dopo l'ultimo pacchetto (TOT 30 s + pausa 5 s + margine). Sostituisce i 2-5 minuti del §12.
+- **Dati da lontano:** attesa massima = tenuta rimasta, **al massimo 40 s**, poi il BEACON di ritorno a R10 fa anticipare l'HELLO (17b). Torna a «qualche secondo» come ipotizzato dall'autore.
+- **Campo «nodo sveglio» a 3 bit:** unità da 8 s (valori 1-5 bastano per 40 s, 1-7 fino a 56 s); arrotondamento per difetto, errore massimo 8 s. **Bit 2, 3, 4 ancora da verificare.**
+- **Regolabile** dalla pagina del nodo: proposta, non chiesta.
+- **Il nodo resta sordo a R10 per 40 s dopo ogni QSO**, non per minuti.
