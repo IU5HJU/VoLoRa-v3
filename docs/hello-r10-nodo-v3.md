@@ -105,15 +105,15 @@ Durata in aria a R10 (calcolata con `frameAirtimeS`, preambolo da solo circa 0,4
 - **BEACON «sono a R10»** (BEACON a 18 byte con `winIn = 0`, `mesh_group.h`) quando il nodo torna a RIPOSO: le mobili lontane in attesa del prossimo HELLO lo mandano subito. Questo lato è **già nel firmware della mobile** (`Station::onBeacon`, `windowHurried`, prova `helloHurry`); manca solo il lato nodo.
 
 ## 9. Punti ancora aperti
-1. **Segno «voce» nell'HELLO:** quale opzione (`encHello(... opts, optsLen)`) e se la lunghezza resta 17 byte (con le opzioni di destinatario sale a 27 byte, 1,65 s).
+1. ~~Segno «voce» nell'HELLO~~: **deciso, vedi §14.5** (opzione TLV 12, lunghezza 0).
 2. **Posizione della tenuta** nel BEACON e valore predefinito.
-3. **Comando «Locale / Via nodo»** (§4): comportamento del nodo già sveglio, posizione di partenza, registrazione di «nodo sveglio» in Locale.
+3. ~~Comando «Locale / Via nodo»~~: **deciso, vedi §14.5**.
 4. **Sveglia e voce locale in corso:** l'HELLO R10 dura 1,3 s e il CAD a R10 non vede la voce a R5; se due mobili parlano in «Locale» e una terza sveglia il nodo, la sveglia può disturbarle (**reiezione fra SF12/125 kHz e SF7/250 kHz non misurata**). Mitigazione: CAD a R5 prima della sveglia.
 5. **Compatibilità:** mobili con firmware vecchio non svegliano il nodo e non vengono ripetute (RELAYED non lo cambia); voce dal reflector solo a nodo già sveglio.
 6. **Voce diretta fra mobili:** i cicli da 10 s a R10 restano; verificare la sovrapposizione con il BEACON R10 del nodo.
 7. **Due chiamate insieme:** gli HELLO R10 si sovrappongono, nessuna conferma, nuovo tentativo a caso (come per il PTT).
 8. **Frame «interrotto per voce»** (§7): formato, tempi, lato mittente (pausa e nuovo tentativo da capo). La **ripresa degli oggetti** è annullata per ora.
-9. **Dati via nodo** (§7): ordine dei tentativi e dove sta il SÌ/NO.
+9. ~~Dati via nodo~~ (ordine dei tentativi e rifiuto): **deciso, vedi §14.5**.
 
 ## 10. Da misurare prima di costruire
 - Il vero tempo di commutazione R5↔R10 del nodo e della mobile (log con i tempi dei passaggi di gradino).
@@ -185,3 +185,10 @@ Con la regola «Via nodo chiama solo se il nodo è noto» (decisione 7), una mob
 - **Resta:** il frame ABORT con motivo «interrotto per voce» + «riprova fra N s» (decisione 11) e l'azione del mittente «pausa N s, poi nuova sessione da capo».
 - **Costo accettato:** una sessione interrotta dopo molti pezzi si rifà intera (a gradini lenti può valere minuti di aria persi).
 - **Riapribile:** la ripresa si può riprendere in futuro; la nota di progetto (OFFER/ACCEPT con offset, mappa dei pezzi) è nel §14 punto 8.
+
+### 14.5 Risposte dell'autore del 14/12/2026 (comando, ordine dati, rifiuto, segno voce)
+- **Comando della voce: tre posizioni** «Locale / Via nodo solo radio / Via nodo + rete», **di partenza «Via nodo + rete»** (come oggi). «Locale» non chiama mai il nodo; registra comunque «nodo sveglio» (RELAYED); se il nodo è già sveglio **ripete lo stesso** (non esiste un bit «non ripetere»).
+- **Dati via nodo, ordine dei tentativi:** **prima HELLO R10**, poi, se il nodo tace (è in voce), il **TESTO a R5 con il SÌ** come oggi. Il tentativo a vuoto costa circa 2,6 s.
+- **Rifiuto del nodo** (SD piena, tipo non ammesso, oggetto grande, nodo occupato): **frame ABORT con motivo** (il frame esiste già, `frames.h` tipo 11). Il **mittente deve gestire l'ABORT in ricezione**, oggi non lo fa. Lo stesso frame porta il motivo «interrotto per voce» + «riprova fra N s» (decisione 11).
+- **Segno «voce» nell'HELLO R10: opzione TLV 12, lunghezza 0** (2 byte in più, HELLO da 19 byte, sempre 1,32 s a R10). L'HELLO dei dati resta com'è. **Verificato leggendo `frames.h`:** i decoder (`optsValid`, `findOpt`) controllano solo la struttura TLV e saltano le opzioni sconosciute, quindi **un nodo o una mobile vecchi ignorano l'opzione 12** (nessun rifiuto del frame).
+- **Ancora aperti:** codici dei motivi dell'ABORT; formato di «riprova fra N s»; comportamento del mittente (pausa, nuovo tentativo, quando arrendersi); misure su schede; simulatore a due stati.
