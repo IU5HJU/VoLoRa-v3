@@ -360,6 +360,15 @@ const MOCK = require('./mock_board.js');
     check(dd[dd.length - 2] === 0xFF && dd[dd.length - 1] === 0xD9 && (await page.textContent('#img_n')).includes('3 livelli'), `[${scheme}] il file finisce con EOI e la pagina dice quanti livelli ha`);
 
     const noScroll = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    // CQ di gruppo: reinvio alla migliore e alla peggiore (E_RETRY 0x95): l'operatore conferma, il reinvio e' punto-punto alla stazione scelta
+    await page.click('#t_testo'); await page.fill('#testo', 'CQ di prova'); await page.fill('#dest', 'cq');
+    await page.evaluate(() => { window.__board.retry = ['IZ5FSN', 'IK5XYZ']; window.__retryBefore = window.__board.done.length; });
+    await page.click('#invia');
+    check(await wait(() => window.__board.done.length === window.__retryBefore + 1) && await wait(() => !document.getElementById('ritenta').hidden), `[${scheme}] CQ di gruppo: finito l'invio compare la proposta di reinvio`);
+    check(await page.evaluate(() => { const bs = [...document.querySelectorAll('#ritenta button')].map(x => x.dataset.call); return bs.length === 2 && bs[0] === 'IZ5FSN' && bs[1] === 'IK5XYZ'; }) && (await page.textContent('#ritenta')).includes('meglio sentita') && (await page.textContent('#ritenta')).includes('peggio sentita'), `[${scheme}] due pulsanti: prima la meglio sentita, poi la peggio sentita`);
+    await page.evaluate(() => { window.__board.retry = null; });
+    await page.click('#ritenta button[data-call="IZ5FSN"]');
+    check(await wait(() => window.__board.done.length === window.__retryBefore + 2) && await page.evaluate(() => window.__board.done[window.__board.done.length - 1].dest === 'IZ5FSN' && document.getElementById('ritenta').hidden), `[${scheme}] «Riprova a IZ5FSN»: nuovo invio punto-punto a IZ5FSN e il pannello si chiude`);
     check(noScroll, `[${scheme}] nessuno scorrimento orizzontale a 390 px`);
     check(errors.length === 0, `[${scheme}] nessun errore nella console: ${errors.join(' | ')}`);
     await ctx.close();

@@ -33,6 +33,7 @@ struct Phone : LiveSink {
   std::vector<std::string> logs;
   void log(const char* l) override { logs.push_back(l); }
   std::vector<int> errs;
+  std::vector<std::vector<uint8_t>> retries;     // E_RETRY ricevuti (CQ di gruppo: stazioni da ritentare)
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
   std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
   std::vector<std::vector<uint8_t>> texts, rxTexts;   // E_TEXT (risposte ai comandi dei testi) ed E_TEXT_RX (testi arrivati dalla radio)
@@ -40,6 +41,7 @@ struct Phone : LiveSink {
   uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom;
 
   void evt(const uint8_t* d, size_t n) override {
+    if (d[0] == E_RETRY) retries.emplace_back(d, d + n);
     if (d[0] == E_PULL) {
       pulls++;
       if (!connected) return;
@@ -503,6 +505,17 @@ int main() {
         rv.brA.onCommand(bw.data(), bw.size());
         CHECK(avv.n == 1 && adv.n == 0, "con VIA conta solo la richiesta al nodo");
       }
+    }
+    {                                                                        // CQ di gruppo (14/12/2026): chi resta senza oggetto va al telefono come E_RETRY (migliore, peggiore), per il reinvio punto-punto
+      Rig rg(31, -100.0); rg.position(rg.brA); rg.pA.errs.clear();
+      rg.w.dropHook = [](int to, const std::vector<uint8_t>& f) { Msg m; return to == 0 && decode(f.data(), f.size(), &m) && m.type == STATUS; };      // B non conferma mai: esce dal gruppo
+      rg.send(41, kKindImage, data, {static_cast<uint32_t>(data.size())}, "CQ");
+      rg.runUntilDone(1800.0);
+      CHECK(rg.pA.retries.size() == 1 && rg.pA.retries[0][0] == E_RETRY && bd::rd(rg.pA.retries[0].data() + 1, 2) == 41 && rg.pA.retries[0][3] == 1 && rg.pA.retries[0][4] == 6 && std::string(rg.pA.retries[0].begin() + 5, rg.pA.retries[0].begin() + 11) == "IK5XYZ", "CQ di gruppo senza conferme: il telefono riceve E_RETRY con IK5XYZ");
+      Rig rp(32, -100.0); rp.position(rp.brA); rp.pA.errs.clear();
+      rp.send(42, kKindImage, data, {static_cast<uint32_t>(data.size())}, "IK5XYZ");
+      rp.runUntilDone(1800.0);
+      CHECK(rp.pA.retries.empty(), "un invio punto-punto non manda E_RETRY");
     }
     r.brA.setObjectsEnabled(true);                                           // modo Dati: nessuna richiesta
     bg = encBegin(8, kKindFile, data, {static_cast<uint32_t>(data.size())});

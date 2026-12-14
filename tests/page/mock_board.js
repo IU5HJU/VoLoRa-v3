@@ -34,6 +34,7 @@ module.exports = `
       if (s.idx >= s.n) {
         const all = new Uint8Array(s.size); for (const [k, v] of s.sent) all.set(v, k * BLOCK);
         board.done.push({ obj: s.obj, kind: s.kind, lends: s.lends, data: all, crcOk: crc32(all) === s.crc, dest: s.dest, name: s.name, pos: board.posBytes });
+        if (board.retry) { const rc = []; for (const c of board.retry) { rc.push(c.length); for (const ch of c) rc.push(ch.charCodeAt(0)); } ev(0x95, be(s.obj, 2), board.retry.length, rc); }
         ev(0x86, be(s.obj, 2), 0); board.sess = null; return;
       }
       if (s.idx % 2 === 0) ev(0x85, be(s.obj, 2), Math.floor(100 * s.idx / s.n), 5, be(10, 3));

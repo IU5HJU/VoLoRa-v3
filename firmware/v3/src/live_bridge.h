@@ -182,7 +182,7 @@ class LiveBridge : public img::ObjectSource {
     pumpRx();
     watchRx();
     if (!have_) return;
-    if (st_->sendFinished()) { diag(static_cast<uint8_t>(st_->sendFailure())); finishSend(st_->sendOk() ? DONE_DELIVERED : DONE_FAILED); return; }
+    if (st_->sendFinished()) { diag(static_cast<uint8_t>(st_->sendFailure())); retryEvent(); finishSend(st_->sendOk() ? DONE_DELIVERED : DONE_FAILED); return; }
     if (stallSince_ > 0) {
       const double d = now - stallSince_;
       if (d * 1000 > stats_.maxStallMs) stats_.maxStallMs = static_cast<uint32_t>(d * 1000);
@@ -248,6 +248,21 @@ class LiveBridge : public img::ObjectSource {
       last_[lastN_].obj = obj; last_[lastN_].status = status; lastN_++;
     }
     uint8_t o[4]; o[0] = E_DONE; detail::wr(o + 1, obj, 2); o[3] = status; notify(o, 4);
+  }
+  // CQ di gruppo: a fine invio il mittente ricorda la stazione con la copertura MIGLIORE e quella con la PEGGIORE fra le rimaste senza oggetto (fuori dalla media, uscite, senza DONE) e il telefono
+  // chiede all'operatore se ritentare, prima alla migliore e poi alla peggiore, punto-punto al proprio gradino (decisione del 30/11/2026, docs/simulatore-immagini.md). E_RETRY [obj(2), n, (len, nominativo)...].
+  void retryEvent() {
+    img::Sender* s = st_->sender();
+    if (!s || s->groupSize() < 1) return;
+    char r[2][img::kMaxCall + 1];
+    const int n = s->retryTargets(r);
+    if (n < 1) return;
+    uint8_t o[4 + 2 * (1 + img::kMaxCall)]; size_t k = 0;
+    o[k++] = E_RETRY; detail::wr(o + k, obj_, 2); k += 2; o[k++] = static_cast<uint8_t>(n);
+    for (int j = 0; j < n; j++) { const size_t l = strlen(r[j]); o[k++] = static_cast<uint8_t>(l); memcpy(o + k, r[j], l); k += l; }
+    notify(o, k);
+    char line[80]; snprintf(line, sizeof(line), "CQ: senza l'oggetto restano %s%s%s (migliore, peggiore): reinvio proposto", r[0], n > 1 ? ", " : "", n > 1 ? r[1] : "");
+    sink_->log(line);
   }
   // Riepilogo di fine invio (E_DIAG 0x8A): obj(2) motivo(1) livelli(1) byte(3) gradino(1) % confermata(1) secondi(2). Il motivo e' il FailKind del protocollo
   // (0 = consegnato; 1 hello, 2 negoziazione, 3 offerta, 4 budget, 5 progresso, 6 ricerca, 7 DONE) oppure 100 telefono sparito, 101 annullato. Serve a capire perche' un invio e' fallito.
