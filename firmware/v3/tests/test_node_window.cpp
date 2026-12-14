@@ -35,5 +35,11 @@ int main() {
     CHECK(t.state(30) == State::Open && t.state(40) == State::Waiting && t.state(150) == State::Open && t.known(360) && !t.known(361) && "cadenza di 120 s, validita' di tre cadenze"); }
   // durata lunga di una sessione (20 s)
   { Tracker t; t.note(0.0, 10, 20); CHECK(t.state(29.9) == State::Open && t.state(30) == State::Waiting && "finestra allungata a 20 s"); }
+  // lato nodo: la finestra si apre una cadenza dopo l'avvio, dura 10 s, la cadenza si conta dall'apertura vera
+  { Scheduler s; CHECK(!s.enabled() && !s.shouldOpen(100) && "spenta di base");
+    s.configure(60.0, 10.0); CHECK(s.enabled() && !s.shouldOpen(0) && !s.shouldOpen(59.9) && s.shouldOpen(60.0) && "la prima finestra una cadenza dopo l'avvio");
+    s.open(70.0); CHECK(s.isOpen() && !s.shouldOpen(71) && std::fabs(s.left(75.0) - 5.0) < 1e-9 && !s.shouldClose(79.9) && s.shouldClose(80.0) && "aperta dalle 70: chiude alle 80");
+    s.close(); CHECK(!s.isOpen() && !s.shouldOpen(129.9) && s.shouldOpen(130.0) && "la seguente 60 s dopo l'apertura vera (se la voce ha fatto aspettare, e' piu' in la)");
+    s.configure(0.0, 10.0); CHECK(!s.enabled() && !s.shouldOpen(1000) && "0 = spenta"); }
   TEST_MAIN_END();
 }

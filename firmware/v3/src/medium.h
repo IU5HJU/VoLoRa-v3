@@ -53,6 +53,13 @@ class Station {
     memcpy(textBuf_, frame, n); textLen_ = n; textLeft_ = 2; textAt_ = now;
     return true;
   }
+  // Un frame (per esempio il BEACON con la finestra dati del nodo) in UNA sola copia, subito: quello che dice vale per pochi secondi, la seconda copia sarebbe vecchia.
+  bool sendFrameOnce(const uint8_t* frame, size_t n, double now) {
+    if (textLeft_ > 0 || n == 0 || n > sizeof(textBuf_)) return false;
+    memcpy(textBuf_, frame, n); textLen_ = n; textLeft_ = 1; textAt_ = now;
+    return true;
+  }
+  uint32_t windowHurried() const { return windowHurry_; }                // HELLO anticipati perche' si e' sentita la finestra dati di un nodo
   bool textSending() const { return textLeft_ > 0; }
   uint32_t textCount() const { return textCount_; }                       // testi ricevuti (la seconda copia non conta)
   const mesh::Testo& lastText() const { return lastText_; }
@@ -302,7 +309,12 @@ class Station {
   }
   void onBeacon(const uint8_t* f, size_t n, double now) {
     mesh::BeaconTime b;
-    if (!clock_ || !mesh::decodeBeaconTime(f, n, &b) || !b.hasTime) return;
+    if (!mesh::decodeBeaconTime(f, n, &b)) return;
+    // Finestra dati di un nodo (14/12/2026): se e' aperta adesso (winIn = 0) e il nostro HELLO sta aspettando il tentativo dopo, lo si fa partire subito: il nodo ascolta i dati solo per pochi secondi.
+    if (b.hasWindow && b.winIn == 0 && b.winLen >= 3 && snd_ && snd_->helloWaiting() && ex_.st == Exec::Timer) {
+      ex_.deadline = now + 0.3 + radio_->random() * 0.4; windowHurry_++;
+    }
+    if (!clock_ || !b.hasTime) return;
     if (onBeaconTime(*clock_, b, frameAirtimeS(link_.rung, static_cast<int>(n)) * 1000.0, ppLocalMs(now))) beaconsAdopted_++;
   }
   void sendBeacon(double now) {
@@ -640,6 +652,7 @@ class Station {
   TextDedupe textDedupe_;
   mesh::Testo lastText_;
   double lastTextRssi_ = 0, lastTextSnr_ = 0;
+  uint32_t windowHurry_ = 0;
   uint32_t textCount_ = 0, beaconsSent_ = 0, beaconsAdopted_ = 0;
   bool beaconOn_ = false;
   char beaconCall_[9] = {0};

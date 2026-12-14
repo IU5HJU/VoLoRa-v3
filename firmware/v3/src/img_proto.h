@@ -459,6 +459,7 @@ class Sender {
   int layersDelivered() const { return resLayers_; }
   uint32_t bytesDelivered() const { return resBytes_; }
   double tHello() const { return tHello_; }
+  bool helloWaiting() const { return helloWaiting_; }
   double tTransfer0() const { return tTransfer0_; }
   // i frame di un'azione Probe o Burst
   FrameRes frameAt(const Action& a, int i, uint8_t* out, size_t cap, size_t* len) {
@@ -736,7 +737,9 @@ class Sender {
         }
         if (s.rung_ != kRendezvous) VL_CO_YIELD(s.mkSetRung(kRendezvous));      // 14/12/2026: il primo HELLO esce dove la radio e' rimasta (puo' essere il gradino dell'ultima sessione con la stessa stazione); se nessuno risponde si va al gradino di incontro, dove l'altra stazione ascolta a riposo (log: 86 s di HELLO a R0)
         VL_CO_YIELD(s.simple(Action::Rand));
+        s.helloWaiting_ = true;
         VL_CO_YIELD(s.wait(wait * (0.8 + 0.4 * s.ans_.rnd)));
+        s.helloWaiting_ = false;
         wait = wait * 2 < 60.0 ? wait * 2 : 60.0;
         if (s.t_ - t0 > 600.0) VL_CO_FAIL(FAIL_HELLO);
       }
@@ -1181,6 +1184,7 @@ class Sender {
   uint32_t doneGot_ = 0;
   bool offerSent_ = false;
   GroupAcks acks_;
+  bool helloWaiting_ = false;                        // l'HELLO aspetta il prossimo tentativo (la Station lo puo' anticipare se sente la finestra dati di un nodo)
   bool peerKnown_ = false, peerSx1262_ = false, hasHelloMetrics_ = false, hasRssiEst_ = false, justReconnected_ = false;
   double helloRssi_ = 0, rssiEst_ = 0;      // livelli stimati (dBm)
   int helloSnr_ = 0, kNow_ = 0, probeRung_ = 0;

@@ -150,6 +150,7 @@ class NodeData {
   // testi a R10 (avviso alla destinataria in modo Dati e sua risposta): la Station li manda in due copie e tiene l'ultimo ricevuto
   bool textBusy() const { return st_->textSending(); }
   bool sendText(const uint8_t* f, size_t n, double now) { return st_->sendText(f, n, now); }
+  bool sendFrameOnce(const uint8_t* f, size_t n, double now) { return st_->sendFrameOnce(f, n, now); }      // il BEACON con la finestra dati: una copia
   void skipTexts() { seenText_ = st_->textCount(); }
   bool takeText(char* out, size_t cap) {
     if (st_->textCount() < seenText_) seenText_ = 0;
