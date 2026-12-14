@@ -195,3 +195,42 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 - **Protocollo:** tipo di frame o flag «voce» nell'HELLO, bit «nodo sveglio fino a…» nel frame voce (bit 2, 3 o 4 del byte 2, **non verificati liberi**).
 - **Compatibilità:** le mobili con firmware vecchio non svegliano il nodo e non vengono ripetute.
 - **Prove:** simulatore del nodo a due stati con le mobili del test `test_voice_repeater`; poi schede, **dopo aver misurato i tempi di commutazione e il CAD a R10**.
+
+## 10. Sintesi del funzionamento e punti nuovi (14/12/2026, sera)
+
+**Studio, niente deciso.** Qui sta la macchina a stati come si ricava dalle indicazioni dell'autore (§9) e ciò che da essa discende.
+
+### 10.1 Stati del nodo
+| Stato | Radio | Quando |
+|---|---|---|
+| **RIPOSO** | R10, ascolta | stato di base; qui girano anche i **dati** (R10 è il gradino di incontro) |
+| **VOCE** | R5, ripetitore | entra con un HELLO R10 «voce»; resta finché sente voce, poi **tenuta** (proposta circa 40 s); poi torna a RIPOSO |
+| **DATI** | gradino negoziato | sessione dati aperta da un HELLO R10 «dati» |
+
+- **Chiamata a vuoto:** dopo la sveglia, se non sente uno START entro pochi secondi, torna a RIPOSO.
+- **Dopo i dati** il nodo non «torna alla voce»: resta a RIPOSO (che è già R10). Più semplice di oggi.
+
+### 10.2 Che cosa fa la mobile in voce
+1. PTT. Se sa che il nodo è sveglio per più di circa 3 s: niente sveglia, parla.
+2. Altrimenti (e con «Via nodo»): **HELLO R10 «voce»**, senza risposta; poi l'apertura normale della voce a R5 con il bit/campo «nodo sveglio».
+3. Chi sente il bit **registra «nodo sveglio fino a…»**.
+4. Con «Locale» non chiama mai il nodo.
+
+### 10.3 Punti nuovi emersi (da discutere)
+1. **Il BEACON del nodo a R5 diventa indispensabile, non facoltativo.** Un nodo a riposo a R10 è muto a R5: una mobile non sa che esiste. Solo il BEACON dell'ora a R5 (ogni 10 minuti, come oggi) può dire «ci sono, sono a riposo a R10, chiamami con HELLO R10». Costo per il nodo: una breve uscita a R5 (circa 0,3 s) ogni 10 minuti. La mobile ritiene «nodo noto» per circa 25 minuti.
+2. **Zone senza nodo:** una mobile che non ha mai sentito un nodo non deve sprecare 1,6 s a ogni PTT. Regola: «Via nodo» chiama solo se un nodo è «noto» (punto 1); altrimenti parla direttamente.
+3. **Priorità fra voce e dati nel nodo.** Se il nodo è in una sessione dati a R10 e arriva un HELLO R10 «voce» sullo stesso gradino: **la voce interrompe i dati** (il mittente ritenta, ma una sessione lenta può valere minuti) oppure **i dati finiscono prima** (la voce resta senza ripetitore fino a 60 s)? Oggi la voce ha la precedenza solo prima che i dati comincino. **Da decidere.**
+4. **Il campo «nodo sveglio»:** se i bit 2, 3 e 4 del byte dei flag del frame voce sono liberi (**da verificare**), tre bit bastano: valore 1-7 × 8 s = fino a 56 s; 0 = non so. Con una tenuta di 40 s bastano valori fino a 5. La stazione che lo sente usa il **valore arrotondato per difetto** e sbaglia dalla parte «dorme». Tenute più lunghe → unità più grande.
+5. **Chi scrive il campo:** il nodo nei pacchetti ripetuti (autorevole, con la tenuta rimasta) e la mobile che ha appena svegliato il nodo nel proprio START (almeno la tenuta intera). Così lo sanno anche le stazioni che sentono solo la mobile.
+6. **Due nodi nella stessa zona e sulla stessa frequenza:** un solo HELLO R10 li sveglia tutti e due; poi si applica l'elezione di sempre (`docs/voting-isofrequenza.md`, ritardo per qualità).
+7. **Interferenza della sveglia su una voce locale in corso:** l'HELLO R10 dura 1,3 s e il CAD a R10 non vede la voce a R5. Se due mobili parlano in «Locale» a R5 e una terza sveglia il nodo, la sveglia può disturbare la loro ricezione (la reiezione fra SF12/125 kHz e SF7/250 kHz **non è misurata**). Mitigazione possibile: la mobile fa un CAD a R5 prima di mandare la sveglia.
+8. **Voce e dati hanno regole diverse sull'ACK:** l'HELLO R10 «dati» ha la risposta (porta RSSI/SNR per la negoziazione); l'HELLO R10 «voce» no. Il nodo distingue dall'opzione.
+9. **Il nodo non ripete mai senza sveglia o tenuta:** una voce a R5 che il nodo a riposo non sente è persa per il nodo (ma le mobili vicine la sentono). Firmware vecchi e voce dal reflector: solo quando il nodo è già sveglio.
+
+### 10.4 Ordine consigliato per le decisioni
+1. Tenuta del nodo in voce (16) e campo «nodo sveglio» (3 bit × 8 s, punto 4).
+2. Apertura a R5 = START con il bit (15).
+3. Priorità voce/dati (punto 3).
+4. BEACON R5 e regola «nodo noto» (punti 1-2), BEACON di ritorno a R10 (17).
+5. Tono di «pronto» (18).
+6. Poi **misure su schede** (commutazione, CAD a R10, reiezione) e solo dopo il simulatore a due stati.
