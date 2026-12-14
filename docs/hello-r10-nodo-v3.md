@@ -122,3 +122,75 @@ Vantaggi del «Locale»: nessun ritardo, il canale R10 non è occupato, un nodo 
 ## 8. Riferimenti
 
 `docs/ascolto-gradini-turni-v3.md` (gradini, arbitro, finestra dati periodica), `docs/voce-standard-v3.md` (frame voce, flag), `firmware/v3/src/node_radio.h`, `firmware/v3/src/voice_repeater.h`, `firmware/v3/src/voice_direct.h` (flag), `firmware/v3/src/node_window.h`.
+
+## 9. Indicazioni dell'autore, seconda giornata di studio (14/12/2026)
+
+**Sono indicazioni, non decisioni:** lo studio resta aperto. Dove contraddicono i §3 e §5, valgono queste.
+
+### 9.1 Che cosa dice l'autore
+1. **Tempo reale:** la voce è tempo reale, quindi i ritardi vanno ridotti il più possibile.
+2. **L'HELLO a R10 non ha ACK.** Dice solo al nodo «la mobile vuole passare alla voce». Argomento: R10 copre molto più di R5; se la mobile riesce a impegnare il nodo a R5, a R10 lo sveglia di sicuro.
+3. **Dopo l'HELLO R10 segue il «classico HELLO a R5»** (cioè l'apertura normale della voce a R5) e la voce va come sempre, con **un bit in più** che avvisa le altre stazioni in ascolto del nodo che **non serve più svegliarlo**.
+4. **Il ritmo di un QSO è dato dal TOT di 30 s** e da una pausa di cortesia di 3 o 5 s fra un turno e l'altro.
+5. **Il nodo, svegliato, può restare in voce a lungo**, perché ogni invio di immagine è già preceduto da un messaggio a R5 in modo voce e solo dopo si passa a R10.
+6. **Le finestre dati periodiche diventano superflue**: anche per i DATI vale lo stesso schema, il primo HELLO a R10 che dice al nodo di passare in DATI.
+7. **Per un'immagine qualche secondo in più non pesa**, come per la voce.
+
+### 9.2 Come l'ho capito (da confermare)
+- **«Classico HELLO a R5» = l'apertura normale della voce standard, cioè lo START (pacchetto 0).** Oggi la voce standard non ha un HELLO a parte. Se è così, **non c'è un frame in più a R5**: il bit nuovo sta nello START e nei pacchetti seguenti. Se invece l'autore voleva un HELLO R5 a parte, costa 0,03 s e dà una conferma.
+- **A riposo il nodo sta a R10, e R10 è anche il gradino di incontro dei dati.** Quindi chi chiama per i dati con un HELLO a R10 trova il nodo già pronto, senza «svegliarlo». L'HELLO dei dati mantiene la sua risposta (porta RSSI/SNR per la negoziazione). **Senza ACK è solo la chiamata «voce».**
+
+### 9.3 Ritardo della voce (modello, non misurato)
+Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 0,99 s; 10 byte 0,99 s; 12-14 byte 1,16 s; 17 byte (l'HELLO di oggi) 1,32 s.** Il preambolo da solo vale circa 0,40 s: è il pavimento.
+
+| Chiamata di sveglia | Calcolo | Ritardo sul primo pacchetto |
+|---|---|---|
+| HELLO di oggi (17 byte), senza ACK | 0,15 + 1,32 + 0,15 | **circa 1,6 s** |
+| Frame di sveglia dedicato (≤ 4 byte: tipo + sigla del nominativo) | 0,15 + 0,83 + 0,15 | **circa 1,1 s** |
+| Come sopra, con l'ACK a R5 (variante vecchia) | +0,35 | circa 1,5-2,0 s |
+
+- Commutazioni da 0,15 s (valore del modello, **non misurato**); **il CAD a R10 non è incluso**, va sommato.
+- **Il ritardo si paga una sola volta per QSO:** con TOT 30 s e pause di 3-5 s, un nodo che resta sveglio più di circa 35-40 s dopo l'ultimo pacchetto copre il QSO intero. Chi risponde sente la voce del primo con il bit «nodo sveglio» e non chiama.
+- **Altre idee per ridurre il disagio** (nessuna misurata):
+  - **Tono di «pronto»:** la mobile suona un bip quando il nodo è sveglio e si può parlare; l'operatore sa quando iniziare.
+  - **Registrare durante l'attesa:** la mobile codifica quello che dici nei 1,1-1,6 s e lo manda dopo; il tuo parlato non si taglia, ma si sposta di quel tempo.
+  - **Rinunciare al nodo** con «Locale» (ritardo 0).
+- **Variante di gradino:** una sveglia a R9 (125 kHz SF10, −132 dBm) costerebbe circa 0,2 s in aria (4 byte), con 10 dB di margine su R5; a R8 circa 0,12 s, 8 dB. Ma **il nodo a riposo ascolta un solo gradino**: oggi R10 (incontro dei dati). Cambiarlo toccherebbe tutto il calendario. **Non consigliata ora.**
+
+### 9.4 «Senza ACK» e come accorgersi che non ha funzionato
+- La sicurezza dell'argomento riguarda il **bilancio di collegamento** (R10 sente 15,5 dB meglio di R5), non le **collisioni** (due mobili che chiamano insieme) né il nodo che sta decodificando altro.
+- **Conferma implicita, senza tempo in più:** se il nodo si è svegliato, ripete i pacchetti con il flag RELAYED. La mobile che sta trasmettendo li sente nelle pause. Se dopo i primi pacchetti non sente la copia, può ripetere la sveglia a metà turno. Da provare in aria.
+- **Chiamata a vuoto:** se il nodo passa a R5 e non sente un START entro pochi secondi, torna a R10 (decisione aperta 5 del §5).
+
+### 9.5 Tempo di tenuta del nodo in voce
+- **Minimo utile:** TOT 30 s + pausa 5 s + margine = **circa 40 s**. Con 40 s il nodo copre un QSO normale.
+- **L'autore ammette tenute molto più lunghe** perché i dati passano comunque dal messaggio a R5. Vero **per chi sente il nodo a R5**.
+- **Il buco:** una mobile **lontana** (solo R10) in Dati che vuole mandare un'immagine mentre il nodo è in voce **non sente R5** e il suo HELLO R10 cade nel vuoto. Attesa massima = tenuta rimanente + intervallo dei ritentativi (fino a 60 s ±20 %).
+- **Rimedio che riusa codice già fatto (14/12/2026):** quando il nodo torna a R10 manda un BEACON «sono a R10» (come quello della finestra, `winIn = 0`) e la mobile in attesa **anticipa l'HELLO** (`windowHurried`, `medium.h`). L'attesa massima diventa la tenuta rimanente.
+- **Da decidere:** la tenuta. Più lunga = meno risvegli; più corta = i dati lontani aspettano meno.
+
+### 9.6 Le finestre dati periodiche
+- Con questo schema **non servono**: il nodo a riposo è a R10 e la voce lo porta a R5 solo quando serve.
+- Oggi sono **accese di base** nel firmware (10 s ogni 60 s). Se si adotta l'inversione si spengono (campo «Finestra dati» = 0 nella pagina del nodo) o si tolgono.
+- **Fino a quel momento** restano l'unico modo per la mobile lontana di raggiungere il nodo che sta in voce a R5.
+
+### 9.7 Dati, nello schema nuovo
+- **Nodo a riposo a R10:** la mobile in Dati manda l'HELLO R10 (con risposta) e va avanti. **Niente fase R5** del dialogo.
+- **Nodo in voce (tenuta):** la mobile **vicina** manda il TESTO a R5 e aspetta il SÌ, come oggi; la mobile **lontana** aspetta il BEACON di ritorno (§9.5).
+- **La mobile in Dati non sa in che stato è il nodo** (non sente R5): deve provare in sequenza, HELLO R10 poi, se non risponde, il messaggio a R5. «Qualche secondo in più» per un'immagine è accettato dall'autore.
+- **Il SÌ/NO del nodo** (spazio SD, tipo ammesso) oggi sta nel dialogo a R5; con l'HELLO R10 deve stare nella risposta o in un rifiuto dell'OFFER. **Non verificato nel codice.**
+
+### 9.8 Da decidere (aggiunte al §5)
+14. Frame di sveglia **dedicato di 4 byte** (≈1,1 s) o **HELLO esistente** (≈1,6 s)? Il dedicato richiede un tipo di frame nuovo e la sigla del nominativo (quanti bit bastano per non svegliare per errore).
+15. L'**apertura a R5** è lo START con il bit nuovo (nessun frame in più) o un HELLO R5 a parte?
+16. **Tenuta** del nodo in voce: 40 s, più lunga, o regolabile dalla pagina del nodo?
+17. **BEACON di ritorno a R10** del nodo (per far anticipare l'HELLO alle mobili lontane): sì o no?
+18. **Tono di «pronto»** e/o registrazione durante l'attesa nella mobile: sì o no?
+19. **Finestre periodiche:** spegnerle quando l'inversione sarà fatta, o tenerle come ripiego per le mobili con firmware vecchio?
+
+### 9.9 Impatto sul lavoro (stima di ampiezza, nessun codice)
+- **Nodo:** stato a riposo a R10, passaggio R10→R5 su sveglia, tenuta, ritorno con BEACON, voce solo dopo la sveglia, BEACON dell'ora a R5 con uscita breve.
+- **Mobile:** sveglia prima del PTT se il nodo non è «sveglio», bit nello START e nei pacchetti, timer di fiducia, comando «Locale / Via nodo», dialogo dati a due passi.
+- **Protocollo:** tipo di frame o flag «voce» nell'HELLO, bit «nodo sveglio fino a…» nel frame voce (bit 2, 3 o 4 del byte 2, **non verificati liberi**).
+- **Compatibilità:** le mobili con firmware vecchio non svegliano il nodo e non vengono ripetute.
+- **Prove:** simulatore del nodo a due stati con le mobili del test `test_voice_repeater`; poi schede, **dopo aver misurato i tempi di commutazione e il CAD a R10**.
