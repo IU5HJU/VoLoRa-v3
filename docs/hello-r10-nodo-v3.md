@@ -312,3 +312,10 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 
 ### 14.3 Da decidere
 23. Quale opzione per il segnale «nodo sveglio»? (con l'opzione 1 si aggiornano tutte le schede insieme.)
+
+### 14.4 Scelta dell'autore (14/12/2026): RELAYED è già il segnale (opzione 2)
+- **23 → opzione 2.** Nessun bit nuovo e nessuna modifica ai frame voce. Una stazione che sente un frame **RELAYED** sa che **il nodo è sveglio adesso**; «sveglio fino a» = **ultimo RELAYED sentito + tenuta**. La tenuta (40 s, regolabile) la annuncia il BEACON del nodo a R5.
+- **Sostituisce** il «campo a 3 bit × 8 s» dei §10.3 punto 4, §13 e §9.9. Nessun problema di compatibilità con le schede già caricate.
+- **Limite noto, accettato:** chi sente solo il mittente lontano e non il nodo non sa che è sveglio e manda una sveglia inutile (1,3 s a R10, innocua; 1,6 s di ritardo sul suo primo PTT dopo più di 40 s).
+- **Da definire:** dove sta la tenuta nel BEACON del nodo (campo o byte), e il valore da usare finché non si è sentito un BEACON (40 s).
+- **Dopo, se serve:** il frame del nodo a parte (opzione 3) per chi non lo sente, oppure i bit 2-4 (opzione 1), con aggiornamento di tutte le schede.
