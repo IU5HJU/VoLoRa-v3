@@ -42,6 +42,7 @@ L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le sch
 
 ## Appunti di progetto da rileggere
 - `docs/invii-v3-quadro.md`: **quadro vigente degli invii** (diretto, CQ di gruppo, via nodo, reinvii alla migliore e alla peggiore, nodo che ridistribuisce il CQ, inoltro fra nodi via reflector), tempi, parametri, codici e che cosa è provato su schede (14/12/2026). **`docs/connettivita-v3.md`:** Bluetooth, radio, Wi-Fi, reflector, app, sito e sicurezza in un'unica mappa. Da rileggere prima di toccare gli invii o il collegamento con l'app.
+- `docs/ascolto-gradini-turni-v3.md`: **turni di ascolto, gradini R5 e R10, ricerca a calendario (R10-R11-R10-R10, 120 s a voce), arbitro voce/dati del nodo, cambio di modo della mobile**, con i numeri del codice (14/12/2026). Da rileggere prima di toccare gradini, HELLO, fallback o la radio del nodo.
 - `docs/e28-riferimento.md`: **scheda dei moduli E28 a 2,4 GHz** (decisione 2430 MHz, tutti i parametri, origine di ogni dato, cosa non è provato): da leggere prima di ogni risposta o codice sugli E28.
 - `docs/regole-radioamatoriali.md`: nominativo, rapporto e posizione sempre; nessuna privacy; frequenze e potenza (fino a 500 W a 430-440 MHz e a 2,4 GHz).
 - `docs/mesh-v3.md`: la logica mesh voluta dall'autore e il registro delle decisioni (sezione 10).

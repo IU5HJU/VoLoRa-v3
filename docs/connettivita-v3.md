@@ -22,6 +22,7 @@ Mappa unica di **come comunicano le parti** del sistema, con **che cosa passa su
 - **Provato su schede e telefoni veri:** collegamento, accoppiamento, impostazioni e comandi dall'app, invio e ricezione di immagini, avvisi e notifiche (dichiarazione dell'autore, 12-14/12). **Non provato:** durata del collegamento a schermo spento a lungo, più telefoni, E_RETRY.
 
 ## 2. Mobile ↔ mobile ↔ nodo: la radio
+*Gradini, turni di ascolto, ricerca a calendario e arbitro del nodo: [ascolto-gradini-turni-v3.md](ascolto-gradini-turni-v3.md).*
 - **R5** voce standard e **testi V3** (avvisi, risposte SÌ/NO); **R10** incontro dei dati (HELLO); poi i gradini scelti dalla negoziazione (R0-R2 FSK, R3-R14 LoRa). Frequenza liberamente configurabile (`FREQ`, pagina di configurazione): il valore di partenza del firmware è 433,475 MHz, le prove recenti sono a **440,000 MHz** (`docs/regole-radioamatoriali.md`).
 - **Una radio sola per scheda:** una mobile in Voce non sente R10, una in Dati non sente R5; per questo ogni invio che vuole raggiungere una destinataria in Voce comincia con un **avviso a R5** ([invii-v3-quadro.md](invii-v3-quadro.md) §3-5).
 - **Orologio:** i turni dipendono dall'ora UTC. La mobile la prende dal **GPS**, dal **telefono** (`C_TIME`, sorgente NTP o GPS del telefono) o dai **BEACON** del nodo (a R5 ogni 10 minuti, e a R10 nella finestra riservata ai nodi) ([coordinamento-orario.md](coordinamento-orario.md)). Incertezza dichiarata 50-100 ms.

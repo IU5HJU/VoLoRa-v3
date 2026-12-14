@@ -1,5 +1,7 @@
 # Protocollo immagini V3 (bozza v0.1)
 
+> **Aggiornamento 14/12/2026:** per i turni di ascolto, la ricerca a calendario (R10, R11, R10, R10…, 120 s a voce), i ruoli di R5 e R10, il comportamento del collegamento dopo la perdita (rinegoziazione al ritrovamento) e l'arbitro voce/dati del nodo vedi [ascolto-gradini-turni-v3.md](ascolto-gradini-turni-v3.md); per gli invii (diretto, CQ, via nodo, reflector) [invii-v3-quadro.md](invii-v3-quadro.md).
+
 > **Stato: bozza di progetto, nessuna implementazione.** Le cifre di sensibilità sono le **stime** di [scala-modi.md](scala-modi.md), non misure; i tempi sono calcolati da [`tools/protocollo_immagini.py`](../tools/protocollo_immagini.py). Le decisioni da prendere dopo le misure della fase 1 sono elencate al punto 12. Il lavoro sulla v2 non cambia: i frame V3 sono scartati dalle stazioni v2 (punto 2).
 
 ## 1. Scopo e principi

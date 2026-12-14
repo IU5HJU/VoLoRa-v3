@@ -93,6 +93,7 @@ Ogni tentativo: se B è stata **«sentita» di recente** (10 minuti, `kHeardS`) 
 Il nodo tiene una **rubrica dei sentiti** (10 minuti): nominativo di ogni TESTO V3 o pacchetto V2 sentito a R5 **e, dal 14/12, di ogni testo a R10 e del mittente di una sessione dati** (`NodeData::takeHeard`). Serve a decidere se chiamare B e, per il percorso D, a **annunciare al reflector** le stazioni di cui il nodo è «gateway». *Limite:* una mobile in Dati che non trasmette mai non è sentita da nessuno.
 
 ## 6. La negoziazione e il trasferimento (sotto A, B, C)
+*I turni di ascolto, i gradini R5/R10, la ricerca a calendario e l'arbitro voce/dati del nodo sono spiegati in [ascolto-gradini-turni-v3.md](ascolto-gradini-turni-v3.md).*
 1. **HELLO a R10**: il **primo** HELLO esce dove la radio si trova (utile per un invio a catena con la stessa stazione); **se nessuno risponde, i successivi vanno a R10** (`ca05dce`: prima restavano a R0 per 86 s). Attese 5 s×(0,8-1,2), poi 10, 20 … 60 s, fino a 600 s (motivo 1).
 2. **Misura del livello** dalla risposta (RSSI/SNR) → **il gradino più veloce con 6 dB di margine** → **MODE-SET** (ACK) → **PROBE** da 8: si accetta con almeno **75 %** (`kProbeOk`); altrimenti si scende di un gradino (visto in log: R0 5/8 → R1, R1 6/8 → R2…).
 3. **OFFER/ACCEPT**, **DATA a finestre di 16 frame**, **STATUS** con i pezzi ricevuti, ritrasmissione selettiva; la **perdita sopra il 25 %** fa scendere, **sotto il 2 % per 3 finestre** fa salire (un gradino alla volta, con prova).

@@ -2,6 +2,8 @@
 
 > **Stato: bozza calcolata, nessuna misura.** Confronto con i datasheet Semtech del 26/11/2026 in [confronto-datasheet.md](confronto-datasheet.md): le sensibilità LoRa sono confermate entro 2 dB, tranne L2 (500/SF6) ottimista di 4 dB. Le cifre di LoRa vengono dalle formule Semtech (tempo in aria) e dai valori di SNR di demodulazione per SF ricordati dal datasheet, **da verificare** (vedi [radio-limiti.md](radio-limiti.md)). Quelle dell'FSK sono **orientative** (regola grossolana, vedi sotto). Il programma che le calcola è [`tools/scala_modi.py`](../tools/scala_modi.py). Cifra di rumore del ricevitore ipotizzata: 6 dB. La fase 1 serve a **sostituire queste stime con misure**.
 
+> **Aggiornamento 14/12/2026:** la tabella dei gradini con i numeri del codice (durata in aria, sensibilità, velocità netta, fallback), i ruoli di **R5** (voce standard e testi) e **R10** (incontro), i turni di ascolto e la ricerca a calendario sono in [ascolto-gradini-turni-v3.md](ascolto-gradini-turni-v3.md).
+
 ## LoRa (CR 4/5, pacchetti da 255 byte, preambolo 8, CRC)
 
 Colonna "Δ" = sensibilità stimata rispetto a BW 250 kHz / SF7 (negativo = riceve più debole). "20 kB" = tempo per 20 000 byte di dati utili, senza conferme né ritrasmissioni.
