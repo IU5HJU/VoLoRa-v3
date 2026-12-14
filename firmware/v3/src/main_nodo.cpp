@@ -773,6 +773,7 @@ static void radioLoop() {
   else if (radio.inV2()) radio.serviceV2(onV2Rx, onV2TxDone);
   else {
     radio.service(*station, now); station->poll(now);
+    if (nodeRadio->inDataMode()) nodeDataLog(now);
     static uint32_t dataDiagMs = 0;                                                          // diagnosi (12/12/2026): in modo DATI una riga ogni 5 s, per vedere se il nodo sente l'HELLO della mobile
     if (nodeRadio->inDataMode() && millis() - dataDiagMs >= 5000) {
       dataDiagMs = millis();
@@ -1181,6 +1182,32 @@ static void wifiWatch() {
                   wa == lcr::WifiRetryAction::HardReset ? " dopo aver riavviato la radio Wi-Fi" : "");
     wifiRetryNow(wa == lcr::WifiRetryAction::HardReset);
   }
+}
+
+// Diario della negoziazione e delle sessioni dati del nodo (14/12/2026, dal log del CQ: il nodo stampava solo «radio a Rn» ogni 5 s e non si vedeva dove si fermava una sessione): gli stessi passi che la
+// mobile scrive nel suo registro («invio: Provo R4 ...», «gradino Rn», «collegamento perso»), con l'ora in secondi. Solo in modo DATI, dopo station->poll().
+static void nodeDataLog(double now) {
+  static int rung = -1, seenDone = 0; static bool lost = false, seenNeg = false, rxOn = false;
+  if (!station) return;
+  const v3::img::Link& lk = station->link();
+  if (lk.rung != rung) {
+    rung = lk.rung;
+    Serial.printf("[nodo %.1f] gradino R%d (%s)%s\n", now, rung, v3::kRungs[rung].lora ? "LoRa" : "FSK", station->sending() ? ", invio in corso" : "");
+  }
+  if (!station->sending()) seenNeg = false;
+  else if (!seenNeg && station->negPeerKnown() && station->negHasLevel()) {
+    seenNeg = true;
+    const uint16_t m = station->negCommonMask(); char b[64] = ""; size_t n = 0;
+    for (int r = 0; r < v3::kRungCount && n + 5 < sizeof(b); r++) if (m >> r & 1) n += snprintf(b + n, sizeof(b) - n, "R%d ", r);
+    int best = -1; for (int r = 0; r < v3::kRungCount; r++) if ((m >> r & 1) && station->negLevel() - v3::sensitivityDbm(r) >= v3::img::kMarginUpDb) { best = r; break; }
+    Serial.printf("[nodo %.1f] negoziazione: livello stimato %.0f dBm, gradini comuni: %s, il piu' veloce con 6 dB di margine: R%d\n", now, station->negLevel(), b, best);
+  }
+  { v3::img::PhaseView pv; char l1[40], l2[40]; while (station->popPhaseEvent(&pv)) { v3::img::phaseTexts(pv, l1, sizeof(l1), l2, sizeof(l2)); if (l1[0]) Serial.printf("[nodo %.1f] invio: %s%s%s\n", now, l1, l2[0] ? " - " : "", l2); } }
+  if (lk.lost != lost) { lost = lk.lost; Serial.printf("[nodo %.1f] collegamento %s\n", now, lost ? "perso: ricerca" : "ritrovato"); }
+  const v3::img::Receiver& rx = station->receiver();
+  if (rx.receiving() != rxOn) { rxOn = rx.receiving(); Serial.printf("[nodo %.1f] ricezione %s (da %.*s, pezzi %d/%d)\n", now, rxOn ? "iniziata" : "ferma", static_cast<int>(rx.peerCallLen()), reinterpret_cast<const char*>(rx.peerCall()), rx.piecesHave(), rx.piecesOffered()); }
+  if (rx.doneCount() < seenDone) seenDone = 0;
+  if (rx.doneCount() != seenDone) { seenDone = rx.doneCount(); Serial.printf("[nodo %.1f] ricezione finita: %s, %u byte\n", now, rx.doneOk() ? "ok" : "NON riuscita", static_cast<unsigned>(rx.doneBytes())); }
 }
 
 void loop() {
