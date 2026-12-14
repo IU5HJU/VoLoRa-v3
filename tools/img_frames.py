@@ -93,8 +93,13 @@ def enc_done(sess, call, layers_delivered, nbytes, crc_prefix):
     return _hdr(T["DONE"], sess) + _call(call) + bytes([layers_delivered]) + nbytes.to_bytes(3, "big") + struct.pack(">I", crc_prefix)
 
 
-def enc_abort(sess, reason):
-    return _hdr(T["ABORT"], sess) + bytes([reason])
+def enc_abort(sess, reason, retry=None):
+    """ABORT; `retry` (14/12/2026): 0 = non riprovare, 1-254 secondi, 255 oltre 254 s. Senza, il frame vecchio a 1 byte."""
+    return _hdr(T["ABORT"], sess) + bytes([reason] if retry is None else [reason, retry])
+
+
+ABORT_REASONS = dict(CANCELLED=1, BUSY=2, FULL=3, TYPE=4, BIG=5, VOICE=6)   # motivi dell'ABORT (docs/hello-r10-nodo-v3.md 15.1)
+OPT_VOICE = 12                                                              # opzione TLV dell'HELLO di sveglia per la voce
 
 
 def decode(b):
@@ -170,6 +175,7 @@ def decode(b):
             d["crc"] = struct.unpack(">I", body[5 + n:9 + n])[0]
         elif tipo == T["ABORT"]:
             d["reason"] = body[0]
+            d["retry"] = body[1] if len(body) >= 2 else 0
     except (IndexError, struct.error, ValueError):      # ValueError comprende UnicodeDecodeError, la posizione di tipo sconosciuto e le opzioni troncate
         return None
     return d

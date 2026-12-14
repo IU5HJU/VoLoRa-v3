@@ -306,7 +306,7 @@ const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, R
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 8: 'CQ di gruppo: nessun partecipante e rimasto fino alla fine', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
 const KIND = { testo: 0, file: 1, img: 2 };
-const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): passa ai Dati dal menu della scheda per mandare e ricevere immagini", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario (o il nodo) ha rifiutato', 13: 'il destinatario (o il nodo) non ha risposto in tempo' };
+const ERRORI = { 10: "la scheda e' in modo VOCE (la RAM serve all'audio e al Codec2): la pagina la porta in modo Dati e poi invia", 1: 'la scheda è occupata con un altro oggetto', 2: 'oggetto troppo grande (testo 1 kB, oggetto 64 kB)', 3: 'memoria', 4: 'manca la posizione: consenti il GPS del telefono o scrivi il locatore', 5: 'comando non valido', 6: 'CRC', 7: 'tipo di oggetto non valido', 8: 'oggetto sconosciuto (la sessione è scaduta)', 9: 'la scheda non ha il nominativo', 12: 'il destinatario (o il nodo) ha rifiutato', 13: 'il destinatario (o il nodo) non ha risposto in tempo' };
 const MAX_TEXT = 1024, MAX_OBJECT = 65536;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -556,6 +556,18 @@ function initSettings() {
   $('s_line').addEventListener('keydown', e => { if (e.key === 'Enter') { const v = $('s_line').value.trim(); if (v) setCmd(v); } });
   $('s_exp').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) setCmd(b.dataset.c); });
 }
+// Invia in modo Voce (14/12/2026): la scheda non puo' mandare oggetti (la RAM serve alla voce). Invece di rifiutare, la pagina la porta ai Dati (riavvio), aspetta che si ricolleghi e rimanda lo
+// stesso C_BEGIN quando la scheda dice «modo Dati» (E_RADIO). La scheda poi resta in modo Dati: per parlare si torna alla voce dal menu della scheda.
+function passaAiDati(t) {
+  t.state = 'modo'; wakeLock(true); refreshButtons();
+  msg('La scheda è in modo Voce: la porto in modo Dati (si riavvia) e poi invio. Ci vogliono circa 10 secondi.');
+  clearTimeout(t.modoTimer);
+  t.modoTimer = setTimeout(() => { if (S.tx === t && t.state === 'modo') { t.state = 'error'; if (!S.connected) wakeLock(false); msg('La scheda non è tornata in modo Dati entro 90 secondi: controlla il collegamento e riprova.', 'err'); refreshButtons(); } }, window.__telFast ? 20000 : 90000);
+  boardCmd('MODO DATI', 8000).then(r => {
+    if (/^ERR/m.test(r)) throw new Error(r.trim().split('\n')[0]);
+    S.restarting = true; log('MODO DATI: ' + String(r).trim().split('\n')[0] + ' (la scheda si riavvia, poi parte l\'invio)');
+  }).catch(e => { if (S.tx === t && t.state === 'modo') { clearTimeout(t.modoTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg('Non riesco a portare la scheda in modo Dati: ' + (e && e.message || e), 'err'); refreshButtons(); } });
+}
 function refreshButtons() {
   const busy = S.tx && !['done', 'error'].includes(S.tx.state);
   $('invia').disabled = !(S.connected && S.payload && !busy);
@@ -672,15 +684,15 @@ function onEvt(b) {
   if (ev.c === E.RADIO) {
     mapaRadio(ev);
     const el = $('radiostato');
-    if (ev.mode === 3 && S.tx && S.tx.state === 'asking') {     // il destinatario ha accettato e la scheda e' ripartita in modo Dati: l'oggetto parte da qui
-      const t0 = S.tx; t0.state = 'begin'; clearTimeout(t0.askTimer);
-      msg('Il destinatario ha accettato: la scheda e\' in modo Dati, invio…');
-      setTimeout(async () => { try { if (S.pos) await sendPos(); await writeCmd(t0.beginCmd); log('BEGIN ' + t0.obj + ' (dopo la richiesta in voce)'); } catch (e) { t0.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } }, window.__telFast ? 10 : 1500);
+    if (ev.mode === 3 && S.tx && (S.tx.state === 'asking' || S.tx.state === 'modo')) {     // il destinatario ha accettato (o l'abbiamo portata noi ai Dati) e la scheda e' ripartita in modo Dati: l'oggetto parte da qui
+      const t0 = S.tx, daModo = t0.state === 'modo'; t0.state = 'begin'; clearTimeout(t0.askTimer); clearTimeout(t0.modoTimer);
+      msg(daModo ? 'La scheda è in modo Dati: invio…' : 'Il destinatario ha accettato: la scheda e\' in modo Dati, invio…');
+      setTimeout(async () => { try { if (S.pos) await sendPos(); await writeCmd(t0.beginCmd); log('BEGIN ' + t0.obj + (daModo ? ' (dopo il passaggio ai Dati)' : ' (dopo la richiesta in voce)')); } catch (e) { t0.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } }, window.__telFast ? 10 : 1500);
     }
     const voce = ev.sub ? 'diretta standard' : 'Modo Standard';
     el.hidden = false;
     if (ev.mode === 3) { el.textContent = 'Scheda in modo DATI: la voce è spenta (la RAM serve alle immagini). Per parlare in voce passa al modo Voce dal menu della scheda (riavvio).'; el.className = 'ok'; }
-    else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili qui, testi e Sysop sì. Se premi Invia con un'immagine la scheda lo chiede al destinatario in voce e, se accetta, passa ai Dati (riavvio) e l'invio parte da solo.`; el.className = 'muted'; }
+    else if (ev.mode === 1) { el.textContent = ev.busy ? `Scheda in modo VOCE (${voce}), voce in uso ora.` : `Scheda in modo VOCE (${voce}): immagini non disponibili qui, testi e Sysop sì. Se premi Invia con un'immagine la pagina porta la scheda in modo Dati (riavvio di circa 10 secondi) e l'invio parte da solo; poi la scheda resta in modo Dati.`; el.className = 'muted'; }
     else { el.textContent = 'Scheda in modo VOCE: la radio è sul canale dati per un testo; torna da sola alla voce 20 s dopo.'; el.className = 'ok'; }
     { const rb = $('radiobase'); rb.hidden = false; rb.textContent = ev.mode === 3 ? 'Scheda in modo Dati.' : ev.mode === 1 ? (ev.busy ? 'Scheda in modo Voce: voce in uso.' : 'Scheda in modo Voce.') : 'Scheda in modo Voce (radio sui dati).'; }
     log(`radio: ${ev.mode === 3 ? 'modo Dati (voce spenta)' : ev.mode === 1 ? 'modo Voce (' + voce + ')' : 'modo Voce, radio sui dati'}${ev.busy ? ', voce in uso' : ''}`);
@@ -707,6 +719,7 @@ function onEvt(b) {
     msg(`Ho chiesto a ${t.via || t.dest || 'il destinatario'} di accettare (messaggio in voce). Se risponde SI la scheda passa al modo Dati e l'invio parte da solo.`);
     clearTimeout(t.askTimer); t.askTimer = setTimeout(() => { if (S.tx === t && t.state === 'asking') { t.state = 'error'; msg('Nessuna risposta dalla scheda alla richiesta: riprova.', 'err'); refreshButtons(); } }, 120000);
   }
+  else if (ev.c === E.ERR && ev.code === 10 && S.tx === t && (t.state === 'begin' || t.state === 'modo')) { if (t.state === 'begin') passaAiDati(t); }          // scheda in modo Voce: la porta ai Dati e rimanda (un ERR_MODE ripetuto mentre aspetta non e' un errore)
   else if (ev.c === E.ERR && ev.code === 14 && S.tx === t && t.state === 'asking') {     // il nodo ha detto SI (invio via nodo in modo Dati, senza riavvio): si rimanda lo stesso C_BEGIN, che stavolta parte
     t.state = 'begin'; clearTimeout(t.askTimer);
     msg(`${t.via || 'Il nodo'} ha accettato: invio…`);
@@ -1177,11 +1190,12 @@ $('invia').addEventListener('click', async () => {
   const beginCmd = encBegin(obj, p.kind, p.data, dest, p.name, p.w, p.h, p.ends, via, radioOnly);
   S.tx = { obj, data: p.data, state: 'begin', kind: p.kind, dest, via, radioOnly, beginCmd };
   S.pulls.length = 0; $('barra').hidden = true; $('barra').value = 0;
+  if (S.cfg && +S.cfg.mode !== 0 && S.cfg.mode !== undefined) { passaAiDati(S.tx); return; }                // la scheda e' in modo Voce: prima i Dati
   msg('Chiedo alla scheda…'); refreshButtons();
   try { await writeCmd(beginCmd); log('BEGIN ' + obj + ' ' + p.data.length + ' byte' + (via ? ', via ' + via + (radioOnly ? ' (solo radio)' : ' (anche Internet)') : '') + (p.ends && p.ends.length > 1 ? ', ' + p.ends.length + ' livelli' : '')); }
   catch (e) { S.tx.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); }
 });
-$('annulla').addEventListener('click', async () => { if (S.tx) { try { await writeCmd(cmdObj(C.CANCEL, S.tx.obj)); } catch (e) { log(String(e)); } S.pulls.length = 0; } });
+$('annulla').addEventListener('click', async () => { if (S.tx && S.tx.state === 'modo') { clearTimeout(S.tx.modoTimer); S.tx.state = 'error'; msg('Annullato: la scheda resta in modo Dati.'); refreshButtons(); return; } if (S.tx) { try { await writeCmd(cmdObj(C.CANCEL, S.tx.obj)); } catch (e) { log(String(e)); } S.pulls.length = 0; } });
 $('connetti').addEventListener('click', () => { S.wanted = true; connetti(); });
 $('scollega').addEventListener('click', scollega);
 if (!navigator.bluetooth) { $('nobt').hidden = false; $('connetti').disabled = true; }

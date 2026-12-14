@@ -115,6 +115,17 @@ class Receiver {
   bool doneOk() const { return doneOk_; }
   // Cancello per le offerte: con `false` (o un oggetto piu' grande di `maxBytes`) l'OFFER resta senza risposta e il mittente chiude con "offer".
   void setAccepting(bool on, uint32_t maxBytes = 0xFFFFFFFFu) { accepting_ = on; maxBytes_ = maxBytes; }
+  // Rifiuto con ABORT (14/12/2026, docs/hello-r10-nodo-v3.md 15.1): invece di tacere, un'OFFER non accettata riceve un ABORT con il motivo e la riprova. Solo per i nodi (le mobili restano
+  // zitte). Motivi: GRANDE se l'oggetto supera `maxBytes`; TIPO se il tipo non e' fra quelli ammessi (`setTypeMask`); altrimenti il motivo impostato con `setRefusal` (di base OCCUPATO, riprova 20 s).
+  // Mai per le OFFER di un CQ di gruppo (tutti risponderebbero insieme).
+  void setRejectReply(bool on) { rejectReply_ = on; }
+  void setRefusal(uint8_t reason, uint8_t retryS) { refuseReason_ = reason; refuseRetry_ = retryS; }
+  void setTypeMask(uint32_t allowed) { typeMask_ = allowed; }       // bit n = tipo di oggetto n ammesso (tutti 1 = tutti)
+  // Sveglia per la voce (14/12/2026): un HELLO con l'opzione kOptVoice non riceve risposta; qui si conta e si ricorda chi ha chiamato e quando.
+  uint32_t abortsSent() const { return aborts_; }
+  uint32_t wakeCount() const { return wakeCount_; }
+  const char* wakeCall() const { return wakeCall_; }
+  double wakeAt() const { return wakeAt_; }
   // quello che l'ultima offerta e l'ultimo DONE hanno detto
   int doneCount() const { return doneCount_; }
   // per il display: un oggetto e' in arrivo (offerta accettata, DONE non ancora arrivato), pezzi offerti e pezzi gia' arrivati
@@ -181,6 +192,12 @@ class Receiver {
     sess_ = f.sess;
     switch (f.type) {
       case HELLO:
+        if (helloIsVoice(f)) {                                       // sveglia per la voce: nessuna risposta (il nodo passa a R5), chi la raccoglie legge wakeCount()
+          wakeCount_++; wakeAt_ = t;
+          const size_t cl = f.callLen > kMaxCall ? kMaxCall : f.callLen;
+          memcpy(wakeCall_, f.call, cl); wakeCall_[cl] = 0;
+          return r;
+        }
         if (!f.reply) {
           haveCaps_ = true; peerSx1262_ = f.chip != 0; peerMask_ = f.rungMask;
           { const int a = piecesPerFrame(rung, sx1262_), b = piecesPerFrame(rung, peerSx1262_); k_ = a < b ? a : b; }
@@ -213,7 +230,17 @@ class Receiver {
         r.len = encModeAck(buf_, sizeof(buf_), sess_, f.rung); r.frame = buf_; r.rungAfter = f.rung;
         return r;
       case OFFER:
-        if (!accepting_ || f.size > maxBytes_) { ignoreAppend(f.sess); return r; }          // non accetta: tace, anche per i frame successivi di questa sessione
+        if (!accepting_ || f.size > maxBytes_ || !typeAllowed(f.objType)) {                  // non accetta: tace (o, per i nodi, ABORT con motivo), anche per i frame successivi di questa sessione
+          ignoreAppend(f.sess);
+          const bool group = f.hasOpts && [&] { const uint8_t* gv; size_t gn; return detail::findOpt(f.opts, f.optsLen, kOptGroup, &gv, &gn); }();
+          if (rejectReply_ && !group) {
+            uint8_t reason = refuseReason_, retry = refuseRetry_;
+            if (f.size > maxBytes_ && accepting_) { reason = ABORT_BIG; retry = kRetryNever; }
+            else if (!typeAllowed(f.objType) && accepting_) { reason = ABORT_TYPE; retry = kRetryNever; }
+            r.len = encAbortRetry(buf_, sizeof(buf_), f.sess, reason, retry); r.frame = buf_; aborts_++;
+          }
+          return r;
+        }
         {
           const uint8_t* gv; size_t gn;
           if (f.hasOpts && detail::findOpt(f.opts, f.optsLen, kOptGroup, &gv, &gn)) {         // CQ di gruppo: sono nell'elenco? la mia posizione e' il mio slot
@@ -350,6 +377,7 @@ class Receiver {
     return -1;
   }
   void ignoreAppend(uint16_t s) { ignored_[nIgnored_ % 4] = s; nIgnored_++; }
+  bool typeAllowed(uint8_t t) const { return t >= 32 || ((typeMask_ >> t) & 1u); }
   int helloSlot_ = -1, slot_ = -1;
   uint16_t gsess_ = 0;
   bool haveGsess_ = false, inGroup_ = false;
@@ -373,6 +401,7 @@ class Receiver {
   bool radioOnly_ = false;
   char groupCall_[8][kMaxCall + 1] = {};
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
+  bool rejectReply_ = false; uint8_t refuseReason_ = ABORT_BUSY, refuseRetry_ = 20; uint32_t typeMask_ = 0xFFFFFFFFu, aborts_ = 0, wakeCount_ = 0; double wakeAt_ = 0; char wakeCall_[kMaxCall + 1] = {0};
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
   uint32_t maxBytes_ = 0xFFFFFFFFu, objSize_ = 0, objCrc_ = 0, doneBytes_ = 0;
   uint8_t peerCall_[kMaxCall + 1] = {0}, objType_ = 0, offerPos_[7] = {0}, ownPos_[7] = {0}, doneLayers_ = 0;

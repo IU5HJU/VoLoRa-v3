@@ -14,9 +14,13 @@ namespace img {
 constexpr uint8_t kVersion = 3;
 enum Type : uint8_t { HELLO = 0, PROBE = 1, PROBE_REPORT = 2, MODE_SET = 3, MODE_ACK = 4, OFFER = 5, ACCEPT = 6, DATA = 7, STATUS = 8, PARITY = 9, DONE = 10, ABORT = 11, ID = 12, TEST = 15 };
 constexpr uint8_t kOptSlots = 6, kOptGroup = 7, kOptRole = 8, kOptPp = 9;   // opzione 9 (02/12/2026): nell'OFFER di un ripetitore a D, 3 byte = ripetitori, guardia in unita' di 10 ms, gradino   // CQ di gruppo (30/11/2026): opzione 6 = (numero di slot 1-8, giro) nell'HELLO; opzione 8 = ruolo di ogni partecipante dell'elenco (1 byte: 0 ricevitore, 1 ripetitore verso il destinatario, 01/12/2026); opzione 7 = elenco di nominativi (len + ASCII): in HELLO i gia' sentiti, in OFFER i partecipanti (la posizione e' lo slot)
+constexpr uint8_t kOptVoice = 12;   // opzione TLV (14/12/2026, docs/hello-r10-nodo-v3.md): lunghezza 0; un HELLO con questa opzione e' la SVEGLIA del nodo per la voce: nessuna risposta, il nodo passa a R5
 constexpr uint8_t kOptRoute = 11;   // opzione TLV (06/12/2026, invio via nodo): 1 byte, 1 = SOLO RADIO (NET spento: il nodo non usa Internet); assente = radio e rete
 constexpr uint8_t kOptFinal = 10;   // opzione TLV (06/12/2026, invio VIA NODO): destinatario FINALE dell'oggetto ("CQ" o un nominativo) nell'OFFER quando l'opzione 5 e' il nodo a cui si manda; senza, vale solo l'opzione 5
 constexpr uint8_t kOptDest = 5;      // opzione TLV: destinatario dell'oggetto (nominativo ASCII maiuscolo, 1-12 caratteri; "CQ" = tutti), in HELLO e OFFER (30/11/2026)
+// Motivi dell'ABORT (14/12/2026): lo stesso nome dei NO del dialogo a R5 (node_responder.h). Il secondo byte e' la riprova: 0 = non riprovare, 1-254 = secondi, 255 = oltre 254 s.
+enum AbortReason : uint8_t { ABORT_CANCELLED = 1, ABORT_BUSY = 2, ABORT_FULL = 3, ABORT_TYPE = 4, ABORT_BIG = 5, ABORT_VOICE = 6 };
+constexpr uint8_t kRetryNever = 0, kRetryOver = 255;
 constexpr uint8_t F_REPLY = 1, F_MEASURE = 2, F_POS = 16, F_OPT = 128;        // HELLO (OFFER: solo F_POS e F_OPT)
 constexpr uint8_t F_LAST_WINDOW = 1, F_RETX = 2, F_LAST_OBJECT = 4, F_LAYER_END = 8;   // DATA
 constexpr uint8_t F_RELAYED = 16, kHopShift = 5;                              // DATA: bit 4 ritrasmesso da un ripetitore, bit 5-7 numero di salti
@@ -64,7 +68,7 @@ struct Msg {
   // DONE
   uint32_t nbytes = 0;
   // ABORT
-  uint8_t reason = 0;
+  uint8_t reason = 0, retryS = 0;   // retryS: vedi kRetryNever / kRetryOver (assente nei frame vecchi a 1 byte = 0)
 };
 
 namespace detail {
@@ -171,6 +175,15 @@ inline size_t encDone(uint8_t* out, size_t cap, uint16_t sess, const uint8_t* ca
   detail::Writer w(out, cap); w.hdr(DONE, sess, 0); w.u8(static_cast<uint8_t>(callLen)); w.bytes(call, callLen); w.u8(layers); w.u24(nbytes); w.u32(crcPrefix); return w.done();
 }
 inline size_t encAbort(uint8_t* out, size_t cap, uint16_t sess, uint8_t reason) { detail::Writer w(out, cap); w.hdr(ABORT, sess, 0); w.u8(reason); return w.done(); }
+// ABORT con riprova (14/12/2026): il nodo dice perche' ferma l'invio e fra quanto ha senso riprovare. I decoder vecchi leggono solo il motivo.
+inline size_t encAbortRetry(uint8_t* out, size_t cap, uint16_t sess, uint8_t reason, uint8_t retryS) { detail::Writer w(out, cap); w.hdr(ABORT, sess, 0); w.u8(reason); w.u8(retryS); return w.done(); }
+// secondi -> byte di riprova (0 resta 0, oltre 254 diventa 255)
+inline uint8_t retryByte(double seconds) { return seconds <= 0 ? kRetryNever : seconds > 254.0 ? kRetryOver : static_cast<uint8_t>(seconds + 0.999); }
+// HELLO di SVEGLIA per la voce: HELLO senza risposta con l'opzione kOptVoice (2 byte in piu', sempre 1,32 s a R10 fino a 20 byte). Il chiamante passa un buffer di opzioni con la sola kOptVoice.
+inline size_t encHelloVoice(uint8_t* out, size_t cap, uint16_t sess, const uint8_t* call, size_t callLen, bool sx1262, uint16_t rungMask, uint8_t maxFrame, uint16_t memKb) {
+  const uint8_t opt[2] = {kOptVoice, 0};
+  return encHello(out, cap, sess, call, callLen, sx1262, rungMask, maxFrame, memKb, false, nullptr, nullptr, nullptr, opt, sizeof(opt));
+}
 
 // ------------------------------------------------------------------------------------------------------------ decodifica
 // false se non e' un frame V3 valido. I puntatori (opts, payload) puntano dentro `b`.
@@ -230,9 +243,15 @@ inline bool decode(const uint8_t* b, size_t n, Msg* m) {
       m->layers = d[o]; m->nbytes = rd(d + o + 1, 3); m->crc = rd(d + o + 4, 4);
       return true;
     }
-    case ABORT: if (bn < 1) return false; m->reason = d[0]; return true;
+    case ABORT: if (bn < 1) return false; m->reason = d[0]; m->retryS = bn >= 2 ? d[1] : 0; return true;
     default: return true;           // PARITY, ID, TEST e altri tipi: nessun campo da leggere qui
   }
+}
+
+// HELLO di sveglia per la voce (opzione kOptVoice, non e' una risposta)
+inline bool helloIsVoice(const Msg& m) {
+  const uint8_t* v = nullptr; size_t vn = 0;
+  return m.type == HELLO && !m.reply && m.hasOpts && detail::findOpt(m.opts, m.optsLen, kOptVoice, &v, &vn);
 }
 
 }  // namespace img

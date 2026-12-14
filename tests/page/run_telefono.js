@@ -193,6 +193,7 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__board.cmds.includes('BEACON ON')), `[${scheme}] esperto: BEACON ON`);
     await page.fill('#s_line', 'STATO'); await page.click('#s_send');
     check(await wait(() => window.__board.cmds.includes('STATO') && /OK STATO/.test(document.getElementById('s_out').textContent)), `[${scheme}] comando libero: STATO e la risposta nel riquadro`);
+    await page.evaluate(() => { window.__board.cfg.mode = 0; return window.loadCfg(); });                // fine delle prove sulle impostazioni: la scheda torna in modo Dati (dalla 14/12/2026 con la scheda in Voce «Invia» la porta ai Dati)
     await page.click('button[data-c="?"]');
     check(await wait(() => /comandi:/.test(document.getElementById('s_out').textContent)), `[${scheme}] «Elenco dei comandi»`);
 
@@ -370,6 +371,36 @@ const MOCK = require('./mock_board.js');
     await page.click('#ritenta button[data-call="IZ5FSN"]');
     check(await wait(() => window.__board.done.length === window.__retryBefore + 2) && await page.evaluate(() => window.__board.done[window.__board.done.length - 1].dest === 'IZ5FSN' && document.getElementById('ritenta').hidden), `[${scheme}] «Riprova a IZ5FSN»: nuovo invio punto-punto a IZ5FSN e il pannello si chiude`);
     check(noScroll, `[${scheme}] nessuno scorrimento orizzontale a 390 px`);
+    // invio con la scheda in modo Voce (14/12/2026): la pagina la porta ai Dati (MODO DATI, riavvio), aspetta il ricollegamento e il modo Dati, poi rimanda l'oggetto
+    await page.evaluate(() => { const b = window.__board; b.askMode = false; b.voiceMode = true; b.cfg.mode = 1; b.dropOnRestart = true; b.beginCount = 0; window.__doneBefore3 = b.done.length; });
+    await page.click('#t_testo'); await page.fill('#testo', 'ciao'); await page.fill('#dest', 'ik5pwr'); await page.fill('#via', '');
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'modo' && window.__board.cfg.mode === 0), `[${scheme}] ERR_MODE dalla scheda in Voce: la pagina non rifiuta, manda MODO DATI e aspetta`);
+    check((await page.textContent('#inviomsg')).includes('Dati'), `[${scheme}] il messaggio dice che porta la scheda in modo Dati`);
+    check(await wait(() => window.__tel.connected === true && window.__tel.tx.state === 'modo', 15000), `[${scheme}] la scheda si riavvia (il Bluetooth cade) e la pagina si ricollega restando in attesa`);
+    check(await page.evaluate(() => window.__board.beginCount === 1), `[${scheme}] finche' la scheda non e' in modo Dati non parte un secondo BEGIN`);
+    await page.evaluate(() => { window.__board.ev(0x8E, 3, 0, 0); });                                        // E_RADIO modo Dati dopo il riavvio
+    check(await wait(() => window.__board.done.length === window.__doneBefore3 + 1, 15000) && await page.evaluate(() => window.__board.beginCount === 2), `[${scheme}] con il modo Dati la pagina rimanda lo stesso invio e viene consegnato (2 BEGIN in tutto)`);
+    await page.evaluate(() => { window.__board.done.pop(); });
+    // la pagina sa gia' che la scheda e' in Voce (impostazioni lette): niente BEGIN a vuoto, subito MODO DATI
+    await page.evaluate(() => { const b = window.__board; b.voiceMode = true; b.cfg.mode = 1; b.beginCount = 0; window.__doneBefore4 = b.done.length; return loadCfg(); });
+    check(await page.evaluate(() => window.__tel.cfg.mode === '1'), `[${scheme}] la pagina ha letto «mode=1» dalla scheda`);
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'modo' && window.__board.cfg.mode === 0), `[${scheme}] sapendo che e' in Voce: passa subito ai Dati`);
+    check(await page.evaluate(() => window.__board.beginCount === 0), `[${scheme}] senza mandare nessun BEGIN a vuoto`);
+    check(await wait(() => window.__tel.connected === true && window.__tel.tx.state === 'modo', 15000), `[${scheme}] si ricollega`);
+    await page.evaluate(() => { window.__board.ev(0x8E, 3, 0, 0); });
+    check(await wait(() => window.__board.done.length === window.__doneBefore4 + 1, 15000) && await page.evaluate(() => window.__board.beginCount === 1), `[${scheme}] consegnato con un solo BEGIN`);
+    await page.evaluate(() => { window.__board.done.pop(); });
+    // Annulla mentre aspetta il riavvio; e il riavvio che non arriva
+    await page.evaluate(() => { const b = window.__board; b.voiceMode = true; b.cfg.mode = 1; b.dropOnRestart = false; b.beginCount = 0; return loadCfg(); });
+    await page.click('#invia');
+    check(await wait(() => window.__tel.tx.state === 'modo'), `[${scheme}] (senza riavvio vero) la pagina aspetta in stato «modo»`);
+    await page.click('#annulla');
+    check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('Annullato'), `[${scheme}] «Annulla» mentre aspetta il modo Dati: annullato, nessun comando di annullo alla scheda`);
+    await page.evaluate(() => { const b = window.__board; b.voiceMode = false; b.cfg.mode = 0; b.dropOnRestart = false; });
+    await page.evaluate(() => loadCfg());
+
     check(errors.length === 0, `[${scheme}] nessun errore nella console: ${errors.join(' | ')}`);
     await ctx.close();
   }
