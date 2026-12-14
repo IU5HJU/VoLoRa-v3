@@ -1,5 +1,7 @@
 # Guida per chi realizza un nodo VoLoRa V3
 
+> **Indice delle sezioni del 12-14/12/2026 (in fondo al documento, in ordine di data) e documenti di riferimento aggiornati:** la logica completa degli invii (diretto, CQ, via nodo, reinvii, reflector), i tempi e che cosa è provato sono in [invii-v3-quadro.md](invii-v3-quadro.md); Bluetooth, Wi-Fi, reflector e app in [connettivita-v3.md](connettivita-v3.md); comandi ed eventi del telefono in [ble-telefono.md](ble-telefono.md). Sezioni in fondo: «Il nodo chiama la destinataria», «Ridimensionare le foto», «Gradino perso e ritorno a R10», «Primo HELLO sul gradino sbagliato», «Pausa di 2,5 s dopo il SÌ», «Invio via reflector», «Avviso a R5 prima di un invio diretto», «CQ diretto: il nodo che lo riceve lo ridistribuisce», «CQ di gruppo acceso nel firmware», «Media ponderata e reinvio alla migliore e alla peggiore», «L'app in Material 3». **La tabella «Che cosa c'è e che cosa manca» (§8) è storica (06-09/12): vale quanto scritto nelle sezioni più recenti.**
+
 > **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il dialogo con la mobile (sezione 3 e 4) usa i testi V3 (TESTO 14/12) quando il ripetitore è acceso; la sezione 14 descrive il ripetitore. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
 
 

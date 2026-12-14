@@ -1,5 +1,7 @@
 # Telefono ↔ scheda via Bluetooth LE: testo, file e immagini (specifica v0.1, 26/11/2026)
 
+> **Aggiornamento 14/12/2026 — elenco completo e attuale di comandi, eventi e codici in fondo, sezione «Elenco aggiornato al 14/12/2026».** Novità dal 12/12: avviso a R5 prima di un invio diretto (anche in modo Dati) con `ERR_ASKING`/`ERR_ASK_GO`, evento `E_RETRY` per il reinvio alla migliore e alla peggiore, comando `AVVISO`, posizione continua dal telefono, avvisi e notifiche, grafica Material 3. La logica degli invii è in [invii-v3-quadro.md](invii-v3-quadro.md), l'insieme delle connessioni in [connettivita-v3.md](connettivita-v3.md).
+
 > **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** L'evento E_RADIO (voce V2/dati V3) è ora solo «dati/voce» (il firmware con la voce non lo manda più in modo Voce); il comando `MODO` accetta `DATI`, `VSTD`, `VDIR` e `VOCE` (l'ultima voce usata), e il Sysop (C_SYSOP_TX) risponde «senza voce V2» perché la scheda non trasmette più comandi V2. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
 
 
@@ -130,3 +132,60 @@ Richiesta dell'autore dopo le prime prove vere dell'avviso del nodo: nessun suon
 - **Suoni:** la pagina suona due toni all'arrivo e tre toni che salgono per l'avviso (si ripetono ogni 8 s finché non si risponde) e **vibra**. Il browser vuole un gesto dell'utente prima del primo suono: basta aver toccato la pagina (per esempio «Collega la scheda»). Nell'app Android c'è anche una **notifica del sistema** (`GpsTime.notifica`, canale «Avvisi e ricezioni», importanza alta, un tocco riapre l'app; serve il permesso notifiche, già chiesto con gli altri).
 - **Scheda:** all'apertura dell'avviso suonano tre toni che salgono (si ripetono ogni 8 s finché non si risponde) e, all'arrivo di un oggetto dalla radio (`E_RX`), due toni; in voce dall'altoparlante della voce, in Dati da quello dei tasti.
 - **Provato sul PC:** riquadro fisso (anche scrollati in fondo), barra, notifica e suono richiamati (`tests/page/run_telefono.js`). **Mai su un telefono né su una scheda:** il suono dal browser del telefono, la vibrazione, la notifica nativa Android (`GpsTimePlugin.java`) e i toni sulla scheda li compila o li prova solo la CI/il PC.
+
+
+## Elenco aggiornato al 14/12/2026 (riferimento: `firmware/v3/src/ble_bridge.h`, `live_bridge.h`)
+
+**Comandi (telefono → scheda, caratteristica `cmd`)**
+
+| Codice | Nome | Contenuto |
+|---|---|---|
+| `0x01` | `C_HELLO` | versione; risposta `E_INFO` |
+| `0x02` | `C_POSITION` | 7 byte: locatore o GPS assoluta |
+| `0x03` | `C_TIME` | ora UTC (ms Unix a 48 bit), sorgente (1 sistema, 2 fix GPS del telefono), incertezza |
+| `0x10` | `C_BEGIN` | oggetto, tipo (0 testo, 1 file, 2 immagine), dimensione, CRC32, larghezza, altezza, livelli e loro fine, **destinatario** (nominativo o `CQ`), nome del file, **VIA** facoltativo (il nodo), **solo radio** (1 byte facoltativo dopo il VIA: NET spento) |
+| `0x12` | `C_CANCEL` | annulla l'invio |
+| `0x13` | `C_RESUME` | dopo una caduta del Bluetooth |
+| `0x14` | `C_RX_ACK` | oggetto ricevuto controllato |
+| `0x22` | `C_TEXT_SEND` | `[lunghezza, testo]`: la scheda manda un testo (frame TESTO, due copie) |
+| `0x30` | `C_LOG` | chiede il registro della scheda |
+| `0x31` | `C_SYSOP_TX` | pacchetto V2 già firmato dal telefono |
+| `0x32` | `C_CMD` | una riga di comando **come sulla seriale** (`CFG`, `MODO …`, `POWER …`, `FREQ …`, `VCALL …`, `VTROVATE`, **`AVVISO`**, **`AVVISO SI`**, **`AVVISO NO`**, …); la risposta è il testo scritto dal comando |
+
+**Eventi (scheda → telefono, caratteristica `evt`)**
+
+| Codice | Nome | Contenuto |
+|---|---|---|
+| `0x80` | `E_INFO` | versione, chip, gradini, blocco, tetto, posizione nota, nominativo |
+| `0x81` | `E_BEGIN_OK` | tempo stimato, gradino, blocco |
+| `0x82` | `E_ERR` | codice (sotto) |
+| `0x85` | `E_PROGRESS` | percento, gradino, secondi che mancano |
+| `0x86` | `E_DONE` | 0 consegnato, 1 fallito, 2 annullato |
+| `0x87` | `E_RX` | oggetto in arrivo dalla radio (tipo, dimensione, CRC, mittente) |
+| `0x89` | `E_PULL` | «mandami questi byte» (offset 3, lunghezza 2) |
+| `0x8A` | `E_DIAG` | riepilogo di fine invio: oggetto, **motivo**, livelli, byte, gradino, % confermata, secondi |
+| `0x8B` | `E_CLOCK` | stato dell'orologio della scheda |
+| `0x8C` / `0x8D` | `E_TEXT` / `E_TEXT_RX` | esito dell'invio di un testo / testo arrivato dalla radio |
+| `0x8E` | `E_RADIO` | modo della radio (voce, dati) |
+| `0x8F` | `E_LOG` | pezzi del registro |
+| `0x90` / `0x91` | `E_SYSOP` / `E_SYSOP_RX` | esito dell'invio Sysop / risposta di un ripetitore |
+| `0x92` | `E_PHASE` | fasi della negoziazione (8 byte) |
+| `0x93` | `E_CMD` | risposta a `C_CMD` (a pezzi) |
+| `0x94` | `E_PEER` | ruolo, nominativo e posizione di chi è dall'altra parte |
+| **`0x95`** | **`E_RETRY`** | **(14/12/2026)** `[obj(2), n (1-2), per ognuna: lunghezza, nominativo ASCII]`: dopo un **CQ di gruppo**, le stazioni rimaste senza oggetto, **la meglio sentita per prima**, poi la peggio sentita; arriva dopo `E_DIAG` e prima di `E_DONE`. La pagina propone «Riprova a X / Y» e rimanda lo stesso oggetto punto-punto. Mai per un invio punto-punto. |
+
+**Codici di `E_ERR`:** 1 occupata, 2 troppo grande, 4 manca la posizione, 5 frame errato, 7 tipo non valido, 8 oggetto sconosciuto, 9 manca il nominativo, 10 la scheda è in modo Voce, **11 sto chiedendo** (`ERR_ASKING`: avviso in corso), **12 la destinataria ha detto NO** (`ERR_ASK_NO`), **13 nessuna risposta** (`ERR_ASK_TIMEOUT`), **14 via libera: rimanda il BEGIN** (`ERR_ASK_GO`).
+
+**Motivi di `E_DIAG`:** 0 consegnato; 1 nessuna risposta all'HELLO; 2 negoziazione fallita; 3 offerta non accettata; 4 tempo massimo; 5 nessun progresso; 6 collegamento perso e non ritrovato; 7 conferma finale non arrivata; **8 CQ di gruppo senza partecipanti**; 100 telefono sparito (60 s senza dati); 101 annullato; 102 NO alla richiesta in voce; 103 nessuna risposta alla richiesta in voce (102 e 103 solo con la scheda in modo Voce).
+
+**Il giro di un invio con avviso (sempre lo stesso schema, dal 12/12 per il VIA e dal 14/12 per il diretto e il CQ):**
+1. il telefono scrive `C_BEGIN`;
+2. la scheda, **in modo Dati**, se c'è un VIA chiede al nodo; se non c'è VIA e il destinatario è un nominativo o `CQ` manda l'**avviso a R5** (la radio va a R5 per pochi secondi); risponde `E_ERR 11`;
+3. a fine avviso: `E_ERR 14` (via libera: SÌ, CQ dopo i 20 s, o **diretto senza risposta**, che parte lo stesso) **oppure** `E_ERR 12` / `13` (NO, o nessuna risposta del **nodo** nell'invio via nodo; un NO a un diretto dà 12);
+4. con `E_ERR 14` **il telefono rimanda lo stesso `C_BEGIN`**, che stavolta passa (la scheda ricorda «avviso fatto» per un solo BEGIN) e risponde `E_BEGIN_OK`;
+5. durante l'invio `E_PHASE`, `E_PROGRESS`, `E_PULL`; a fine invio `E_DIAG`, **`E_RETRY` se è un CQ di gruppo con stazioni rimaste fuori**, `E_DONE`.
+In modo **Voce** la scheda non fa immagini: `C_BEGIN` fa partire la richiesta in voce (passo 2 senza avviso di gruppo) e, con il SÌ, la scheda **si riavvia in Dati** e il telefono rimanda il BEGIN da lì.
+
+**Avviso in arrivo (la scheda è la destinataria):** il testo del nodo o di una mobile («V3 N>B IMG 9KB A» o un CQ) apre un avviso di 20 s; la scheda suona tre toni che salgono (ripetuti ogni 8 s) e mostra «AVVISO: PTT = SI». Il telefono lo legge con `C_CMD «AVVISO»` (ogni 3 s: risposta `AVVISO NESSUNO` oppure `AVVISO DA <nominativo> <tipo> <n>KB MITTENTE <da> <secondi> s`) e risponde con `AVVISO SI` o `AVVISO NO`; **PTT** vale SÌ. Queste interrogazioni **non** scrivono nel registro della scheda. Con SÌ in modo Voce la scheda manda la risposta a R5 e **si riavvia in Dati**; per un CQ non c'è risposta in aria.
+
+**Stato:** il Bluetooth, l'app e gli avvisi con PTT e dal telefono sono **provati su schede e telefoni veri** (12-14/12/2026, log dell'autore). **Non provati su schede:** `E_RETRY` e il pannello di reinvio, l'avviso diretto con destinataria in Dati e in CQ di gruppo con più ricevitori, la grafica Material 3 su un telefono.
