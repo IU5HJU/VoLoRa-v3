@@ -1,0 +1,125 @@
+--- a/tools/vlreflector.cpp
++++ b/tools/vlreflector.cpp
+@@ -41,6 +41,7 @@
+ #include <vector>
+ 
+ #include "admin_auth.h"
++#include "track_store.h"                          // posizioni delle stazioni per la mappa pubblica (tracce, 15/12/2026)
+ #include "aprs_client.h"
+ #include "tls_server.h"
+ #include "aprs_gate.h"
+@@ -272,6 +273,7 @@
+   uint32_t startMs = 0;
+   std::vector<ReflectorEntry> entries;
+   ReflectorCore* core = nullptr;
++  TrackStore tracks;                // punti delle stazioni che hanno parlato (mappa pubblica: `tracks` in /status.json)
+   AprsGate* aprs = nullptr;
+   std::string aprsPath;
+   ListenService* listen = nullptr;  // ascolto dal web (docs/reflector.md)
+@@ -523,7 +525,7 @@
+         << jsonEscape(di >= 0 ? entries[static_cast<size_t>(di)].name : "") << "\"}";
+       first = false;
+     }
+-    o << "]" << (listen ? listen->publicStatusPart(now) : std::string()) << "}";
++    o << "],\"tracks\":" << tracks.json(now) << (listen ? listen->publicStatusPart(now) : std::string()) << "}";
+     return o.str();
+   }
+   // La qualita' di una trasmissione per la pagina pubblica: solo numeri di radio e un giudizio (niente contatori, indirizzi o id): modo, nodo da cui e' passata (gia'
+@@ -913,7 +915,8 @@
+     if (ei < 0) return;
+     aprsGate.onNodeInfo(adm.entries[static_cast<size_t>(ei)].name, info, adm.publicName, now);
+   });
+-  core.setPositionHandler([&aprsGate, &nodeFreqKhz](const std::string& callsign, const Position& pos, uint32_t now, uint32_t clientId, uint8_t mode) {
++  core.setPositionHandler([&aprsGate, &nodeFreqKhz, &adm](const std::string& callsign, const Position& pos, uint32_t now, uint32_t clientId, uint8_t mode) {
++    if (pos.valid) adm.tracks.add(callsign, pos.latE7, pos.lonE7, now);
+     const auto f = nodeFreqKhz.find(clientId);
+     aprsGate.onPosition(callsign, pos, now, aprsStationComment(f == nodeFreqKhz.end() ? 0 : f->second, mode));
+   });
+--- a/tools/track_store.h
++++ b/tools/track_store.h
+@@ -0,0 +1,85 @@
++// Registro delle posizioni delle stazioni per la mappa pubblica (15/12/2026): ogni trasmissione che porta una posizione valida aggiunge un punto (nominativo, latitudine, longitudine, ora), cosi' chi apre la
++// pagina /mappa vede subito le tracce di chi ha parlato nelle ultime ore e non solo quelle raccolte dal suo browser. Solo in memoria (un riavvio del reflector le azzera). Mai il contenuto delle trasmissioni.
++// Limiti: 60 stazioni, 120 punti ciascuna, 6 ore; un punto a meno di 10 m dall'ultimo e a meno di un minuto non si aggiunge (da fermi non si riempie).
++#pragma once
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <deque>
++#include <map>
++#include <string>
++
++class TrackStore {
++ public:
++  static constexpr size_t kMaxCalls = 60, kMaxPoints = 120;
++  static constexpr uint32_t kKeepMs = 6u * 3600u * 1000u, kMinGapMs = 60000u;
++  static constexpr double kMinMoveM = 10.0;
++
++  // true se il punto e' stato aggiunto
++  bool add(const std::string& rawCall, int32_t latE7, int32_t lonE7, uint32_t nowMs) {
++    std::string call;
++    if (!cleanCall(rawCall, &call)) return false;
++    if (latE7 < -900000000 || latE7 > 900000000 || lonE7 < -1800000000 || lonE7 > 1800000000) return false;
++    auto it = tracks_.find(call);
++    if (it == tracks_.end()) {
++      if (tracks_.size() >= kMaxCalls) evictOldest();
++      it = tracks_.emplace(call, std::deque<Point>()).first;
++    }
++    std::deque<Point>& d = it->second;
++    while (!d.empty() && nowMs - d.front().atMs > kKeepMs) d.pop_front();
++    if (!d.empty() && distM(d.back(), latE7, lonE7) < kMinMoveM && nowMs - d.back().atMs < kMinGapMs) return false;
++    d.push_back({latE7, lonE7, nowMs});
++    while (d.size() > kMaxPoints) d.pop_front();
++    return true;
++  }
++  size_t calls() const { return tracks_.size(); }
++  size_t points() const { size_t n = 0; for (const auto& kv : tracks_) n += kv.second.size(); return n; }
++  // {"CALL":[[lat,lon,secondi fa],...],...}: dal punto piu' vecchio al piu' recente, solo quelli dentro le 6 ore
++  std::string json(uint32_t nowMs) const {
++    std::string o = "{";
++    bool firstCall = true;
++    for (const auto& kv : tracks_) {
++      std::string pts;
++      for (const Point& p : kv.second) {
++        if (nowMs - p.atMs > kKeepMs) continue;
++        char b[80];
++        snprintf(b, sizeof b, "%s[%.6f,%.6f,%u]", pts.empty() ? "" : ",", p.latE7 / 1e7, p.lonE7 / 1e7, static_cast<unsigned>((nowMs - p.atMs) / 1000u));
++        pts += b;
++      }
++      if (pts.empty()) continue;
++      o += (firstCall ? "\"" : ",\"") + kv.first + "\":[" + pts + "]";
++      firstCall = false;
++    }
++    return o + "}";
++  }
++
++ private:
++  struct Point { int32_t latE7, lonE7; uint32_t atMs; };
++  std::map<std::string, std::deque<Point>> tracks_;
++
++  // nominativo: lettere, cifre, '/' e '-' (1-12): niente che possa rompere il JSON
++  static bool cleanCall(const std::string& in, std::string* out) {
++    if (in.empty() || in.size() > 12) return false;
++    std::string c;
++    for (char ch : in) {
++      if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 32);
++      if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '/' || ch == '-')) return false;
++      c += ch;
++    }
++    *out = c;
++    return true;
++  }
++  static double distM(const Point& a, int32_t latE7, int32_t lonE7) {
++    const double dLat = (latE7 - a.latE7) / 1e7 * 111320.0;
++    const double dLon = (lonE7 - a.lonE7) / 1e7 * 111320.0 * std::cos(a.latE7 / 1e7 * 3.14159265358979 / 180.0);
++    return std::sqrt(dLat * dLat + dLon * dLon);
++  }
++  void evictOldest() {
++    auto victim = tracks_.end(); uint32_t best = 0; bool have = false;
++    for (auto it = tracks_.begin(); it != tracks_.end(); ++it) {
++      const uint32_t t = it->second.empty() ? 0u : it->second.back().atMs;
++      if (!have || static_cast<int32_t>(t - best) < 0) { have = true; best = t; victim = it; }
++    }
++    if (victim != tracks_.end()) tracks_.erase(victim);
++  }
++};

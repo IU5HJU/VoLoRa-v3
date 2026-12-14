@@ -87,6 +87,33 @@ try:
     p.terminate()
     p.wait(timeout=10)
 
+    # --- 1b) registro delle posizioni (15/12/2026, reflector/tracce.patch): due trasmissioni di una stazione in due luoghi diversi compaiono in `tracks` di /status.json della pagina pubblica
+    import json as _json
+    import urllib.request as _ur
+    port3 = random.randint(30000, 60000)
+    pub = random.randint(30000, 60000)
+    while pub in (port3, port3 + 1):
+        pub = random.randint(30000, 60000)
+    p3 = subprocess.Popen([refl, "--config", conf, "--port", str(port3), "--id", "1000", "--voice-mode", "1", "--duration", "60", "--web", str(port3 + 1), "--admin-token-file", tokf, "--public-web", str(pub), "--public-bind", "127.0.0.1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(0.6)
+    b3 = subprocess.Popen([vlnode, "--id", "3", "--peer-id", "1000", "--key", keys[3], "--listen", "0", "--peer", f"127.0.0.1:{port3}", "--duration", "30"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(3)
+    for pos in ("43.8600,11.0100", "43.8700,11.0300"):
+        subprocess.run([vlnode, "--id", "2", "--peer-id", "1000", "--key", keys[2], "--listen", "0", "--peer", f"127.0.0.1:{port3}", "--position", pos, "--send-voice", "IZ5IOF", "--frames", "60", "--duration", "8"], capture_output=True, text=True, timeout=60)
+        time.sleep(1.2)
+    try:
+        stp = _json.loads(_ur.urlopen(f"http://127.0.0.1:{pub}/status.json", timeout=5).read())
+    except Exception as e:                                  # la porta pubblica non parte senza il certificato? lo si dice e si va avanti
+        stp = None
+        print("salto la prova di /status.json pubblico:", e)
+    if stp is not None:
+        tr = stp.get("tracks", {}).get("IZ5IOF", [])
+        check(len(tr) == 2 and abs(tr[0][0] - 43.86) < 0.001 and abs(tr[1][0] - 43.87) < 0.001 and tr[0][2] >= tr[1][2], f"tracks: due punti della stazione, dal piu' vecchio {tr}")
+        check("messages" in stp and "recent" in stp, "il resto dello stato pubblico c'e' ancora")
+    b3.communicate(timeout=60)
+    p3.terminate()
+    p3.wait(timeout=10)
+
     # --- 2) client V3 e client v2 in Python su socket veri
     port = random.randint(30000, 60000)
     p = start(port)

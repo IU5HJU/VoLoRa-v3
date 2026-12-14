@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch e zone.patch (+ zone_files.h) ai file della v2 del submodule, in una
+# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch, zone.patch e tracce.patch (+ zone_files.h) ai file della v2 del submodule, in una
 # cartella di compilazione: il submodule non si tocca.
 #   reflector/build.sh <cartella-di-compilazione> [cartella-della-v2]
 # Produce <cartella>/build/vlreflector (il reflector V3, stesse opzioni della v2, in piu' --public-apk URL e la pagina <porta pubblica>/mappa) e
@@ -19,6 +19,7 @@ patch -p1 -d "$out" < "$here/mappa.patch" > /dev/null
 patch -p1 -d "$out" < "$here/collettore.patch" > /dev/null   # percorsi delle buste V3 (mappa)
 cp "$here/zone_files.h" "$out/tools/zone_files.h"   # pacchetti di zona dalla porta pubblica (--zone-dir)
 patch -p1 -d "$out" < "$here/zone.patch" > /dev/null
+patch -p1 -d "$out" < "$here/tracce.patch" > /dev/null   # registro delle posizioni (tracce della mappa pubblica, 15/12/2026)
 python3 "$here/gen_map_header.py" "$out/tools/vlreflector_map.h"   # pagina /mappa (sola visualizzazione): pagina e Leaflet diventano stringhe C++
 cd "$out"
 make build/vlreflector > /dev/null
@@ -26,6 +27,8 @@ make build/vlreflector > /dev/null
 L=lib/voicecore
 SRC="$L/admin_auth.cpp $L/http_mini.cpp $L/packet.cpp $L/position.cpp $L/reflector_config.cpp $L/reflector_core.cpp $L/node_link.cpp $L/sha256.cpp $L/node_info.cpp $L/quality_report.cpp $L/aprs_gate.cpp"
 g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/test_reflector_v3 "$here/tests/test_reflector_v3.cpp" $SRC
+g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -Itools -o build/test_track_store "$here/tests/test_track_store.cpp"
+build/test_track_store
 for t in test_reflector_core test_node_link; do
   g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/$t tests/$t.cpp $SRC
 done
