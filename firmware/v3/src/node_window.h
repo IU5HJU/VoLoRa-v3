@@ -60,23 +60,5 @@ class Tracker {
   uint8_t len_ = 10;
 };
 
-// Lato NODO (14/12/2026): quando il nodo apre la finestra dati periodica (di base 10 s ogni 60 s). Logica pura: il guscio radio decide se puo' aprire (voce libera) e fa passare la radio ai dati.
-class Scheduler {
- public:
-  void configure(double everyS, double lenS) { every_ = everyS > 0 ? everyS : 0; len_ = lenS > 1 ? lenS : 1; next_ = -1; open_ = false; }
-  bool enabled() const { return every_ > 0; }
-  double everyS() const { return every_; }
-  double lenS() const { return len_; }
-  bool isOpen() const { return open_; }
-  bool shouldOpen(double now) { if (!enabled() || open_) return false; if (next_ < 0) next_ = now + every_; return now >= next_; }      // la prima finestra una cadenza dopo l'avvio
-  void open(double now) { open_ = true; openAt_ = now; next_ = now + every_; }          // la cadenza si conta dall'apertura vera (se la voce ha fatto aspettare, la finestra dopo e' piu' in la)
-  double elapsed(double now) const { return open_ ? now - openAt_ : 0.0; }
-  double left(double now) const { return open_ ? len_ - (now - openAt_) : 0.0; }
-  bool shouldClose(double now) const { return open_ && now - openAt_ >= len_; }
-  void close() { open_ = false; }
- private:
-  double every_ = 0, len_ = 10, next_ = -1, openAt_ = 0; bool open_ = false;
-};
-
 }  // namespace nodewin
 }  // namespace v3

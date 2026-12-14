@@ -249,53 +249,35 @@ static void cqDirect() {
   CHECK(r.storeM.joined(obj.size()) == obj && "e chi e' in zona (qui la mobile in ascolto) riceve dal nodo l'immagine identica");
 }
 
-// 14/12/2026: finestra dati periodica del nodo: la mobile e' lontana (non raggiunge R5), manda l'HELLO a R10; il nodo di base e' in voce e sordo ai dati. Con la finestra (10 s ogni 60 s) apre R10,
-// manda il BEACON con la finestra, la mobile anticipa l'HELLO e l'oggetto arriva.
+// 14/12/2026: la mobile che aspetta il prossimo HELLO e sente un BEACON con la finestra dati aperta (winIn = 0) anticipa l'HELLO. (La finestra periodica del nodo che lo mandava e' stata tolta lo
+// stesso giorno, vedi docs/hello-r10-nodo-v3.md; l'anticipo resta: servira' al BEACON di ritorno a R10 del nodo.)
 struct FixedTime : v3::vs::TimeSource { bool timeNow(uint64_t* u, uint16_t* sg, uint8_t* hp) override { *u = 1800000000000ull; *sg = 50; *hp = 1; return true; } };
-static void dataWindow() {
+static void helloHurry() {
   Rig r(31, "IU5HJU", "IU5HJU/N"); FixedTime ft;
-  r.nr->setDataWindow(60.0, 10.0, &ft);
-  std::vector<uint8_t> obj(3000); std::mt19937 rg(11); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
-  const uint16_t ends[1] = {static_cast<uint16_t>(3000 / 16 + 1)};
+  std::vector<uint8_t> obj(600); std::mt19937 rg(11); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+  const uint16_t ends[1] = {static_cast<uint16_t>(600 / 16 + 1)};
   MemSource src(obj.data(), obj.size());
   const uint8_t dest[] = {'I', 'K', '5', 'P', 'W', 'R'}, via[] = {'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
-  g_stop = false; bool started = false; int wins = 0; bool prevWin = false; double firstOpen = -1;
+  r.mob.startSend(&src, obj.size(), ends, 1, 900.0, 0x4321, img::kProbeCount, 2, nullptr, dest, 6, via, 8, false);
+  int sentWin = 0, sentClosed = 0; uint32_t hurriedBefore = 99;
   r.w.tickHook = [&](double t) {
-    r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode();
-    if (!started && t >= 20.0) { started = true; r.mob.startSend(&src, obj.size(), ends, 1, 900.0, 0x4321, img::kProbeCount, 2, nullptr, dest, 6, via, 8, false); }
-    if (r.nr->windowOpenNow() && !prevWin) { wins++; if (firstOpen < 0) firstOpen = t; }
-    prevWin = r.nr->windowOpenNow();
-    if (r.shell->store().count() >= 1) g_stop = true;
+    r.w.offAir[1] = true;                                                    // il nodo e' in voce e non sente i dati
+    const long ts = static_cast<long>(t * 10);
+    if (ts % 10 == 0 && t >= 3.0 && t < 40.0) {                              // ogni secondo un BEACON: prima con la finestra chiusa (winIn 30), poi aperta
+      uint64_t u; uint16_t sg; uint8_t hp; ft.timeNow(&u, &sg, &hp); uint8_t f[18];
+      const bool open = t >= 20.0;
+      if (open && hurriedBefore == 99) hurriedBefore = r.mob.windowHurried();
+      const size_t n = v3::mesh::encBeaconWindow(f, sizeof f, "IU5HJU/N", u, sg, hp, open ? 0 : 30, 10);
+      if (n) { r.mob.onRx(f, n, -60.0, 5.0, t); if (open) sentWin++; else sentClosed++; }
+    }
   };
-  r.w.run(900.0, stopFlag);
-  CHECK(r.nr->windowsOpened() >= 1 && firstOpen >= 59.0 && firstOpen < 75.0 && "la prima finestra si apre dopo una cadenza (60 s) dall'avvio, a voce libera");
-  CHECK(r.nr->windowBeacons() >= 1 && "all'apertura il nodo manda il BEACON con la finestra");
-  CHECK(r.mob.windowHurried() >= 1 && "la mobile, sentito il BEACON a finestra aperta, anticipa l'HELLO");
-  CHECK(r.shell->store().count() == 1 && std::string(r.shell->store().entry(0).fin) == "IK5PWR" && r.shell->store().entry(0).size == 3000 && "l'oggetto arriva al nodo dentro la finestra, senza il SI in voce");
-  const uint16_t id = r.shell->store().count() ? r.shell->store().entry(0).id : 0;
-  CHECK(id && r.fs.f[id] == obj && "identico");
-  g_stop = false; r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); }; r.w.run(r.w.t + 15.0, never);
-  CHECK(!r.nr->inDataMode() && "finita la sessione la radio torna alla voce");
-}
-// finestra senza nessuno che chiama: si chiude dopo 10 s e la radio torna alla voce; spenta (0) non si apre
-static void dataWindowIdle() {
-  Rig r(32, "IU5HJU", "IU5HJU/N"); FixedTime ft;
-  r.nr->setDataWindow(60.0, 10.0, &ft);
-  double openT = -1, closeT = -1;
-  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.nr->inDataMode() && openT < 0) openT = t; if (openT >= 0 && closeT < 0 && !r.nr->inDataMode()) closeT = t; };
-  r.w.run(100.0, never);
-  CHECK(openT >= 59.0 && closeT > 0 && closeT - openT >= 9.0 && closeT - openT < 14.0 && "senza chiamate la finestra dura circa 10 s e la radio torna alla voce");
-  Rig q(33, "IU5HJU", "IU5HJU/N"); q.nr->setDataWindow(0.0, 10.0, &ft);
-  q.w.tickHook = [&](double t) { q.nr->service(t); q.shell->step(t); };
-  q.w.run(200.0, never);
-  CHECK(q.nr->windowsOpened() == 0 && !q.nr->inDataMode() && "con la finestra spenta il nodo resta in voce");
-  Rig v(34, "IU5HJU", "IU5HJU/N"); v.nr->setDataWindow(60.0, 10.0, &ft); v.mode.busy = true;
-  v.w.tickHook = [&](double t) { v.nr->service(t); v.shell->step(t); };
-  v.w.run(200.0, never);
-  CHECK(v.nr->windowsOpened() == 0 && "con la voce occupata la finestra non si apre mai");
+  r.w.run(45.0, never);
+  CHECK(sentClosed > 0 && sentWin > 0 && "i BEACON sono stati mandati");
+  CHECK(r.mob.windowHurried() >= 1 && "la mobile in attesa dell'HELLO, sentito il BEACON a finestra aperta, lo anticipa");
+  CHECK(hurriedBefore == 0 && "con la finestra chiusa (winIn > 0) non anticipa niente");
 }
 
 int main() {
-  receiveAndForward(); cqDirect(); dataWindow(); dataWindowIdle(); deliver(); callRecipientRadio(); busyVoice(); repeater();
+  receiveAndForward(); cqDirect(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

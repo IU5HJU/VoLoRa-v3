@@ -5,7 +5,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '../..');
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
-const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, ora10: true, ora10n: 3, win: 60, skey: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
+const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, ora10: true, ora10n: 3, skey: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
 const log = { salva: [], cfg: 0 };
 // il nodo finto dell'OTA: tiene i pezzi, verifica quando richiesto (a modo suo: busta che comincia per VL3F e firma «buona» se il byte 70 e' 1), applica
 const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, pezzi: [], buf: Buffer.alloc(0), valida: false, versione: 0, verifica: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0 };
@@ -64,7 +64,6 @@ const server = http.createServer((req, res) => {
       let changed = false;
       if (f.skey) { nodo.skey = true; changed = true; }
       if (f.ora10n !== undefined && f.ora10n !== '' && +f.ora10n !== nodo.ora10n) { nodo.ora10n = +f.ora10n; changed = true; }
-      if (f.win !== undefined && f.win !== '' && +f.win !== nodo.win) { nodo.win = +f.win; changed = true; }
       if (f.ora10 !== undefined && (f.ora10 === '1') !== nodo.ora10) { nodo.ora10 = f.ora10 === '1'; changed = true; }
       if (f.ntext !== undefined && f.ntext !== nodo.ntext) { nodo.ntext = f.ntext; changed = true; }
       if (f.idint && +f.idint !== nodo.idint) { nodo.idint = +f.idint; changed = true; }
@@ -106,8 +105,8 @@ const server = http.createServer((req, res) => {
   check(s.call === 'iu5hju' && s.loc === 'JN53kt' && s.rid === '7' && s.rep === '1' && s.wpass === 'segreta123', 'il modulo manda tutti i campi in una sola richiesta');
   check(log.salva.filter(x => x.loc === 'JN53kt').length === 1, 'una sola richiesta di salvataggio per tutto');
   check(s.ora10 === '1' && nodo.ora10 === true && await page.isChecked('#ora10'), 'il flag del BEACON a R10 e\' acceso di base e il modulo lo manda');
-  await page.uncheck('#ora10'); await page.fill('#ora10n', '6'); await page.fill('#win', '90'); await page.fill('#ntext', 'Nodo ARI Vinci 2'); await page.click('#save');
-  check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('st').textContent), 20000) && nodo.ora10 === false && !(await page.isChecked('#ora10')) && nodo.ora10n === 6 && nodo.win === 90 && await page.inputValue('#win') === '90' && await page.inputValue('#ora10n') === '6', 'spento dalla pagina (e la regola automatica a 6): il nodo li salva e la pagina li rilegge');
+  await page.uncheck('#ora10'); await page.fill('#ora10n', '6'); await page.fill('#ntext', 'Nodo ARI Vinci 2'); await page.click('#save');
+  check(await wait(() => /Fatto: il nodo è ripartito/.test(document.getElementById('st').textContent), 20000) && nodo.ora10 === false && !(await page.isChecked('#ora10')) && nodo.ora10n === 6 && await page.inputValue('#ora10n') === '6', 'spento dalla pagina (e la regola automatica a 6): il nodo li salva e la pagina li rilegge');
   check(await page.inputValue('#wpass') === '' && await page.inputValue('#rkey') === '' && await page.getAttribute('#wpass', 'placeholder') === 'salvata' && await page.getAttribute('#rkey', 'placeholder') === 'salvata', 'password e chiave non restano nei campi: «salvata»');
   check(/nominativo IU5HJU\/N/.test(await page.textContent('#stato')) && /ripetitore acceso/.test(await page.textContent('#stato')), 'lo stato mostra le nuove impostazioni');
   // niente da salvare: nessun riavvio

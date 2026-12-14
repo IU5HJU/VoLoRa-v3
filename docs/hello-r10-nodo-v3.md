@@ -171,8 +171,9 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 
 ### 9.6 Le finestre dati periodiche
 - Con questo schema **non servono**: il nodo a riposo è a R10 e la voce lo porta a R5 solo quando serve.
-- Oggi sono **accese di base** nel firmware (10 s ogni 60 s). Se si adotta l'inversione si spengono (campo «Finestra dati» = 0 nella pagina del nodo) o si tolgono.
-- **Fino a quel momento** restano l'unico modo per la mobile lontana di raggiungere il nodo che sta in voce a R5.
+- **Tolte il 14/12/2026 su richiesta dell'autore** (nel firmware, nella pagina del nodo e nei test; la versione è nella storia di git, commit `c28b9ca`).
+- **Resta** nella mobile l'anticipo dell'HELLO alla ricezione di un BEACON a finestra aperta (`windowHurried`): serve al BEACON di ritorno a R10 (§9.5).
+- **Conseguenza:** finché l'inversione non è realizzata, un nodo in voce a R5 non sente una mobile che arriva solo a R10.
 
 ### 9.7 Dati, nello schema nuovo
 - **Nodo a riposo a R10:** la mobile in Dati manda l'HELLO R10 (con risposta) e va avanti. **Niente fase R5** del dialogo.
@@ -186,7 +187,7 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 16. **Tenuta** del nodo in voce: 40 s, più lunga, o regolabile dalla pagina del nodo?
 17. **BEACON di ritorno a R10** del nodo (per far anticipare l'HELLO alle mobili lontane): sì o no?
 18. **Tono di «pronto»** e/o registrazione durante l'attesa nella mobile: sì o no?
-19. **Finestre periodiche:** spegnerle quando l'inversione sarà fatta, o tenerle come ripiego per le mobili con firmware vecchio?
+19. ~~Finestre periodiche~~: **tolte il 14/12/2026** (indicazione dell'autore).
 
 ### 9.9 Impatto sul lavoro (stima di ampiezza, nessun codice)
 - **Nodo:** stato a riposo a R10, passaggio R10→R5 su sveglia, tenuta, ritorno con BEACON, voce solo dopo la sveglia, BEACON dell'ora a R5 con uscita breve.

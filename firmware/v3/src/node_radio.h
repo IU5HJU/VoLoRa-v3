@@ -15,7 +15,6 @@
 
 #include "node_data.h"
 #include "node_shell.h"
-#include "node_window.h"
 #include "node_v2text.h"
 #include "voice_repeater.h"
 
@@ -52,13 +51,6 @@ class NodeRadio : public Ports {
   // Ripetitore della voce standard V3: la stazione (ruolo Node) ascolta e ritrasmette sulla radio in voce; i TESTO 14/12 che non sono voce arrivano qui. nullptr = come prima (testi V2).
   void setRepeater(vs::Repeater* st) { rep_ = st; if (rep_) rep_->setSink(&sink_); }
   bool repeaterOn() const { return rep_ != nullptr; }
-  // FINESTRA DATI PERIODICA (14/12/2026, Road9): a voce libera il nodo passa ai dati (R10) per `lenS` secondi ogni `everyS`, manda un BEACON con la finestra (ora UTC + winIn/winLen) e ascolta
-  // chiunque lo chiami, senza che il nodo abbia prima detto SI in voce: serve a chi e' lontano e non raggiunge il nodo a R5 ma a R10 si'. everyS = 0 la spegne. Se una sessione comincia, resta aperta
-  // fino alla fine (al massimo kWinSessMaxS). `ts` e' la fonte dell'ora per il BEACON (senza ora il BEACON non esce, la finestra si apre lo stesso).
-  void setDataWindow(double everyS, double lenS, vs::TimeSource* ts) { win_.configure(everyS, lenS); winTime_ = ts; }
-  uint32_t windowsOpened() const { return winOpened_; }
-  uint32_t windowBeacons() const { return winBeacons_; }
-  bool windowOpenNow() const { return winActive_; }
 
   // ----- dalla radio -----
   // Un frame sentito in modo VOCE (V2): se e' un testo va al guscio; qualunque pacchetto con un nominativo vale come «sentito» (rubrica del nodo).
@@ -81,7 +73,6 @@ class NodeRadio : public Ports {
     if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice && !repActive(now)) {      // la seconda copia aspetta che il ripetitore sia libero
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
     }
-    windowService(now);
     if (curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy() && !repActive(now)) { curMode_ = Mode::Data; mode_->toData(); }
     if (curMode_ == Mode::Data && !wantData_ && !sending_) {
       if (leaveWaitFrom_ < 0) leaveWaitFrom_ = now;
@@ -96,7 +87,7 @@ class NodeRadio : public Ports {
       if (data_->poll(&rx)) {
         kind_[kindNext_ % kKinds] = {rx.id, rx.kind}; kindNext_++;
         data_->taken();
-        wantData_ = false; sessStarted_ = false; winActive_ = false; win_.close();
+        wantData_ = false; sessStarted_ = false;
         if (shell_) shell_->onObjectReceived(rx.from, rx.fin, rx.size, rx.kind, rx.id, now, false, rx.radioOnly);
       }
     }
@@ -119,7 +110,7 @@ class NodeRadio : public Ports {
   uint64_t archiveTotal() override { return env_->archiveTotal(); }
   void removeObject(uint16_t id) override { env_->removeObject(id); }
   void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override { env_->objectInfo(id, from, fin, size, kind, inbound, radioOnly); }
-  void dataListen(const char* peer) override { winActive_ = false; win_.close(); data_->listen(peer); wantData_ = true; sessStarted_ = false; }      // il dialogo del guscio (SI in voce) prende il posto della finestra
+  void dataListen(const char* peer) override { data_->listen(peer); wantData_ = true; sessStarted_ = false; }
   void dataStop() override { wantData_ = false; if (curMode_ == Mode::Voice) data_->stop(); }
   void sendObject(uint16_t id, const char* to) override {
     sendFail_ = false; sending_ = true; sendId_ = id;
@@ -168,27 +159,6 @@ class NodeRadio : public Ports {
   void (*onEvent)(const char*) = nullptr;                                 // per l'OLED: l'ultimo evento (consegna, inoltro, invio)
 
  private:
-  // La finestra periodica: apre (a voce libera e nodo fermo), manda il BEACON, chiude. Non tocca mai una sessione cominciata, ne' un invio o un dialogo del guscio (wantData_ gia' vero).
-  void windowService(double now) {
-    if (!winActive_) {
-      if (win_.shouldOpen(now) && curMode_ == Mode::Voice && !wantData_ && !sending_ && copiesLeft_ == 0 && !txBusy_ && !mode_->voiceBusy() && !repActive(now)) {
-        win_.open(now); winActive_ = true; winBeaconDone_ = false; winOpened_++;
-        data_->listen(""); wantData_ = true; sessStarted_ = false;
-      }
-      return;
-    }
-    if (curMode_ == Mode::Data && !winBeaconDone_ && !data_->textBusy()) {
-      winBeaconDone_ = true;
-      uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0; uint8_t f[18];
-      if (winTime_ && winTime_->timeNow(&u, &sg, &hp)) {
-        const double left = win_.left(now);
-        const size_t n = mesh::encBeaconWindow(f, sizeof(f), call_, u, sg, hp, 0, static_cast<uint8_t>(left < 1 ? 1 : left > 250 ? 250 : left));
-        if (n && data_->sendFrameOnce(f, n, now)) winBeacons_++;
-      }
-    }
-    if (win_.shouldClose(now) && !sessStarted_ && !data_->receiving()) { winActive_ = false; win_.close(); wantData_ = false; return; }
-    if (win_.elapsed(now) >= win_.lenS() + kWinSessMaxS) { winActive_ = false; win_.close(); wantData_ = false; }                 // sessione cominciata e mai finita: si lascia
-  }
   // un turno di voce in corso o un pacchetto da ripetere: la radio resta sulla voce
   bool repActive(double now) const { return rep_ && rep_->voiceActive(now); }
   struct Sink : vs::FrameSink {
@@ -224,8 +194,6 @@ class NodeRadio : public Ports {
   Sink sink_;
   uint8_t repPos_[7] = {0, 'J', 'N', '5', '3', 'a', 'a'};
   double lastNow_ = 0;
-  nodewin::Scheduler win_; vs::TimeSource* winTime_ = nullptr; bool winActive_ = false, winBeaconDone_ = false; uint32_t winOpened_ = 0, winBeacons_ = 0;
-  static constexpr double kWinSessMaxS = 120.0;
 };
 
 }  // namespace node

@@ -17,7 +17,7 @@ static Form F(const char* k1 = nullptr, const char* v1 = nullptr, const char* k2
     else if (!std::strcmp(k, "freq")) std::snprintf(f.freq, sizeof f.freq, "%s", v); else if (!std::strcmp(k, "pow")) std::snprintf(f.pow, sizeof f.pow, "%s", v);
     else if (!std::strcmp(k, "ntext")) { std::snprintf(f.ntext, sizeof f.ntext, "%s", v); f.ntextSet = true; } else if (!std::strcmp(k, "idint")) std::snprintf(f.idint, sizeof f.idint, "%s", v);
     else if (!std::strcmp(k, "nssid")) std::snprintf(f.nssid, sizeof f.nssid, "%s", v);
-    else if (!std::strcmp(k, "ora10")) std::snprintf(f.ora10, sizeof f.ora10, "%s", v); else if (!std::strcmp(k, "ora10n")) std::snprintf(f.ora10n, sizeof f.ora10n, "%s", v); else if (!std::strcmp(k, "win")) std::snprintf(f.win, sizeof f.win, "%s", v); else if (!std::strcmp(k, "skey")) std::snprintf(f.skey, sizeof f.skey, "%s", v);
+    else if (!std::strcmp(k, "ora10")) std::snprintf(f.ora10, sizeof f.ora10, "%s", v); else if (!std::strcmp(k, "ora10n")) std::snprintf(f.ora10n, sizeof f.ora10n, "%s", v); else if (!std::strcmp(k, "skey")) std::snprintf(f.skey, sizeof f.skey, "%s", v);
   };
   set(k1, v1); set(k2, v2); set(k3, v3); set(k4, v4);
   return f;
@@ -67,10 +67,6 @@ int main() {
     c.ora10 = false; CHECK(plan(F("ora10", "1"), c, &p, err, sizeof err) && p.ora10 && p.ora10On && "riacceso");
     CHECK(plan(F(), c, &p, err, sizeof err) && !p.ora10 && "campo assente: nessun cambiamento");
     CHECK(c.ora10n == 3 && "di base si salta con 3 turni");
-    CHECK(c.win == 60 && plan(F("win", "120"), c, &p, err, sizeof err) && p.win && p.winOut == 120 && p.any() && "finestra dati ogni 120 s");
-    CHECK(plan(F("win", "0"), c, &p, err, sizeof err) && p.win && p.winOut == 0 && "0 = finestra spenta");
-    CHECK(plan(F("win", "60"), c, &p, err, sizeof err) && !p.win && !p.any() && "uguale: niente da salvare");
-    CHECK(!plan(F("win", "10"), c, &p, err, sizeof err) && !plan(F("win", "601"), c, &p, err, sizeof err) && "fuori da 20-600 (e non 0): errore");
     CHECK(plan(F("ora10n", "8"), c, &p, err, sizeof err) && p.ora10n && p.ora10nOut == 8 && p.any() && "regola automatica a 8");
     CHECK(plan(F("ora10n", "0"), c, &p, err, sizeof err) && p.ora10n && p.ora10nOut == 0 && "0 = non saltare mai");
     CHECK(plan(F("ora10n", "3"), c, &p, err, sizeof err) && !p.ora10n && !p.any() && "uguale: niente da salvare");

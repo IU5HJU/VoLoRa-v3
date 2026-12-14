@@ -381,7 +381,6 @@ static v3::node::Shell* ensureShell() {
   } else Serial.println("[nodo] nessun reflector configurato (REFLETTORE <host> <porta> <idnodo> <chiave>): la rete e' simulata dal banco (RETE ON|OFF)");
   nodeRadio = new v3::node::NodeRadio(nodeCall(), &boardMode, &boardV2Tx, nodeData, &sdFs, &sdEnv, netLink);
   nodeRadio->onEvent = noteEvent;
-  nodeRadio->setDataWindow(prefs.getUShort("winev", 60), 10.0, &nodeTime);        // finestra dati periodica (14/12/2026): di base 10 s ogni 60 s, a voce libera; 0 = spenta (pagina del nodo)
   if (repMode) {
     repStation = new v3::vs::Repeater();
     repStation->begin(nodeCall(), nodePos, &repPort, static_cast<long>(radio.frequencyKhz() * 1000.0 + 0.5));
@@ -853,7 +852,7 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   c.call = call; c.loc = locS.c_str(); c.wssid = wsS.c_str(); c.rhost = reflHost; c.rport = reflPort; c.rid = reflNodeId;
   c.freqMhz = radio.frequencyKhz() / 1000.0; c.power = radio.basePowerDbm(); c.pmin = radio.boostState().minDbm(); c.pmax = v3::boost::kNormalDbm; c.sx1262 = kBoardSx1262;
   static String nt; nt = prefs.getString("ntext", ""); c.ntext = nt.c_str(); c.idint = prefs.getUChar("idint", 10);
-  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.win = prefs.getUShort("winev", 60); c.skeySet = prefs.getString("skey", "").length() == 32; c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
+  c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.skeySet = prefs.getString("skey", "").length() == 32; c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
 static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", webPass)) return true; r->requestAuthentication(); return false; }
@@ -870,7 +869,6 @@ static void webApply() {                                               // dal ci
   if (p.refl) { prefs.putString("rhost", p.rhost); prefs.putUInt("rport", p.rport); prefs.putUInt("rnid", p.rid); if (p.rkey[0]) prefs.putString("rkey", p.rkey); Serial.printf("[web] reflector %s:%u id %u\n", p.rhost, p.rport, p.rid); }
   if (p.rep) { prefs.putBool("rep", p.repOn); Serial.printf("[web] ripetitore %s\n", p.repOn ? "ACCESO" : "SPENTO"); }
   if (p.skey) { prefs.putString("skey", p.skeyOut); Serial.println("[web] chiave del sysop salvata"); }
-  if (p.win) { prefs.putUShort("winev", static_cast<uint16_t>(p.winOut)); if (nodeRadio) nodeRadio->setDataWindow(p.winOut, 10.0, &nodeTime); Serial.printf("[web] finestra dati: %s\n", p.winOut ? "accesa" : "spenta"); }
   if (p.ora10n) { prefs.putUChar("tb10n", static_cast<uint8_t>(p.ora10nOut)); Serial.printf("[web] BEACON R10: si salta con almeno %u turni di voce nel periodo\n", p.ora10nOut); }
   if (p.ora10) { prefs.putBool("tb10", p.ora10On); Serial.printf("[web] BEACON con l'ora a R10 %s\n", p.ora10On ? "ACCESO" : "SPENTO"); }
   if (p.nssid) { prefs.putUChar("nssid", static_cast<uint8_t>(p.nssidOut)); Serial.printf("[web] SSID APRS %u\n", p.nssidOut); }
@@ -1071,7 +1069,7 @@ static void webStart() {
     v3::nodoweb::Form f;
     auto get = [&](const char* k, char* dst, size_t cap) { if (r->hasParam(k, true)) snprintf(dst, cap, "%s", r->getParam(k, true)->value().c_str()); };
     f.ntextSet = r->hasParam("ntext", true); get("ntext", f.ntext, sizeof(f.ntext)); get("idint", f.idint, sizeof(f.idint)); get("freq", f.freq, sizeof(f.freq)); get("pow", f.pow, sizeof(f.pow)); get("call", f.call, sizeof(f.call)); get("loc", f.loc, sizeof(f.loc)); get("wssid", f.wssid, sizeof(f.wssid)); get("wpass", f.wpass, sizeof(f.wpass)); get("rhost", f.rhost, sizeof(f.rhost));
-    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("ora10", f.ora10, sizeof(f.ora10)); get("ora10n", f.ora10n, sizeof(f.ora10n)); get("win", f.win, sizeof(f.win)); get("skey", f.skey, sizeof(f.skey)); get("nssid", f.nssid, sizeof(f.nssid));
+    get("rport", f.rport, sizeof(f.rport)); get("rid", f.rid, sizeof(f.rid)); get("rkey", f.rkey, sizeof(f.rkey)); get("rep", f.rep, sizeof(f.rep)); get("ora10", f.ora10, sizeof(f.ora10)); get("ora10n", f.ora10n, sizeof(f.ora10n));  get("skey", f.skey, sizeof(f.skey)); get("nssid", f.nssid, sizeof(f.nssid));
     String ls, ws; const v3::nodoweb::Current c = webCurrent(ls, ws);
     v3::nodoweb::Plan p; char err[160];
     if (webPendingFlag) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un salvataggio e' gia' in corso.\"}"); return; }
