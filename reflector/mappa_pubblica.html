@@ -6,61 +6,91 @@
 <title>Mappa del reflector VoLoRa</title>
 <link rel="stylesheet" href="/mappa/leaflet.css">
 <style>
-  html, body { height:100%; margin:0; font:15px system-ui, sans-serif; color:#18283a; background:#f3f7fb; }
+  :root { --s:#FAF9FD; --sc:#EEEDF4; --scl:#F3F3FA; --on:#1A1B20; --onv:#44474E; --ol:#74777F; --olv:#C4C6D0; --pr:#1B5FBF; --onpr:#fff; --pc:#D9E2FF; --onpc:#001A43; --gc:#C8F0D4; --ongc:#00391C; --rc:#FFDAD6; --onrc:#410002; }
+  @media (prefers-color-scheme: dark) { :root { --s:#121318; --sc:#1E1F25; --scl:#1A1B21; --on:#E3E2E9; --onv:#C4C6D0; --ol:#8E9099; --olv:#44474E; --pr:#ADC6FF; --onpr:#002E69; --pc:#004493; --onpc:#D9E2FF; --gc:#0B5A2D; --ongc:#C8F0D4; --rc:#93000A; --onrc:#FFDAD6; } }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; font:14px/20px Roboto, system-ui, sans-serif; color:var(--on); background:var(--s); }
   body { display:flex; flex-direction:column; }
-  header { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; padding:.5rem .8rem; background:#fff; border-bottom:1px solid #d5dde6; }
-  header h1 { font-size:1.05rem; margin:0; }
-  .chip { padding:2px 10px; border-radius:12px; background:#8a98a8; color:#fff; font-weight:600; }
-  .chip.live { background:#c83c4d; } .chip.ok { background:#16865a; }
-  #map { flex:1; min-height:240px; }
-  #info { padding:.4rem .8rem; background:#fff; border-top:1px solid #d5dde6; max-height:30vh; overflow:auto; }
-  #info p { margin:.15rem 0; } .muted { color:#5b6f84; }
-  .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.75rem; color:#fff; background:#6b7a8c; white-space:nowrap; border:2px solid #fff; }
-  .mk.v3 { background:#e08a00; }   /* nodo V3: arancione (V2 resta grigio); durante una trasmissione il fondo segue RX/TX e il bordo arancione dice che e' V3 */
-  .mk.v3.rx, .mk.v3.tx { box-shadow:0 0 0 3px #e08a00; }
-  .mk.rx { background:#16865a; } .mk.tx { background:#c83c4d; } .mk.st { background:#1f5fbf; }
-  .badge { background:#7b3fc4; color:#fff; border-radius:4px; padding:0 5px; font-size:.78rem; font-weight:700; }
-  button, a.btn { font:inherit; padding:2px 10px; border:1px solid #9db2c9; border-radius:6px; background:#fff; color:inherit; text-decoration:none; cursor:pointer; }
-  .leg i { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 3px 0 8px; }
+  .bar { display:flex; align-items:center; gap:8px; min-height:64px; padding:0 4px 0 20px; background:var(--s); }
+  .bar .t { flex:1; min-width:0; } .bar h1 { font-size:22px; line-height:28px; font-weight:400; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar .sub { font-size:12px; line-height:16px; color:var(--onv); }
+  .icon { width:48px; height:48px; border-radius:24px; display:flex; align-items:center; justify-content:center; color:var(--onv); text-decoration:none; }
+  .icon:hover { background:var(--sc); }
+  .chips { display:flex; align-items:center; gap:8px; padding:0 16px 8px; overflow-x:auto; background:var(--s); scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip, .chips button, .chips a.chipb, .chips label { flex:none; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--ol); background:transparent; color:var(--on); font:500 14px/20px Roboto, system-ui, sans-serif; text-decoration:none; cursor:pointer; white-space:nowrap; }
+  .chips button:hover, .chips a.chipb:hover { background:var(--sc); }
+  .chip { border:0; cursor:default; background:var(--sc); } .chip.ok { background:var(--gc); color:var(--ongc); } .chip.live { background:var(--rc); color:var(--onrc); }
+  .chip.ok::before, .chip.live::before { content:""; width:8px; height:8px; border-radius:4px; background:currentColor; }
+  .chips select { border:0; background:transparent; color:inherit; font:inherit; padding:0 2px; cursor:pointer; }
+  .chips label { padding-right:4px; }
+  #wl { border-color:transparent; background:var(--pc); color:var(--onpc); } #wl[aria-pressed="false"] { background:transparent; border-color:var(--ol); color:var(--onv); }
   #mapwrap { position:relative; flex:1; min-height:240px; display:flex; }
   #mapwrap #map { flex:1; }
-  #legenda { position:absolute; z-index:1000; left:10px; bottom:26px; max-width:min(320px, calc(100% - 20px)); padding:.55rem .7rem; background:#fff; color:#18283a; border:1px solid #9db2c9; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,.25); font-size:.85rem; line-height:1.35; }
+  .leaflet-bar { border:0 !important; border-radius:12px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.3) !important; }
+  .leaflet-bar a { width:40px !important; height:40px !important; line-height:40px !important; background:var(--sc) !important; color:var(--on) !important; border-bottom:1px solid var(--olv) !important; }
+  .mk { display:inline-block; transform:translate(-50%,-50%); padding:0 6px; border-radius:8px; font:500 10px/15px Roboto, system-ui, sans-serif; color:#fff; background:#5F6B7A; white-space:nowrap; border:1.5px solid #fff; }
+  .mk.v3 { background:#B35F00; }   /* nodo V3: arancione scuro (V2 resta grigio); durante una trasmissione il fondo segue RX/TX e il bordo arancione dice che e' V3 */
+  .mk.v3.rx, .mk.v3.tx { box-shadow:0 0 0 2px #E08A00; }
+  .mk.rx { background:#16865a; } .mk.tx { background:#c83c4d; } .mk.st { background:#1B5FBF; line-height:14px; font-size:10.5px; cursor:pointer; }
+  .mk.st.live { background:#c83c4d; } .mk.st.sel { box-shadow:0 0 0 3px var(--pc), 0 0 0 4px var(--pr); }
+  .car { transform:translate(-50%,-50%); display:block; }
+  .badge { background:#7b3fc4; color:#fff; border-radius:4px; padding:0 5px; font-size:.78rem; font-weight:700; }
+  #follow { position:absolute; z-index:1000; left:12px; right:12px; top:12px; max-width:420px; display:flex; align-items:center; gap:12px; padding:10px 12px 10px 16px; border-radius:16px; background:var(--pc); color:var(--onpc); box-shadow:0 2px 6px rgba(0,0,0,.3); }
+  #follow[hidden] { display:none; } #follow .tx { flex:1; min-width:0; } #follow b { font-size:16px; line-height:24px; font-weight:500; display:block; } #follow small { font-size:12px; line-height:16px; display:block; }
+  .fill { height:40px; padding:0 16px; border:0; border-radius:20px; background:var(--pr); color:var(--onpr); font:500 14px/20px Roboto, system-ui, sans-serif; cursor:pointer; flex:none; }
+  .outl { height:48px; width:100%; border:1px solid var(--ol); border-radius:24px; background:transparent; color:var(--pr); font:500 14px/20px Roboto, system-ui, sans-serif; cursor:pointer; }
+  #legenda { position:absolute; z-index:1000; left:10px; bottom:26px; max-width:min(340px, calc(100% - 20px)); padding:12px 16px; background:var(--scl); color:var(--on); border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
   #legenda[hidden] { display:none; }
-  #legenda h2 { font-size:.9rem; margin:.1rem 0 .3rem; }
-  #legenda h2:not(:first-child) { margin-top:.55rem; }
-  #legenda .r { display:flex; align-items:center; gap:.5rem; margin:.2rem 0; }
-  #legenda .sw { flex:none; min-width:2.6rem; height:1rem; border-radius:10px; border:2px solid #fff; box-shadow:0 0 0 1px #9db2c9; }
+  #legenda h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:.1rem 0 .3rem; }
+  #legenda h2:not(:first-child) { margin-top:.6rem; }
+  #legenda .r { display:flex; align-items:center; gap:.6rem; margin:.25rem 0; }
+  #legenda .sw { flex:none; min-width:2.6rem; height:15px; border-radius:8px; border:1.5px solid #fff; box-shadow:0 0 0 1px var(--ol); }
   #legenda .ln { flex:none; width:2.6rem; height:0; border-top:4px solid #c83c4d; }
   #legenda .ln.net { border-top:4px dashed #7b3fc4; }
-  #legenda .x { float:right; padding:0 8px; }
-  @media (prefers-color-scheme: dark) { html, body { background:#07111f; color:#edf5ff; } header, #info { background:#0d1a2b; border-color:#22344a; } button, a.btn { background:#0d1a2b; } .muted { color:#9db2c9; } #legenda { background:#0d1a2b; color:#edf5ff; border-color:#22344a; } }
+  #legenda .x { float:right; height:32px; padding:0 12px; border:0; border-radius:16px; background:transparent; color:var(--pr); font:500 14px Roboto, system-ui, sans-serif; cursor:pointer; }
+  #info { padding:0 16px 8px; background:var(--scl); border-radius:28px 28px 0 0; box-shadow:0 -2px 8px rgba(0,0,0,.18); max-height:36vh; overflow:auto; }
+  #info::before { content:""; display:block; width:32px; height:4px; border-radius:2px; background:var(--olv); margin:10px auto 6px; }
+  #info h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:4px 4px 6px; }
+  #info p { margin:0; min-height:40px; display:flex; align-items:center; gap:12px; padding:4px; }
+  #info p.st { cursor:pointer; } #info p.st:hover { background:var(--sc); border-radius:12px; }
+  #info p[data-i]::before { content:attr(data-i); flex:none; width:40px; height:40px; border-radius:20px; background:var(--pc); color:var(--onpc); font:500 16px/40px Roboto, system-ui, sans-serif; text-align:center; }
+  .muted { color:var(--onv); }
+  .card { display:flex; flex-direction:column; gap:12px; padding:4px 4px 8px; }
+  .card .hd { display:flex; align-items:center; gap:12px; } .card .av { width:48px; height:48px; border-radius:24px; background:var(--pc); color:var(--onpc); font:500 18px/48px Roboto, system-ui, sans-serif; text-align:center; }
+  .card .hd b { font-size:22px; line-height:28px; font-weight:400; display:block; } .card .hd span { font-size:14px; color:var(--onv); }
+  .card .st3 { display:flex; gap:8px; } .card .st3 div { flex:1; border-radius:12px; background:var(--sc); padding:8px 12px; } .card .st3 small { display:block; font-size:12px; color:var(--onv); } .card .st3 b { font-size:16px; font-weight:500; }
 </style>
 </head>
 <body>
-<header>
-  <h1 id="nome">Reflector VoLoRa</h1><span class="chip" id="stato">in attesa</span>
-  <span style="flex:1"></span>
+<header class="bar">
+  <div class="t"><h1 id="nome">Reflector VoLoRa</h1><div class="sub" id="sub">Mappa VoLoRa</div></div>
+  <a class="icon" href="/" aria-label="Stato del reflector"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></a>
+</header>
+<div class="chips">
+  <span class="chip" id="stato">in attesa</span>
+  <label for="tracce">Tracce <select id="tracce"><option value="900000">15 min</option><option value="3600000" selected>1 ora</option><option value="21600000">6 ore</option><option value="0">sempre</option></select></label>
   <button type="button" id="legbtn" aria-expanded="true" aria-controls="legenda">Legenda</button>
   <button type="button" id="centra">Ricentra</button>
-  <label for="tracce">Tracce</label><select id="tracce"><option value="900000">15 min</option><option value="3600000" selected>1 ora</option><option value="21600000">6 ore</option><option value="0">sempre</option></select>
   <button type="button" id="tracceno">Cancella</button>
-  <a class="btn" href="/">Stato</a>
-  <a class="btn" id="apk" href="#" hidden>Scarica l'app (APK)</a>
-</header>
+  <button type="button" id="wl" aria-pressed="false" hidden>Schermo acceso</button>
+  <a class="chipb" id="apk" href="#" hidden>Scarica l'app (APK)</a>
+</div>
 <div id="mapwrap">
 <div id="map"></div>
+<div id="follow" hidden role="status"><div class="tx"><b id="followcall">-</b><small id="followinfo">la mappa resta sulla sua ultima posizione</small></div><button type="button" class="fill" id="smetti">Smetti di seguire</button></div>
 <aside id="legenda" aria-label="Legenda della mappa">
   <button type="button" class="x" id="legchiudi" aria-label="Chiudi la legenda">Chiudi</button>
   <h2>Nodi (sempre sulla mappa)</h2>
-  <div class="r"><span class="sw" style="background:#6b7a8c"></span><span>nodo v2</span></div>
-  <div class="r"><span class="sw" style="background:#e08a00"></span><span>nodo V3</span></div>
-  <div class="r"><span class="sw" style="background:#6b7a8c;min-width:auto;padding:0 6px;color:#fff;font-size:.7rem">IK5PWR/N · 433.820 MHz</span><span>nome e <b>frequenza</b> del nodo</span></div>
+  <div class="r"><span class="sw" style="background:#5F6B7A"></span><span>nodo v2</span></div>
+  <div class="r"><span class="sw" style="background:#B35F00"></span><span>nodo V3</span></div>
+  <div class="r"><span class="sw" style="background:#5F6B7A;min-width:auto;padding:0 6px;color:#fff;font-size:10px;line-height:14px">IK5PWR/N · 433.820 MHz</span><span>nome e <b>frequenza</b> del nodo</span></div>
   <h2>Durante una trasmissione</h2>
   <div class="r"><span class="sw" style="background:#16865a"></span><span>il nodo che riceve in radio</span></div>
   <div class="r"><span class="sw" style="background:#c83c4d"></span><span>i nodi che trasmettono</span></div>
-  <div class="r"><span class="sw" style="background:#1f5fbf"></span><span>la stazione che parla</span></div>
+  <div class="r"><span class="sw" style="background:#1B5FBF"></span><span>la stazione che parla</span></div>
   <h2>Tracce (come aprs.fi)</h2>
-  <div class="r"><span class="sw" style="background:#2e7d32;min-width:auto;padding:0 6px;color:#fff;font-size:.7rem">●—●—●</span><span>percorso di una stazione che parla: rette fra i punti, i più vecchi sfumano. Si formano <b>mentre la pagina è aperta</b> e restano nel tuo browser.</span></div>
+  <div class="r"><span class="sw" style="background:#3B4CC8;min-width:auto;padding:0 6px;color:#fff;font-size:10px;line-height:14px">●—●—●</span><span>percorso di una stazione che parla: una linea con un pallino rosso per punto e l'icona all'ultimo. Toccando la stazione la mappa la segue.</span></div>
   <div class="r"><span class="ln"></span><span>collegamento radio</span></div>
   <div class="r"><span class="ln net"></span><span>collegamento via Internet</span></div>
 </aside>
@@ -70,34 +100,46 @@
 <!--TRACCE-->
 <script>
 'use strict';
-const map = L.map('map', { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView([42.5, 12.5], 5);
+const map = L.map('map', { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false, zoomControl: false }).setView([42.5, 12.5], 5);
+L.control.zoom({ position: 'bottomright', zoomInTitle: 'Ingrandisci', zoomOutTitle: 'Riduci' }).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
 const trkLayer = L.layerGroup().addTo(map), layer = L.layerGroup().addTo(map);
-// Tracce delle stazioni che parlano (site/mappa-tracce.js, inserito qui da reflector/gen_map_header.py): una retta fra i punti, un cerchietto per punto, piu' vecchio = piu' chiaro.
-// Il reflector manda solo chi parla adesso: i punti si raccolgono finche' la pagina e' aperta e restano nel browser di chi guarda (localStorage). Una storia sul server e' un passo a parte.
+// Tracce delle stazioni (site/mappa-tracce.js, inserito qui da reflector/gen_map_header.py), come aprs.fi (15/12/2026): una linea spessa fra i punti, un pallino rosso per ogni punto, l'icona e il nominativo
+// all'ultimo. Il reflector manda chi parla adesso e le ultime trasmissioni con posizione (`recent`) e, se c'e', `tracks`: i punti si raccolgono finche' la pagina e' aperta e restano nel browser (localStorage).
 const TRK_KEY = 'vl.refl.tracce', TRK_WIN = 'vl.refl.tracce.finestra';
 let trkWin = 3600000; try { const v = localStorage.getItem(TRK_WIN); if (['0', '900000', '3600000', '21600000'].includes(v)) trkWin = +v; } catch (e) { /* di base 1 ora */ }
 const trk = window.MappaTracce ? MappaTracce.create({ windowMs: trkWin }) : null;
 if (trk) { try { const s = localStorage.getItem(TRK_KEY); if (s) trk.load(s); } catch (e) { /* nessuna traccia salvata */ } document.getElementById('tracce').value = String(trkWin); }
-else { document.getElementById('tracce').hidden = true; document.getElementById('tracceno').hidden = true; document.querySelector('label[for=tracce]').hidden = true; }
+else { document.getElementById('tracce').parentNode.hidden = true; document.getElementById('tracceno').hidden = true; }
 let trkSaveT = null;
 function trkSave() { if (!trk || trkSaveT) return; trkSaveT = setTimeout(() => { trkSaveT = null; try { localStorage.setItem(TRK_KEY, JSON.stringify(trk.toJSON())); } catch (e) { /* memoria piena o bloccata */ } }, 5000); }
-const TRK_COL = ['#2e7d32', '#1565c0', '#e69500', '#7b1fa2', '#00838f', '#6d4c41', '#c2185b', '#d9534f'];
+const TRK_COL = ['#3B4CC8', '#2E7D32', '#7B1FA2', '#00838F', '#6D4C41', '#C2185B', '#455A64', '#1565C0'];
 function trkColor(c) { let h = 0; for (let i = 0; i < c.length; i++) h = (h * 31 + c.charCodeAt(i)) >>> 0; return TRK_COL[h % TRK_COL.length]; }
+let followCall = '', talkCall = '';
+const CAR = '<svg class="car" width="26" height="20" viewBox="-13 -10 26 20" aria-hidden="true"><rect x="-10" y="-6" width="20" height="11" rx="4" fill="#E53935" stroke="#fff" stroke-width="1.5"/><circle cx="-5" cy="6" r="2.3" fill="#222"/><circle cx="5" cy="6" r="2.3" fill="#222"/></svg>';
 function drawTracks() {
   trkLayer.clearLayers(); if (!trk) return;
-  const now = Date.now(), win = trk.getWindow(), vis = trk.visible(now);
+  const now = Date.now(), vis = trk.visible(now);
   const two = x => (x < 10 ? '0' : '') + x;
   Object.keys(vis).forEach(c => {
-    const pts = vis[c], col = trkColor(c), op = p => win > 0 ? Math.max(0.25, 1 - 0.75 * (now - p.t) / win) : 1;
-    for (let i = 1; i < pts.length; i++) L.polyline([[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]], { color: col, weight: 3, opacity: op(pts[i]) }).addTo(trkLayer);
-    pts.forEach((p, i) => { const d = new Date(p.t); L.circleMarker([p.lat, p.lon], { radius: i === pts.length - 1 ? 6 : 4, color: '#fff', weight: 1, fillColor: col, fillOpacity: op(p) }).bindPopup(c + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + ' (' + Math.max(0, Math.round((now - p.t) / 60000)) + ' min fa)').addTo(trkLayer); });
+    const pts = vis[c], col = trkColor(c), last = pts[pts.length - 1];
+    if (pts.length > 1) L.polyline(pts.map(p => [p.lat, p.lon]), { color: col, weight: 5, opacity: 0.78, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(trkLayer);
+    pts.slice(0, -1).forEach(p => { const d = new Date(p.t); L.circleMarker([p.lat, p.lon], { radius: 3.5, color: '#fff', weight: 1, fillColor: '#E53935', fillOpacity: 1 }).bindPopup(c + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds())).addTo(trkLayer); });
+    const wrap = document.createElement('span'); wrap.style.cssText = 'display:block;position:relative;width:0;height:0';
+    wrap.innerHTML = CAR; const lab = document.createElement('span'); lab.className = 'mk st' + (c === talkCall ? ' live' : '') + (c === followCall ? ' sel' : ''); lab.textContent = c; lab.style.marginTop = '20px';
+    wrap.append(lab);
+    L.marker([last.lat, last.lon], { icon: L.divIcon({ className: '', html: wrap, iconSize: [0, 0] }), zIndexOffset: 500, title: c }).on('click', () => setFollow(c)).addTo(trkLayer);
   });
 }
+function lastPos(c) { if (!trk) return null; const v = trk.visible(Date.now())[c]; return v && v.length ? v[v.length - 1] : null; }
 document.getElementById('tracce').addEventListener('change', e => { const v = +e.target.value; if (!trk) return; trk.setWindow(v); try { localStorage.setItem(TRK_WIN, String(v)); } catch (x) { /* solo per questa sessione */ } drawTracks(); });
 document.getElementById('tracceno').addEventListener('click', () => { if (!trk) return; trk.clear(); try { localStorage.removeItem(TRK_KEY); } catch (e) { /* niente da togliere */ } drawTracks(); });
-let moved = false, fitKey = '';
+let moved = false, fitKey = '', lastSt = null;
 ['pointerdown', 'wheel', 'touchstart'].forEach(t => document.getElementById('map').addEventListener(t, () => { moved = true; }, { passive: true }));
+// Segui una stazione (15/12/2026): toccando una stazione la mappa si centra sulla sua ultima posizione e ci resta, a ogni aggiornamento, finche' non si preme «Smetti di seguire».
+function setFollow(c) { followCall = c; moved = true; const p = lastPos(c); if (p) map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13), { animate: false }); drawTracks(); if (lastSt) render(lastSt); }
+function stopFollow() { followCall = ''; document.getElementById('follow').hidden = true; drawTracks(); if (lastSt) render(lastSt); }
+document.getElementById('smetti').addEventListener('click', stopFollow);
 // La legenda: un riquadro sulla mappa, sempre disponibile col pulsante «Legenda» (aperta di base se lo schermo e' largo, chiusa sul telefono); si ricorda la scelta
 const leg = document.getElementById('legenda'), legBtn = document.getElementById('legbtn');
 function showLeg(on, save) {
@@ -109,7 +151,20 @@ try { const m = localStorage.getItem('vl.legenda'); if (m === '1' || m === '0') 
 showLeg(legStart, false);
 legBtn.addEventListener('click', () => showLeg(leg.hidden, true));
 document.getElementById('legchiudi').addEventListener('click', () => showLeg(false, true));
-document.getElementById('centra').addEventListener('click', () => { moved = false; fitKey = ''; refresh(); });
+document.getElementById('centra').addEventListener('click', () => { moved = false; fitKey = ''; if (followCall) stopFollow(); else refresh(); });
+// Schermo sempre acceso finche' la mappa e' aperta (come la pagina del telefono): si riprende quando la pagina torna visibile; il chip lo spegne e lo accende, e si ricorda.
+const wlBtn = document.getElementById('wl'); let wlSent = null, wlWant = true;
+try { if (localStorage.getItem('vl.mappa.schermo') === '0') wlWant = false; } catch (e) { /* di base acceso */ }
+function wlShow() { wlBtn.hidden = !navigator.wakeLock; const on = wlWant && !!wlSent; wlBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); wlBtn.textContent = on ? 'Schermo acceso' : wlWant ? 'Schermo acceso (in attesa)' : 'Schermo normale'; }
+async function wlAcquire() {
+  if (!wlWant || !navigator.wakeLock || wlSent || document.visibilityState !== 'visible') { wlShow(); return; }
+  try { wlSent = await navigator.wakeLock.request('screen'); wlSent.addEventListener('release', () => { wlSent = null; wlShow(); }); } catch (e) { wlSent = null; /* il browser puo' rifiutare: non e' un errore */ }
+  wlShow();
+}
+async function wlRelease() { try { if (wlSent) { const s = wlSent; wlSent = null; await s.release(); } } catch (e) { /* gia' rilasciato */ } wlShow(); }
+wlBtn.addEventListener('click', () => { wlWant = !wlWant; try { localStorage.setItem('vl.mappa.schermo', wlWant ? '1' : '0'); } catch (e) { /* solo per questa sessione */ } if (wlWant) wlAcquire(); else wlRelease(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wlAcquire(); });
+wlAcquire();
 function mk(pt, text, cls) {
   const e = document.createElement('span'); e.className = 'mk ' + cls; e.textContent = text;
   return L.marker([pt.lat, pt.lon], { icon: L.divIcon({ className: '', html: e, iconSize: [0, 0] }) });
@@ -120,16 +175,34 @@ function has(o) { return typeof o.lat === 'number' && typeof o.lon === 'number';
 function line(a, b, net) {
   L.polyline([[a.lat, a.lon], [b.lat, b.lon]], net ? { color: '#7b3fc4', weight: 4, dashArray: '8 8' } : { color: '#c83c4d', weight: 4 }).addTo(layer);
 }
-function say(parts) {
+function say(parts, card) {
   const box = document.getElementById('info'); box.textContent = '';
-  parts.forEach(p => { const e = document.createElement('p'); if (p.cls) e.className = p.cls; e.textContent = p.t; if (p.net) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'INTERNET'; e.append(' ', b); } box.append(e); });
+  if (card) { box.append(card); } else { const h = document.createElement('h2'); h.textContent = 'Ultime trasmissioni'; box.append(h); }
+  parts.forEach(p => { const e = document.createElement('p'); if (p.cls) e.className = p.cls; if (p.call) { e.dataset.call = p.call; e.dataset.i = p.call.slice(0, 2).toUpperCase(); if (lastPos(p.call)) { e.classList.add('st'); e.addEventListener('click', () => setFollow(p.call)); } } e.textContent = p.t; if (p.net) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'INTERNET'; e.append(' ', b); } box.append(e); });
+}
+function followCard(st) {
+  const c = followCall, pos = lastPos(c); if (!c) return null;
+  const rec = [st.talking, ...(st.recent || [])].find(r => r && r.callsign === c) || {};
+  const pts = trk ? (trk.visible(Date.now())[c] || []).length : 0;
+  const d = document.createElement('div'); d.className = 'card';
+  const hd = document.createElement('div'); hd.className = 'hd';
+  const av = document.createElement('div'); av.className = 'av'; av.textContent = c.slice(0, 2).toUpperCase();
+  const nm = document.createElement('div'); const b = document.createElement('b'); b.textContent = c; const sp = document.createElement('span'); sp.textContent = pos ? 'ultima posizione ' + Math.max(0, Math.round((Date.now() - pos.t) / 1000)) + ' s fa' : 'posizione fuori dalla finestra delle tracce'; nm.append(b, sp); hd.append(av, nm);
+  const t3 = document.createElement('div'); t3.className = 'st3';
+  [['Dal nodo', rec.distanceKm != null ? rec.distanceKm + ' km' : '-'], ['Passato da', rec.node ? nn(rec.node) : '-'], ['Traccia', pts + (pts === 1 ? ' punto' : ' punti')]].forEach(x => { const e = document.createElement('div'); const s = document.createElement('small'); s.textContent = x[0]; const v = document.createElement('b'); v.textContent = x[1]; e.append(s, v); t3.append(e); });
+  const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'outl'; bt.id = 'smetti2'; bt.textContent = 'Smetti di seguire'; bt.addEventListener('click', stopFollow);
+  d.append(hd, t3, bt); return d;
 }
 function render(st) {
+  lastSt = st;
   layer.clearLayers();
   document.getElementById('nome').textContent = (st.reflector && st.reflector.name) || 'Reflector VoLoRa';
   const apk = document.getElementById('apk');
   if (st.reflector && st.reflector.apkUrl) { apk.href = st.reflector.apkUrl; apk.hidden = false; }
   const nodes = (st.clients || []).filter(has), talk = st.talking, pts = [], info = [];
+  talkCall = talk && talk.callsign ? String(talk.callsign).toUpperCase() : '';
+  // Il reflector puo' mandare anche i punti gia' avvenuti (`tracks`: {CALL: [[lat, lon, secondi fa], ...]}): si aggiungono dal piu' vecchio.
+  if (trk && st.tracks && typeof st.tracks === 'object') { const n0 = Date.now(); Object.keys(st.tracks).forEach(c => { const a = st.tracks[c]; if (!Array.isArray(a)) return; a.filter(q => Array.isArray(q) && typeof q[0] === 'number' && typeof q[1] === 'number' && typeof q[2] === 'number').sort((x, y) => y[2] - x[2]).forEach(q => { trk.add(c, q[0], q[1], n0 - q[2] * 1000); }); }); trkSave(); }
   // Le ultime trasmissioni (con posizione) ricostruiscono la traccia anche se la pagina e' stata aperta dopo: dalla piu' vecchia alla piu' recente.
   if (trk && st.recent) { const n0 = Date.now(); let ch = false; st.recent.filter(r => r.callsign && has(r) && r.agoS != null).sort((a, b) => b.agoS - a.agoS).forEach(r => { if (trk.add(r.callsign, r.lat, r.lon, n0 - r.agoS * 1000)) ch = true; }); if (ch) { trk.prune(n0); trkSave(); } }
   if (trk && talk && has(talk) && talk.callsign && trk.add(talk.callsign, talk.lat, talk.lon, Date.now())) { trk.prune(Date.now()); trkSave(); }
@@ -141,18 +214,28 @@ function render(st) {
   if (talk) {
     chip.textContent = 'IN TRASMISSIONE'; chip.className = 'chip live';
     const stn = has(talk) ? talk : null;
-    if (stn) { mk(stn, talk.callsign, 'st').addTo(layer); pts.push(stn); }
+    if (stn) pts.push(stn);
     if (rxNode) { pts.push(rxNode); if (stn) line(stn, rxNode, false); nodes.filter(n => n.tx).forEach(n => { line(rxNode, n, true); pts.push(n); }); }
-    info.push({ t: talk.callsign + (rxNode ? ' → ' + nn(rxNode.call) : '') + (talk.distanceKm != null ? ' · ' + talk.distanceKm + ' km dal nodo' : '') + (nodes.some(n => n.tx) ? ' → altri nodi' : ''), net: nodes.some(n => n.tx) });
+    info.push({ t: talk.callsign + (rxNode ? ' → ' + nn(rxNode.call) : '') + (talk.distanceKm != null ? ' · ' + talk.distanceKm + ' km dal nodo' : '') + (nodes.some(n => n.tx) ? ' → altri nodi' : ''), net: nodes.some(n => n.tx), call: String(talk.callsign) });
   } else { chip.textContent = nodes.length + ' nodi collegati'; chip.className = 'chip ok'; nodes.forEach(n => pts.push(n)); }
   (st.routes || []).filter(r => r.agoS <= 180).slice(0, 4).forEach(r => {        // percorsi delle buste V3 (immagini, testi indirizzati): dal nodo di ingresso a quello di uscita, via Internet
     const A = byCall[r.from], B = byCall[r.to];
     if (A && B) { line(A, B, true); pts.push(A, B); }
     info.push({ t: r.orig + ' → ' + r.dest + (r.esito === 0 ? ' · consegnato' : r.esito === 1 ? ' · destinatario non trovato' : ' · rifiutato') + (A && B ? ' · ' + nn(r.from) + ' → ' + nn(r.to) : '') + ' · ' + r.agoS + ' s fa', net: !!(A && B) });
   });
-  (st.recent || []).slice(0, 5).forEach(r => info.push({ cls: 'muted', t: r.callsign + ' · ' + nn(r.node) + ' · ' + r.agoS + ' s fa' + (r.distanceKm != null ? ' · ' + r.distanceKm + ' km' : '') }));
+  (st.recent || []).slice(0, 5).forEach(r => info.push({ cls: 'muted', call: r.callsign, t: r.callsign + ' · ' + nn(r.node) + ' · ' + r.agoS + ' s fa' + (r.distanceKm != null ? ' · ' + r.distanceKm + ' km' : '') }));
   if (!nodes.length) info.push({ cls: 'muted', t: 'Nessun nodo ha dichiarato la sua posizione (servono NODESSID e QTH sul nodo).' });
-  say(info);
+  say(info, followCall ? followCard(st) : null);
+  // segui: la mappa resta sull'ultima posizione della stazione, anche se si sposta o se chi guarda sposta la mappa
+  const fb = document.getElementById('follow');
+  if (followCall) {
+    const p = lastPos(followCall); fb.hidden = false; document.getElementById('followcall').textContent = 'Segui ' + followCall;
+    document.getElementById('followinfo').textContent = p ? 'la mappa resta sulla sua ultima posizione' : 'posizione fuori dalla finestra delle tracce';
+    if (p) map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13), { animate: false });
+    return;
+  }
+  fb.hidden = true;
+  if (trk) Object.values(trk.visible(Date.now())).forEach(a => a.forEach(p => pts.push(p)));        // anche le tracce stanno nell'inquadratura: devono restare visibili
   const key = pts.map(p => p.lat.toFixed(4) + ',' + p.lon.toFixed(4)).join(';');
   if (!moved && pts.length && key !== fitKey) {
     fitKey = key; map.invalidateSize();

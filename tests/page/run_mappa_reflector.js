@@ -40,7 +40,7 @@ const status = {
   check(await page.evaluate(() => { const bg = t => { const e = [...document.querySelectorAll('#map .mk')].find(x => x.textContent === t); return getComputedStyle(e).backgroundColor; }; return bg('N3/N') === bg('N2/N'); }), 'un nodo V3 che trasmette ha il fondo rosso come gli altri TX (il bordo arancione dice V3)');
   check(await page.evaluate(() => nn('IU5HJU/N') + '|' + nn('iu5hju/n') + '|' + nn('IU5HJU') + '|' + nn('')) === 'IU5HJU/N|iu5hju/n|IU5HJU/N|', '/N non si raddoppia');
   check((await page.textContent('#info')).includes('I0MA → N1/N') && (await page.textContent('#info')).includes('N1/N → N3/N') && (await page.textContent('#info')).includes('I0MB · N2/N'), 'anche l\'elenco sotto la mappa scrive i nodi CALL/N');
-  check(await page.locator('#map path.leaflet-interactive').count() === 5, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3 (4) e il primo punto della traccia di I0MA (1 cerchietto)');
+  check(await page.locator('#map path.leaflet-interactive').count() === 4, 'tratte: stazione→nodo RX, RX→due nodi TX e il percorso V3 N1→N3 (4); la traccia ha un solo punto: solo l\'icona, nessuna linea');
   check((await page.textContent('#info')).includes('I0MA → I0MC · consegnato') && (await page.textContent('#info')).includes('destinatario non trovato'), 'i percorsi V3 sono elencati con l\'esito');
   check(await page.getAttribute('#apk', 'href') === 'https://example.org/volora.apk' && await page.isVisible('#apk'), 'il link per scaricare l\'APK compare');
   check((await page.textContent('#info')).includes('INTERNET'), 'la tratta via Internet e\' segnalata');
@@ -48,7 +48,10 @@ const status = {
   check(await page.evaluate(() => trk.count() === 1 && trk.visible(Date.now()).I0MA.length === 1), 'tracce: il primo punto di I0MA e\' registrato');
   status.talking.lat = 44.02; status.talking.lon = 11.42;                                  // circa 11 km piu' in la
   check(await page.waitForFunction(() => trk.count() === 2, null, { timeout: 6000 }).then(() => true, () => false), 'tracce: dopo lo spostamento il secondo punto e\' registrato');
-  check(await page.locator('#map path.leaflet-interactive').count() === 7, 'tracce: sulla mappa ci sono la retta e i due cerchietti (4 tratte + 3)');
+  check(await page.locator('#map path.leaflet-interactive').count() === 5, 'tracce: 4 tratte e il pallino del primo punto (la linea della traccia non prende i tocchi); l\'ultimo punto e\' l\'icona');
+  check(await page.locator('#map path[stroke-width="5"]').count() === 1 && await page.locator('#map path[fill="#E53935"]').count() === 1, 'tracce come aprs.fi: una linea spessa (5 px) e un pallino rosso per ogni punto che non e\' l\'ultimo');
+  check(await page.locator('#map .car').count() === 1 && await page.locator('#map .mk.st').count() === 1, 'tracce: l\'icona (macchina) e il nominativo all\'ultima posizione');
+  check(await page.evaluate(() => { const e = document.querySelector('#map .mk:not(.st)'); const r = e.getBoundingClientRect(); return parseFloat(getComputedStyle(e).fontSize) <= 10.5 && r.height <= 17; }), 'etichette dei nodi piccole (font 10 px, altezza 15 px)');
   check(await page.evaluate(() => JSON.parse(localStorage.getItem('vl.refl.tracce') || 'null') !== null) || await page.waitForFunction(() => localStorage.getItem('vl.refl.tracce'), null, { timeout: 7000 }).then(() => true, () => false), 'tracce: restano nel browser (localStorage)');
   await page.selectOption('#tracce', '900000');
   check(await page.evaluate(() => trk.getWindow() === 900000 && localStorage.getItem('vl.refl.tracce.finestra') === '900000'), 'tracce: la finestra scelta vale subito e si ricorda');
@@ -59,6 +62,37 @@ const status = {
   status.recent = [{ callsign: 'I0MZ', agoS: 30, lat: 44.10, lon: 11.50 }, { callsign: 'I0MZ', agoS: 300, lat: 44.00, lon: 11.40 }];
   check(await page.waitForFunction(() => trk.count() === 2 && trk.visible(Date.now()).I0MZ && trk.visible(Date.now()).I0MZ.length === 2, null, { timeout: 6000 }).then(() => true, () => false), 'tracce: le ultime trasmissioni con posizione ricostruiscono la traccia');
   await page.evaluate(() => document.getElementById('tracceno').click());
+  // segui una stazione (15/12/2026): un tocco sulla stazione e la mappa resta sulla sua ultima posizione, anche se la si sposta, finche' non si preme «Smetti di seguire»
+  status.talking = { callsign: 'I0MF', durationS: 2, distanceKm: 8.1, lat: 43.9, lon: 11.2, node: 'N1' }; status.recent = [];
+  await page.waitForFunction(() => trk.visible(Date.now()).I0MF, null, { timeout: 6000 });
+  await page.waitForSelector('#map .mk.st', { timeout: 6000 });
+  check(await page.isHidden('#follow'), 'segui: all\'inizio il banner non c\'e\'');
+  await page.locator('#map .mk.st').first().click();
+  check(await page.isVisible('#follow') && (await page.textContent('#followcall')).includes('I0MF') && await page.isVisible('#smetti'), 'segui: un tocco sulla stazione apre il banner «Segui I0MF» con «Smetti di seguire»');
+  check(await page.evaluate(() => { const c = map.getCenter(); return Math.abs(c.lat - 43.9) < 0.002 && Math.abs(c.lng - 11.2) < 0.002; }), 'segui: la mappa si centra sull\'ultima posizione');
+  check((await page.textContent('#info')).includes('Traccia') && (await page.textContent('#info')).includes('I0MF'), 'segui: la scheda in basso mostra la stazione e i punti della traccia');
+  await page.evaluate(() => map.setView([40.0, 9.0], 9, { animate: false }));                             // chi guarda sposta la mappa altrove
+  status.talking.lat = 43.95; status.talking.lon = 11.25;
+  check(await page.waitForFunction(() => { const c = map.getCenter(); return Math.abs(c.lat - 43.95) < 0.002 && Math.abs(c.lng - 11.25) < 0.002; }, null, { timeout: 6000 }).then(() => true, () => false), 'segui: a ogni aggiornamento la mappa torna sull\'ultima posizione, anche se la stazione si e\' spostata e la mappa e\' stata mossa');
+  await page.click('#smetti');
+  check(await page.isHidden('#follow') && !(await page.textContent('#info')).includes('Smetti'), 'segui: «Smetti di seguire» toglie il banner e la scheda');
+  await page.evaluate(() => map.setView([40.0, 9.0], 9, { animate: false }));
+  status.talking.lat = 44.0; status.talking.lon = 11.3;
+  await page.waitForFunction(() => trk.visible(Date.now()).I0MF.length >= 3, null, { timeout: 6000 });
+  check(await page.evaluate(() => Math.abs(map.getCenter().lat - 40.0) < 0.5), 'segui: dopo «Smetti di seguire» la mappa non si muove piu\' da sola');
+  await page.evaluate(() => { document.getElementById('tracceno').click(); });
+  status.talking = null;
+  // schermo sempre acceso (15/12/2026): la mappa lo chiede, lo riprende quando torna visibile, il chip lo spegne e lo accende
+  const wlp = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  await wlp.addInitScript(() => { window.__wl = { req: 0, rel: 0 }; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__wl.req++; const l = {}; return { released: false, addEventListener: (t, f) => { l[t] = f; }, release: async () => { window.__wl.rel++; if (l.release) l.release(); } }; } } }); });
+  await wlp.route('https://tile.openstreetmap.org/**', r => r.abort());
+  await wlp.goto(`http://127.0.0.1:${port}/mappa`);
+  check(await wlp.waitForFunction(() => window.__wl.req === 1, null, { timeout: 3000 }).then(() => true, () => false) && await wlp.isVisible('#wl') && (await wlp.textContent('#wl')) === 'Schermo acceso', 'schermo acceso: la mappa lo chiede all\'apertura e il chip lo dice');
+  await wlp.click('#wl');
+  check(await wlp.waitForFunction(() => window.__wl.rel === 1, null, { timeout: 3000 }).then(() => true, () => false) && (await wlp.textContent('#wl')) === 'Schermo normale', 'schermo acceso: il chip lo spegne (rilascia il blocco)');
+  await wlp.click('#wl');
+  check(await wlp.waitForFunction(() => window.__wl.req === 2, null, { timeout: 3000 }).then(() => true, () => false) && await wlp.evaluate(() => localStorage.getItem('vl.mappa.schermo') === '1'), 'schermo acceso: un altro tocco lo riaccende e si ricorda');
+  await wlp.close();
   // la legenda (09/12/2026): sul telefono (390 px) parte chiusa, il pulsante la apre; dice colori, frequenza e linee; resta anche quando l'elenco sotto cambia
   check(await page.isVisible('#legbtn') && !(await page.isVisible('#legenda')), 'legenda: sul telefono parte chiusa, il pulsante Legenda si vede');
   await page.click('#legbtn');
