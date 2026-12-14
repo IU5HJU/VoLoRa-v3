@@ -192,3 +192,55 @@ Con la regola «Via nodo chiama solo se il nodo è noto» (decisione 7), una mob
 - **Rifiuto del nodo** (SD piena, tipo non ammesso, oggetto grande, nodo occupato): **frame ABORT con motivo** (il frame esiste già, `frames.h` tipo 11). Il **mittente deve gestire l'ABORT in ricezione**, oggi non lo fa. Lo stesso frame porta il motivo «interrotto per voce» + «riprova fra N s» (decisione 11).
 - **Segno «voce» nell'HELLO R10: opzione TLV 12, lunghezza 0** (2 byte in più, HELLO da 19 byte, sempre 1,32 s a R10). L'HELLO dei dati resta com'è. **Verificato leggendo `frames.h`:** i decoder (`optsValid`, `findOpt`) controllano solo la struttura TLV e saltano le opzioni sconosciute, quindi **un nodo o una mobile vecchi ignorano l'opzione 12** (nessun rifiuto del frame).
 - **Ancora aperti:** codici dei motivi dell'ABORT; formato di «riprova fra N s»; comportamento del mittente (pausa, nuovo tentativo, quando arrendersi); misure su schede; simulatore a due stati.
+
+## 15. Specifica dei cinque punti rimasti (14/12/2026) — da qui si scrive codice
+Decisa il 14/12/2026 su richiesta dell'autore («definiamo questi punti ed inizia a scrivere codice»). Valori scelti dall'assistente dove l'autore non aveva indicato, **da rivedere dopo le misure**.
+
+### 15.1 Codici dei motivi dell'ABORT
+Frame ABORT (`frames.h`, tipo 11): intestazione con la sessione, poi **motivo (1 byte)** e **riprova (1 byte, nuovo)**.
+
+| Motivo | Nome | Chi lo manda | Riprova di base |
+|---|---|---|---|
+| 1 | ANNULLATO | il mittente (esiste già) | 0 |
+| 2 | OCCUPATO | il nodo: altra sessione o voce in corso | 20 s |
+| 3 | PIENO | il nodo: SD piena o quota del mittente | 0 |
+| 4 | TIPO | il nodo: tipo di oggetto non ammesso | 0 |
+| 5 | GRANDE | il nodo: oltre 64 kB (`kMaxObject`) | 0 |
+| 6 | VOCE | il nodo: interrotto per voce | tenuta (40 s) |
+| 7-15 | riservati | | |
+- **Allineati ai motivi del dialogo a R5** (`node_responder.h`: PIENO, OCCUPATO, GRANDE, TIPO): stesse parole, un numero ciascuno.
+- **Decoder vecchi:** il frame con 2 byte di corpo si decodifica come prima (`bn >= 1`); il secondo byte è ignorato. Un mittente vecchio non gestisce l'ABORT in ricezione e chiude per silenzio, come oggi.
+
+### 15.2 Formato di «riprova fra N s»
+- Secondo byte dell'ABORT: **0 = non riprovare**; **1-254 = secondi**; **255 = più di 254 s (circa 4 minuti)**.
+- Il nodo lo imposta con la tenuta rimasta (VOCE) o 20 s (OCCUPATO). Non è una promessa: è l'attesa **minima** utile.
+
+### 15.3 Comportamento del mittente
+1. **Alla ricezione di un ABORT per la propria sessione** (da qualcuno che non è il mittente stesso) l'invio **si ferma subito**: nessun altro frame in aria. Il risultato è «interrotto dal nodo» con motivo e riprova.
+2. **Riprova = 0** (PIENO, TIPO, GRANDE): **definitivo**; l'app dice il motivo, **nessun nuovo tentativo**.
+3. **Riprova > 0** (OCCUPATO, VOCE): **l'app aspetta N s più un margine casuale 0-20 %** e rimanda **lo stesso invio da capo** con una sessione nuova (`C_BEGIN` rimandato, come per `ERR_ASK_GO`). Il firmware non riprova da solo.
+4. **Si arrende** dopo **3 interruzioni consecutive** dello stesso oggetto («nodo occupato»), o quando il tempo totale dal primo tentativo supera i **15 minuti** (`kGiveUpS` = 900 s).
+5. L'app mostra: «Interrotto dal nodo (voce), riprovo fra 40 s, tentativo 2 di 3».
+6. **Se il nodo non manda l'ABORT** (non ha sentito la chiamata, o la sessione era a un altro gradino) il mittente si comporta come oggi: ritentativi dell'HELLO e fine per tempo.
+
+### 15.4 Le misure su schede (piano)
+Ogni misura serve a sostituire un numero del modello. Il firmware scrive una **riga di log** per ciascuna (da scrivere insieme al codice).
+| # | Cosa si misura | Come | Sostituisce |
+|---|---|---|---|
+| M1 | Tempo di commutazione R5→R10 e R10→R5, nodo e mobile | riga `[radio] cambio R5→R10 in N ms` | 0,15 s del modello |
+| M2 | Durata del CAD a R10 e a R5, e l'esito | riga `[radio] CAD Rx: N ms occupato=0/1` | CAD non incluso |
+| M3 | Sveglia in aria: ora di invio sulla mobile, ora di ricezione sul nodo, istante di arrivo a R5 | righe `[voce] sveglia inviata` / `[nodo] SVEGLIA da X: R5 dopo N ms` | circa 1,6 s |
+| M4 | La mobile sente la copia RELAYED del nodo durante il proprio turno? dopo quanti ms dal pacchetto | riga `[voce] RELAYED sentito N ms dopo il pacchetto K` | conferma implicita |
+| M5 | Reiezione: due mobili in voce locale a R5, una terza sveglia il nodo; pacchetti persi | `VSTD sentiti/persi` prima e dopo | ipotesi sul disturbo |
+| M6 | Tenuta reale e rientro a R10 | righe di entrata/uscita dei due stati con l'istante | 40 s |
+
+### 15.5 Simulatore a due stati
+Prova C++ sul PC (`tests/test_node_rest.cpp`, con `sim_world.h`), stessa struttura di `test_node_radio.cpp`: nodo (RIPOSO a R10 / VOCE a R5 / DATI) e mobili finte su un mezzo simulato. Scenari: (1) sveglia riuscita e voce ripetuta; (2) sveglia persa (collisione) e conferma implicita mancante; (3) tenuta: rientro a R10 dopo 40 s dall'ultimo pacchetto; (4) sveglia durante una sessione dati a R10: ABORT «VOCE», il mittente aspetta e rifà da capo; (5) rifiuto con ABORT (PIENO, GRANDE, TIPO); (6) chiamata a vuoto: nessuno START e ritorno a RIPOSO.
+
+### 15.6 Ordine di lavoro
+1. Protocollo: ABORT con motivo e riprova; opzione 12 dell'HELLO.
+2. Ricevitore: HELLO «voce» senza risposta e segnalazione di sveglia; rifiuto dell'OFFER con ABORT (solo nodi).
+3. Mittente: ABORT in ricezione; evento verso l'app; l'app riprova.
+4. Nodo a due stati e simulatore.
+5. Log di misura (M1-M6).
+**Questa sezione fa partire il codice; i §1-14 restano la base.**
