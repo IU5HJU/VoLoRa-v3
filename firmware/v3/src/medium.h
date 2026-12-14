@@ -122,6 +122,10 @@ class Station {
     viaSend_ = via && viaLen;
     if (via && viaLen) { snd_->setDest(via, viaLen); snd_->setFinal(dest, destLen); snd_->setRadioOnly(radioOnly); }      // via nodo: HELLO e OFFER al nodo (opzione 5), destinatario finale solo nell'OFFER (opzione 10)
     else snd_->setDest(dest, destLen);
+    // CQ (destinatario «CQ», senza VIA): CQ DI GRUPPO a slot (14/12/2026). Prima la Station lo mandava come punto-punto verso un destinatario chiamato «CQ»: tutti i ricevitori in zona
+    // rispondevano nello stesso istante e uno solo entrava nella sessione (log del 14/12: il nodo si', IZ5FSN no). Ora ognuno risponde nel proprio slot, entrano fino a 8 stazioni e il gradino
+    // lo decide quella che sente peggio. Il ricevitore a slot c'era gia' (Receiver::onFrame, HELLO con opzione slot).
+    if (!(via && viaLen) && dest && destLen == 2 && toupper(dest[0]) == 'C' && toupper(dest[1]) == 'Q') snd_->setGroup(kGroupMax);      // solo il «CQ» esplicito (l'app lo manda): il destinatario vuoto resta punto-punto come per i vecchi chiamanti e le prove
     snd_->setForcedRung(forcedRung_);
     ex_ = Exec();
     ex_.st = Exec::Resume;

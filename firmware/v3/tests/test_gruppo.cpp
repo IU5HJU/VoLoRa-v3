@@ -11,7 +11,7 @@ static int g_fails = 0, g_checks = 0;
 struct Out { std::vector<bool> alive; bool ok = false; int have = 0, n = 0, members = 0; double time = 0; FailKind fail = FAIL_NONE; std::vector<bool> got; std::string retry[2]; int nRetry = 0; };
 
 // levels[i]: livello del mittente ascoltato dal ricevitore i (dBm)
-static Out run(const std::vector<double>& levels, uint64_t seed, int size = 3000, double captureDb = 6.0, double dropAt = -1, int dropWho = -1) {
+static Out run(const std::vector<double>& levels, uint64_t seed, int size = 3000, double captureDb = 6.0, double dropAt = -1, int dropWho = -1, int autoDest = 0) {
   const int nr = static_cast<int>(levels.size());
   WorldN w(seed, nr + 1); w.captureDb = captureDb;
   static const char* calls[] = {"IK5XYZ", "IZ5FSN", "IW5ABC", "IK5DEF", "IU5GHI", "IZ5JKL", "IW5MNO", "IK5PQR"};
@@ -27,6 +27,17 @@ static Out run(const std::vector<double>& levels, uint64_t seed, int size = 3000
   for (auto& x : obj) x = static_cast<uint8_t>(orng() & 255);
   const int np = (size + kPiece - 1) / kPiece;
   const uint16_t ends[3] = {static_cast<uint16_t>(np / 3 ? np / 3 : 1), static_cast<uint16_t>(2 * np / 3 > 1 ? 2 * np / 3 : 2), static_cast<uint16_t>(np)};
+  if (autoDest) {                                                           // 14/12/2026: come dal firmware, solo il destinatario «CQ» (o vuoto): la Station accende da sola il CQ di gruppo
+    MemSource src(obj.data(), obj.size());
+    const uint8_t cq[] = {'C', 'Q'};
+    sts[0]->startSend(&src, obj.size(), ends, 3, 900.0, static_cast<uint16_t>(100 + seed), img::kProbeCount, 2, nullptr, autoDest == 1 ? cq : nullptr, autoDest == 1 ? 2 : 0, nullptr, 0, false);
+    w.run(4 * 3600.0, [&]() { return sts[0]->sendFinished(); });
+    Out o; o.time = w.t; o.fail = sts[0]->sendFailure(); o.ok = sts[0]->sendOk(); o.n = nr;
+    Sender* sx = sts[0]->sender(); o.members = sx ? sx->groupSize() : 0;
+    for (int i = 0; i < nr; i++) { const bool g = sts[i + 1]->receiver().hasDone() && sts[i + 1]->receiver().doneOk() && stores[i + 1].joined(size) == obj; o.got.push_back(g); if (g) o.have++; }
+    for (Station* p : sts) delete p;
+    return o;
+  }
   sts[0]->startSend(obj.data(), obj.size(), ends, 3, 900.0, static_cast<uint16_t>(100 + seed));
   sts[0]->sender()->setGroup(8);
   w.run(4 * 3600.0, [&]() { if (dropAt >= 0 && w.t >= dropAt) w.link(0, dropWho + 1, -200.0); return sts[0]->sendFinished(); });
@@ -45,6 +56,14 @@ static Out run(const std::vector<double>& levels, uint64_t seed, int size = 3000
 }
 
 int main() {
+  // CQ diretto dal firmware (destinatario «CQ», senza setGroup a mano): con 2 e 3 ricevitori in zona entrano tutti nella stessa sessione
+  for (int mode = 1; mode <= 1; mode++) {
+    for (int nr = 2; nr <= 3; nr++) {
+      int allOk = 0, total = 0;
+      for (int seed = 1; seed <= 4; seed++) { const Out o = run(std::vector<double>(nr, -100.0), seed, 3000, 6.0, -1, -1, mode); total++; if (o.ok && o.have == nr && o.members == nr) allOk++; }
+      CHECK(allOk >= 3, "CQ diretto (destinatario %s), %d ricevitori: %d prove su %d con tutti nel gruppo e l'oggetto intero", mode == 1 ? "CQ" : "vuoto", nr, allOk, total);
+    }
+  }
   // alla pari, tutti forti: devono avere l'oggetto intero
   for (int nr = 1; nr <= 4; nr++) {
     int allOk = 0, total = 0;
