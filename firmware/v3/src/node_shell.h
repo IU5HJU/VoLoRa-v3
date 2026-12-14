@@ -34,6 +34,8 @@ struct Ports {
   virtual void dataStop() = 0;                                    // torna alla voce
   virtual void sendObject(uint16_t id, const char* to) = 0;       // trasmette l'oggetto dalla SD ai dati: `to` = la destinataria, "" = un CQ (una sola volta)
   virtual Res sendResult() = 0;
+  // Dopo un CQ di gruppo trasmesso dal nodo: le stazioni rimaste senza oggetto, la meglio sentita per prima e poi la peggio sentita (0-2; di base nessuna). Il guscio le ritenta una alla volta.
+  virtual int cqRetryTargets(char (*out)[13]) { (void)out; return 0; }
   virtual void abortSend() {}                                     // lascia perdere l'invio dati in corso (consegna a mano senza risposta): la radio torna alla voce
   virtual bool sendPeerKnown() { return true; }                   // la destinataria ha risposto all'HELLO
   // Avviso a R10 (13/12/2026): la destinataria in modo Dati ascolta a R10 e non sente un testo a R5. noticeR10(true) tiene la radio sui dati; con la radio pronta sendTextR10 manda il testo (due copie)
@@ -104,7 +106,7 @@ class Shell {
   bool onObjectReceived(const char* from, const char* fin, uint32_t size, uint8_t kind, uint16_t id, double now, bool inbound = false, bool radioOnly = false) {
     if (!inbound) resp_.sessionEnded(true);
     if (!fin[0] || dr::sameCall(fin, call_)) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }      // per il nodo stesso: nessuna consegna a un'altra stazione (i comandi passano dal Sysop)
-    while (p_->sdFree() < size) { const int v = store_.evictCandidate(); if (v < 0) break; release(v); }
+    while (p_->sdFree() < size) { const int v = store_.evictCandidate(); if (v < 0) break; release(v, false); }
     const int i = store_.add(from, fin, size, id, now, inbound);
     if (i < 0) { p_->removeObject(id); if (!inbound) resp_.objectGone(from, size); return false; }
     store_.setKind(i, kind); store_.setRadioOnly(i, radioOnly);
@@ -114,6 +116,7 @@ class Shell {
 
   // ---- il giro del nodo ----
   void step(double now) {
+    now_ = now;
     resp_.poll(now);
     syncListening();
     if (resp_.hasReply() && !p_->voiceBusy() && p_->sendText(resp_.replyText())) resp_.replySent(now);
@@ -177,8 +180,12 @@ class Shell {
     else if (!resp_.dataOpen() && listening_) { p_->dataStop(); listening_ = false; }
   }
   // Libera un oggetto dall'archivio: SD e quota del mittente.
-  void release(int i) {
+  void release(int i, bool keepForRetry = true) {
     const nodestore::Entry e = store_.entry(i);
+    if (keepForRetry && cqRetry_.used && cqRetry_.id == e.id) {          // finita la prima stazione del reinvio: lo stesso oggetto va alla seconda
+      const bool ok = store_.retarget(i, cqRetry_.fin, now_); cqRetry_ = CqRetry{};
+      if (ok) return;
+    }
     store_.drop(i); p_->removeObject(e.id);
     if (!e.inbound) resp_.objectGone(e.from, e.size);
   }
@@ -267,6 +274,15 @@ class Shell {
     Res r = p_->sendResult(); if (r == Res::Pending && now - actAt_ > kSendTimeoutS) r = Res::Fail;
     if (r == Res::Pending) return;
     const nodestore::Entry e = store_.entry(idx_);
+    // Reinvio automatico (14/12/2026): chi in zona e' rimasto senza oggetto lo riceve punto-punto dal nodo, prima la stazione meglio sentita e poi la peggio sentita (stessa logica del telefono, senza operatore).
+    char tg[2][13]; const int n = p_->cqRetryTargets(tg); int m = 0;
+    char keep[2][13];
+    for (int j = 0; j < n; j++) if (!dr::sameCall(tg[j], e.from) && !dr::sameCall(tg[j], call_)) { std::snprintf(keep[m], sizeof(keep[m]), "%s", tg[j]); m++; }
+    if (m > 0 && store_.retarget(idx_, keep[0], now)) {
+      cqRetry_ = CqRetry{}; if (m > 1) { cqRetry_.used = true; cqRetry_.id = e.id; std::snprintf(cqRetry_.fin, sizeof(cqRetry_.fin), "%s", keep[1]); }
+      act_ = Act::Idle;
+      return;
+    }
     store_.cqDone(idx_); p_->removeObject(e.id); if (!e.inbound) resp_.objectGone(e.from, e.size);       // una sola volta, riuscito o no, poi si cancella
     act_ = Act::Idle;
   }
@@ -278,7 +294,8 @@ class Shell {
   dr::Asker asker_;
   Act act_ = Act::Idle;
   int idx_ = -1;
-  double actAt_ = 0, goAt_ = 0;
+  double actAt_ = 0, goAt_ = 0, now_ = 0;
+  struct CqRetry { bool used = false; uint16_t id = 0; char fin[13] = ""; } cqRetry_;       // la seconda stazione del reinvio dopo un CQ
   bool listening_ = false;
   bool manual_ = false, r10_ = false, coldCall_ = false, callR10_ = true;      // coldCall_: la chiamata da sola la accende il firmware (setColdCall)
   Manual manualState_ = Manual::None; Stage manualStage_ = Stage::R5; char manualFin_[13] = "";

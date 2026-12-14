@@ -5,70 +5,125 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VoLoRa V3: telefono</title>
 <style>
-  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#5b6570; --card:#fff; --line:#d5dae0; --accent:#0b5fc2; --warn-bg:#fff4d6; --warn-line:#e0b400; --err:#b3261e; --ok:#17794a; --code-bg:#e9edf2; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#12161b; --fg:#e6eaee; --muted:#9aa5b1; --card:#1a2028; --line:#2d3641; --accent:#5aa2ff; --warn-bg:#3a3110; --warn-line:#a98a00; --err:#ff8a80; --ok:#5ed39a; --code-bg:#262e38; } }
-  :root[data-theme="dark"] { --bg:#12161b; --fg:#e6eaee; --muted:#9aa5b1; --card:#1a2028; --line:#2d3641; --accent:#5aa2ff; --warn-bg:#3a3110; --warn-line:#a98a00; --err:#ff8a80; --ok:#5ed39a; --code-bg:#262e38; }
+  /* Material 3 (14/12/2026): colori a ruoli (superfici tonali, primario, contenitore secondario), scala tipografica, griglia di 8 px, forme arrotondate.
+     I nomi vecchi (--bg, --fg, --card, --line, --accent...) restano e puntano ai ruoli nuovi: tutto il resto della pagina li usa ancora. */
+  :root {
+    --md-primary:#0a56b5; --md-on-primary:#fff; --md-primary-container:#d7e3ff; --md-on-primary-container:#001b3e;
+    --md-secondary-container:#dbe2f9; --md-on-secondary-container:#131c2c;
+    --md-surface:#f9f9ff; --md-surf-low:#f1f3fa; --md-surf:#ebedf4; --md-surf-high:#e5e8ef; --md-on-surface:#191c20; --md-on-surface-var:#44474e;
+    --md-outline:#74777f; --md-outline-var:#c4c6d0; --md-error:#ba1a1a; --md-ok:#146c2e; --md-warn-container:#ffddb5; --md-on-warn-container:#2a1700; --md-inverse:#2e3135; --md-inverse-on:#f0f0f7;
+    --bg:var(--md-surface); --fg:var(--md-on-surface); --muted:var(--md-on-surface-var); --card:var(--md-surf-low); --line:var(--md-outline-var); --accent:var(--md-primary);
+    --warn-bg:var(--md-warn-container); --warn-line:#c98a00; --err:var(--md-error); --ok:var(--md-ok); --code-bg:var(--md-surf-high);
+    --r-s:8px; --r-m:12px; --r-l:16px; --r-xl:28px;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --md-primary:#aac7ff; --md-on-primary:#002f65; --md-primary-container:#00458e; --md-on-primary-container:#d7e3ff;
+    --md-secondary-container:#3f4759; --md-on-secondary-container:#dbe2f9;
+    --md-surface:#111318; --md-surf-low:#191c20; --md-surf:#1d2024; --md-surf-high:#272a2f; --md-on-surface:#e2e2e9; --md-on-surface-var:#c4c6d0;
+    --md-outline:#8e9099; --md-outline-var:#44474e; --md-error:#ffb4ab; --md-ok:#6dd58c; --md-warn-container:#5b4300; --md-on-warn-container:#ffddb5; --md-inverse:#e2e2e9; --md-inverse-on:#2e3135; --warn-line:#a98a00; } }
+  :root[data-theme="dark"] {
+    --md-primary:#aac7ff; --md-on-primary:#002f65; --md-primary-container:#00458e; --md-on-primary-container:#d7e3ff;
+    --md-secondary-container:#3f4759; --md-on-secondary-container:#dbe2f9;
+    --md-surface:#111318; --md-surf-low:#191c20; --md-surf:#1d2024; --md-surf-high:#272a2f; --md-on-surface:#e2e2e9; --md-on-surface-var:#c4c6d0;
+    --md-outline:#8e9099; --md-outline-var:#44474e; --md-error:#ffb4ab; --md-ok:#6dd58c; --md-warn-container:#5b4300; --md-on-warn-container:#ffddb5; --md-inverse:#e2e2e9; --md-inverse-on:#2e3135; --warn-line:#a98a00; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
-  main { max-width:760px; margin:0 auto; padding:16px; }
-  h1 { font-size:1.5rem; margin:.4em 0 .2em; } h2 { font-size:1.1rem; margin:0 0 .6em; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:14px 0; }
-  label { display:block; font-weight:600; margin:.8em 0 .2em; }
-  input[type=text], input[type=file], select, textarea { width:100%; max-width:26rem; padding:8px 10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
-  textarea { max-width:100%; min-height:6rem; }
-  button { font:inherit; padding:9px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; margin:.4em .4em .4em 0; }
-  button.sec { background:transparent; color:var(--accent); } button:disabled { opacity:.45; cursor:default; }
-  .muted, .hint { color:var(--muted); font-size:.88rem; }
-  .err { color:var(--err); font-weight:600; } .ok { color:var(--ok); font-weight:600; }
-  .warn { background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:10px; padding:10px 14px; margin:12px 0; }
-  progress { width:100%; max-width:26rem; height:14px; }
-  .fasi { margin:.5rem 0 0; padding-left:1.4rem; font-size:.92rem; }
-  .fasi li { margin:.1rem 0; }
-  .fasi li.fsk { color:var(--ok, #0a7d3c); font-weight:600; }
-  pre, code { background:var(--code-bg); border-radius:4px; font-size:.9em; } code { padding:1px 5px; } pre { padding:10px 12px; overflow:auto; max-height:14rem; white-space:pre-wrap; word-break:break-word; }
-  img.prev { max-width:100%; height:auto; border:1px solid var(--line); border-radius:6px; image-rendering:auto; }
-  .tabs button { margin-right:.3em; } .tabs button.on { background:var(--accent); color:#fff; } .tabs button:not(.on) { background:transparent; color:var(--accent); }
-  .modebar { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; margin:.2rem 0 .6rem; font-size:.92rem; color:var(--muted); }
-  .modebar button { margin:0; padding:5px 12px; }
-  .modebar button.on, .seg button.on { background:var(--accent); color:#fff; } .modebar button:not(.on), .seg button:not(.on) { background:transparent; color:var(--accent); }
-  .seg { display:flex; gap:.3rem; flex-wrap:wrap; } .seg button { margin:0; }
-  .row2 { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; } .row2 input { flex:1 1 9rem; max-width:14rem; } .row2 button { margin:0; }
-  .xp { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr)); gap:.2rem .9rem; }
+  html { scroll-padding-top:72px; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:400 16px/24px Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color:transparent; }
+  main { max-width:720px; margin:0 auto; padding:16px 16px 96px; }
+  /* barra in alto: titolo e modo dell'app */
+  .appbar { position:sticky; top:0; z-index:800; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:-16px -16px 16px; padding:12px 16px; background:var(--md-surf); border-bottom:1px solid var(--line); }
+  .appbar h1 { margin:0; font:500 22px/28px Roboto, system-ui, sans-serif; color:var(--fg); }
+  .appbar .sub { display:block; font:400 12px/16px Roboto, system-ui, sans-serif; color:var(--muted); letter-spacing:.4px; }
+  h2 { font:500 20px/28px Roboto, system-ui, sans-serif; margin:0 0 12px; color:var(--fg); }
+  h3 { font:500 16px/24px Roboto, system-ui, sans-serif; margin:16px 0 8px; }
+  p { margin:8px 0; }
+  /* schede: superficie tonale, niente bordo, angoli da 16 */
+  section { background:var(--card); border-radius:var(--r-l); padding:20px 16px; margin:16px 0; }
+  section > h2 + p.hint, section > h2 + p.muted { margin-top:-4px; }
+  label { display:block; font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--muted); margin:16px 0 4px; letter-spacing:.1px; }
+  label.chk { display:flex; gap:12px; align-items:center; font-weight:400; color:var(--fg); min-height:48px; margin:8px 0; }
+  input[type=checkbox] { width:20px; height:20px; accent-color:var(--accent); }
+  /* campi di testo con contorno */
+  input[type=text], input[type=url], input[type=number], input[type=password], input[type=file], select, textarea { width:100%; max-width:28rem; min-height:48px; padding:10px 14px; font:inherit; color:var(--fg); background:transparent; border:1px solid var(--md-outline); border-radius:var(--r-s); transition:border-color .15s, box-shadow .15s; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  input[type=file] { padding:8px 10px; }
+  textarea { max-width:100%; min-height:7rem; resize:vertical; }
+  /* pulsanti: pieno, a contorno (secondario), pillola da 40 */
+  button { font:500 14px/20px Roboto, system-ui, sans-serif; letter-spacing:.1px; min-height:40px; padding:10px 24px; border-radius:20px; border:1px solid var(--accent); background:var(--accent); color:var(--md-on-primary); cursor:pointer; margin:4px 8px 4px 0; transition:filter .12s, box-shadow .12s; }
+  button:hover:not(:disabled) { filter:brightness(1.08); box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  button:active:not(:disabled) { filter:brightness(.94); }
+  button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button.sec { background:transparent; color:var(--accent); border-color:var(--md-outline); }
+  button.sec:hover:not(:disabled) { background:color-mix(in srgb, var(--accent) 8%, transparent); box-shadow:none; filter:none; }
+  button:disabled { opacity:.38; cursor:default; }
+  .muted, .hint { color:var(--muted); font:400 14px/20px Roboto, system-ui, sans-serif; }
+  .hint.st, .muted.st { font-size:14px; }
+  .err { color:var(--err); font-weight:500; } .ok { color:var(--ok); font-weight:500; }
+  .warn { background:var(--warn-bg); color:var(--md-on-warn-container); border:0; border-radius:var(--r-m); padding:12px 16px; margin:12px 0; }
+  progress { width:100%; max-width:28rem; height:4px; border:0; border-radius:2px; overflow:hidden; background:var(--md-secondary-container); accent-color:var(--accent); appearance:none; -webkit-appearance:none; }
+  progress::-webkit-progress-bar { background:var(--md-secondary-container); border-radius:2px; } progress::-webkit-progress-value { background:var(--accent); border-radius:2px; } progress::-moz-progress-bar { background:var(--accent); }
+  .fasi { margin:8px 0 0; padding-left:20px; font:400 14px/20px Roboto, system-ui, sans-serif; }
+  .fasi li { margin:2px 0; }
+  .fasi li.fsk { color:var(--ok); font-weight:500; }
+  pre, code { background:var(--code-bg); border-radius:var(--r-s); font-size:13px; } code { padding:1px 6px; } pre { padding:12px 14px; overflow:auto; max-height:14rem; white-space:pre-wrap; word-break:break-word; }
+  img.prev { max-width:100%; height:auto; border-radius:var(--r-m); margin-top:8px; image-rendering:auto; }
+  /* schede (tab) e gruppi di scelte: chip da 32 con il selezionato in contenitore secondario */
+  .tabs, .seg, .modebar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .tabs button, .seg button, .modebar button { margin:0; min-height:32px; padding:4px 16px; border-radius:var(--r-s); background:transparent; color:var(--fg); border:1px solid var(--md-outline); }
+  .tabs button.on, .seg button.on, .modebar button.on { background:var(--md-secondary-container); color:var(--md-on-secondary-container); border-color:transparent; font-weight:600; }
+  .tabs button.on::before, .seg button.on::before, .modebar button.on::before { content:"\2713"; margin-right:6px; }
+  .tabs { margin-top:8px !important; }
+  .modebar { margin:0; font:400 12px/16px Roboto, system-ui, sans-serif; color:var(--muted); }
+  .row2 { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .row2 input, .row2 select { flex:1 1 9rem; max-width:16rem; } .row2 button { margin:0; }
+  .xp { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr)); gap:4px 16px; }
   body:not(.expert) .exp { display:none !important; }
   body:not(.expert) .hint:not(.st) { display:none; }
   [hidden] { display:none !important; }
-  /* avvisi sempre in vista (14/12/2026): fissi in alto, qualunque sia il punto della pagina; barra in basso per saltare fra le parti */
-  main { padding-bottom:76px; }
-  #avviso, #toast { position:fixed; top:8px; left:8px; right:8px; max-width:744px; margin:0 auto; z-index:1000; box-shadow:0 4px 18px rgba(0,0,0,.35); }
-  #toast { background:var(--card); border:2px solid var(--ok); border-radius:10px; padding:10px 14px; }
-  #toast.err { border-color:var(--err); }
-  #toast button { margin:.3em .4em 0 0; padding:6px 14px; }
-  #nav { position:fixed; left:0; right:0; bottom:0; z-index:900; display:flex; background:var(--card); border-top:1px solid var(--line); }
-  #nav a { flex:1; text-align:center; padding:12px 4px; color:var(--accent); text-decoration:none; font-weight:600; position:relative; }
-  #nav a + a { border-left:1px solid var(--line); }
-  #navbadge { position:absolute; top:4px; margin-left:4px; min-width:1.3em; padding:0 5px; border-radius:1em; background:var(--err); color:#fff; font-size:.75rem; line-height:1.5; }
-  #mapasec .stato { font-weight:600; margin:.2rem 0; }
-  #mapapp { height:300px; border:1px solid #ccc; border-radius:6px; background:#e8eef2; }
+  /* oggetti ricevuti, stazioni trovate */
+  .rx { background:var(--md-surf); border-radius:var(--r-m); padding:12px 16px; margin:8px 0; word-break:break-word; }
+  .found .row2 { padding:4px 0; }
+  /* avvisi sempre in vista: avviso del nodo in contenitore ambra, snackbar in alto, barra di navigazione in basso */
+  #avviso, #toast { position:fixed; top:8px; left:8px; right:8px; max-width:704px; margin:0 auto; z-index:1000; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  #avviso { background:var(--md-warn-container); color:var(--md-on-warn-container); border-radius:var(--r-l); padding:16px; margin-top:0; }
+  #avviso h2 { color:inherit; margin:0 0 4px; }
+  #avviso .muted { color:inherit; opacity:.8; }
+  #toast { background:var(--md-inverse); color:var(--md-inverse-on); border-radius:var(--r-s); padding:14px 16px; }
+  #toast.err { outline:2px solid var(--md-error); }
+  #toast button { margin:8px 8px 0 0; padding:6px 16px; min-height:36px; background:transparent; color:var(--md-primary); border-color:transparent; }
+  #toast button.sec { color:var(--md-inverse-on); opacity:.8; }
+  /* barra di navigazione: icona in pillola, etichetta da 12 */
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:900; display:flex; background:var(--md-surf); padding:12px 8px calc(16px + env(safe-area-inset-bottom, 0px)); border-top:1px solid var(--line); }
+  #nav a { flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; color:var(--muted); text-decoration:none; font:500 12px/16px Roboto, system-ui, sans-serif; letter-spacing:.5px; position:relative; }
+  #nav a .ic { display:flex; align-items:center; justify-content:center; width:64px; height:32px; border-radius:16px; transition:background .2s; }
+  #nav a .ic svg { width:24px; height:24px; fill:currentColor; }
+  #nav a.cur, #nav a:active { color:var(--fg); } #nav a.cur .ic, #nav a:active .ic { background:var(--md-secondary-container); color:var(--md-on-secondary-container); }
+  #navbadge { position:absolute; top:-2px; left:calc(50% + 6px); min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--md-error); color:#fff; font:500 11px/16px Roboto, system-ui, sans-serif; text-align:center; letter-spacing:0; }
+  #mapasec .stato { font-weight:500; margin:4px 0; }
+  #mapapp { height:300px; border:1px solid var(--line); border-radius:var(--r-m); background:#e8eef2; }
   #mapasec.grande #mapapp { height:55vh; }
   .mk { display:inline-block; transform:translate(-50%,-50%); padding:1px 6px; border-radius:10px; font-size:.78rem; color:#fff; background:#666; white-space:nowrap; border:2px solid #fff; }
   .mk.rub { background:#fff; color:#555; border:2px dashed #888; }
   .mk.trk { background:#555; font-weight:600; }
   .mk.tx { background:#d9534f; } .mk.rx { background:#2e7d32; } .mk.hop { background:#e69500; } .mk.idle { background:#555; }
+  @media (max-width: 420px) { section { padding:16px 12px; border-radius:var(--r-m); } button { padding:10px 20px; } .appbar h1 { font-size:20px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
 <div id="toast" hidden role="status" aria-live="assertive"><div id="toasttxt"></div><button type="button" id="toastvai">Vedi</button><button type="button" class="sec" id="toastchiudi">Chiudi</button></div>
-<nav id="nav" aria-label="Sezioni"><a href="#sec1">Scheda</a><a href="#sec3">Invia</a><a href="#sec4" id="navric">Ricevuti<span id="navbadge" hidden>0</span></a><a href="#mapasec">Mappa</a></nav>
+<nav id="nav" aria-label="Sezioni"><a href="#sec1"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h10V5H7zm5 14.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg></span>Scheda</a><a href="#sec3"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg></span>Invia</a><a href="#sec4" id="navric"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-3.5a3.5 3.5 0 0 1-7 0H5V5h14v10z"/></svg></span>Ricevuti<span id="navbadge" hidden>0</span></a><a href="#mapasec"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></span>Mappa</a></nav>
 <main>
-  <h1>VoLoRa V3: telefono</h1>
-  <div class="modebar" role="group" aria-label="Modo dell'app">Modo dell'app: <button type="button" id="m_base" class="on">Base</button><button type="button" id="m_exp">Esperto</button></div>
+  <header class="appbar">
+    <h1>VoLoRa V3<span class="sub">telefono</span></h1>
+    <div class="modebar" role="group" aria-label="Modo dell'app"><span>Modo</span><button type="button" id="m_base" class="on">Base</button><button type="button" id="m_exp">Esperto</button></div>
+  </header>
   <p class="muted">Collega la scheda, scrivi il nominativo e manda testi, file e immagini.</p>
   <p class="muted exp">Invia <strong>testo</strong>, <strong>piccoli file</strong> e <strong>immagini</strong> attraverso la scheda, con il Bluetooth LE (app Android o Chrome). <strong>Il firmware della scheda con il servizio BLE (<a href="configura.html">si installa da qui</a>) è provato su schede vere</strong>: collegamento dall'app Android, testi, immagini, impostazioni e comandi sono stati usati dall'autore (dalle prime prove del 27/11/2026); restano da misurare tempi e perdite reali. Questa pagina segue la specifica <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/ble-telefono.md">ble-telefono.md</a>; le prove automatiche usano una scheda finta. Il <strong>buffer è il telefono</strong>: la scheda chiede i blocchi quando la radio ne ha bisogno, quindi tieni la pagina aperta e il telefono vicino finché l'invio non è finito.</p>
 
   <p class="hint"><strong>Firmware sperimentali con la voce</strong> (<code>mobile_voce_*</code>): la scheda ha tre modi, <strong>Voce standard</strong>, <strong>Voce diretta</strong> e <strong>Dati</strong>. Le <strong>immagini si mandano e si ricevono in modo Dati</strong> (la RAM serve alle immagini): passa ai Dati dal menu della scheda o da qui (riavvio). I testi e le impostazioni funzionano in ogni modo. La richiesta in voce prima dell&rsquo;invio (il dialogo V2 con PTT = SI) <strong>non c&rsquo;è più</strong>: la voce V2 è stata tolta il 08/12/2026 e il dialogo sarà rifatto con i testi V3. Con il firmware senza voce (<code>mobile_t3</code> e gli altri) non cambia nulla.</p>
 
-  <section id="avviso" hidden style="border:3px solid #e69500;background:#fff6e0;color:#14181f">
-    <h2 style="margin-top:0">Avviso dal nodo</h2>
+  <section id="avviso" hidden role="alertdialog" aria-labelledby="avvtit">
+    <h2 id="avvtit">Avviso dal nodo</h2>
     <p id="avvtesto"></p>
     <button type="button" id="avvsi">SÌ, ricevo</button> <button type="button" class="sec" id="avvno">NO</button>
     <p id="avvmsg" class="muted" role="status"></p>
@@ -870,6 +925,23 @@ function badge() { $('navbadge').hidden = nonLetti === 0; $('navbadge').textCont
 function segnaLetti() { nonLetti = 0; badge(); }
 $('navric').addEventListener('click', segnaLetti);
 if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (es.some(e => e.isIntersecting && e.intersectionRatio > 0.3)) segnaLetti(); }, { threshold: 0.3 }).observe($('sec4'));
+// la voce della barra di navigazione che corrisponde alla parte in vista (Material 3: icona in pillola)
+(function () {
+  const voci = [['sec1', 'sec1'], ['sec3', 'sec3'], ['sec4', 'sec4'], ['mapasec', 'mapasec']];
+  const link = id => document.querySelector('#nav a[href="#' + id + '"]');
+  const vis = {};
+  const evidenzia = () => {
+    let best = null;
+    for (const [id] of voci) if (vis[id] && (best === null || vis[id] > vis[best])) best = id;
+    document.querySelectorAll('#nav a').forEach(a => a.classList.remove('cur'));
+    if (best && link(best)) link(best).classList.add('cur');
+  };
+  if ('IntersectionObserver' in window) {
+    const o = new IntersectionObserver(es => { for (const e of es) vis[e.target.id] = e.isIntersecting ? e.intersectionRatio : 0; evidenzia(); }, { threshold: [0, .1, .25, .5, .75, 1] });
+    for (const [id] of voci) { const el = document.getElementById(id); if (el) o.observe(el); }
+  }
+  document.querySelectorAll('#nav a').forEach(a => a.addEventListener('click', () => { document.querySelectorAll('#nav a').forEach(x => x.classList.remove('cur')); a.classList.add('cur'); }));
+})();
 // ---------------------------------------------------------------- ricezione dalla radio
 function riceviOfferta(ev) {
   S.rx[ev.obj] = { ...ev, buf: new Uint8Array(ev.size), got: 0, el: null };

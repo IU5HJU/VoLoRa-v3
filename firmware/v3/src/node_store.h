@@ -113,6 +113,15 @@ class Store {
   void setKind(int i, uint8_t k) { if (valid(i)) e_[i].kind = k; }
   void forwarded(int i) { if (valid(i) && e_[i].st == St::Stored) e_[i].st = St::Forwarded; }
   // Prossimo tentativo non prima di `t` (per esempio: la destinataria ha risposto NO, la si riavvisa fra 10 minuti).
+  // Il CQ ridistribuito dal nodo ha lasciato qualcuno senza oggetto (14/12/2026): lo stesso oggetto diventa un invio a quella stazione, con i ritentativi a scalare di ogni consegna a un nominativo.
+  bool retarget(int i, const char* fin, double now) {
+    if (!valid(i)) return false;
+    Entry& e = e_[i];
+    std::snprintf(e.fin, sizeof(e.fin), "%.12s", fin);
+    for (char* p = e.fin; *p; p++) if (*p >= 'a' && *p <= 'z') *p = static_cast<char>(*p - 32);
+    e.cq = false; e.st = St::Stored; e.attempts = 0; e.nextAt = now; e.lastAttempt = -1e18; e.curGap = kFirstGapS; e.arrived = now; e.issued = false; e.senderHeard = false;
+    return true;
+  }
   void deferTo(int i, double t) { if (valid(i) && e_[i].st == St::Stored) e_[i].nextAt = t; }
   // Arriva l'avviso «consegnato» dall'altro nodo: l'oggetto passa a consegnato, la conferma parte quando il mittente e' risentito.
   bool deliveredNotice(const char* from, const char* fin, double now) {

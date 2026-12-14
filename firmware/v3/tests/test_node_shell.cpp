@@ -31,6 +31,8 @@ struct FakePorts : Ports {
   struct Info { uint16_t id; std::string from, fin; uint32_t size; uint8_t kind; bool inbound, radioOnly; };
   std::vector<Info> infos;
   void objectInfo(uint16_t id, const char* from, const char* fin, uint32_t size, uint8_t kind, bool inbound, bool radioOnly) override { infos.push_back({id, from, fin, size, kind, inbound, radioOnly}); }
+  std::vector<std::string> cqTargets;               // le stazioni rimaste senza oggetto dopo un CQ (migliore, peggiore)
+  int cqRetryTargets(char (*out)[13]) override { int n = 0; for (const auto& t : cqTargets) if (n < 2) { snprintf(out[n], 13, "%s", t.c_str()); n++; } return n; }
   bool peerKnown = false; int aborts = 0;
   bool r10On = false; std::vector<std::string> r10Texts; std::vector<std::string> r10In;       // il trasporto a R10 (dati)
   void noticeR10(bool on) override { r10On = on; }
@@ -140,6 +142,35 @@ static void cqOnce() {
   CHECK(p.sent.size() == 1 && "il CQ non si ripete mai");
 }
 
+// 14/12/2026: dopo il CQ ridistribuito dal nodo, chi e' rimasto senza oggetto lo riceve punto-punto, prima la meglio sentita e poi la peggio sentita (senza operatore)
+static void cqRetryAuto() {
+  FakePorts p; Shell n("IU5HJU/N", &p);
+  p.cqTargets = {"IZ5FSN", "IK5XYZ"};
+  n.onObjectReceived("IU5HJU", "CQ", 5000, 2, 11, 0.0);
+  n.step(1.0); n.step(2.0);
+  run(n, 3.0, 30.0);
+  CHECK(p.sent.size() == 1 && p.sent[0].to.empty() && "il CQ parte");
+  p.sendRes = Res::Ok; n.step(40.0);
+  CHECK(n.store().count() == 1 && std::string(n.store().entry(0).fin) == "IZ5FSN" && !n.store().entry(0).cq && p.removed.empty() && "chi e' rimasto senza oggetto: l'oggetto resta e diventa un invio alla meglio sentita");
+  p.cqTargets.clear(); p.sendRes = Res::Pending;
+  n.onHeard("IZ5FSN", 41.0); n.step(42.0); n.step(43.0);
+  CHECK(n.act() == Shell::Act::Ask && "il nodo la chiama come ogni destinataria");
+  n.onText("V3 IZ5FSN>IU5HJU/N SI", 44.0); n.step(45.0); n.step(48.0);
+  CHECK(p.sent.size() == 2 && p.sent[1].to == "IZ5FSN" && "dopo il SI l'oggetto parte alla meglio sentita");
+  p.sendRes = Res::Ok; n.step(50.0);
+  n.onHeard("IK5XYZ", 50.5); n.onHeard("IU5HJU", 51.0); n.step(52.0); n.step(53.0);
+  CHECK(n.store().count() == 1 && std::string(n.store().entry(0).fin) == "IK5XYZ" && p.removed.empty() && "consegnato alla prima: lo stesso oggetto passa alla peggio sentita");
+  p.sendRes = Res::Pending;
+  n.onHeard("IK5XYZ", 54.0); n.step(55.0); n.step(56.0);
+  CHECK(n.act() == Shell::Act::Ask && "la peggio sentita viene chiamata");
+  n.onText("V3 IK5XYZ>IU5HJU/N SI", 57.0); n.step(58.0); n.step(61.0);
+  CHECK(p.sent.size() == 3 && p.sent[2].to == "IK5XYZ" && "poi alla peggio sentita");
+  p.sendRes = Res::Ok; n.step(63.0);
+  n.onHeard("IU5HJU", 64.0); n.step(65.0); n.step(66.0);
+  CHECK(n.store().count() == 0 && p.removed.size() == 1 && p.removed[0] == 11 && "finito: l'oggetto si cancella una volta sola");
+}
+
+// Un CQ senza nessuno rimasto senza oggetto resta «una sola volta, poi si cancella»
 // Il nodo occupato risponde NO OCCUPATO; un CQ di un'altra stazione non lo apre.
 static void busy() {
   FakePorts pb; Shell nb("IK5PWR/N", &pb);
@@ -279,6 +310,6 @@ int main() {
   netFlag();
   timeouts();
   objectInfoSaved(); callRecipient();
-  fullPath(); recipientNo(); offline(); cqOnce(); busy(); expiry(); space();
+  fullPath(); recipientNo(); offline(); cqOnce(); cqRetryAuto(); busy(); expiry(); space();
   TEST_MAIN_END();
 }

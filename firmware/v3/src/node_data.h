@@ -167,6 +167,15 @@ class NodeData {
     } else heardSess_ = false;
     return false;
   }
+  // Dopo un CQ di gruppo: le stazioni rimaste senza oggetto (la meglio e la peggio sentita), per il reinvio del nodo.
+  int retryTargets(char (*out)[13]) {
+    img::Sender* s = st_->sender();
+    if (!s || s->groupSize() < 1) return 0;
+    char r[2][img::kMaxCall + 1];
+    const int n = s->retryTargets(r);
+    for (int j = 0; j < n; j++) std::snprintf(out[j], 13, "%.12s", r[j]);
+    return n;
+  }
   static constexpr double kSendBudgetS = 1500.0;
 
  private:

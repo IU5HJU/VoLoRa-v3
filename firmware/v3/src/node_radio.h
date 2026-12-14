@@ -126,6 +126,7 @@ class NodeRadio : public Ports {
     uint8_t f[200]; const size_t n = mesh::encTesto(f, sizeof(f), call_, repPos_, static_cast<uint8_t>(++noticeIdent_), t, std::strlen(t));
     return n && data_->sendText(f, n, lastNow_);
   }
+  int cqRetryTargets(char (*out)[13]) override { return data_->retryTargets(out); }
   bool takeTextR10(char* out, size_t cap) override { return curMode_ == Mode::Data && data_->takeText(out, cap); }
   void abortSend() override { data_->abortSend(); sending_ = false; startSendPending_ = false; wantData_ = false; }
   bool sendPeerKnown() override { return !startSendPending_ && data_->peerKnown(); }
