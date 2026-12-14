@@ -151,3 +151,22 @@ Letture di codice fatte il 14/12/2026; **le soluzioni sono proposte, non decisio
 
 ### 14.1 Punto nuovo emerso: l'avvio della mobile
 Con la regola «Via nodo chiama solo se il nodo è noto» (decisione 7), una mobile appena accesa **non conosce il nodo per fino a 10 minuti** (il BEACON R5 esce ogni 10 minuti): in quel tempo non sveglia il nodo e la sua voce non è ripetuta. Opzioni: (a) accettarlo; (b) **una sola prova di sveglia al primo PTT**, e se non sente RELAYED nei primi pacchetti non riprova per 10 minuti (impara così anche «nodo vecchio o assente»); (c) BEACON R5 ogni 5 minuti. **Da decidere.**
+
+### 14.2 Il problema dell'avvio, analisi più a fondo (14/12/2026)
+**Da dove nasce.** Dalla **decisione 7** («Via nodo» chiama solo se il nodo è «noto»), che è stata **proposta come raccomandata nell'analisi dello studio** e accettata dall'autore, **combinata** con la decisione 6 (il BEACON R5 ogni 10 minuti è l'unico annuncio) e con la premessa dell'idea (un nodo a riposo a R10 è muto a R5). Nessuna delle tre sola crea il problema.
+
+**Quando morde.**
+- Una mobile appena accesa, o che **entra nella zona del nodo** (una mobile si muove!), non lo conosce finché non sente un BEACON R5 o un frame RELAYED. Attesa media circa 5 minuti, al massimo 10, **se il BEACON arriva sempre**.
+- Chi ne soffre è **il primo che parla dopo un periodo di silenzio** (il nodo dorme, nessun RELAYED da imparare). Dove c'è traffico il problema non esiste: ogni RELAYED insegna.
+- Il sintomo è silenzioso: la voce non viene ripetuta e **nessuno lo dice**; sembra un nodo guasto.
+- **Ai margini peggiora** (modello con probabilità **ipotetiche, non misurate** di sentire un BEACON): con p = 0,8 per BEACON la mobile resta «ignota» il 2 % del tempo; p = 0,5, il 18 %; p = 0,3, il 41 % (finestra «noto» di 25 minuti = 2,5 BEACON, (1−p)^2,5); l'attesa media per il primo BEACON sentito è circa 10/p minuti (12, 20, 33 minuti). Per reciprocità del percorso chi è sentito dal nodo a R5 di solito sente il suo BEACON a R5, **ma solo se il nodo trasmette con potenza simile** (non verificato).
+
+**Opzioni, con i costi.**
+- **(a) Accettarlo.** Costo nullo; il primo utente in zona silenziosa resta senza nodo per minuti. Le comunicazioni dirette fra mobili vicine funzionano comunque a R5.
+- **(b) Una prova di sveglia al primo PTT**, con «cache negativa»: se nei pacchetti seguenti non si sente RELAYED, non si riprova per un po'. Costo: 1,6 s una volta al primo PTT, più 1,3 s di aria a R10. In una zona **senza nodo**: 1,6 s ogni volta che passa la cache negativa. Proposta di raffinamento: cache negativa **crescente** (10, 20, 40 minuti, tetto 60); ogni BEACON o RELAYED sentito **azzera** la cache e imposta «noto».
+- **(c) BEACON R5 ogni 5 minuti.** Dimezza l'attesa media (circa 2,5 minuti); costa al nodo 0,3 s di sordità a R10 ogni 5 minuti e 0,03 s di aria. **Non elimina** l'attesa, quindi non risolve la mobile che entra in zona.
+- **Combinazione consigliata: (b), con la cache crescente.** (c) solo se le misure mostrano che serve.
+
+**Attenzione: la prova (b) dipende da una cosa non provata.** Per capire se la prova è riuscita la mobile deve sentire **la copia RELAYED mentre sta ancora parlando** (nelle pause fra i pacchetti): `docs/voce-standard-v3.md` §4 dice che la copia finisce in 0,458 s, prima del pacchetto seguente (0,48 s), e lo dichiara «stretto, **da verificare in aria**». Se non si sente, la mobile impara solo a fine turno o dal BEACON. Nel dubbio la regola prudente è «dopo una prova senza esito chiaro si presume il nodo presente per 10 minuti».
+
+**Effetto sulla decisione 7.** La (b) la **ammorbidisce**: «una sveglia per periodo» invece di «mai se non noto».
