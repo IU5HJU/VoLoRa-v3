@@ -284,5 +284,5 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 - **16 (corretta): tenuta del nodo in voce = 40 s** dopo l'ultimo pacchetto (TOT 30 s + pausa 5 s + margine). Sostituisce i 2-5 minuti del §12.
 - **Dati da lontano:** attesa massima = tenuta rimasta, **al massimo 40 s**, poi il BEACON di ritorno a R10 fa anticipare l'HELLO (17b). Torna a «qualche secondo» come ipotizzato dall'autore.
 - **Campo «nodo sveglio» a 3 bit:** unità da 8 s (valori 1-5 bastano per 40 s, 1-7 fino a 56 s); arrotondamento per difetto, errore massimo 8 s. **Bit 2, 3, 4 ancora da verificare.**
-- **Regolabile** dalla pagina del nodo: proposta, non chiesta.
+- **Regolabile dalla pagina del nodo: sì** (indicazione dell'autore, 14/12/2026). Valore di partenza 40 s.
 - **Il nodo resta sordo a R10 per 40 s dopo ogni QSO**, non per minuti.
