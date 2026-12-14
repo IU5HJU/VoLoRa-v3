@@ -1,0 +1,5 @@
+Chiave di firma dell'APK di VoLoRa V3 (14/12/2026).
+Serve solo a far avere a ogni APK compilato dalla CI LA STESSA firma, cosi' Android lo installa SOPRA quello gia' presente senza disinstallare (prima ogni compilazione usava una chiave di prova nuova e Android rifiutava: "App non installata poiche' il pacchetto e' in conflitto con un pacchetto esistente").
+La chiave e la sua password sono nel repository di proposito (decisione dell'autore): chi legge il repository puo' firmare un APK che Android accetta come aggiornamento dell'app. E' una scelta da prova, non da distribuzione aperta. Per passare a una chiave segreta: creare una chiave propria, metterla nei segreti del repository e cambiare scripts/patch-android.py.
+File: volora-apk.p12 (PKCS12), alias volora3, password dell'archivio e della chiave: volora3apk.
+Non cambiare questo file: un'altra chiave obbliga di nuovo a disinstallare l'app.

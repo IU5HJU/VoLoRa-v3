@@ -136,6 +136,8 @@ jobs:
         run: python3 -I tests/interop/test_nodo_finto.py
       - name: Ponte BLE telefono-scheda
         run: python3 tests/sim/test_ble_bridge.py
+      - name: Firma stabile dell'APK (ritocco del progetto Android)
+        run: python3 tests/sim/test_patch_android.py
       - name: Installa Pillow e numpy (immagine a livelli)
         run: pip install pillow numpy
       - name: Nucleo del firmware V3 (C++, ASan e UBSan, contro i vettori del riferimento Python)
