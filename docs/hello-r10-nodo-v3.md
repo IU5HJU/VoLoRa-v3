@@ -17,7 +17,7 @@ Il diario cronologico con tutti i passaggi (e le idee scartate) è nella storia 
 | 4 | **Tenuta del nodo in voce: 40 s** dopo l'ultimo pacchetto, **regolabile dalla pagina del nodo** | copre TOT 30 s + pausa 5 s + margine |
 | 5 | Il segnale «nodo sveglio» è il **flag RELAYED** dei frame ripetuti | nessun bit nuovo, nessuna modifica ai frame voce |
 | 6 | **BEACON del nodo a R5 ogni 10 minuti**: «a riposo su R10, chiamami con HELLO R10» | il nodo esce a R5 per circa 0,3 s |
-| 7 | «**Via nodo» chiama solo se il nodo è «noto»** (sentito negli ultimi circa 25 minuti) | nessuna sveglia sprecata dove il nodo non c'è |
+| 7 | «**Via nodo» sveglia sempre** quando non ha sentito un frame RELAYED negli ultimi 40 s (**rivista il 14/12/2026**: era «chiama solo se il nodo è noto», troppo invasiva) | nessuno stato «nodo noto», nessuna cache, nessuna dipendenza dal BEACON; dove il nodo non c'è si sceglie «Locale» |
 | 8 | **BEACON «sono a R10»** quando il nodo torna a riposo | le mobili in attesa anticipano l'HELLO (riusa `windowHurried`) |
 | 9 | **Tono di «pronto»** al primo PTT, **niente registrazione** durante l'attesa | |
 | 10 | **La voce vince sui dati sempre**, **senza altri interventi** (opzione D) | rischio accettato, vedi §7 |
@@ -34,12 +34,12 @@ Il diario cronologico con tutti i passaggi (e le idee scartate) è nella storia 
 
 - **Chiamata a vuoto:** dopo la sveglia, se non sente uno START entro pochi secondi, torna a RIPOSO.
 - **Dopo i dati** il nodo resta a RIPOSO: non «torna alla voce» (più semplice di oggi).
-- **BEACON dell'ora a R5** ogni 10 minuti (già oggi): da RIPOSO richiede una breve uscita a R5 (circa 0,3 s di sordità a R10). Diventa **indispensabile**: un nodo a riposo è muto a R5 e questo è l'unico modo per annunciarsi.
+- **BEACON dell'ora a R5** ogni 10 minuti (già oggi): da RIPOSO richiede una breve uscita a R5 (circa 0,3 s di sordità a R10). Con la decisione 7 rivista **non serve più per far «conoscere» il nodo**: resta per l'ora e per annunciare la tenuta.
 - **Due nodi nella stessa zona e frequenza:** un solo HELLO li sveglia tutti e due; poi decide l'elezione di sempre (`docs/voting-isofrequenza.md`).
 
 ## 4. Che cosa fa la mobile in voce
 1. **PTT.** Se sa che il nodo è sveglio per più di circa 3 s (ultimo RELAYED sentito + tenuta): parla.
-2. Altrimenti, con «Via nodo» e nodo «noto»: **HELLO R10 «voce»** (senza risposta), poi l'apertura normale a R5 (START). Suona il **tono di «pronto»**.
+2. Altrimenti, con «Via nodo»: **HELLO R10 «voce»** (senza risposta), poi l'apertura normale a R5 (START). Suona il **tono di «pronto»**.
 3. **Conferma implicita, senza tempo in più:** sentire la copia RELAYED dei primi pacchetti. Se non arriva, può ripetere la sveglia a metà turno (da provare in aria).
 4. «**Locale**»: non chiama mai il nodo, ritardo 0.
 5. **Mobili che non sentono il nodo (parlano con chi è lontano):** sentono solo il mittente, non sanno che il nodo è sveglio, mandano una sveglia inutile (1,3 s a R10, innocua, 1,6 s di ritardo sul loro primo PTT dopo più di 40 s). Limite accettato.
@@ -101,7 +101,7 @@ Durata in aria a R10 (calcolata con `frameAirtimeS`, preambolo da solo circa 0,4
 - **Ripresa degli oggetti:** i pezzi ricevuti si tengono. Serve codice nuovo sul nodo e sul mittente (oggi il file incompleto si cancella; la busta OTA ha già una ripresa, gli oggetti no). Il mittente oggi aspetta fino a 900 s (`kGiveUpS`): va ridotto o informato.
 
 ## 8. BEACON
-- **BEACON del nodo a R5, ogni 10 minuti:** annuncia «a riposo su R10» e porta l'ora (come oggi). La mobile lo usa per ritenere il nodo «noto» per circa 25 minuti. Dove sta la **tenuta** nel BEACON (campo o byte) e il valore predefinito finché non se ne è sentito uno (40 s) vanno definiti.
+- **BEACON del nodo a R5, ogni 10 minuti:** porta l'ora (come oggi) e annuncia «a riposo su R10» con la tenuta (proposta: `winIn = 255`, `winLen` = tenuta, §14). **La mobile non ne ha più bisogno per decidere se svegliare** (decisione 7 rivista): lo usa solo per l'ora e, se lo sente, per la tenuta; senza, usa 40 s.
 - **BEACON «sono a R10»** (BEACON a 18 byte con `winIn = 0`, `mesh_group.h`) quando il nodo torna a RIPOSO: le mobili lontane in attesa del prossimo HELLO lo mandano subito. Questo lato è **già nel firmware della mobile** (`Station::onBeacon`, `windowHurried`, prova `helloHurry`); manca solo il lato nodo.
 
 ## 9. Punti ancora aperti
@@ -125,7 +125,7 @@ Poi: simulatore del nodo a due stati con le mobili di `test_voice_repeater`, e s
 
 ## 11. Impatto sul lavoro (ampiezza, nessun codice)
 - **Nodo:** stato RIPOSO a R10, passaggio R10→R5 su sveglia, tenuta, ritorno con BEACON, BEACON dell'ora a R5 con uscita breve, frame «interrotto», ripresa degli oggetti, tenuta regolabile dalla pagina del nodo.
-- **Mobile:** sveglia prima del PTT se il nodo non è «sveglio», regola «nodo noto», tono di «pronto», comando «Locale / Via nodo», dialogo dati a due passi.
+- **Mobile:** sveglia prima del PTT se il nodo non è «sveglio» (nessun RELAYED da 40 s), tono di «pronto», comando «Locale / Via nodo», dialogo dati a due passi.
 - **Protocollo:** segno «voce» nell'HELLO; nessuna modifica ai frame voce.
 
 ## 12. Che cosa c'è già nel codice
@@ -170,3 +170,11 @@ Con la regola «Via nodo chiama solo se il nodo è noto» (decisione 7), una mob
 **Attenzione: la prova (b) dipende da una cosa non provata.** Per capire se la prova è riuscita la mobile deve sentire **la copia RELAYED mentre sta ancora parlando** (nelle pause fra i pacchetti): `docs/voce-standard-v3.md` §4 dice che la copia finisce in 0,458 s, prima del pacchetto seguente (0,48 s), e lo dichiara «stretto, **da verificare in aria**». Se non si sente, la mobile impara solo a fine turno o dal BEACON. Nel dubbio la regola prudente è «dopo una prova senza esito chiaro si presume il nodo presente per 10 minuti».
 
 **Effetto sulla decisione 7.** La (b) la **ammorbidisce**: «una sveglia per periodo» invece di «mai se non noto».
+
+### 14.3 Decisione 7 rivista (14/12/2026)
+- **Nuova regola, scelta dall'autore: «Via nodo» sveglia sempre** quando non ha sentito un frame RELAYED negli ultimi 40 s (tenuta). **Sostituisce** «chiama solo se il nodo è noto» e le opzioni (a), (b), (c) del §14.2, che restano come storia.
+- **Il problema dell'avvio (§14.1-14.2) sparisce:** non c'è più stato «noto», cache negativa né dipendenza dal BEACON R5 per decidere. Una mobile appena accesa o appena entrata in zona sveglia al primo PTT.
+- **Dove il nodo non c'è** si sceglie «Locale» (ritardo 0 s, niente sveglia). Il comando è la decisione dell'utente.
+- **Costo accettato:** in «Via nodo» senza nodo (o con un **nodo vecchio che riposa a R5 e ripete già da solo**) la sveglia costa 1,6 s al primo PTT di ogni QSO e 1,3 s di aria a R10, senza effetto. Durante la transizione ai nodi nuovi conviene aggiornare prima i nodi, o usare «Locale».
+- **Il BEACON R5** non serve più alla mobile per decidere; resta per l'ora (come oggi) e, se sentito, per la tenuta. Il marcatore `winIn = 255` («questo nodo riposa a R10») non è più necessario per evitare sveglie inutili; può restare come informazione.
+- **Cose che restano vere:** la conferma implicita (RELAYED sentito nei primi pacchetti) per accorgersi che la sveglia è fallita (da provare in aria); la ripetizione della sveglia a metà turno.
