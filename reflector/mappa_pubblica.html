@@ -130,6 +130,8 @@ function render(st) {
   const apk = document.getElementById('apk');
   if (st.reflector && st.reflector.apkUrl) { apk.href = st.reflector.apkUrl; apk.hidden = false; }
   const nodes = (st.clients || []).filter(has), talk = st.talking, pts = [], info = [];
+  // Le ultime trasmissioni (con posizione) ricostruiscono la traccia anche se la pagina e' stata aperta dopo: dalla piu' vecchia alla piu' recente.
+  if (trk && st.recent) { const n0 = Date.now(); let ch = false; st.recent.filter(r => r.callsign && has(r) && r.agoS != null).sort((a, b) => b.agoS - a.agoS).forEach(r => { if (trk.add(r.callsign, r.lat, r.lon, n0 - r.agoS * 1000)) ch = true; }); if (ch) { trk.prune(n0); trkSave(); } }
   if (trk && talk && has(talk) && talk.callsign && trk.add(talk.callsign, talk.lat, talk.lon, Date.now())) { trk.prune(Date.now()); trkSave(); }
   drawTracks();
   const byCall = {}; nodes.forEach(n => { byCall[n.call] = n; });

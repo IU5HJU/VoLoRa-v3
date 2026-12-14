@@ -54,6 +54,11 @@ const status = {
   check(await page.evaluate(() => trk.getWindow() === 900000 && localStorage.getItem('vl.refl.tracce.finestra') === '900000'), 'tracce: la finestra scelta vale subito e si ricorda');
   await page.selectOption('#tracce', '3600000');
   check(await page.evaluate(() => { document.getElementById('tracceno').click(); return trk.count() === 0 && !localStorage.getItem('vl.refl.tracce'); }) && await page.locator('#map path.leaflet-interactive').count() === 4, 'tracce: «Cancella» le toglie dalla mappa e dal browser');
+  // traccia dalle ultime trasmissioni (14/12/2026): aprendo la pagina dopo, i punti gia' avvenuti si ricostruiscono da «recent»
+  status.talking = null;
+  status.recent = [{ callsign: 'I0MZ', agoS: 30, lat: 44.10, lon: 11.50 }, { callsign: 'I0MZ', agoS: 300, lat: 44.00, lon: 11.40 }];
+  check(await page.waitForFunction(() => trk.count() === 2 && trk.visible(Date.now()).I0MZ && trk.visible(Date.now()).I0MZ.length === 2, null, { timeout: 6000 }).then(() => true, () => false), 'tracce: le ultime trasmissioni con posizione ricostruiscono la traccia');
+  await page.evaluate(() => document.getElementById('tracceno').click());
   // la legenda (09/12/2026): sul telefono (390 px) parte chiusa, il pulsante la apre; dice colori, frequenza e linee; resta anche quando l'elenco sotto cambia
   check(await page.isVisible('#legbtn') && !(await page.isVisible('#legenda')), 'legenda: sul telefono parte chiusa, il pulsante Legenda si vede');
   await page.click('#legbtn');
