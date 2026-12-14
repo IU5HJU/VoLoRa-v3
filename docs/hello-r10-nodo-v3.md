@@ -267,3 +267,15 @@ Durata in aria a R10 calcolata con `frameAirtimeS`: **2-4 byte 0,83 s; 6-8 byte 
 - **21 → sì:** quando la voce interrompe i dati, il nodo manda il frame breve «interrotto per voce, riprova fra N s» prima di lasciare R10 (circa +1 s alla sveglia, solo se c'era una sessione).
 - **22 → sì:** i pezzi di oggetto già ricevuti si tengono e la sessione riprende da dove era arrivata. **Serve codice nuovo** (oggi `NodeData::stop()` cancella il file incompleto): ripresa lato nodo e lato mittente.
 - **Conseguenza da ricordare:** con D il frame «interrotto» esiste solo nei casi in cui il nodo ha sentito la chiamata; negli altri il mittente trasmette nel vuoto fino al ritorno del nodo, e la ripresa (22) gli evita di ricominciare da capo.
+
+## 12. Risposte dell'autore sulle decisioni 15-18 (14/12/2026) — indicazioni, studio ancora aperto
+- **15 → solo START con il bit.** Nessun HELLO R5 a parte: l'apertura normale della voce a R5 porta il campo «nodo sveglio». Risparmio circa 0,35 s. **Da verificare:** i bit 2, 3 e 4 del byte dei flag del frame voce sono liberi?
+- **16 → tenuta lunga, 2-5 minuti** (non 40 s). Conseguenze da tenere presenti:
+  - **Il campo «nodo sveglio» a 3 bit** richiede un'unità grande: con 40 s per passo (valori 1-7) arriva a 280 s (circa 4,7 minuti); con 30 s a 210 s. L'arrotondamento per difetto fa sì che la stazione creda il nodo addormentato fino a un'unità prima: manda una sveglia inutile (1,3 s a R10, innocua).
+  - **Le mobili lontane che vogliono mandare dati** (sentono solo R10) aspettano **fino alla tenuta rimasta, cioè fino a 2-5 minuti**, poi il BEACON di ritorno (17) fa anticipare l'HELLO. Per un'immagine l'autore ha detto che qualche secondo in più non pesa: **qui sono minuti**, da riconsiderare se capita spesso. Con la regola «voce vince sempre» (§11, opzione D) non c'è altro rimedio.
+  - **Il nodo resta sordo a R10** per tutta la tenuta dopo ogni QSO.
+  - **Regolabile** dalla pagina del nodo (proposta, non chiesto).
+- **17 → sì, BEACON del nodo a R5 ogni 10 minuti** («a riposo su R10, chiamami con HELLO R10»); **«Via nodo» chiama solo se il nodo è «noto»** (sentito negli ultimi circa 25 minuti). Il nodo esce a R5 per circa 0,3 s ogni 10 minuti.
+- **17b → sì, BEACON «sono a R10»** quando il nodo torna a RIPOSO (`winIn = 0`), per far anticipare l'HELLO delle mobili in attesa (riusa `windowHurried`).
+- **18 → tono di «pronto»** quando il nodo è sveglio e si può parlare. Niente registrazione durante l'attesa.
+- **Ancora aperte:** il campo e l'unità del «nodo sveglio»; il tipo/opzione dell'HELLO «voce»; frame «interrotto per voce» e ripresa degli oggetti (§11.5, da definire); misure su schede (commutazione R5↔R10, CAD a R10, reiezione); poi simulatore a due stati.
