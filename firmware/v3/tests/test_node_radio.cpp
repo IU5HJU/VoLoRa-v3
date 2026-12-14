@@ -221,7 +221,35 @@ static void repeater() {
   }
 }
 
+
+// 14/12/2026 (log delle 07:20): un CQ mandato direttamente (senza VIA) che il nodo ha aperto non va buttato: il nodo lo conserva come oggetto per CQ e lo ridistribuisce (avviso, 20 s, una sola trasmissione)
+static void cqDirect() {
+  Rig r(21, "IU5HJU", "IU5HJU/N");
+  r.text("IU5HJU", "V3 IU5HJU>CQ IMG 3KB 20S", 0.5);
+  g_stop = false;
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.nr->inDataMode()) g_stop = true; };
+  r.w.run(60.0, stopFlag);
+  CHECK(r.nr->inDataMode() && "dopo l'avviso CQ il nodo apre i dati");
+  std::vector<uint8_t> obj(3000); std::mt19937 rg(9); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+  const uint16_t ends[1] = {static_cast<uint16_t>(3000 / 16 + 1)};
+  MemSource src(obj.data(), obj.size());
+  const uint8_t dest[] = {'C', 'Q'};
+  r.mob.startSend(&src, obj.size(), ends, 1, 600.0, 0x4444, img::kProbeCount, 2, nullptr, dest, 2, nullptr, 0, false);
+  g_stop = false;
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.shell->store().count() >= 1) g_stop = true; };
+  r.w.run(r.w.t + 600.0, stopFlag);
+  CHECK(r.shell->store().count() == 1 && std::string(r.shell->store().entry(0).fin) == "CQ" && r.shell->store().entry(0).size == 3000 && "il nodo non butta il CQ: lo conserva come oggetto per CQ");
+  const uint16_t id = r.shell->store().count() ? r.shell->store().entry(0).id : 0;
+  CHECK(id && r.fs.exists(id) && r.fs.f[id] == obj && "sulla SD c'e' l'immagine identica");
+  r.storeM.reset(0);
+  g_stop = false;
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = !r.nr->inDataMode(); if (r.shell->store().count() == 0) g_stop = true; };
+  r.w.run(r.w.t + 900.0, stopFlag);
+  CHECK(r.shell->store().count() == 0 && "dopo la ridistribuzione (una sola volta) il nodo la cancella");
+  CHECK(r.storeM.joined(obj.size()) == obj && "e chi e' in zona (qui la mobile in ascolto) riceve dal nodo l'immagine identica");
+}
+
 int main() {
-  receiveAndForward(); deliver(); callRecipientRadio(); busyVoice(); repeater();
+  receiveAndForward(); cqDirect(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

@@ -116,6 +116,9 @@ class NodeData {
     const size_t fl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
     std::memcpy(out->from, rx.peerCall(), fl); out->from[fl] = 0;
     std::snprintf(out->fin, sizeof(out->fin), "%.12s", rx.finalCall());
+    // Un CQ mandato direttamente (destinatario «CQ», senza VIA) che il nodo ha accettato di ricevere (14/12/2026): il nodo non lo tiene per se', lo conserva come oggetto per CQ e lo ridistribuisce
+    // (avviso, 20 s, una sola trasmissione) a chi in zona non l'ha avuto. Prima restava senza destinatario finale e veniva buttato come «per il nodo stesso» (log delle 07:20).
+    if (!out->fin[0] && dr::sameCall(rx.destCall(), "CQ")) std::snprintf(out->fin, sizeof(out->fin), "CQ");
     out->size = rx.doneBytes(); out->kind = rx.objType(); out->id = id_; out->radioOnly = rx.radioOnly();
     got_ = true;
     fs_->flush();
