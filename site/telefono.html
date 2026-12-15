@@ -102,7 +102,8 @@
   #mapapp { height:300px; border:1px solid var(--line); border-radius:var(--r-m); background:#e8eef2; }
   #mapasec.grande #mapapp { height:55vh; }
   .mk { display:inline-block; transform:translate(-50%,-50%); padding:0 6px; border-radius:8px; font:500 10px/15px Roboto, system-ui, sans-serif; color:#fff; background:#666; white-space:nowrap; border:1.5px solid #fff; }
-  .car { transform:translate(-50%,-50%); display:block; }
+  .car { position:absolute; left:-13px; top:-10px; display:block; }
+  .mk.lab { position:absolute; left:15px; top:0; transform:translateY(-50%); }
   .mk.trk { cursor:pointer; } .mk.trk.sel { box-shadow:0 0 0 3px #d9e2ff, 0 0 0 4px #1b5fbf; }
   #mapafollow { display:flex; align-items:center; gap:12px; margin:0 0 8px; padding:10px 12px 10px 16px; border-radius:16px; background:#d9e2ff; color:#001a43; }
   #mapafollow[hidden] { display:none; } #mapafollow .tx { flex:1; min-width:0; } #mapafollow b { display:block; font-size:16px; line-height:24px; font-weight:500; } #mapafollow small { display:block; font-size:12px; line-height:16px; }

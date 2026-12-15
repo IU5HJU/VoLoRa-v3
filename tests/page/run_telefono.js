@@ -474,6 +474,7 @@ const MOCK = require('./mock_board.js');
     check(await p3.waitForFunction(() => { const v = MAPPA.m && MAPPA.m.tracks().visible(Date.now()); return v && v.IK5XYZ && v.IK5XYZ.length === 1 && Math.abs(v.IK5XYZ[0].lat - 44.1) < 0.001; }, null, { timeout: 4000 }).then(() => true, () => false), 'tracce: un testo con posizione GPS apre la traccia del mittente (IK5XYZ)');
     check((await p3.textContent('#mapapp')).includes('IK5XYZ') && (await p3.textContent('#mapapp')).includes('io'), 'tracce: sulla mappa si leggono «io» e il nominativo del mittente');
     // segui una stazione (15/12/2026): un tocco sull'icona e la mappa resta sulla sua ultima posizione, a ogni punto nuovo, finche' non si preme «Smetti di seguire»
+    check(await p3.evaluate(() => { const c = document.querySelector('#mapapp .car').getBoundingClientRect(), l = document.querySelector('#mapapp .mk.trk').getBoundingClientRect(); return Math.abs((l.top + l.height / 2) - (c.top + c.height / 2)) <= 3 && l.left - (c.left + c.width / 2) <= 20; }), 'tracce: nell\'app il nominativo sta accanto all\'icona (stessa altezza, a meno di 20 px)');
     check(await p3.isHidden('#mapafollow'), 'segui: all\'inizio il banner non c\'e\'');
     await p3.locator('#mapapp .mk.trk', { hasText: 'IK5XYZ' }).click();
     check(await p3.isVisible('#mapafollow') && (await p3.textContent('#mapafollowcall')).includes('IK5XYZ'), 'segui: un tocco sull\'icona di IK5XYZ apre il banner «Segui IK5XYZ»');

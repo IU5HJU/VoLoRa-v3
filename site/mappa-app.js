@@ -86,7 +86,7 @@
         });
         var l = pts[pts.length - 1];
         var wrap = document.createElement('span'); wrap.style.cssText = 'display:block;position:relative;width:0;height:0';
-        wrap.innerHTML = CAR; var lab = document.createElement('span'); lab.className = 'mk trk' + (c === followCall ? ' sel' : ''); lab.style.background = col; lab.style.marginTop = '20px'; lab.textContent = name; wrap.appendChild(lab);
+        wrap.innerHTML = CAR; var lab = document.createElement('span'); lab.className = 'mk trk lab' + (c === followCall ? ' sel' : ''); lab.style.background = col; lab.textContent = name; wrap.appendChild(lab);
         L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', html: wrap, iconSize: [0, 0] }), zIndexOffset: 500, title: name }).on('click', function () { api2.follow(c); }).addTo(trkLayer);
       });
     }
