@@ -641,7 +641,8 @@ function onDisconnect() {
   riprova(0);
 }
 async function riprova(n) {
-  if (S.reconnecting || !S.wanted) return;
+  if (!S.wanted) return;
+  if (S.reconnecting) { S.again = true; return; }                  // un secondo distacco mentre si sta ancora ricollegando (la scheda che si riavvia due volte): non si perde, si ricomincia a fine ciclo
   S.reconnecting = true;
   const attese = [300, 1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000, 8000];
   for (let i = n; i < attese.length && S.wanted && !S.connected; i++) {
@@ -650,6 +651,8 @@ async function riprova(n) {
     if (S.connected) break;
   }
   S.reconnecting = false;
+  if (!S.connected && S.wanted && S.again) { S.again = false; riprova(0); return; }
+  S.again = false;
   if (!S.connected && S.wanted) setStato('Non riesco a ricollegarmi: premi "Collega la scheda".', 'err');
   refreshButtons();
 }
@@ -1101,7 +1104,21 @@ function onGpsErr(e) {
   if (S.pos) return;                                                                  // locatore scritto a mano: l'errore non lo cancella
   $('pos').textContent = 'GPS non disponibile (' + e.message + '). Scrivi il locatore.'; $('pos').className = 'err';
 }
+let gpsNativeStop = null;
+// Nell'app (15/12/2026) il GPS lo legge il servizio in primo piano e manda alla pagina l'evento «posizione»: il WebView a schermo spento considera la pagina nascosta e ferma navigator.geolocation.
 function avviaGps() {
+  if (gpsWatch !== null) return;
+  if (!window.__posNativa) { avviaGpsWebView(); return; }
+  gpsWatch = 'nativo';
+  if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
+  gpsAgeTimer = setInterval(controllaEta, 5000);
+  window.__posNativa(ev => { if (gpsWatch === 'nativo' && ev && typeof ev.lat === 'number' && typeof ev.lon === 'number') onGpsFix({ coords: { latitude: ev.lat, longitude: ev.lon } }); }).then(stop => {
+    if (gpsWatch !== 'nativo') { if (stop) stop(); return; }                          // nel frattempo la pagina ha fermato il GPS
+    if (stop) { gpsNativeStop = stop; log('posizione: GPS del servizio in primo piano (continua a schermo spento)'); return; }
+    gpsWatch = null; if (gpsAgeTimer) { clearInterval(gpsAgeTimer); gpsAgeTimer = null; } avviaGpsWebView();     // plugin non disponibile: GPS del WebView come prima
+  });
+}
+function avviaGpsWebView() {
   if (gpsWatch !== null) return;
   if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione: scrivi il locatore.'; $('pos').className = 'err'; return; }
   if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
@@ -1110,9 +1127,10 @@ function avviaGps() {
   if (window.__posServizio) window.__posServizio(true);                             // nell'app: servizio in primo piano, il GPS continua a schermo spento
 }
 function fermaGps() {
-  if (gpsWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch);
+  if (typeof gpsWatch === 'number' && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch);
   if (gpsAgeTimer) { clearInterval(gpsAgeTimer); gpsAgeTimer = null; }
-  if (gpsWatch !== null && window.__posServizio) window.__posServizio(false);
+  if (gpsNativeStop) { gpsNativeStop(); gpsNativeStop = null; }
+  else if (gpsWatch !== null && gpsWatch !== 'nativo' && window.__posServizio) window.__posServizio(false);
   gpsWatch = null; gpsLast = null; gpsStale = false;
 }
 function chiediGps() { fermaGps(); S.pos = null; S.posGps = false; avviaGps(); }                       // «Riprova»: riparte da zero, il primo fix e' sempre mandato

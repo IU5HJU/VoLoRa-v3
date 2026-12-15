@@ -383,6 +383,7 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__board.done.length === window.__doneBefore3 + 1, 15000) && await page.evaluate(() => window.__board.beginCount === 2), `[${scheme}] con il modo Dati la pagina rimanda lo stesso invio e viene consegnato (2 BEGIN in tutto)`);
     await page.evaluate(() => { window.__board.done.pop(); });
     // la pagina sa gia' che la scheda e' in Voce (impostazioni lette): niente BEGIN a vuoto, subito MODO DATI
+    await wait(() => window.__tel.connected === true, 15000);
     await page.evaluate(() => { const b = window.__board; b.voiceMode = true; b.cfg.mode = 1; b.beginCount = 0; window.__doneBefore4 = b.done.length; return loadCfg(); });
     check(await page.evaluate(() => window.__tel.cfg.mode === '1'), `[${scheme}] la pagina ha letto «mode=1» dalla scheda`);
     await page.click('#invia');
@@ -393,16 +394,52 @@ const MOCK = require('./mock_board.js');
     check(await wait(() => window.__board.done.length === window.__doneBefore4 + 1, 15000) && await page.evaluate(() => window.__board.beginCount === 1), `[${scheme}] consegnato con un solo BEGIN`);
     await page.evaluate(() => { window.__board.done.pop(); });
     // Annulla mentre aspetta il riavvio; e il riavvio che non arriva
+    await wait(() => window.__tel.connected === true, 15000);
     await page.evaluate(() => { const b = window.__board; b.voiceMode = true; b.cfg.mode = 1; b.dropOnRestart = false; b.beginCount = 0; return loadCfg(); });
     await page.click('#invia');
     check(await wait(() => window.__tel.tx.state === 'modo'), `[${scheme}] (senza riavvio vero) la pagina aspetta in stato «modo»`);
     await page.click('#annulla');
     check(await wait(() => window.__tel.tx.state === 'error') && (await page.textContent('#inviomsg')).includes('Annullato'), `[${scheme}] «Annulla» mentre aspetta il modo Dati: annullato, nessun comando di annullo alla scheda`);
+    await wait(() => window.__tel.connected === true, 15000);
     await page.evaluate(() => { const b = window.__board; b.voiceMode = false; b.cfg.mode = 0; b.dropOnRestart = false; });
     await page.evaluate(() => loadCfg());
 
     check(errors.length === 0, `[${scheme}] nessun errore nella console: ${errors.join(' | ')}`);
     await ctx.close();
+  }
+  // nell'app (15/12/2026) il GPS lo legge il servizio nativo e arriva con l'evento «posizione»: a schermo spento il WebView ferma navigator.geolocation. Qui un finto servizio nativo; il GPS del WebView e' VIETATO
+  // (lancia un errore se la pagina lo usa), e si controlla che i fix del servizio arrivino alla scheda, che il servizio si fermi con il GPS e che senza plugin la pagina torni al GPS del WebView.
+  {
+    const ctxN = await browser.newContext({ viewport: { width: 390, height: 900 }, permissions: ['geolocation'], geolocation: { latitude: 10.0, longitude: 10.0 } });
+    const pN = await ctxN.newPage();
+    await pN.addInitScript(MOCK);
+    await pN.addInitScript(() => {
+      window.__nat = { avvii: 0, fermi: 0, cb: null };
+      window.__posNativa = async cb => { window.__nat.avvii++; window.__nat.cb = cb; return async () => { window.__nat.fermi++; window.__nat.cb = null; }; };
+      navigator.geolocation.watchPosition = () => { window.__webviewGps = true; return 1; };            // se la pagina usa il GPS del WebView lo si vede
+    });
+    await pN.goto(`http://127.0.0.1:${port}/telefono.html`);
+    await pN.click('#connetti');
+    check(await pN.waitForFunction(() => window.__nat.avvii === 1 && window.__nat.cb, null, { timeout: 6000 }).then(() => true, () => false), 'GPS nativo: alla connessione la pagina avvia il servizio nativo (una volta)');
+    check(await pN.evaluate(() => !window.__webviewGps), 'GPS nativo: la pagina NON usa il GPS del WebView');
+    await pN.evaluate(() => window.__nat.cb({ lat: 43.9, lon: 11.2, acc: 5, t: Date.now() }));
+    check(await pN.waitForFunction(() => window.__board && window.__board.pos && /43\.90000/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'GPS nativo: il fix del servizio arriva alla scheda come posizione');
+    await pN.evaluate(() => window.__nat.cb({ lat: 43.9, lon: 11.2000001, acc: 5, t: Date.now() }));
+    await pN.evaluate(() => window.__nat.cb({ lat: 43.95, lon: 11.25, acc: 5, t: Date.now() }));
+    check(await pN.waitForFunction(() => /43\.95000/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'GPS nativo: uno spostamento oltre 25 m aggiorna la posizione (fermi no, come prima)');
+    await pN.evaluate(() => window.__nat.cb({ lat: 'x', lon: null }));
+    check(await pN.evaluate(() => /43\.95000/.test(document.getElementById('pos').textContent)), 'GPS nativo: un evento senza coordinate si ignora');
+    await pN.evaluate(() => fermaGps());
+    check(await pN.evaluate(() => window.__nat.fermi === 1 && !window.__nat.cb), 'GPS nativo: fermando il GPS si ferma anche il servizio');
+    await ctxN.close();
+    const ctxM = await browser.newContext({ viewport: { width: 390, height: 900 }, permissions: ['geolocation'], geolocation: { latitude: 43.5, longitude: 11.5 } });
+    const pM = await ctxM.newPage();
+    await pM.addInitScript(MOCK);
+    await pM.addInitScript(() => { window.__posNativa = async () => null; });                         // plugin assente: la funzione risponde null
+    await pM.goto(`http://127.0.0.1:${port}/telefono.html`);
+    await pM.click('#connetti');
+    check(await pM.waitForFunction(() => window.__board && window.__board.pos && /43\.50000/.test(document.getElementById('pos').textContent), null, { timeout: 6000 }).then(() => true, () => false), 'GPS nativo assente: la pagina torna al GPS del WebView e la posizione arriva lo stesso');
+    await ctxM.close();
   }
   // con il GPS del telefono consentito: la posizione arriva da sola alla scheda, senza toccare nulla (passi 1 e 2 uniti)
   {

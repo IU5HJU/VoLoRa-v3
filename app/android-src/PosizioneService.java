@@ -3,18 +3,44 @@
 // Si avvia e si ferma dalla pagina (GpsTimePlugin: servizioAvvia, servizioFerma). STUDIO: compilato dalla CI, MAI provato su un telefono.
 package it.iu5hju.volora3;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Looper;
 
 public class PosizioneService extends Service {
     private static final String CANALE = "volora_posizione";
     private static final int ID = 3201;
+    private LocationManager lm = null;
+
+    // Il GPS lo legge il SERVIZIO, non la pagina (15/12/2026): con lo schermo spento il WebView considera la pagina nascosta e ferma navigator.geolocation (la posizione si fermava quando si spegneva il telefono).
+    // Ogni fix va alla pagina con l'evento «posizione» del plugin GpsTime (la pagina continua a girare in secondo piano: KeepRunning).
+    private final LocationListener ascolto = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location l) {
+            GpsTimePlugin.fix(l.getLatitude(), l.getLongitude(), l.getAccuracy(), l.getTime());
+        }
+
+        @Override
+        public void onProviderEnabled(String p) { }
+
+        @Override
+        public void onProviderDisabled(String p) { }
+
+        @Override
+        public void onStatusChanged(String p, int s, Bundle e) { }
+    };
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -38,11 +64,24 @@ public class PosizioneService extends Service {
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         else startForeground(ID, n);
+        if (lm == null && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+                if (lm != null && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000L, 0f, ascolto, Looper.getMainLooper());
+                    Location ultimo = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                    if (ultimo != null && System.currentTimeMillis() - ultimo.getTime() < 30000L) GpsTimePlugin.fix(ultimo.getLatitude(), ultimo.getLongitude(), ultimo.getAccuracy(), ultimo.getTime());
+                }
+            } catch (SecurityException e) {
+                lm = null;
+            }
+        }
         return START_NOT_STICKY;      // se Android lo ferma, la pagina non c'e' piu': non si riparte da soli
     }
 
     @Override
     public void onDestroy() {
+        if (lm != null) { try { lm.removeUpdates(ascolto); } catch (SecurityException e) { /* gia' tolto */ } lm = null; }
         stopForeground(true);
         super.onDestroy();
     }

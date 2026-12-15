@@ -44,6 +44,25 @@ import com.getcapacitor.annotation.PermissionCallback;
     @Permission(alias = "notifiche", strings = { "android.permission.POST_NOTIFICATIONS" })
 })
 public class GpsTimePlugin extends Plugin {
+    private static GpsTimePlugin istanza = null;
+
+    @Override
+    public void load() {
+        istanza = this;
+    }
+
+    // Un fix del servizio «posizione attiva» (PosizioneService) alla pagina: evento «posizione» { lat, lon, acc, t }. Senza pagina collegata (plugin non caricato) non fa nulla.
+    public static void fix(double lat, double lon, float acc, long t) {
+        GpsTimePlugin p = istanza;
+        if (p == null) return;
+        JSObject o = new JSObject();
+        o.put("lat", lat);
+        o.put("lon", lon);
+        o.put("acc", (double) acc);
+        o.put("t", t);
+        p.notifyListeners("posizione", o);
+    }
+
     private static final long MAX_AGE_MS = 2000;        // un fix piu' vecchio di 2 s non si usa
     private static final long TIMEOUT_MS = 10000;       // attesa massima di un fix nuovo
 
