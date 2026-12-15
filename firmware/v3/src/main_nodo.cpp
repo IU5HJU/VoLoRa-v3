@@ -764,6 +764,7 @@ static void onV2Rx(const uint8_t* f, size_t n, double rssi, double snr) {
   if (nodeRadio) nodeRadio->onV2Frame(f, n, nowS());
 }
 static void onV2TxDone() { if (nodeRadio) nodeRadio->txDone(nowS()); }
+static void nodeDataLog(double now);        // il diario della negoziazione, definito piu' sotto (prima del loop)
 static void radioLoop() {
   if (nodeNet) { wifiUdp.tick(); nodeNet->service(nowS()); }
   if (!nodeRadio || !station) return;
