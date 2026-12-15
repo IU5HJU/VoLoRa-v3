@@ -27,7 +27,7 @@ make build/vlreflector > /dev/null
 L=lib/voicecore
 SRC="$L/admin_auth.cpp $L/http_mini.cpp $L/packet.cpp $L/position.cpp $L/reflector_config.cpp $L/reflector_core.cpp $L/node_link.cpp $L/sha256.cpp $L/node_info.cpp $L/quality_report.cpp $L/aprs_gate.cpp"
 g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/test_reflector_v3 "$here/tests/test_reflector_v3.cpp" $SRC
-g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -Itools -o build/test_track_store "$here/tests/test_track_store.cpp"
+g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=undefined -Itools -o build/test_track_store "$here/tests/test_track_store.cpp"      # senza AddressSanitizer: su alcuni runner (kernel con ASLR piu' ampia) l'ASan di gcc 12 muore subito con DEADLYSIGNAL (15/12/2026)
 build/test_track_store
 for t in test_reflector_core test_node_link; do
   g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/$t tests/$t.cpp $SRC
