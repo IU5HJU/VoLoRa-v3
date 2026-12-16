@@ -758,7 +758,7 @@ void setup() {
   stage("avvio");
   prefs.begin("vl3nodo", false);
   otaMgr.prefs = &prefs; otaMgr.boot(); otaLoadUrl();                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
-  Serial.printf("[ota] versione in funzione %u (numero di compilazione), chiave del sysop %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "NON impostata: il nodo non accetta aggiornamenti OTA");
+  Serial.printf("[ota] versione in funzione %u (numero di compilazione); aggiornamento da indirizzo (solo Wi-Fi), non serve nessuna chiave; chiave del sysop (solo per i comandi via radio) %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "non impostata");
   { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
   radioOk = radio.begin();
