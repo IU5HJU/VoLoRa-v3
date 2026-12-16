@@ -21,6 +21,7 @@ class HttpGet {
   virtual int status() const = 0;                       // codice HTTP (200...)
   virtual int read(uint8_t* buf, size_t n) = 0;
   virtual void close() = 0;
+  virtual const char* errorText() const { return ""; }   // perche' open() non e' riuscita (codice, memoria libera...), per il messaggio e il diario
 };
 
 struct BuildInfo { bool ok = false; uint32_t build = 0; char tag[12] = ""; char sha[65] = ""; uint32_t size = 0; };
@@ -67,7 +68,7 @@ inline bool shaMatches(const uint8_t sha[32], const char* hex) {
 inline BuildInfo search(HttpGet& http, const char* base, uint32_t running, char* msg, size_t cap) {
   BuildInfo none; char url[kUrlMax];
   if (!joinUrl(base, "build.json", url, sizeof url)) { std::snprintf(msg, cap, "Indirizzo non valido: deve cominciare con https://"); return none; }
-  if (!http.open(url)) { std::snprintf(msg, cap, "Non riesco a collegarmi all'indirizzo."); return none; }
+  if (!http.open(url)) { std::snprintf(msg, cap, "Non riesco a collegarmi all'indirizzo%s%s.", http.errorText()[0] ? ": " : "", http.errorText()); return none; }
   if (http.status() != 200) { std::snprintf(msg, cap, "L'indirizzo risponde %d (build.json non trovato).", http.status()); http.close(); return none; }
   char buf[400]; size_t n = 0;
   for (int idle = 0; n + 1 < sizeof buf && idle < 200;) { const int r = http.read(reinterpret_cast<uint8_t*>(buf) + n, sizeof buf - 1 - n); if (r < 0) break; if (r == 0) { idle++; continue; } n += static_cast<size_t>(r); }
@@ -89,7 +90,7 @@ class Download {
     if (!info.ok) { say("Prima cerca l'aggiornamento."); return false; }
     if (!joinUrl(base, "nodo.vl3f", url, sizeof url)) { say("Indirizzo non valido."); return false; }
     st.reset();
-    if (!http.open(url)) { say("Non riesco a collegarmi all'indirizzo."); return false; }
+    if (!http.open(url)) { std::snprintf(msg, cap, "Non riesco a collegarmi all'indirizzo%s%s.", http.errorText()[0] ? ": " : "", http.errorText()); return false; }
     if (http.status() != 200) { std::snprintf(msg, cap, "L'indirizzo risponde %d (nodo.vl3f non trovato).", http.status()); http.close(); return false; }
     state_ = State::Running; say("Scarico il firmware...");
     return true;

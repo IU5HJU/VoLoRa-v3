@@ -312,7 +312,7 @@ static v3::node::NodeRadio* nodeRadio = nullptr;
 struct BoardV2Tx : v3::node::V2Tx {
   bool transmit(const uint8_t* f, size_t n) override {
     v3::v2text::Rx rx;
-    if (repVoiceNow) { const bool ok = radio.benchSend(f, n); if (ok) repTxDonePending = true; Serial.printf("[nodo] TESTO V3 trasmesso (%u byte)\n", static_cast<unsigned>(n)); return ok; }     // bloccante: la fine si segnala al giro dopo
+    if (repVoiceNow) { const bool ok = radio.benchSend(f, n); if (ok) repTxDonePending = true; Serial.printf("[nodo] %s trasmesso (%u byte)\n", n >= 7 && (f[0] & 15) == 13 ? (n == 9 ? "BEACON «torno a R10»" : "BEACON") : "TESTO V3", static_cast<unsigned>(n)); return ok; }     // bloccante: la fine si segnala al giro dopo
     if (v3::v2text::decode(f, n, &rx)) Serial.printf("[nodo] TESTO V2 trasmesso (%u byte): %s\n", static_cast<unsigned>(n), rx.text);
     return radio.transmit(f, n);
   }
@@ -825,14 +825,20 @@ class EspHttp : public v3::otafetch::HttpGet {
     close();
     const bool tls = strncmp(url, "https://", 8) == 0;
     if (tls) { tls_.setInsecure(); open_ = http_.begin(tls_, url); } else open_ = http_.begin(plain_, url);
-    if (!open_) return false;
+    if (!open_) { std::snprintf(err_, sizeof err_, "begin non riuscita (indirizzo?)"); return false; }
     http_.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS); http_.setTimeout(8000);
     code_ = http_.GET(); size_ = http_.getSize(); got_ = 0; lastData_ = millis();
-    if (code_ <= 0) { close(); return false; }
+    if (code_ <= 0) {                                                    // collegamento fallito: si dice perche' (codice, errore TLS, memoria) nella pagina e nel diario
+      char te[40] = ""; if (tls) tls_.lastError(te, sizeof te);
+      std::snprintf(err_, sizeof err_, "%s (%d)%s%s, heap libero %u, blocco %u", HTTPClient::errorToString(code_).c_str(), code_, te[0] ? ", TLS: " : "", te, static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      Serial.printf("[ota] collegamento fallito: %s\n", err_); close(); return false;
+    }
+    err_[0] = 0;
     stream_ = http_.getStreamPtr();
     return true;
   }
   int status() const override { return code_; }
+  const char* errorText() const override { return err_; }
   int read(uint8_t* buf, size_t n) override {
     if (!stream_) return -1;
     if (size_ >= 0 && got_ >= size_) return -1;                          // tutto il corpo e' arrivato
@@ -847,7 +853,7 @@ class EspHttp : public v3::otafetch::HttpGet {
   }
   void close() override { if (open_) { http_.end(); open_ = false; } stream_ = nullptr; code_ = 0; }
  private:
-  HTTPClient http_; WiFiClientSecure tls_; WiFiClient plain_; WiFiClient* stream_ = nullptr; bool open_ = false; int code_ = 0, size_ = -1, got_ = 0; uint32_t lastData_ = 0;
+  HTTPClient http_; WiFiClientSecure tls_; WiFiClient plain_; WiFiClient* stream_ = nullptr; bool open_ = false; int code_ = 0, size_ = -1, got_ = 0; uint32_t lastData_ = 0; char err_[120] = "";
 };
 static EspHttp otaHttp; static v3::otafetch::BuildInfo otaInfo; static v3::otafetch::Download otaDl;
 static bool otaSearchReq = false, otaInstallReq = false, otaFetching = false;
@@ -1152,9 +1158,9 @@ static void webStart() {
   webServer->on("/api/ota", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     const uint64_t otaBytes = otaFileBytes(); const bool area = otaMgr.areaReady(sdOk, otaBytes);
-    char j[760]; unsigned got = 0, tot = 0; bool valid = false; unsigned ver = 0;
+    char j[960]; unsigned got = 0, tot = 0; bool valid = false; unsigned ver = 0;
     if (otaMgr.stage) { got = otaMgr.stage->received(); tot = otaMgr.stage->granules(); valid = otaMgr.stage->stagedValid(); ver = otaMgr.stage->stagedVersion(); }
-    char m[128], u[v3::otafetch::kUrlMax * 2]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg); v3::nodoweb::jsonEsc(u, sizeof(u), otaUrl);
+    char m[220], u[v3::otafetch::kUrlMax * 2]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg); v3::nodoweb::jsonEsc(u, sizeof(u), otaUrl);
     snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"url\":\"%s\",\"disponibile\":%u,\"ricevuti\":%u,\"pezzi\":%u,\"valida\":%s,\"versione\":%u,\"cerco\":%s,\"scarico\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"msg\":\"%s\"}",
              static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", u, otaInfo.ok ? static_cast<unsigned>(otaInfo.build) : 0u, got, tot, valid ? "true" : "false", ver,
              otaSearchReq ? "true" : "false", otaFetching || otaInstallReq ? "true" : "false", otaMgr.applying || otaMgr.applyReq ? "true" : "false", static_cast<unsigned>(otaMgr.applyPct), static_cast<unsigned>(otaMgr.rec.state), static_cast<unsigned>(otaMgr.rec.tries),

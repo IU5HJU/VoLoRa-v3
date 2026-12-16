@@ -71,7 +71,7 @@ struct Ota {
   volatile bool verifyReq = false, verifying = false;
   bool applyReq = false, applying = false; uint32_t applyPct = 0; ota::Apply applyResult = ota::Apply::Ok; bool applyDone = false; ota::Verdict applyWhy = ota::Verdict::Ok;
   uint32_t sinceSave = 0;
-  char msg[96] = "";                                                     // l'ultimo esito, in chiaro, per la pagina
+  char msg[160] = "";                                                     // l'ultimo esito, in chiaro, per la pagina
 
   void loadKey() {
     haveKey = false;

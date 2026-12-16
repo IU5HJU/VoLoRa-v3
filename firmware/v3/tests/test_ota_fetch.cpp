@@ -33,7 +33,7 @@ static std::string hex(const uint8_t* b, size_t n) { std::string s; char t[3]; f
 
 struct FakeHttp : HttpGet {
   std::string buildJson; Bytes image; int code = 200; bool refuse = false; int chunk = 700; int stall = 0; size_t cut = 0;  // cut: smette di mandare dopo tanti byte
-  std::string last; const Bytes* cur = nullptr; Bytes jsonBytes; size_t pos = 0; int tick = 0;
+  std::string last; std::string why = ""; const char* errorText() const override { return why.c_str(); } const Bytes* cur = nullptr; Bytes jsonBytes; size_t pos = 0; int tick = 0;
   bool open(const char* url) override {
     last = url; if (refuse) return false; pos = 0;
     if (last.size() >= 10 && last.compare(last.size() - 10, 10, "build.json") == 0) { jsonBytes.assign(buildJson.begin(), buildJson.end()); cur = &jsonBytes; }
@@ -85,7 +85,9 @@ static void testSearch() {
   CHECK(!b.ok && std::string(msg).find("404") != std::string::npos, "404: %s", msg);
   h.code = 200; h.refuse = true; b = search(h, BASE, 518, msg, sizeof msg);
   CHECK(!b.ok && std::string(msg).find("collegarmi") != std::string::npos, "non risponde: %s", msg);
-  h.refuse = false; b = search(h, "ftp://x/", 518, msg, sizeof msg);
+  h.why = "connection refused (-1), heap libero 98000, blocco 61000"; b = search(h, BASE, 518, msg, sizeof msg);
+  CHECK(!b.ok && std::string(msg).find("collegarmi") != std::string::npos && std::string(msg).find("heap libero 98000") != std::string::npos, "il motivo del collegamento fallito arriva nel messaggio: %s", msg);
+  h.why = ""; h.refuse = false; b = search(h, "ftp://x/", 518, msg, sizeof msg);
   CHECK(!b.ok && std::string(msg).find("non valido") != std::string::npos, "indirizzo storto: %s", msg);
   h.buildJson = "pagina html"; b = search(h, BASE, 518, msg, sizeof msg);
   CHECK(!b.ok && std::string(msg).find("build.json") != std::string::npos, "json storto: %s", msg);
