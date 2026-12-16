@@ -94,3 +94,41 @@ make -C firmware/v3 test                    # comprende tests/test_ota.cpp: prim
 python3 tests/sim/test_ota_image.py         # tools/ota_image.py: confezione, verifica, riga di comando
 python3 tests/sim/test_vettori_firmware.py  # i vettori ota.txt sono quelli del riferimento Python
 ```
+
+## 9. STUDIO (16/12/2026): aggiornamento da un indirizzo, con un tasto
+**Richiesta dell'autore:** il percorso con la busta firmata sul PC è troppo complesso. Si studia **un campo libero dove scrivere l'indirizzo da cui prendere il firmware** e **un tasto, nella pagina di configurazione sulla rete di casa, che lo scarica da solo da GitHub**. **Per ora il nodo si aggiorna solo dal Wi-Fi**; il **sysop può mandare via radio un comando di aggiornamento** (il firmware non viaggia via radio). Bluetooth e radio come trasporto dell'immagine: **messi da parte**.
+Questo studio **non scrive codice**. Le parti già scritte (appoggio sulla SD con ripresa, verifica, applicazione in prova, ritorno indietro, comando 8 del Sysop) restano e vengono riusate.
+
+### 9.1 Come funzionerebbe
+1. Nella sezione «Aggiornamento del firmware» della pagina del nodo: **campo «Indirizzo del firmware»** (di base quello del sito ufficiale, `…/firmware-v3/nodo_t3/`), tasto **«Cerca aggiornamento»** (legge `build.json` da quell'indirizzo e dice «installato 518, disponibile N») e tasto **«Scarica e installa»**.
+2. Il nodo scarica il file a pezzi **nell'appoggio sulla SD** (gli stessi pezzi da 256 byte, con ripresa), lo verifica, e **solo a voce ferma** lo applica; poi il solito avvio «in prova» (3 minuti) e ritorno indietro se non si conferma.
+3. La pagina mostra l'avanzamento (la richiesta di stato `/api/ota` c'è già) e l'esito.
+4. **Comando via radio:** il sysop manda il comando firmato **8 AGGIORNA <versione>**. Il nodo, se è sul Wi-Fi, fa quello che farebbe il tasto: scarica **dal suo indirizzo già impostato** (l'indirizzo **non** viaggia nel comando: dalla radio nessuno può dirgli di scaricare da un altro posto), controlla che la versione sia quella chiesta, installa e risponde al sysop con un testo («AGGIORNO», «FALLITO: motivo»). Senza Wi-Fi risponde «NO WIFI».
+
+### 9.2 Il nodo scarica da GitHub: che cosa serve (da verificare, niente è provato)
+- **HTTPS dal nodo** (ESP32, `WiFiClientSecure`): serve verificare il certificato del sito, altrimenti chi controlla la rete di casa potrebbe dargli un altro file. Serve quindi **un certificato radice del sito** nel firmware (quale: **da controllare**; il sito è `iu5hju.github.io`). Non verificare il certificato è possibile ma toglie la protezione.
+- **Memoria:** un collegamento HTTPS vuole un blocco di RAM grande; nel tuo log avviene con circa 70-80 kB liberi dopo la radio, ed è **stretto, da misurare**. Scaricare a pezzi piccoli nel ciclo principale, **mai con una sessione radio o una voce in corso**, per non fermare il ripetitore.
+- **Dimensione:** circa 1,1 MB (il programma), qualche decina di secondi a qualche minuto sulla rete di casa.
+- **Ripresa:** se `Range` è accettato dal sito si riprende dal pezzo che manca; **non verificato**; altrimenti si ricomincia da capo.
+- **Servono la SD** (appoggio) **e il Wi-Fi collegato**.
+
+### 9.3 La questione della firma (la scelta vera)
+Oggi la busta vale solo se è **firmata con la chiave del sysop di quel nodo**, e la firma si fa sul PC. Il file che sta sul sito è il `.bin` **senza busta e senza firma**, perché la CI non conosce le chiavi dei nodi. Per far scaricare da solo al nodo servono due cose nuove:
+- **Che cosa pubblica la CI:** insieme al `.bin` una **busta senza firma** (`nodo.vl3f`: scheda, ruolo, versione, SHA-256) e `build.json`. Il nodo ha già il codice per leggerla; la CI si limita a lanciare `tools/ota_image.py pack` senza chiave.
+- **Di chi fidarsi senza la firma.** Opzioni:
+  - **A (la più semplice):** il nodo accetta una busta **non firmata solo se l'ha scaricata lui** dal suo indirizzo (tasto o comando del sysop), con **certificato verificato** e lo **SHA-256 uguale a quello di `build.json`** preso dallo stesso indirizzo. L'indirizzo lo scrive chi ha la password della pagina, cioè il sysop. Il caricamento a mano di una busta continua a richiedere la firma.
+  - **B:** una **chiave di rilascio unica** (firma a chiave pubblica, fatta dalla CI): più robusta, ma serve codice di verifica sul nodo e un segreto nella CI. È la «chiave di rilascio unica» scartata l'11/12/2026 «per ora».
+  - **C:** come A più **un elenco di host ammessi** (di base solo il sito ufficiale): l'indirizzo è libero ma, per un host diverso, il nodo chiede di nuovo la firma.
+
+### 9.4 Rischi dell'indirizzo libero
+Un indirizzo sbagliato dà un 404 o un file non valido: il nodo lo **rifiuta al primo pezzo** (busta, scheda, ruolo, versione, SHA-256) e non cambia niente. Un indirizzo ostile richiede la password della pagina. Un nodo sul Wi-Fi con la rete compromessa è protetto solo dal certificato (§9.2).
+
+### 9.5 Che cosa resta di quello che c'era
+La **pagina con il caricamento di un file** e la **firma sul PC** restano come via avanzata (richiesta firmata), nascoste in una sezione «Avanzate»: non si togliono, per ora.
+
+### 9.6 Da decidere
+1. Fiducia senza firma: A, B o C (§9.3)?
+2. Verifica del certificato: sì (serve la radice nel firmware) o no (solo SHA-256)?
+3. Il comando radio 8 AGGIORNA: «scarica dal tuo indirizzo e installa» (come proposto), con risposta testuale al sysop?
+4. La pagina con il caricamento a mano: nascosta in «Avanzate» o tolta?
+5. Il controllo automatico di nuove versioni (ogni notte, senza installare): lo vuoi o no? (Non richiesto: lo propongo come domanda.)
