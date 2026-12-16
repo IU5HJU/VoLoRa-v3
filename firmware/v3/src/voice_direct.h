@@ -29,6 +29,7 @@ constexpr int kParityGroup = 4;                    // pacchetti dati per ogni pa
 constexpr size_t kParityLen = 4 + 2 + 192;         // intestazione (byte2 = 0x80, byte3 = seq del primo del gruppo) + [quanti nel gruppo][1 se il gruppo contiene l'ultimo] + XOR di 192 byte
 constexpr uint8_t kFlagRelayed = 0x20;             // bit 5: frame ritrasmesso da un ripetitore (solo voce standard: la sessione normale lo scarta)
 constexpr int kStdStartEvery = 10;                 // voce standard: START (nominativo, posizione, rapporto) nei pacchetti 0, 10, 20... perche' chi entra a meta' turno sappia chi parla
+constexpr double kOwnEchoS = 1.5;                  // voce standard: tanti secondi dopo la mia ultima trasmissione le copie ripetute del nodo sono la mia voce, non si riascoltano
 constexpr double kStdLastGuardS = 0.36;            // voce standard: un pacchetto uscito da meno di cosi' ha ancora la copia del ripetitore in aria (0,156 + 0,02 + 0,156 s): l'ultimo pacchetto aspetta la cadenza
 constexpr int kStdMaxPackets = 62;                 // voce standard: turno massimo 30 s (62 pacchetti da 0,48 s)
 constexpr int kModeShift = 2;
@@ -541,10 +542,14 @@ class Session {
     uint8_t t[kMaxFrame];
     memcpy(t, b, n);
     const bool relayed = (t[2] & kFlagRelayed) != 0;
+    // Le copie che il nodo ripete dei MIEI pacchetti non vanno riascoltate: l'ultima copia arriva dopo il rilascio del PTT, quando non si sta piu' trasmettendo, e sembrava un turno nuovo («mi riascolto per un attimo»,
+    // prima prova col nodo, 16/12/2026). Si scarta una copia ripetuta nei kOwnEchoS secondi dopo la mia ultima trasmissione se non si sta gia' ascoltando qualcuno, e ogni frame col mio nominativo nello START.
+    if (relayed && !rxOver_ && now - lastTxAt_ < kOwnEchoS) return;
     t[2] = static_cast<uint8_t>(t[2] & ~(kFlagRelayed | kFlagRadioOnly));
     VoceFrame v;
     if (!decVoce(t, n, &v)) { if (!decVoceLoose(t, n, &v)) { rejectedN_++; return; } startBadN_++; badWhy_ = startWhy(t, n); memcpy(badHdr_, t, n < 22 ? n : 22); }       // START illeggibile: si ascolta lo stesso
     if (v.mode != 0 || v.audioLen > static_cast<size_t>(kMaxAudio) || v.audioLen % 16 != 0) { rejectedN_++; return; }
+    if (v.start && v.si.call[0] && sameCall(v.si.call, me_)) return;           // il mio nominativo: sono io (copia del nodo), non un altro
     const bool dupOfTurnStart = v.start && v.seq == 0 && seen_[0] && now - lastRx_ < 0.3;      // la copia ripetuta del pacchetto 0, non un turno nuovo
     const bool newOver = !rxOver_ || (v.start && v.seq == 0 && seen_[0] && !dupOfTurnStart) || (v.start && v.si.call[0] && peer_[0] && !sameCall(v.si.call, peer_));
     if (newOver) {

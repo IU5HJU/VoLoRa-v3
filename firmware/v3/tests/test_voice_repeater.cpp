@@ -43,6 +43,7 @@ int main() {
     CHECK(n.dupPackets() == 0, "il nodo non ha sentito copie ripetute di nessuno");
     r.run(1.5);
     CHECK(!n.rxOpen(r.w.now), "turno finito");
+    CHECK(a.got.empty() && strcmp(a.rxCall(), "IU5HJU") != 0, "A non riascolta le copie del nodo dei propri pacchetti dopo il rilascio del PTT (%zu pacchetti, chiamante %s)", a.got.size(), a.rxCall());
   }
   // 2b) il rilascio del PTT subito dopo un pacchetto: l'ultimo pacchetto aspetta la cadenza e il ripetitore lo sente
   {
