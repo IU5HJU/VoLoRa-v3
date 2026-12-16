@@ -462,7 +462,7 @@ class MemSource : public ObjectSource {
 constexpr size_t kMaxFramePayload = 256;
 enum FrameRes { FR_OK, FR_PENDING, FR_ERR };
 
-enum FailKind { FAIL_NONE, FAIL_HELLO, FAIL_NEGOZIAZIONE, FAIL_OFFER, FAIL_BUDGET, FAIL_PROGRESSO, FAIL_RICERCA, FAIL_DONE, FAIL_GRUPPO };
+enum FailKind { FAIL_NONE, FAIL_HELLO, FAIL_NEGOZIAZIONE, FAIL_OFFER, FAIL_BUDGET, FAIL_PROGRESSO, FAIL_RICERCA, FAIL_DONE, FAIL_GRUPPO, FAIL_ABORT };      // FAIL_ABORT (16/12/2026): l'altra stazione (di solito il nodo) ha interrotto con un ABORT; motivo e riprova in Sender::abortReason()/abortRetryS()
 
 #define VL_CO_BEGIN switch (pc) { case 0:
 #define VL_CO_YIELD(a) do { pc = __LINE__; return (a); case __LINE__:; } while (0)
@@ -490,6 +490,11 @@ class Sender {
   }
   bool finished() const { return fin_; }
   FailKind failure() const { return fail_; }
+  uint16_t sess() const { return sess_; }
+  // ABORT ricevuto dall'altra stazione (docs/hello-r10-nodo-v3.md 15.3): l'invio si ferma subito, nessun altro frame in aria. Motivo (AbortReason) e riprova (0 = mai, 1-254 s, 255 = oltre).
+  void onAbort(uint8_t reason, uint8_t retryS) { if (fin_) return; abortReason_ = reason; abortRetryS_ = retryS; fail_ = FAIL_ABORT; fin_ = true; }
+  uint8_t abortReason() const { return abortReason_; }
+  uint8_t abortRetryS() const { return abortRetryS_; }
   bool ok() const { return fin_ && fail_ == FAIL_NONE; }
   // calendario della ricerca (solo R10 finche' non si conosce l'altra stazione)
   int scanOrderOrRendezvous(uint8_t* out) const { if (!peerKnown_) { out[0] = kRendezvous; return 1; } return scanOrder(out); }
@@ -1231,7 +1236,7 @@ class Sender {
   double tHello_ = 0, tTransfer0_ = 0;
   int resLayers_ = 0;
   uint32_t resBytes_ = 0;
-  FailKind fail_ = FAIL_NONE;
+  FailKind fail_ = FAIL_NONE; uint8_t abortReason_ = 0, abortRetryS_ = 0;
   bool fin_ = false;
   // buffer
   uint8_t tx_[256];

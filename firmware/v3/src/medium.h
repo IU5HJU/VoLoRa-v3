@@ -148,6 +148,8 @@ class Station {
   bool sendFinished() const { return snd_ && snd_->finished(); }
   bool sendOk() const { return snd_ && snd_->ok(); }
   FailKind sendFailure() const { return snd_ ? snd_->failure() : FAIL_NONE; }
+  uint8_t sendAbortReason() const { return snd_ ? snd_->abortReason() : 0; }       // con FAIL_ABORT: perche' l'altra stazione ha interrotto
+  uint8_t sendAbortRetryS() const { return snd_ ? snd_->abortRetryS() : 0; }       // e fra quanto riprovare (0 = mai, 1-254 s, 255 = oltre 254 s)
   int layersDelivered() const { return snd_ ? snd_->layersDelivered() : 0; }
   // diagnostica della negoziazione dei gradini (solo con un invio in corso)
   bool negHasLevel() const { return snd_ && snd_->hasLevel(); }
@@ -203,6 +205,8 @@ class Station {
     Msg m;
     if (!decode(f, n, &m)) { link_.onHeard(now, -1, false); return; }
     link_.onHeard(now, m.type, m.type == HELLO && m.reply);
+    // ABORT per la mia sessione: l'altra stazione interrompe (nodo occupato, SD piena, voce...). L'invio si ferma subito, senza altri frame; chi sta sopra (ponte, app) decide se riprovare.
+    if (m.type == ABORT && snd_ && !snd_->finished() && m.sess == snd_->sess()) { snd_->onAbort(m.reason, m.retryS); ex_ = Exec(); ans_ = Answer(); return; }
     // CQ di gruppo: il mittente ascolta le risposte a slot; lo slot si riconosce dall'istante di inizio del frame
     if (ex_.st == Exec::GCollect && m.type == ex_.expect && isForSender(m)) {
       const double start = now - frameAirtimeS(link_.rung, static_cast<int>(n));

@@ -307,7 +307,7 @@
 const SERVICE = 'c49a1433-9f1b-4af8-9826-951953e47edb';
 const CHARS = { cmd: 'c49a1434-9f1b-4af8-9826-951953e47edb', data_in: 'c49a1435-9f1b-4af8-9826-951953e47edb', evt: 'c49a1436-9f1b-4af8-9826-951953e47edb', data_out: 'c49a1437-9f1b-4af8-9826-951953e47edb' };
 const C = { HELLO: 0x01, POSITION: 0x02, TIME: 0x03, TEXT_SEND: 0x22, BEGIN: 0x10, CANCEL: 0x12, RESUME: 0x13, RX_ACK: 0x14, LOG: 0x30, SYSOP_TX: 0x31, CMD: 0x32 };
-const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91, PHASE: 0x92, CMD: 0x93, PEER: 0x94, RETRY: 0x95 };
+const E = { INFO: 0x80, BEGIN_OK: 0x81, ERR: 0x82, PROGRESS: 0x85, DONE: 0x86, RX: 0x87, PULL: 0x89, DIAG: 0x8A, CLOCK: 0x8B, TEXT: 0x8C, TEXT_RX: 0x8D, RADIO: 0x8E, LOG: 0x8F, SYSOP: 0x90, SYSOP_RX: 0x91, PHASE: 0x92, CMD: 0x93, PEER: 0x94, RETRY: 0x95, ABORT: 0x96 };
 // La pagina parla con la scheda solo via Bluetooth LE (Web Bluetooth, nell'app Android o in Chrome). Il Wi-Fi della scheda e la pagina per iPhone sono stati tolti dal firmware (03/12/2026).
 const MODE = 'ble';
 const DIAG_MOTIVI = { 0: 'consegnato', 1: 'nessuna risposta al primo contatto (HELLO)', 2: 'negoziazione del gradino fallita', 3: "offerta non accettata (l'altra scheda ha il telefono collegato?)", 4: 'tempo massimo scaduto (budget 600 s)', 5: 'nessun progresso', 6: 'collegamento perso e non ritrovato', 7: 'conferma finale non arrivata', 8: 'CQ di gruppo: nessun partecipante e rimasto fino alla fine', 100: 'telefono sparito (60 s senza dati)', 101: 'annullato', 102: 'il destinatario ha risposto NO alla richiesta in voce', 103: 'il destinatario non ha risposto alla richiesta in voce (20 s)' };
@@ -359,6 +359,7 @@ function decEvent(b) {
     if (b.length < 3 || b.length !== 3 + b[2] + 7) return null;
     return { c, role: b[1], call: dec.decode(b.slice(3, 3 + b[2])), pos: Array.from(b.slice(3 + b[2])) };
   }
+  if (c === E.ABORT) { if (b.length !== 5) return null; return { c, obj: rd(b, 1, 2), reason: b[3], retry: b[4] }; }      // [obj(2), motivo, riprova]: il nodo ha interrotto l'invio
   if (c === E.RETRY) {     // [obj(2), n, (lunghezza, nominativo) x n]: CQ di gruppo, le stazioni rimaste senza oggetto (migliore e peggiore copertura)
     if (b.length < 4) return null;
     const calls = []; let p = 4;
@@ -574,6 +575,27 @@ function passaAiDati(t) {
     S.restarting = true; log('MODO DATI: ' + String(r).trim().split('\n')[0] + ' (la scheda si riavvia, poi parte l\'invio)');
   }).catch(e => { if (S.tx === t && t.state === 'modo') { clearTimeout(t.modoTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg('Non riesco a portare la scheda in modo Dati: ' + (e && e.message || e), 'err'); refreshButtons(); } });
 }
+// L'altra stazione (di solito il nodo) ha interrotto l'invio con un ABORT (docs/hello-r10-nodo-v3.md 15.3). Riprova 0 = mai; 1-254 s (255 = oltre) = si aspetta N s piu' un margine
+// casuale 0-20 % e si rimanda lo STESSO invio da capo (nuova sessione, come dopo il SI del nodo); ci si arrende dopo 3 interruzioni o 15 minuti dal primo tentativo.
+const ABORT_MOTIVI = { 1: 'annullato', 2: 'il nodo è occupato', 3: 'la memoria del nodo è piena', 4: 'il nodo non accetta questo tipo di oggetto', 5: 'l\'oggetto è troppo grande per il nodo', 6: 'il nodo sta ripetendo una voce' };
+const ABORT_MAX = 3, ABORT_TOTALE_MS = 15 * 60 * 1000;
+function gestisciAbort(t) {
+  const a = t.abort; t.abort = null;
+  const motivo = ABORT_MOTIVI[a.reason] || ('motivo ' + a.reason);
+  t.firstAt = t.firstAt || (Date.now() - 1000); t.interruzioni = (t.interruzioni || 0) + 1;
+  log(`ABORT dal nodo: ${motivo}, riprova ${a.retry}, interruzione ${t.interruzioni}`);
+  const fine = (testo) => { t.state = 'done'; if (!S.connected) wakeLock(false); msg(testo, 'err'); refreshButtons(); return true; };
+  if (a.retry === 0) return fine(`Interrotto dal nodo: ${motivo}. Non conviene riprovare.`);
+  if (t.interruzioni >= ABORT_MAX || Date.now() - t.firstAt > ABORT_TOTALE_MS) return fine(`Interrotto dal nodo: ${motivo}. Rinuncio dopo ${t.interruzioni} tentativi: riprova più tardi.`);
+  const base = a.retry === 255 ? 254 : a.retry, attesa = Math.ceil(base * (1 + 0.2 * Math.random()));
+  t.state = 'attesa'; wakeLock(true); let resta = attesa;
+  const mostra = () => msg(`Interrotto dal nodo: ${motivo}. Riprovo fra ${resta} s (tentativo ${t.interruzioni + 1} di ${ABORT_MAX}).`);
+  mostra(); clearInterval(t.abortTick);
+  t.abortTick = setInterval(() => { if (S.tx !== t || t.state !== 'attesa') { clearInterval(t.abortTick); return; } resta--; if (resta > 0) { mostra(); return; } clearInterval(t.abortTick);
+    t.state = 'begin'; msg('Riprovo l\'invio…');
+    (async () => { try { if (S.pos) await sendPos(); await writeCmd(t.beginCmd); log('BEGIN ' + t.obj + ' (nuovo tentativo dopo l\'ABORT)'); } catch (e) { t.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } })(); }, window.__telFast ? 20 : 1000);
+  refreshButtons(); return true;
+}
 function refreshButtons() {
   const busy = S.tx && !['done', 'error'].includes(S.tx.state);
   $('invia').disabled = !(S.connected && S.payload && !busy);
@@ -735,7 +757,9 @@ function onEvt(b) {
     setTimeout(async () => { try { if (S.pos) await sendPos(); await writeCmd(t.beginCmd); log('BEGIN ' + t.obj + ' (dopo il SI del nodo)'); } catch (e) { t.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); } }, window.__telFast ? 10 : 400);
   }
   else if (ev.c === E.RETRY) { mostraRiprova(ev.calls); }
+  else if (ev.c === E.ABORT) { t.abort = ev; }                // arriva prima dell'E_DONE fallito: lo gestisce gestisciAbort()
   else if (ev.c === E.ERR) { clearTimeout(t.askTimer); t.state = 'error'; if (!S.connected) wakeLock(false); msg(`Rifiutato dalla scheda: ${ERRORI[ev.code] || 'errore ' + ev.code}.`, 'err'); S.pulls.length = 0; }
+  else if (ev.c === E.DONE && ev.status !== 0 && t.abort && gestisciAbort(t)) { mapaFine(false); }      // interrotto dal nodo: messaggio e, se serve, nuovo tentativo da capo
   else if (ev.c === E.DONE) {
     mapaFine(ev.status === 0);
     t.state = 'done'; $('barra').hidden = false; $('barra').value = ev.status === 0 ? 100 : $('barra').value;
@@ -1220,7 +1244,7 @@ $('invia').addEventListener('click', async () => {
   try { await writeCmd(beginCmd); log('BEGIN ' + obj + ' ' + p.data.length + ' byte' + (via ? ', via ' + via + (radioOnly ? ' (solo radio)' : ' (anche Internet)') : '') + (p.ends && p.ends.length > 1 ? ', ' + p.ends.length + ' livelli' : '')); }
   catch (e) { S.tx.state = 'error'; msg('Invio non riuscito: ' + e, 'err'); refreshButtons(); }
 });
-$('annulla').addEventListener('click', async () => { if (S.tx && S.tx.state === 'modo') { clearTimeout(S.tx.modoTimer); S.tx.state = 'error'; msg('Annullato: la scheda resta in modo Dati.'); refreshButtons(); return; } if (S.tx) { try { await writeCmd(cmdObj(C.CANCEL, S.tx.obj)); } catch (e) { log(String(e)); } S.pulls.length = 0; } });
+$('annulla').addEventListener('click', async () => { if (S.tx && S.tx.state === 'attesa') { clearInterval(S.tx.abortTick); S.tx.state = 'done'; msg('Annullato: non riprovo.'); refreshButtons(); return; } if (S.tx && S.tx.state === 'modo') { clearTimeout(S.tx.modoTimer); S.tx.state = 'error'; msg('Annullato: la scheda resta in modo Dati.'); refreshButtons(); return; } if (S.tx) { try { await writeCmd(cmdObj(C.CANCEL, S.tx.obj)); } catch (e) { log(String(e)); } S.pulls.length = 0; } });
 $('connetti').addEventListener('click', () => { S.wanted = true; connetti(); });
 $('scollega').addEventListener('click', scollega);
 if (!navigator.bluetooth) { $('nobt').hidden = false; $('connetti').disabled = true; }

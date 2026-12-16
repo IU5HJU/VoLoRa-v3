@@ -100,6 +100,7 @@ module.exports = `
       if (board.voiceMode) { ev(0x82, be(obj, 2), 10); return; }                                // scheda in modo Voce (firmware V3): ERR_MODE, niente oggetti
       if (board.askMode) { board.askReq = { obj, kind, size, dest, via, radioOnly }; board.askCount = (board.askCount || 0) + 1; ev(0x82, be(obj, 2), 11); return; }   // scheda in modo Voce: chiede al destinatario in voce (ERR_ASKING)
       if (!board.pos || board.noPosition) { ev(0x82, be(obj, 2), 4); return; }
+      if (board.abortPlan && board.abortPlan.length) { const [reason, retry] = board.abortPlan.shift(); ev(0x81, be(obj, 2), be(7, 3), 5, be(BLOCK, 2)); ev(0x96, be(obj, 2), reason, retry); ev(0x86, be(obj, 2), 1); return; }      // il nodo interrompe: E_ABORT poi E_DONE fallito
       if (board.sess) { ev(0x82, be(obj, 2), 1); return; }
       board.sess = { obj, kind, size, crc, dest, name, lends, n: Math.ceil(size / BLOCK), idx: 0, cache: new Map(), partial: new Map(), asked: new Set(), sent: new Map() };
       ev(0x81, be(obj, 2), be(7, 3), 5, be(BLOCK, 2)); prefetch(); setTimeout(radioStep, 15);

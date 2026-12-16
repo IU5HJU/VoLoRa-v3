@@ -182,7 +182,7 @@ class LiveBridge : public img::ObjectSource {
     pumpRx();
     watchRx();
     if (!have_) return;
-    if (st_->sendFinished()) { diag(static_cast<uint8_t>(st_->sendFailure())); retryEvent(); finishSend(st_->sendOk() ? DONE_DELIVERED : DONE_FAILED); return; }
+    if (st_->sendFinished()) { diag(static_cast<uint8_t>(st_->sendFailure())); retryEvent(); abortEvent(); finishSend(st_->sendOk() ? DONE_DELIVERED : DONE_FAILED); return; }
     if (stallSince_ > 0) {
       const double d = now - stallSince_;
       if (d * 1000 > stats_.maxStallMs) stats_.maxStallMs = static_cast<uint32_t>(d * 1000);
@@ -251,6 +251,12 @@ class LiveBridge : public img::ObjectSource {
   }
   // CQ di gruppo: a fine invio il mittente ricorda la stazione con la copertura MIGLIORE e quella con la PEGGIORE fra le rimaste senza oggetto (fuori dalla media, uscite, senza DONE) e il telefono
   // chiede all'operatore se ritentare, prima alla migliore e poi alla peggiore, punto-punto al proprio gradino (decisione del 30/11/2026, docs/simulatore-immagini.md). E_RETRY [obj(2), n, (len, nominativo)...].
+  // ABORT dell'altra stazione (docs/hello-r10-nodo-v3.md 15.3): E_ABORT [obj(2), motivo, riprova]; l'app decide se rimandare lo stesso invio da capo.
+  void abortEvent() {
+    if (st_->sendFailure() != img::FAIL_ABORT) return;
+    uint8_t o[5]; o[0] = E_ABORT; detail::wr(o + 1, obj_, 2); o[3] = st_->sendAbortReason(); o[4] = st_->sendAbortRetryS(); notify(o, 5);
+    char line[80]; snprintf(line, sizeof(line), "invio interrotto dall'altra stazione: motivo %u, riprova %u", static_cast<unsigned>(o[3]), static_cast<unsigned>(o[4])); sink_->log(line);
+  }
   void retryEvent() {
     img::Sender* s = st_->sender();
     if (!s || s->groupSize() < 1) return;

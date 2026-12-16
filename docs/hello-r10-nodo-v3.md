@@ -244,3 +244,10 @@ Prova C++ sul PC (`tests/test_node_rest.cpp`, con `sim_world.h`), stessa struttu
 4. Nodo a due stati e simulatore.
 5. Log di misura (M1-M6).
 **Questa sezione fa partire il codice; i §1-14 restano la base.**
+
+
+## 16. Mittente: ABORT in ricezione (16/12/2026, codice scritto)
+- `Sender::onAbort` (`img_proto.h`): all'ABORT della **propria sessione** l'invio si ferma subito (`FAIL_ABORT`), senza altri frame; motivo e riprova si leggono con `Station::sendAbortReason()` / `sendAbortRetryS()`. Un ABORT di un'altra sessione si ignora. Prova: `tests/test_abort_mittente.cpp` (rifiuto all'OFFER, PIENO senza riprova, ABORT a metà trasferimento, ABORT di un'altra sessione).
+- Ponte (`live_bridge.h`): evento **`E_ABORT` 0x96** `[obj(2), motivo, riprova]` prima dell'`E_DONE` fallito; il riepilogo `E_DIAG` ha il motivo 9.
+- Pagina (`site/telefono.html`, `gestisciAbort`): riprova 0 = definitivo con il motivo; riprova N = aspetta N s + 0-20 % e rimanda lo stesso `C_BEGIN`; rinuncia dopo 3 interruzioni o 15 minuti; «Annulla» durante l'attesa ferma tutto.
+- **Non provato su schede.** Manca ancora il lato nodo che *manda* l'ABORT «voce» (nodo a due stati) e l'app Android non ha prove proprie oltre alla pagina.

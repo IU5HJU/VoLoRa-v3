@@ -175,6 +175,7 @@ Richiesta dell'autore dopo le prime prove vere dell'avviso del nodo: nessun suon
 | `0x93` | `E_CMD` | risposta a `C_CMD` (a pezzi) |
 | `0x94` | `E_PEER` | ruolo, nominativo e posizione di chi è dall'altra parte |
 | **`0x95`** | **`E_RETRY`** | **(14/12/2026)** `[obj(2), n (1-2), per ognuna: lunghezza, nominativo ASCII]`: dopo un **CQ di gruppo**, le stazioni rimaste senza oggetto, **la meglio sentita per prima**, poi la peggio sentita; arriva dopo `E_DIAG` e prima di `E_DONE`. La pagina propone «Riprova a X / Y» e rimanda lo stesso oggetto punto-punto. Mai per un invio punto-punto. |
+| **`0x96`** | **`E_ABORT`** | **(16/12/2026)** `[obj(2), motivo, riprova]`: l'altra stazione (il nodo) ha **interrotto l'invio con un ABORT**. Motivo: 1 annullato, 2 occupato, 3 pieno, 4 tipo, 5 troppo grande, 6 voce. Riprova: 0 = mai, 1-254 = secondi, 255 = oltre 254 s. Arriva **prima** dell'`E_DONE` (fallito). La pagina aspetta N s più un margine casuale 0-20 % e rimanda lo stesso invio da capo (si arrende dopo 3 interruzioni o 15 minuti). **Provato sul PC (simulatore e pagina con scheda finta), mai su schede.** |
 
 **Codici di `E_ERR`:** 1 occupata, 2 troppo grande, 4 manca la posizione, 5 frame errato, 7 tipo non valido, 8 oggetto sconosciuto, 9 manca il nominativo, 10 la scheda è in modo Voce, **11 sto chiedendo** (`ERR_ASKING`: avviso in corso), **12 la destinataria ha detto NO** (`ERR_ASK_NO`), **13 nessuna risposta** (`ERR_ASK_TIMEOUT`), **14 via libera: rimanda il BEGIN** (`ERR_ASK_GO`).
 
