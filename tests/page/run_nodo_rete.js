@@ -8,8 +8,8 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
 const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, ora10: true, riposo: true, tenuta: 40, ora10n: 3, skey: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
 const log = { salva: [], cfg: 0 };
 // il nodo finto dell'OTA: tiene i pezzi, verifica quando richiesto (a modo suo: busta che comincia per VL3F e firma «buona» se il byte 70 e' 1), applica
-const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, url: 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/', disponibile: 0, cerco: 0, scarico: 0, valida: false, versione: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0, searches: 0, downloads: 0, wifi: true, saved: [] };
-const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, url: ota.url, disponibile: ota.disponibile, ricevuti: ota.scarico > 0 ? 40 - 10 * ota.scarico : 0, pezzi: ota.scarico > 0 ? 40 : 0, valida: ota.valida, versione: ota.versione, cerco: ota.cerco > 0, scarico: ota.scarico > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
+const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, url: 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/', disponibile: 0, cerco: 0, scarico: 0, verifica: 0, pezzi: [], sha: '', valida: false, versione: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0, searches: 0, downloads: 0, wifi: true, saved: [] };
+const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, url: ota.url, disponibile: ota.disponibile, ricevuti: ota.scarico > 0 ? 40 - 10 * ota.scarico : 0, pezzi: ota.scarico > 0 ? 40 : 0, valida: ota.valida, versione: ota.versione, cerco: ota.cerco > 0, scarico: ota.scarico > 0, verifica: ota.verifica > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
 const sdPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), sdTxt = Buffer.from('Sono arrivato in vetta, qui IZ5FSN');
 const deliv = { req: [], state: 'nessuna', polls: 0, mode: 'ok' };
 const sdUp = [], sdLog = { file: [], up: [], togli: [] }; let sdFull = false;
@@ -21,8 +21,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/api/identifica' && req.method === 'POST') { log.idnow = (log.idnow || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo.loc ? { ok: true, msg: 'Identificativo in coda: parte appena il canale e\' libero.' } : { ok: false, msg: 'L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.' })); return; }
   const jj = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
   if (req.url === '/api/ota' && req.method === 'GET') {
-    if (ota.cerco > 0 && --ota.cerco === 0) { ota.disponibile = 130; ota.msg = 'Disponibile la versione 130 (installata 120).'; }
-    if (ota.scarico > 0 && --ota.scarico === 0) { ota.valida = true; ota.versione = 130; ota.msg = 'Firmware 130 scaricato e verificato.'; ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 900); }
+    if (ota.verifica > 0 && --ota.verifica === 0) { ota.valida = true; ota.versione = 130; ota.msg = 'Immagine valida: versione 130, pronta da installare.'; }
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(otaJson()); return;
   }
   if (req.url === '/api/ota/indirizzo' && req.method === 'POST') {
@@ -30,8 +29,14 @@ const server = http.createServer((req, res) => {
       if (u && !/^https?:\/\//.test(u)) return jj({ ok: false, msg: 'Indirizzo non valido: deve cominciare con https:// o http://' });
       ota.url = u || 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/'; jj({ ok: true, msg: 'Indirizzo salvato.' }); }); return;
   }
-  if (req.url === '/api/ota/cerca' && req.method === 'POST') { ota.searches++; if (!ota.wifi) { ota.msg = 'Manca il Wi-Fi: l\'aggiornamento si fa solo da Wi-Fi.'; return jj({ ok: true, msg: 'Cerco...' }); } ota.cerco = 2; ota.msg = 'Cerco l\'aggiornamento...'; return jj({ ok: true, msg: ota.msg }); }
-  if (req.url === '/api/ota/scarica' && req.method === 'POST') { ota.downloads++; ota.scarico = 4; ota.msg = 'Scarico il firmware...'; return jj({ ok: true, msg: ota.msg }); }
+  if (req.url.startsWith('/api/ota/pezzo') && req.method === 'POST') {
+    const chunks = []; req.on('data', d => chunks.push(d)); req.on('end', () => { const off = +new URL(req.url, 'http://x').searchParams.get('off'); ota.pezzi.push([off, Buffer.concat(chunks).length]); jj({ ok: true, msg: '', ricevuti: 1, pezzi: 1, completa: false }); }); return;
+  }
+  if (req.url.startsWith('/api/ota/verifica') && req.method === 'POST') { ota.sha = new URL(req.url, 'http://x').searchParams.get('sha'); ota.verifica = 2; ota.msg = 'Verifica in corso...'; return jj({ ok: true, msg: 'Verifica in corso.' }); }
+  if (req.url === '/api/ota/applica' && req.method === 'POST') { ota.applied++; ota.msg = 'Installazione in corso...'; jj({ ok: ota.valida, msg: ota.valida ? 'Installazione in corso.' : 'Non c\'e\' nessuna immagine valida da installare.' }); ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 900); return; }
+  // il «GitHub» finto: il browser legge build.json e nodo.vl3f da qui
+  if (req.url === '/fw/build.json') { res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(JSON.stringify({ build: 130, tag: 'abc1234', env: 'nodo_t3', size: 9000, sha256: 'ab'.repeat(32) })); return; }
+  if (req.url === '/fw/nodo.vl3f') { const f = Buffer.alloc(9000, 7); f.write('VL3F', 0); res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Access-Control-Allow-Origin': '*' }); res.end(f); return; }
   if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.scarico = 0; ota.valida = false; ota.msg = ''; return jj({ ok: true, msg: 'Annullato: appoggio svuotato.' }); }
   // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina
   // il server vero (ESPAsyncWebServer) fa rispondere /api/sd anche a /api/sd/file: l'elenco sta su /api/sd/elenco e un /api/sd senza altro non esiste
@@ -140,15 +145,16 @@ const server = http.createServer((req, res) => {
   check(await wait(() => /Indirizzo salvato/.test(document.getElementById('otamsg').textContent)) && ota.url === 'https://esempio.it/fw/', 'indirizzo salvato nel nodo');
   await page.fill('#otaurl', ''); await page.click('#otasave');
   await page.waitForTimeout(600); check(ota.url.startsWith('https://iu5hju'), 'indirizzo vuoto: torna quello di base');
-  await page.click('#otasearch');
-  check(await wait(() => /Disponibile la versione 130 \(installata 120\)/.test(document.getElementById('otamsg').textContent), 15000) && ota.searches === 1, '«Cerca aggiornamento»: la pagina dice installata 120 e disponibile 130');
-  check(/Disponibile: 130 \(più nuova\)/.test(await page.textContent('#otast')), 'lo stato mostra la versione disponibile');
-  ota.wifi = false; ota.disponibile = 0; await page.click('#otasearch');
-  check(await wait(() => /Manca il Wi-Fi/.test(document.getElementById('otamsg').textContent), 15000), 'senza Wi-Fi il nodo lo dice');
-  ota.wifi = true;
+  const baseFw = await page.evaluate(() => location.origin) + '/fw/';
+  await page.fill('#otaurl', baseFw); await page.click('#otasearch');
+  check(await wait(() => /Disponibile la versione 130 \(installata 120\)/.test(document.getElementById('otamsg').textContent), 15000), '«Cerca aggiornamento»: il browser legge build.json e dice installata 120 e disponibile 130');
+  await page.fill('#otaurl', await page.evaluate(() => location.origin) + '/niente/'); await page.click('#otasearch');
+  check(await wait(() => /build\.json non trovato \(404\)/.test(document.getElementById('otamsg').textContent), 15000), 'indirizzo senza build.json: «non trovato (404)»');
+  await page.fill('#otaurl', baseFw);
   page.once('dialog', d => d.accept());
   await page.click('#otago');
-  check(await wait(() => /Il nodo è ripartito: firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 40000) && ota.downloads === 1, '«Scarica e installa»: scarica, installa, il nodo si riavvia e la pagina dice che il 130 e\' in prova');
+  check(await wait(() => /Il nodo è ripartito: firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 40000), '«Scarica e installa»: il browser scarica, passa il firmware al nodo, il nodo verifica, installa e si riavvia: «firmware 130 in prova»');
+  check(JSON.stringify(ota.pezzi) === JSON.stringify([[0, 4096], [4096, 4096], [8192, 808]]) && ota.sha === 'ab'.repeat(32) && ota.applied === 1, 'il firmware passa al nodo a pezzi da 4096 byte (0, 4096, 8192) con lo SHA-256 di build.json, installato una volta');
   check(/IN PROVA/.test(await page.textContent('#otast')), 'lo stato mostra il firmware in prova');
   await page.click('#otaclear');
   check(await wait(() => /Annullato/.test(document.getElementById('otamsg').textContent)), '«Annulla»');

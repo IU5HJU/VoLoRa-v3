@@ -100,7 +100,7 @@ button.sec{background:#5b6573}
 <div id="ota">
 <p class="hint" id="otast">Leggo lo stato…</p>
 <label for="otaurl">Indirizzo del firmware (la cartella dove stanno <code>build.json</code> e <code>nodo.vl3f</code>)</label><input id="otaurl" type="text" maxlength="150" autocomplete="off" spellcheck="false">
-<p class="hint">Di base è la pagina del progetto su GitHub. L'aggiornamento si fa <strong>solo da Wi-Fi</strong>. Il nodo controlla scheda, ruolo, versione più nuova, lunghezza, CRC e SHA-256, e che lo SHA-256 sia quello di <code>build.json</code>. Il certificato HTTPS non viene verificato.</p>
+<p class="hint">Di base è la pagina del progetto su GitHub. <strong>Il firmware lo scarica questo browser</strong> (il computer deve avere Internet) e lo passa al nodo a pezzi: il nodo non ha la memoria per una connessione HTTPS. Il nodo controlla scheda, ruolo, versione più nuova, lunghezza, CRC e SHA-256, e che lo SHA-256 sia quello di <code>build.json</code>.</p>
 <button type="button" class="sec" id="otasave">Salva l'indirizzo</button> <button type="button" id="otasearch">Cerca aggiornamento</button> <button type="button" id="otago">Scarica e installa</button> <button type="button" id="otaclear">Annulla</button>
 <div style="height:8px;background:#ccc;margin:.6em 0"><div id="otabar" style="height:8px;width:0;background:#2a7"></div></div>
 <p id="otamsg" class="hint"></p>
@@ -303,6 +303,7 @@ $('sdrefresh').addEventListener('click', sdLoad);
 sdLoad();
 // ---- aggiornamento del firmware da indirizzo (docs/ota-nodo-v3.md §9): cerca, scarica e installa; il lavoro lo fa il nodo, la pagina guarda lo stato
 async function otaStatus() { const r = await fetch('/api/ota'); return r.json(); }
+const OTA_CHUNK = 4096;
 let otaUrlSet = false;
 function otaShow(s) {
   let t = 'Versione in funzione: ' + s.build + ' (' + s.tag + '). SD: ' + (s.sd ? 'si' : 'NO') + ', area OTA ' + (s.area ? 'pronta' : 'NON pronta') + '.';
@@ -311,7 +312,7 @@ function otaShow(s) {
   if (s.prova === 2) t += ' Tornato alla versione di prima: la ' + s.cattiva + ' non si è confermata.';
   $('otast').textContent = t;
   if (!otaUrlSet && s.url) { $('otaurl').value = s.url; otaUrlSet = true; }
-  const busy = s.cerco || s.scarico || s.applico;
+  const busy = s.cerco || s.scarico || s.applico || s.verifica;
   $('otasearch').disabled = busy; $('otago').disabled = busy; $('otasave').disabled = busy;
   $('otabar').style.width = (s.scarico && s.pezzi ? Math.round(100 * s.ricevuti / s.pezzi) : 0) + '%';
   return s;
@@ -331,32 +332,53 @@ $('otasave').addEventListener('click', async () => {
   try { const j = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim())); otaSay(j.msg, j.ok ? 'ok' : 'err'); otaShow(await otaStatus()); otaUrlSet = false; if (j.ok) otaShow(await otaStatus()); }
   catch (e) { otaSay('Il nodo non risponde: ' + e.message, 'err'); }
 });
+const otaBase = () => { let u = $('otaurl').value.trim(); if (u && !u.endsWith('/')) u += '/'; return u; };
+async function otaInfo() {                                   // build.json dall'indirizzo, letto dal browser
+  const base = otaBase(); if (!/^https?:\/\//.test(base)) throw new Error('indirizzo non valido: deve cominciare con https://');
+  let r; try { r = await fetch(base + 'build.json', { cache: 'no-store' }); } catch (e) { throw new Error('il browser non riesce a leggere ' + base + 'build.json (Internet? indirizzo?)'); }
+  if (!r.ok) throw new Error('build.json non trovato (' + r.status + ')');
+  const j = await r.json(); if (!j.build || !/^[0-9a-f]{64}$/i.test(j.sha256 || '')) throw new Error('build.json non e\' valido'); return j;
+}
 $('otasearch').addEventListener('click', async () => {
   try {
-    const sv = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim()));
-    if (!sv.ok) { otaSay(sv.msg, 'err'); return; }
-    const j = await otaPost('/api/ota/cerca'); if (!j.ok) { otaSay(j.msg, 'err'); return; }
-    otaSay(j.msg); const s = await otaWait('cerco', () => 'Cerco l\'aggiornamento…');
-    otaSay(s.msg, s.disponibile > s.build ? 'ok' : (s.disponibile ? '' : 'err'));
-  } catch (e) { otaSay('Il nodo non risponde: ' + e.message, 'err'); }
+    const sv = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim())); if (!sv.ok) { otaSay(sv.msg, 'err'); return; }
+    const st = await otaStatus(), j = await otaInfo();
+    otaSay(j.build > st.build ? 'Disponibile la versione ' + j.build + ' (installata ' + st.build + ').' : 'Il nodo è aggiornato (versione ' + st.build + ').', j.build > st.build ? 'ok' : '');
+  } catch (e) { otaSay(e.message, 'err'); }
 });
 $('otago').addEventListener('click', async () => {
   if (!confirm('Scaricare e installare il firmware? Il nodo si riavvia. Se non si conferma torna da solo alla versione di prima. Non farlo con una voce in corso.')) return;
+  $('otasearch').disabled = $('otago').disabled = $('otasave').disabled = true;
   try {
-    const sv = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim()));
-    if (!sv.ok) { otaSay(sv.msg, 'err'); return; }
-    const a = await otaPost('/api/ota/scarica'); if (!a.ok) { otaSay(a.msg, 'err'); return; }
-    otaSay(a.msg);
-    let s = await otaWait('scarico', x => 'Scarico… ' + x.ricevuti + ' pezzi su ' + x.pezzi);
-    if (!s.applico && !s.valida) { otaSay(s.msg || 'Aggiornamento non riuscito.', 'err'); return; }
-    otaSay('Scaricato e verificato. Installo…');
+    const sv = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim())); if (!sv.ok) { otaSay(sv.msg, 'err'); return; }
+    const st = await otaStatus(), inf = await otaInfo();
+    if (inf.build <= st.build) { otaSay('Il nodo è aggiornato (versione ' + st.build + ').'); return; }
+    otaSay('Scarico il firmware ' + inf.build + ' dal browser…');
+    let r; try { r = await fetch(otaBase() + 'nodo.vl3f', { cache: 'no-store' }); } catch (e) { throw new Error('il browser non riesce a leggere nodo.vl3f'); }
+    if (!r.ok) throw new Error('nodo.vl3f non trovato (' + r.status + ')');
+    const buf = new Uint8Array(await r.arrayBuffer());
+    if (buf.length < 96 || String.fromCharCode(buf[0], buf[1], buf[2], buf[3]) !== 'VL3F') throw new Error('il file scaricato non è un firmware VoLoRa');
+    await otaPost('/api/ota/annulla');
+    for (let off = 0; off < buf.length; off += OTA_CHUNK) {
+      const j = await (await fetch('/api/ota/pezzo?off=' + off, { method: 'POST', body: buf.subarray(off, Math.min(buf.length, off + OTA_CHUNK)) })).json();
+      if (!j.ok) { otaSay(j.msg || 'Pezzo rifiutato dal nodo.', 'err'); return; }
+      $('otabar').style.width = Math.round(100 * Math.min(buf.length, off + OTA_CHUNK) / buf.length) + '%';
+      otaSay('Passo il firmware al nodo… ' + Math.min(buf.length, off + OTA_CHUNK) + ' di ' + buf.length + ' byte');
+    }
+    otaSay('Il nodo verifica (CRC, SHA-256)…');
+    const v = await otaPost('/api/ota/verifica?sha=' + inf.sha256.toLowerCase()); if (!v.ok) { otaSay(v.msg, 'err'); return; }
+    const s2 = await otaWait('verifica', () => 'Il nodo verifica…');
+    if (!s2.valida) { otaSay(s2.msg || 'Firmware non valido.', 'err'); return; }
+    otaSay('Verificato (versione ' + s2.versione + '). Installo…');
+    const a = await otaPost('/api/ota/applica'); if (!a.ok) { otaSay(a.msg, 'err'); return; }
     const t0 = Date.now();
     for (;;) {
       await new Promise(r => setTimeout(r, 1000));
-      try { s = otaShow(await otaStatus()); if (s.applico) { otaSay('Installo… ' + s.pct + '%'); continue; } if (s.msg && !/Installazione in corso|Installato|scaricato e verificato/i.test(s.msg)) { otaSay(s.msg, 'err'); break; } if (/Installato/.test(s.msg)) otaSay(s.msg); }
-      catch (e) { otaSay('Il nodo si sta riavviando nel firmware nuovo…'); await new Promise(r => setTimeout(r, 6000)); try { const s2 = otaShow(await otaStatus()); otaSay(s2.prova === 1 ? 'Il nodo è ripartito: firmware ' + s2.nuova + ' in prova.' : 'Il nodo è ripartito.', 'ok'); break; } catch (e2) { if (Date.now() - t0 > 120000) { otaSay('Il nodo non risponde: aspetta e ricarica la pagina.', 'err'); break; } } }
+      try { const s3 = otaShow(await otaStatus()); if (s3.applico) { otaSay('Installo… ' + s3.pct + '%'); continue; } if (s3.msg && !/Installazione in corso|Installato|Verifica/i.test(s3.msg)) { otaSay(s3.msg, 'err'); break; } if (/Installato/.test(s3.msg)) otaSay(s3.msg); }
+      catch (e) { otaSay('Il nodo si sta riavviando nel firmware nuovo…'); await new Promise(r => setTimeout(r, 6000)); try { const s4 = otaShow(await otaStatus()); otaSay(s4.prova === 1 ? 'Il nodo è ripartito: firmware ' + s4.nuova + ' in prova.' : 'Il nodo è ripartito.', 'ok'); break; } catch (e2) { if (Date.now() - t0 > 120000) { otaSay('Il nodo non risponde: aspetta e ricarica la pagina.', 'err'); break; } } }
     }
-  } catch (e) { otaSay('Il nodo non risponde: ' + e.message, 'err'); }
+  } catch (e) { otaSay(e.message || String(e), 'err'); }
+  finally { try { otaShow(await otaStatus()); } catch (e) { /* il nodo non risponde */ } }
 });
 $('otaclear').addEventListener('click', async () => { const j = await otaPost('/api/ota/annulla'); otaSay(j.msg, j.ok ? 'ok' : 'err'); $('otabar').style.width = '0'; otaShow(await otaStatus()); });
 otaStatus().then(otaShow).catch(() => {});
