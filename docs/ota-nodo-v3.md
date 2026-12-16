@@ -112,13 +112,14 @@ Questo studio **non scrive codice**. Le parti già scritte (appoggio sulla SD co
 - **Ripresa:** se `Range` è accettato dal sito si riprende dal pezzo che manca; **non verificato**; altrimenti si ricomincia da capo.
 - **Servono la SD** (appoggio) **e il Wi-Fi collegato**.
 
-### 9.3 La questione della firma (la scelta vera)
-Oggi la busta vale solo se è **firmata con la chiave del sysop di quel nodo**, e la firma si fa sul PC. Il file che sta sul sito è il `.bin` **senza busta e senza firma**, perché la CI non conosce le chiavi dei nodi. Per far scaricare da solo al nodo servono due cose nuove:
-- **Che cosa pubblica la CI:** insieme al `.bin` una **busta senza firma** (`nodo.vl3f`: scheda, ruolo, versione, SHA-256) e `build.json`. Il nodo ha già il codice per leggerla; la CI si limita a lanciare `tools/ota_image.py pack` senza chiave.
-- **Di chi fidarsi senza la firma.** Opzioni:
-  - **A (la più semplice):** il nodo accetta una busta **non firmata solo se l'ha scaricata lui** dal suo indirizzo (tasto o comando del sysop), con **certificato verificato** e lo **SHA-256 uguale a quello di `build.json`** preso dallo stesso indirizzo. L'indirizzo lo scrive chi ha la password della pagina, cioè il sysop. Il caricamento a mano di una busta continua a richiedere la firma.
-  - **B:** una **chiave di rilascio unica** (firma a chiave pubblica, fatta dalla CI): più robusta, ma serve codice di verifica sul nodo e un segreto nella CI. È la «chiave di rilascio unica» scartata l'11/12/2026 «per ora».
-  - **C:** come A più **un elenco di host ammessi** (di base solo il sito ufficiale): l'indirizzo è libero ma, per un host diverso, il nodo chiede di nuovo la firma.
+### 9.3 La firma con la chiave del sysop: ABBANDONATA (decisione dell'autore, 16/12/2026)
+**Si abbandona la logica della firma dell'immagine con la chiave del sysop** (HMAC nella busta, flag «firmata», regola «di base solo firmware firmato», una busta per nodo, `--key` sul PC). Era la parte che rendeva l'aggiornamento troppo complesso.
+- **Che cosa pubblica la CI:** insieme al `.bin` una **busta senza firma** (`nodo.vl3f`: scheda, ruolo, versione, SHA-256, etichetta) e `build.json`, prodotte con `tools/ota_image.py pack` senza chiave. Una sola busta per tutti i nodi T3.
+- **Che cosa controlla ancora il nodo** (restano, non dipendono dalla firma): la **scheda** e il **ruolo** (un nodo non accetta il firmware di una mobile), la **versione** più nuova di quella in funzione, il **CRC-32**, lo **SHA-256 uguale a quello di `build.json`** scaricato dallo stesso indirizzo, la lunghezza entro lo slot, la **verifica del certificato** di HTTPS (§9.2) e la **password della pagina** per usare il tasto.
+- **Su chi si fida l'aggiornamento:** su chi scrive l'indirizzo (il sysop, con la password della pagina) e sul sito che lo serve. Non c'è più una firma che dimostri chi ha fatto il file: se qualcuno controlla il sito o la rete di casa **e** il certificato non è verificato, può dare al nodo un altro programma. Per questo la **verifica del certificato** diventa la protezione principale (§9.6, domanda 1).
+- **Il comando via radio non cambia autenticazione:** il comando 8 AGGIORNA resta un comando Sysop con la sua autenticazione di sempre (non fa parte dell'immagine). Non serve più la chiave per firmare l'immagine, ma per **mandare i comandi** via radio quella chiave del sysop c'è ancora. **Da confermare con l'autore** (domanda 2).
+- **Cade:** il campo «chiave del sysop» come requisito dell'OTA (il nodo oggi dice «chiave NON impostata: il nodo non accetta aggiornamenti OTA»: non sarà più vero), la firma sul PC, la firma nel browser.
+- **Il caricamento a mano** della busta resta (senza firma), protetto solo dalla password della pagina.
 
 ### 9.4 Rischi dell'indirizzo libero
 Un indirizzo sbagliato dà un 404 o un file non valido: il nodo lo **rifiuta al primo pezzo** (busta, scheda, ruolo, versione, SHA-256) e non cambia niente. Un indirizzo ostile richiede la password della pagina. Un nodo sul Wi-Fi con la rete compromessa è protetto solo dal certificato (§9.2).
@@ -127,8 +128,8 @@ Un indirizzo sbagliato dà un 404 o un file non valido: il nodo lo **rifiuta al 
 La **pagina con il caricamento di un file** e la **firma sul PC** restano come via avanzata (richiesta firmata), nascoste in una sezione «Avanzate»: non si togliono, per ora.
 
 ### 9.6 Da decidere
-1. Fiducia senza firma: A, B o C (§9.3)?
-2. Verifica del certificato: sì (serve la radice nel firmware) o no (solo SHA-256)?
-3. Il comando radio 8 AGGIORNA: «scarica dal tuo indirizzo e installa» (come proposto), con risposta testuale al sysop?
+1. **Verifica del certificato di HTTPS** (senza firma è la protezione principale): sì, con la radice del sito nel firmware (quale: da controllare), oppure no (solo SHA-256, che viaggia sullo stesso canale e quindi non difende da chi sostituisce entrambi i file)?
+2. **Comando radio 8 AGGIORNA:** resta autenticato con la chiave del sysop come ogni comando Sysop (solo per mandarlo, non per firmare l'immagine)? Oppure senza autenticazione (sconsigliato: chiunque in radio potrebbe far installare).
+3. Il comando radio fa «scarica dal tuo indirizzo e installa», con risposta testuale al sysop?
 4. La pagina con il caricamento a mano: nascosta in «Avanzate» o tolta?
-5. Il controllo automatico di nuove versioni (ogni notte, senza installare): lo vuoi o no? (Non richiesto: lo propongo come domanda.)
+5. Controllo automatico notturno di nuove versioni (senza installare): sì o no?
