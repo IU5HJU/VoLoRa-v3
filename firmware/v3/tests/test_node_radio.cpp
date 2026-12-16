@@ -296,20 +296,28 @@ static void restTwoStates() {
   {   // sveglia, voce, tenuta, BEACON di ritorno a R5 e rientro a R10
     Rig r(41, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
     CHECK(!r.nr->inVoiceMode() && r.mode.data == 1 && r.mode.voice == 0 && "con il nodo a due stati la radio parte a R10 (modo Dati)");
-    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (r.nr->inVoiceMode() && t < 20.0) r.nr->noteVoice(t); };      // la voce continua fino a t = 20 s
-    sendWake(r, 5.0);
-    r.w.run(12.0, never);
+    r.w.run(9.5, never); r.raw.clear(); r.mode.voice = 0; r.mode.data = 1;                                     // passati i due avvisi d'avvio (3 s e 8 s): si riparte dai conteggi di base
+    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (r.nr->inVoiceMode() && t < 30.0) r.nr->noteVoice(t); };      // la voce continua fino a t = 30 s
+    sendWake(r, 15.0);
+    r.w.run(22.0, never);
     CHECK(r.nr->inVoiceMode() && r.mode.voice == 1 && r.nr->rest()->awake() && "la sveglia sentita a R10 porta la radio a R5");
-    r.w.run(75.0, never);
+    r.w.run(85.0, never);
     CHECK(!r.nr->inVoiceMode() && r.mode.data == 2 && "scaduta la tenuta (40 s dall'ultima voce) la radio torna a R10");
     int leaving = 0; for (auto& f : r.raw) { char c[9]; uint8_t h = 0; if (v3::mesh::decodeBeaconLeaving(f.data(), f.size(), c, &h) && h == 40 && std::string(c) == "IU5HJU/N") leaving++; }
     CHECK(leaving == 1 && "prima di tornare a R10 il nodo ha trasmesso il BEACON «torno a R10» (tenuta 40 s)");
   }
+  {   // all'avvio il nodo avvisa le mobili (BEACON «torno a R10» a R5, due volte) e resta a R10
+    Rig r(44, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+    r.w.run(12.0, never);
+    int leaving = 0; for (auto& f : r.raw) { char c[9]; uint8_t h = 0; if (v3::mesh::decodeBeaconLeaving(f.data(), f.size(), c, &h)) leaving++; }
+    CHECK(leaving == 2 && !r.nr->inVoiceMode() && "due BEACON «torno a R10» dopo l'avvio e la radio resta a R10");
+  }
   {   // chiamata a vuoto: nessuna voce
     Rig r(42, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
-    sendWake(r, 5.0); r.w.run(9.0, never);
+    r.w.run(9.5, never); r.raw.clear();
+    sendWake(r, 12.0); r.w.run(16.0, never);
     CHECK(r.nr->inVoiceMode() && "sveglia: a R5");
-    r.w.run(15.0, never);
+    r.w.run(26.0, never);
     CHECK(!r.nr->inVoiceMode() && r.nr->rest()->emptyCalls() == 1 && "nessuna voce entro 6 s: rientra a R10");
     bool any = false; for (auto& f : r.raw) { char c[9]; uint8_t h; if (v3::mesh::decodeBeaconLeaving(f.data(), f.size(), c, &h)) any = true; }
     CHECK(!any && "la chiamata a vuoto non manda BEACON di ritorno");

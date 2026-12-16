@@ -89,6 +89,8 @@ int main() {
     WakeTracker w; w.onRelayed(100.0);                       // la copia dello START
     for (double t = 105.0; t < 140.0; t += 5.0) w.onOwnVoice(t);
     CHECK(w.awake(170.0) && !w.awake(185.0), "parlando fino a 140 s il nodo si considera sveglio fino a 180 s");
+    WakeTracker lungo; lungo.onRelayed(100.0); for (double t = 105.0; t < 400.0; t += 5.0) lungo.onOwnVoice(t);
+    CHECK(!lungo.awake(405.0), "senza nuove conferme la propria voce non tiene sveglio il nodo oltre 120 s (riavvio o fuori portata)");
     WakeTracker d; d.onOwnVoice(10.0); CHECK(!d.awake(11.0), "se il nodo non e' sveglio la propria voce non lo sveglia (serve la sveglia)");
   }
   std::printf("%d controlli, %d falliti\n", g_checks, g_fails);

@@ -21,6 +21,7 @@ class WakeTracker {
  public:
   static constexpr double kHoldDefaultS = 40.0, kEnoughS = 3.0;             // il nodo si considera sveglio se lo sara' ancora per almeno kEnoughS
   static constexpr double kWakeDelayS = 1.6;                                 // HELLO R10 «voce» (1,32 s) + commutazioni, modello non misurato
+  static constexpr double kOwnVoiceMaxS = 120.0;                              // la propria voce rinnova la convinzione «nodo sveglio» per al massimo tanto dall'ultima conferma
   static constexpr double kAbsentS = 30.0;                                    // dopo una sveglia senza risposta il nodo si da' per assente per tanto
   static constexpr double kConfirmS = 2.0;                                   // dopo la sveglia: se entro tanti secondi dall'inizio del turno non si sente RELAYED, una ripetizione
 
@@ -29,10 +30,11 @@ class WakeTracker {
   double holdS() const { return hold_; }
 
   // Un frame RELAYED sentito: il nodo e' sveglio fino a ora + tenuta. Conferma anche la sveglia in corso.
-  void onRelayed(double now) { awakeUntil_ = now + hold_; confirmed_ = true; absentUntil_ = 0.0; }
+  void onRelayed(double now) { awakeUntil_ = now + hold_; confirmed_ = true; absentUntil_ = 0.0; confirmedAt_ = now; }
   // Una mia trasmissione di voce mentre il nodo e' sveglio: il nodo rinnova la tenuta ad ogni pacchetto che sente, quindi lo si considera sveglio ancora per una tenuta. Serve con la ripetizione radio spenta, quando non
   // arrivano le copie RELAYED dei pacchetti (c'e' solo il via libera dello START).
-  void onOwnVoice(double now) { if (awakeUntil_ > now) awakeUntil_ = now + hold_; }
+  // Ma solo per kOwnVoiceMaxS secondi dall'ultima conferma del nodo (copia RELAYED o via libera): senza conferme la convinzione non si allunga per sempre (il nodo puo' essersi riavviato o essere uscito di portata).
+  void onOwnVoice(double now) { if (awakeUntil_ > now && now - confirmedAt_ < kOwnVoiceMaxS) awakeUntil_ = now + hold_; }
   // BEACON «torno a R10» (a R5): il nodo dorme da adesso. La tenuta annunciata vale per le prossime sveglie.
   void onLeaving(double now, uint8_t holdS) { (void)now; awakeUntil_ = 0.0; if (holdS >= 10) hold_ = holdS; pending_ = false; }
   // La sveglia e' stata ripetuta senza che il nodo rispondesse: per un po' si da' per assente (niente attese di 3 s a ogni PTT); un RELAYED o un BEACON del nodo lo riporta fra i presenti.
@@ -61,7 +63,7 @@ class WakeTracker {
   uint32_t wakes() const { return wakes_; }
 
  private:
-  VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0, jitter_ = 0.0, absentUntil_ = 0.0;
+  VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0, jitter_ = 0.0, absentUntil_ = 0.0, confirmedAt_ = -1e9;
   bool confirmed_ = false, pending_ = false; int repeats_ = 0; uint32_t wakes_ = 0;
 };
 

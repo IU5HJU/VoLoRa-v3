@@ -74,6 +74,14 @@ class RestMachine {
     excursion_ = true; excursionUntil_ = now + kBeaconExcursionMaxS;
     sink_->setRung(5); sink_->sendBeaconTime(static_cast<uint8_t>(hold_));
   }
+  // Dopo un avvio o un riavvio (anche per un cambio di impostazioni dalla pagina): le mobili possono credere che il nodo sia ancora sveglio, perche' la tenuta dura 40 s e la loro stessa voce la rinnova.
+  // Il BEACON «torno a R10» a R5 le avvisa che il nodo dorme e che al prossimo PTT serve la sveglia. Solo a riposo.
+  void announceBoot(double now) {
+    (void)now;
+    if (st_ != REST || excursion_) return;
+    sink_->setRung(5); sink_->sendBeaconLeaving(); sink_->setRung(10);
+    line("[nodo] avvio: BEACON «torno a R10» a R5 per le mobili che credono il nodo ancora sveglio%s", "");
+  }
   void timeBeaconSent(double now) { if (excursion_) excursionUntil_ = now; }
   bool inExcursion() const { return excursion_; }
 

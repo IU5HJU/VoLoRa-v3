@@ -92,6 +92,12 @@ int main() {
     Rec r4; RestMachine m4(&r4); m4.tick(0); m4.timeBeaconDue(10.0); m4.onWake(10.2);
     CHECK(m4.state() == RestMachine::VOICE && r4.rung() == 5 && !m4.inExcursion(), "una sveglia durante l'uscita porta in VOICE");
   }
+  {   // avvio: avvisa le mobili che il nodo dorme
+    Rec r; RestMachine m(&r); m.tick(0); m.announceBoot(3.0);
+    CHECK(r.beaconLeaving == 1 && r.rungAtLeaving == 5 && r.rung() == 10, "all'avvio il BEACON «torno a R10» esce a R5 e si torna a R10");
+    Rec r2; RestMachine m2(&r2); m2.tick(0); m2.onWake(1.0); m2.announceBoot(3.0);
+    CHECK(r2.beaconLeaving == 0, "se il nodo e' gia' in voce non si annuncia");
+  }
   {   // tenuta regolabile
     Rec r; RestMachine m(&r); m.setHoldS(5.0); CHECK(m.holdS() == 10.0, "tenuta minima 10 s"); m.setHoldS(500.0); CHECK(m.holdS() == 120.0, "tenuta massima 120 s");
     m.setHoldS(20.0); m.tick(0); m.onWake(1.0); m.onVoiceFrame(2.0); run(m, 2.5, 21.0);
