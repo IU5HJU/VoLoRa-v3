@@ -133,3 +133,10 @@ La **pagina con il caricamento di un file** e la **firma sul PC** restano come v
 3. Il comando radio fa «scarica dal tuo indirizzo e installa», con risposta testuale al sysop?
 4. La pagina con il caricamento a mano: nascosta in «Avanzate» o tolta?
 5. Controllo automatico notturno di nuove versioni (senza installare): sì o no?
+
+### 9.7 Risposte dell'autore (16/12/2026)
+1. **Certificato HTTPS: non si verifica** (solo SHA-256). Scelta consapevole dell'autore: più semplice, non si rompe se il sito cambia certificato. **Rischio accettato e da ricordare:** lo SHA-256 viaggia sullo stesso canale del file, quindi **non protegge** da chi controlla la rete di casa o il sito e sostituisce tutti e due; restano le altre difese (scheda, ruolo, versione più nuova, lunghezza, CRC, password della pagina, avvio «in prova» con ritorno indietro). Vantaggio: niente radice nel firmware, meno memoria.
+2. **Comando radio 8 AGGIORNA:** autenticato con la **chiave del sysop**, come ogni comando Sysop (la chiave serve per mandarlo, non per firmare l'immagine). Fa «scarica dal tuo indirizzo e installa» e risponde al sysop con un testo.
+3. **Caricamento a mano di un file: tolto.** Resta solo il tasto che scarica dall'indirizzo. Conseguenza: **senza Internet non si aggiorna dalla pagina** (resta il cavo USB e la pagina di installazione).
+4. **Controllo automatico notturno: no.** Solo a mano (tasto o comando del sysop); il nodo non esce su Internet da solo per questo.
+**Ora lo studio è chiuso nelle scelte.** Prima del codice restano da fare: misurare la RAM libera per una connessione HTTPS (anche senza verifica serve un blocco grande), controllare se il sito accetta richieste a intervallo (`Range`) per la ripresa, e decidere il formato esatto di `nodo.vl3f` senza firma (campo «firmata» a 0). Le richieste `/api/ota/pezzo`, `/verifica`, `/applica` della pagina attuale vanno sostituite da `/api/ota/cerca`, `/scarica`, `/applica`, `/annulla`.
