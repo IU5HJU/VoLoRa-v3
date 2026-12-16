@@ -1,6 +1,6 @@
 # Prove su schede: CQ di immagini con un nodo e più mobili in copertura
 
-> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** L'avviso in voce V2 della prova Q2 e il comportamento «Mobile in Voce V2 / Voce V3» della Q15 vanno rifatti con i testi V3 (TESTO 14/12) e con il passaggio a caldo fra le due voci. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** L'avviso della prova Q2 e il comportamento della mobile in voce della Q15 usano i testi V3 (TESTO 14/12) e il passaggio a caldo fra voce standard e voce diretta. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo).
 
 
 *06/12/2026. Studio: **nessuno di questi casi è stato provato su schede**; i numeri di riferimento vengono dal simulatore (modello semplice, livelli fissi, nessun terminale nascosto) e sono da confermare o smentire in aria. Complementa P3/P3b di [piano-prove-schede-v3.md](piano-prove-schede-v3.md).*
@@ -22,7 +22,7 @@ Tempo dall'avviso all'ultimo STATUS; chi ha l'oggetto completo; gradino scelto e
 | # | Caso | Atteso | Note |
 |---|---|---|---|
 | Q1 | **Base senza nodo**: A, B, C, D, N spento | come P3: tutti e tre hanno l'oggetto, nessuno risponde fuori slot, circa 70-80 s a -100 dBm (modello) | riferimento per gli altri |
-| Q2 | **Avviso in voce V2** «V3 A>CQ IMG 38KB 20S»: B preme PTT (SÌ), C volume (NO), D non fa nulla | B passa ai dati; C e D restano in voce; A passa ai dati dopo 20 s | prova anche la lettura del testo su una scheda v2 vicina |
+| Q2 | **Avviso con il testo V3 (TESTO 14/12)** «V3 A>CQ IMG 38KB 20S»: B preme PTT (SÌ), C volume (NO), D non fa nulla | B passa ai dati; C e D restano in voce; A passa ai dati dopo 20 s | |
 | Q3 | **Tutte in ottima copertura con N presente** | consegna a B, C, D; **N non scrive nulla sulla SD**; **dopo l'ultimo STATUS il canale è libero** (N non ritrasmette) | **verifica il principio**: oggi il risponditore del nodo riserva quota e apre la finestra per il CQ come ricevente: va corretto |
 | Q4 | **Mobile che si indebolisce dopo la negoziazione** (+20 dB di attenuazione su C a metà invio) | A non ferma gli altri; C esce dopo 3 finestre senza risposta; B e D completano; nessun blocco | gradino scelto all'inizio: si può solo abbassare |
 | Q5 | **Mobile che si rinforza o ritorna** dopo l'uscita | non rientra nel gruppo in corso; nessuna ritrasmissione automatica a chi era uscito | il recupero è il ritentativo dell'operatore (Q10) |
@@ -35,7 +35,7 @@ Tempo dall'avviso all'ultimo STATUS; chi ha l'oggetto completo; gradino scelto e
 | Q12 | **N occupato** con un'altra sessione | il CQ non lo coinvolge; B, C, D lo ricevono comunque | N non è necessario alla consegna |
 | Q13 | **SD di N piena, assente o con area OTA incompleta** | il CQ funziona identico (nessuna dipendenza dalla SD) | conseguenza del principio |
 | Q14 | **Due nominativi con slot che collidono** | l'OFFER con l'elenco evita la collisione dal secondo giro | già coperto sul PC |
-| Q15 | **Mobile in Voce V2 / Voce V3** fra i ricevitori | chiarire cosa fa: il riavvio fra i modi non cambia da solo; con SÌ passa ai dati? | **da verificare**, non decisa |
+| Q15 | **Mobile in Voce standard / Voce diretta** fra i ricevitori | chiarire cosa fa: il riavvio fra i modi non cambia da solo; con SÌ passa ai dati? | **da verificare**, non decisa |
 | Q16 | **Oggetto più grande** (38 KB) a segnale debole (attenuatori -125 dBm equivalenti) | gruppo più rapido di 3 invii di fila (modello: 2 min contro 4 a -125 dBm con 4 ricevitori) | confronto col simulatore |
 
 ## Criteri di superamento (di partenza)

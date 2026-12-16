@@ -78,7 +78,7 @@ Riferimento e prove: `conflitti`, `ritardo_elezione`, `Identificazione`, `Memori
    - **Voce diretta** (Codec2 da 3200 a 700C, sessione a due con negoziazione, come già deciso il 03-05/12/2026);
    - **Dati** (immagini).
    **Fra le due voci si passa a caldo, senza riavvio**: il guscio è **uno solo** (`voice_direct_board.h`) con **un solo audio e un solo Codec2**; `Board::setSub` ferma il microfono e fa ripartire la sessione da capo (standard = bloccata, diretta = in ascolto a R10). **Il Codec2 non si ricrea al passaggio**: la voce standard usa il 3200 e la sessione diretta parte dal 3200; si ricrea solo se la sessione diretta sceglie 1200 o 700C (e si rifà una volta tornando alla standard). La frammentazione dell'heap resta da misurare su una scheda vera. **Da e verso i Dati si riavvia** (le immagini vogliono la RAM) e il menu chiede conferma. Dopo un riavvio si torna sulla voce usata per ultima (`vsub`).
-   - **Tasto volume** (corretto il 08/12/2026: da quando la voce V2 è stata tolta la pressione breve non faceva più niente): a menu chiuso sale di un livello da 1 a 10 e poi riparte da 1, con un tono, e il livello si salva; nei modi Voce è il volume dell'altoparlante, nel modo Dati quello del suono dei tasti. Lo schermo mostra il livello vero («Vol 3/10», «Vol 0/10» se muto) e non più il segnaposto 7.
+   - **Tasto volume** (corretto il 08/12/2026): a menu chiuso sale di un livello da 1 a 10 e poi riparte da 1, con un tono, e il livello si salva; nei modi Voce è il volume dell'altoparlante, nel modo Dati quello del suono dei tasti. Lo schermo mostra il livello vero («Vol 3/10», «Vol 0/10» se muto) e non più il segnaposto 7.
    - **Menu** (rifatto, `menu_v3.h`, 99 controlli): voce standard → «Voce diretta» (subito), «Passa ai DATI», Potenza, GPS, Informazioni; voce diretta → «Chiama <ultimo>», «Voce standard» (subito), «Passa ai DATI», …; Dati → «Passa a VOCE STD», «Passa a VOCE DIR», … Seriale: `MODO DATI|VSTD|VDIR|VOCE`, `VSTD` (statistiche), `VCALL`, `VEXIT`, `VOL`, `VMIC`.
    - **Tolto dal mobile** (con la voce V2): la richiesta di dati in voce V2 prima dell'invio, la voce diretta standard della v2, il Sysop che trasmette dalla mobile (l'app non può più mandare comandi ai ripetitori v2 dal telefono), il ritorno automatico ai dati. **Da rifare in V3:** il dialogo con il nodo come TESTO 14/12 (il nodo lo parla già, la mobile no).
    - **Tolti dal repository (pulizia del 08/12/2026):** `voice_v2.h`, `mode_handoff.h`, `radio_arb.h` e i loro test (`test_handoff`, `test_radio_arb`). Gli ambienti PlatformIO `mobile_voce_*` mantengono il nome (servono per l'audio e il Codec2 della v2 in `lib/`, che sono codice di basso livello e non la voce V2).
@@ -154,7 +154,7 @@ Prova su schede: START leggibili, ma «ultimo: -» in un turno di 10 pacchetti (
 
 ## 15. La logica della voce diretta, ritrovata nel repository (10/12/2026)
 
-Fonti: `voce-v2-nel-v3.md` §6l e §6j, `voce-diretta-portata.md` §5-§9, `voice_direct.h`, `voice_direct_board.h`, `menu_v3.h`.
+Fonti: `voce-diretta-portata.md` §5-§9, `voice_direct.h`, `voice_direct_board.h`, `menu_v3.h`.
 
 **Scopo.** Comunicazione punto-punto fra **due mobili V3**, con modi più lenti per la portata (3200 a R5, 1200 a R7, 700C a R8). Il «Voce diretta» sostituisce il Range della v2.
 
@@ -170,7 +170,6 @@ Fonti: `voce-v2-nel-v3.md` §6l e §6j, `voce-diretta-portata.md` §5-§9, `voic
 
 **Cosa mancava fra progetto e codice:** «Chiama l'ultimo» chiama «l'ultima stazione ascoltata» (§6l), ma il firmware salvava l'«ultimo» solo dopo una chiamata o una sessione già collegata, **mai dalla voce standard**. Chi arrivava dalla voce standard e passava a «Voce diretta» trovava il menu spento. Corretto il 10/12/2026: la stazione sentita in voce standard diventa l'ultimo da chiamare (e si salva).
 
-**Scartato il 08/12/2026:** l'accordo a voce con il testo V2 `V3 A>B VOX` (la voce V2 non c'è più). Oggi si usa la chiamata.
 
 **Mai provato su schede:** chiamata e risposta a R10, passaggio di gradino, PTT in sessione, i riavvii e il tempo fra le due schede.
 

@@ -58,7 +58,7 @@ Limite del metodo: sotto circa -100 dBm di potenza ricevuta la perdita per accop
 | M7 | **Banda occupata** e spettro | SDR, FSK a 300 kbit/s e deviazione 100 kHz, LoRa a 500 kHz | larghezza effettiva |
 | M8 | Rendimento agli estremi della gamma | stessa misura M2 su un gradino a 430,0 / 433,5 / 440,0 MHz | calo di sensibilità e di potenza ai bordi |
 | M9 | **Microsd** (solo T3 senza audio) | scrittura a blocchi durante la ricezione, corrente, effetto sulla sensibilità | vedi [scheda-sd.md](scheda-sd.md) |
-| M10 | Coesistenza con la **voce v2** | un nodo V3 e un nodo v2 sulla stessa frequenza in modo Standard e Messaggio | la voce v2 passa; i pacchetti V3 non la disturbano oltre il previsto |
+
 
 ## 4. Cosa registrare per ogni punto
 Data, schede e versione del firmware, frequenza, modo (BW, SF, CR oppure bit rate, deviazione, RxBw), potenza di trasmissione, attenuazione totale, pacchetti inviati e ricevuti, RSSI e SNR medi, tempo in aria misurato, temperatura approssimativa, file di registro. Gli esiti vanno in `docs/misure/` con una tabella per misura.

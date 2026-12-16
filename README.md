@@ -46,7 +46,7 @@ Studio del **protocollo VoLoRa V3**: firmware **specializzati per ruolo** (ogni 
 - [docs/snellimento-firmware.md](docs/snellimento-firmware.md): **Wi-Fi e pagina per iPhone tolti, Sysop e testi predeterminati nell'app**, misure della RAM.
 - [docs/configura-scheda.md](docs/configura-scheda.md): **prima configurazione della scheda via USB** (nominativo, locatore, codice Bluetooth, verifica audio) e permessi dell'app tutti insieme.
 - [docs/voce-standard-v3.md](docs/voce-standard-v3.md): **la voce del V3 (08/12/2026, la voce V2 è abbandonata)**: voce standard (Codec2 3200 bloccato), voce diretta (3200-700C) e Dati sul mobile, ripetitore del nodo, ISO frequenza (compila in CI, mai provato su schede).
-- [docs/voce-v2-nel-v3.md](docs/voce-v2-nel-v3.md): STORICO: la voce V2 nel firmware V3 (tolta il 08/12/2026).
+- [docs/voce-v2-nel-v3.md](docs/voce-v2-nel-v3.md): perché la voce V2 è stata abbandonata nel firmware V3 (08/12/2026): la RAM.
 - [docs/voce-diretta-portata.md](docs/voce-diretta-portata.md): voce diretta fra due mobili con modi lenti: simulazione della portata (idea, nessun codice).
 - [docs/punti-aperti.md](docs/punti-aperti.md): decisioni ancora da prendere.
 

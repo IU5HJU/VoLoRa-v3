@@ -1,6 +1,6 @@
 # Applicazione di prova (misure e, più avanti, immagini)
 
-> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il banco radio V3 si prova con due schede con il firmware «mobile» (modo Dati); la voce V2 non c'è più. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il banco radio V3 si prova con due schede con il firmware «mobile» (modo Dati); la voce V2 non c'è più. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo). La voce V2 costava circa 168 kB di RAM, troppi per la T3 e la T-Beam: vedi [voce-standard-v3.md](voce-standard-v3.md).
 
 
 Programma con interfaccia grafica per fare le prove con meno fatica: **due monitor seriali** (scheda A e scheda B), **tasti rapidi**, una **tabella dei risultati**, la preparazione di **immagini fittizie** e l'**invio dei risultati su GitHub**. Funziona con il [firmware di misura](firmware-misura.md). Sta in [`app/`](../app).
@@ -106,7 +106,7 @@ Quello che si fa a mano prima: schede ferme nella posizione e con la potenza (`P
 
 ### Preparazione automatica delle schede (04/12/2026)
 
-Si parte da due schede con il firmware voce V2 + V3 mobile appena installato, **senza nominativo**. Nella scheda «Banco radio V3» si scrivono i due nominativi (come nel banco misure), potenza (default 2 dBm) e frequenza (default 433.475 MHz), e si lascia attiva la casella di preparazione automatica. «Prepara le schede ora» la esegue da sola; «Diagnosi R0» e «Avvia» la eseguono prima della prova.
+Si parte da due schede con il firmware mobile V3 appena installato, **senza nominativo**. Nella scheda «Banco radio V3» si scrivono i due nominativi (come nel banco misure), potenza (default 2 dBm) e frequenza (default 433.475 MHz), e si lascia attiva la casella di preparazione automatica. «Prepara le schede ora» la esegue da sola; «Diagnosi R0» e «Avvia» la eseguono prima della prova.
 
 Per ogni scheda: `STATO` → `CALL` (solo se diverso; la scheda si riavvia e l'app attende il riavvio) → `MODO DATI` (se la scheda è in modo Voce; riavvio) → `POWER` → `FREQ` → `BEACON OFF`, `GAP 0`, `GRADINO AUTO`, `FSKTUNE 0 0 0`, `FSKAGC 6 1` → `STATO` di controllo. I nominativi sono validati (3-8 caratteri alfanumerici, diversi fra le due schede). Ripetendo la preparazione su schede già pronte non c'è nessun riavvio. Il nominativo è salvato nella configurazione dell'app.
 

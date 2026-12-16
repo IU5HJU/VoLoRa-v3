@@ -1,6 +1,6 @@
 # Configurazione di un nodo (scelta del sysop)
 
-> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il ruolo del nodo ha ora anche il **ripetitore della voce standard V3** (comandi `RIPETITORE ON|OFF|STATO`): niente Codec2 né audio, ISO frequenza fra nodi distanti e frequenze diverse per nodi che si ascoltano. L'attesa «dopo la voce v2» di questo documento non vale più per la voce V2. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3** (per snellire il firmware: la voce V2 chiede circa 168 kB di RAM, vedi [voce-standard-v3.md](voce-standard-v3.md)). Il nodo ripete la **voce standard V3** (comandi `RIPETITORE ON|OFF|STATO`): niente Codec2 né audio, ISO frequenza fra nodi distanti e frequenze diverse per nodi che si ascoltano.
 
 
 > **Principio (26/11/2026).** Un nodo V3 si può usare **come un nodo v2, con le solite funzioni**; in più ha una **capacità maggiore di relazionarsi con gli altri nodi e con le radio mobili** grazie alle caratteristiche del protocollo V3 (beacon, polling, ripetizione a gruppo, voto, immagini, cambio di banda).
@@ -12,7 +12,7 @@ Il nodo deve rispettare la **v2** (l'infrastruttura v2 non si modifica) e fare q
 ## 1. Il ruolo, per protocollo (v2 e V3 si scelgono separatamente)
 | | Gateway | Pappagallo |
 |---|---|---|
-| **v2** (voce, messaggio vocale, testo) | Con Internet si comporta **esattamente come un nodo v2**: la voce che arriva dalla rete la trasmette, quella che arriva via radio la manda a Internet (reflector v2) | Solo radio: memorizza il messaggio e lo ripete a fine trasmissione |
+| **v2** (solo infrastruttura: il reflector v2, che non si modifica) | Con Internet la voce passa dal reflector, che la traduce fra v2 e V3 ([reflector-v3.md](reflector-v3.md); lato nodo fatto sul PC, mai su schede): quella che arriva dalla rete il nodo la trasmette come voce standard V3, quella che arriva via radio la manda a Internet | Solo radio: ripete la voce standard V3 |
 | **V3** (immagini, mesh, richieste ai nodi) | Con Internet manda la comunicazione al **reflector V3**; **senza Internet ripete nella rete mesh** verso gli altri nodi | Solo radio: memorizza e ripete in locale, senza usare la mesh |
 
 Quattro combinazioni possibili: **gateway v2 e V3**, **gateway solo v2** (V3 pappagallo), **gateway solo V3** (v2 pappagallo), **isolato** (pappagallo per entrambi). Un gateway **senza Internet ripiega da solo** (v2: pappagallo; V3: mesh): Internet è solo un aiuto. Il **reflector V3 non esiste ancora**: da definire (il reflector v2 non si modifica).
@@ -33,7 +33,7 @@ Quattro combinazioni possibili: **gateway v2 e V3**, **gateway solo v2** (V3 pap
 
 **Cosa controlla la configurazione** (`validate`): nominativo valido; frequenze nel campo del chip (l'SX1262 non fa il voto a 144,900 MHz); la frequenza del voto diversa da quella del nodo; **singola** senza voto né 2,4 GHz; **doppia** con il voto e senza 2,4 GHz; **tripla** con tutte e tre; il 2,4 GHz sulla griglia del modulo e dentro la banda.
 
-**Avvisi:** scheda singola con la voce dal vivo della v2 (profilo range o standard): la radio ascolta **un profilo alla volta**, quindi i beacon V3 a R10 (profilo messaggio) non si sentono contemporaneamente; gateway v2 senza reflector configurato: lavora da pappagallo; gateway V3: il reflector V3 non esiste ancora.
+**Avvisi:** scheda singola: la radio ascolta **un profilo alla volta** (voce standard a R5 oppure dati a R10), quindi il nodo a riposo sta a R10 e passa a R5 solo per la voce ([hello-r10-nodo-v3.md](hello-r10-nodo-v3.md)); gateway v2 senza reflector configurato: lavora da pappagallo; gateway V3: il reflector V3 non esiste ancora.
 
 ## 3. Cosa annuncia il nodo (frame NODO)
 La configurazione diventa le **capacità** del frame NODO (un byte, [mesh-v3.md](mesh-v3.md), punto 8c): bit 0 voto a 2 m, bit 1 voto a 70 cm, bit 2 collegamento a 2,4 GHz, bit 3 gateway v2, bit 4 gateway V3. Sono **informazioni per i vicini**, non promesse: nulla dipende da Internet.
@@ -56,15 +56,8 @@ La configurazione diventa le **capacità** del frame NODO (un byte, [mesh-v3.md]
 }
 ```
 
-## 5. L'ascolto della scheda singola (deciso il 26/11/2026)
-Una radio ascolta **un profilo alla volta**: la voce dal vivo della v2 (Range, SF8/250 kHz) e i beacon V3 a R10 (SF12/125 kHz, uguale al profilo Messaggio v2) non si sentono insieme. Regole decise dall'autore (codice in [`tools/ascolto_nodo.py`](../tools/ascolto_nodo.py), prove in `tests/sim/test_ascolto_nodo.py`):
-
-1. **A riposo** (nessuna trasmissione radio e nessun flusso dalla rete) la radio **alterna v2 e V3 a turni dall'orologio** (di partenza 2 s + 2 s).
-2. **Quando c'è voce v2** (dalla radio o da Internet) il nodo **resta in modo v2** fino alla fine del QSO (3 s di silenzio o END, come la v2) **più un'attesa impostabile da 1 a 255 minuti**; poi torna ai turni.
-3. **Lock:** il nodo resta in v2 **senza limite di tempo** finché non lo sblocca l'**interfaccia seriale**, l'**interfaccia web** o un **comando SYSOP via radio**.
-4. **Comando di una mobile V3 o di un altro nodo:** se la configurazione lo consente (`forza_v3_da`: 1 = mobile V3, 2 = altro nodo V3, 3 = entrambi, 0 = nessuno), il comando **forza il nodo a trasmettere immagini** anche in modo v2, anche con il lock; poi il nodo torna in v2. Il frame è `FORZA_IMG` (sottotipo 9 del frame 14, 11 byte) con l'origine (mobile o nodo). *(Assunto da me: mai mentre c'è un QSO in corso, cioè una trasmissione v2 negli ultimi 3 s.)*
-
-**Comando SYSOP via radio (frame V3 firmato).** La v2 non si modifica, quindi il comando di sblocco **non può essere un comando della v2**: è un frame V3 **SYSOP** (sottotipo 70 del frame 14, 23 byte) con **firma HMAC-SHA256 troncata a 8 byte** e **contatore anti-ripetizione**, come i comandi del sysop della v2. Comandi (codici rinumerati il 02/12/2026): **16 blocca in v2**, **17 sblocca**, **18 imposta l'attesa a fine QSO** (1-255 minuti), **19 consente il comando forzato** (argomento: bit 0 mobile V3, bit 1 altro nodo V3). I codici **1-7** sono quelli del SYSOP della V2 (STATO, SPEGNI, RIACCENDI, SPEGNI A TEMPO, RIAVVIA, IDENTIFICA, POTENZA), con gli stessi parametri e esiti, e il nodo V3 li serve anche nel frame V3; i comandi V2 in modo 5 sulla voce restano com'erano. Nuovi: **20 stato esteso**, **21 frequenza V3** (parametro = (kHz − 400000) / 25), **22 gradino di rendez-vous** (0-14); la risposta è il frame SYSOP_RISP (14/71) e i testi da remoto il frame SYSOP_TESTO (14/72). È l'unico frame V3 **firmato** per ora; per gli altri la firma resta un'opzione prevista e non attiva. La chiave (16 byte) la tiene il sysop.
+## 5. L'ascolto della scheda singola
+Una radio ascolta **un profilo alla volta**: la voce standard V3 (R5) e i dati V3 (R10 e gradini) non si sentono insieme. Il nodo a riposo ascolta a **R10**; un HELLO R10 «voce» lo sveglia a R5 per la voce, con tenuta di 40 s (regolabile), poi manda un BEACON a R5 e torna a R10. La voce vince sui dati. Le regole sono in [hello-r10-nodo-v3.md](hello-r10-nodo-v3.md) §3 e §17 e in [ascolto-gradini-turni-v3.md](ascolto-gradini-turni-v3.md) (arbitro voce/dati).
 
 ## 6. La pagina di configurazione (site/nodo.html)
 **Decisa il 26/11/2026:** la configurazione si fa con una **pagina web nella pagina di installazione** (GitHub Pages): [`site/nodo.html`](../site/nodo.html), raggiungibile dalla pagina di installazione del firmware. Un modulo con le spunte (ruolo gateway/pappagallo per v2 e V3, topologia, radio e frequenze, profilo, attesa, lock, comando forzato da mobile e/o nodo, chiave SYSOP) **controlla** la configurazione con le stesse regole di `tools/config_nodo.py` e produce `nodo.json`. Tutto resta nel browser; **la chiave SYSOP si genera nel browser** (16 byte casuali) e non viene inviata a nessuno. **Non scrive ancora sulla scheda**: manca il firmware V3 che legga il file; la scrittura per seriale dal browser (Web Serial) si farà quando il firmware esiste. Provata con Playwright (`tests/page/run_nodo.js`) e con un controllo incrociato in `tests/sim/test_config_nodo.py`.
@@ -74,7 +67,7 @@ La pagina ha la sezione 4: casella **BOOST** (estremo, con rischio) con la confe
 
 ## 7. Punti aperti
 - ~~**"Nodo con gateway con seconda scheda":**~~ **Deciso il 26/11/2026:** la seconda scheda è la **radio del voto** (topologia doppia); il gateway Internet lo fa la scheda principale con il suo Wi-Fi.
-- ~~**Una radio ascolta un profilo alla volta:**~~ **Deciso il 26/11/2026:** ascolto a turni dall'orologio, modo v2 durante il QSO e con lock (punto 5).
+- ~~**Una radio ascolta un profilo alla volta:**~~ **Deciso il 14/12/2026:** il nodo a riposo sta a R10 e passa a R5 solo per la voce (punto 5).
 - **Il reflector V3:** deciso che **sostituirà il reflector v2**; **progettato** in [reflector-v3.md](reflector-v3.md). Il gateway V3 si dichiara nei HELLO e KEEPALIVE e manda l'annuncio delle stazioni sentite; il lato nodo (firmware) è da scrivere.
 - ~~**Pagina di configurazione**~~ **Fatta** (punto 6), senza scrittura sulla scheda.
 - ~~**Gestione delle chiavi** del sysop~~ **Deciso il 26/11/2026: una chiave per nodo** (16 byte, generata dalla pagina, scritta nella configurazione); cambio con la pagina e riscrittura via seriale o web. **Deciso il 26/11/2026: la chiave si cambia solo da seriale o web, mai via radio.**

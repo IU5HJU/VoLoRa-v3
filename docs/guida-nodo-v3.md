@@ -2,7 +2,7 @@
 
 > **Indice delle sezioni del 12-14/12/2026 (in fondo al documento, in ordine di data) e documenti di riferimento aggiornati:** la logica completa degli invii (diretto, CQ, via nodo, reinvii, reflector), i tempi e che cosa è provato sono in [invii-v3-quadro.md](invii-v3-quadro.md); Bluetooth, Wi-Fi, reflector e app in [connettivita-v3.md](connettivita-v3.md); comandi ed eventi del telefono in [ble-telefono.md](ble-telefono.md). Sezioni in fondo: «Il nodo chiama la destinataria», «Ridimensionare le foto», «Gradino perso e ritorno a R10», «Primo HELLO sul gradino sbagliato», «Pausa di 2,5 s dopo il SÌ», «Invio via reflector», «Avviso a R5 prima di un invio diretto», «CQ diretto: il nodo che lo riceve lo ridistribuisce», «CQ di gruppo acceso nel firmware», «Media ponderata e reinvio alla migliore e alla peggiore», «L'app in Material 3». **La tabella «Che cosa c'è e che cosa manca» (§8) è storica (06-09/12): vale quanto scritto nelle sezioni più recenti.**
 
-> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il dialogo con la mobile (sezione 3 e 4) usa i testi V3 (TESTO 14/12) quando il ripetitore è acceso; la sezione 14 descrive il ripetitore. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo) e [compatibilita-v2.md](compatibilita-v2.md). Quello che segue, dove parla della voce V2, è **storico**.
+> **Nota del 08/12/2026 — la voce V2 è abbandonata nel firmware V3.** Il dialogo con la mobile (sezione 3 e 4) usa i testi V3 (TESTO 14/12) quando il ripetitore è acceso; la sezione 14 descrive il ripetitore. Vedi [voce-standard-v3.md](voce-standard-v3.md) (voce standard, voce diretta, ripetitore del nodo). La voce V2 costava circa 168 kB di RAM, troppi per la T3 e la T-Beam: vedi [voce-standard-v3.md](voce-standard-v3.md).
 
 
 *Stato: 06/12/2026. Il progetto è uno **studio**. Questa guida raccoglie in un posto solo la logica del nodo decisa dall'autore (IU5HJU) e dice per ogni parte **che cosa è provato**: «PC» = provato sul PC con simulatori e prove automatiche; «scheda» = provato su una scheda vera. **Oggi nessuna parte del nodo è provata su una scheda**: il nodo `nodo_t3` compila in CI e misura la T3, ma non è mai stato eseguito in aria. Il registro completo delle decisioni è in [roadmap-nodo-v3.md](roadmap-nodo-v3.md); la configurazione hardware in [configurazione-nodo.md](configurazione-nodo.md).*
@@ -34,7 +34,7 @@ Organizzazione (`firmware/v3/src/sd_layout.h`):
 
 ## 3. Che cosa fa il nodo con un oggetto
 **Accettazione** (`node_responder.h`, PC, 53 controlli):
-1. La mobile mittente manda in voce V2 un testo «V3 A>B IMG 38KB» (dialogo di `data_request.h`). Il nodo risponde **SÌ** se: la SD ha spazio per l'oggetto (più 1 MB di riserva), il tipo è ammesso, non c'è un'altra sessione aperta e il mittente non ha superato la sua quota. Altrimenti **NO con motivo**: PIENO, OCCUPATO, GRANDE (oltre 64 kB), TIPO.
+1. La mobile mittente manda un testo V3 (frame TESTO 14/12) «V3 A>B IMG 38KB» (dialogo di `data_request.h`). Il nodo risponde **SÌ** se: la SD ha spazio per l'oggetto (più 1 MB di riserva), il tipo è ammesso, non c'è un'altra sessione aperta e il mittente non ha superato la sua quota. Altrimenti **NO con motivo**: PIENO, OCCUPATO, GRANDE (oltre 64 kB), TIPO.
 2. **Una richiesta per volta:** la seconda riceve NO OCCUPATO e la rifà dopo. **2 minuti** di attesa dopo il SÌ. Se la richiesta si perde la mobile **la ripete una volta dopo 8 s**; il nodo rimanda il SÌ senza contare due accettazioni.
 3. **Quota per mittente: al massimo il 25 % dell'archivio** per un nominativo (NO PIENO oltre). La quota si libera quando l'oggetto è consegnato, scade o viene cancellato.
 4. Le richieste di voce diretta o di voce V3 si **ignorano**.
@@ -55,7 +55,7 @@ Organizzazione (`firmware/v3/src/sd_layout.h`):
 ## 5. Il percorso di un oggetto (mobile A → nodo NA → nodo NB → mobile B)
 1. A passa in modo Dati e manda l'oggetto **al suo nodo** NA con il nominativo del destinatario finale nell'OFFER; NA lo **conserva sulla SD**.
 2. **Con Internet:** NA lo manda al **reflector V3** (`REFL_INOLTRO`), che conosce il nodo che ha sentito B per ultimo (`REFL_ANNUNCIO`, scadenza 10 minuti) e lo inoltra a NB. **Senza Internet:** i due nodi provano fra loro con il protocollo V3 (mesh, ripetitori, GRUPPO) e, se in ottima copertura, anche a 2,4 GHz (dorsale).
-3. NB, quando ha l'oggetto, **avvisa B in voce V2**: «V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU» (richiesta iniziata dal nodo, con «da IU5HJU»). **PTT = SÌ**: B passa in Dati e scarica subito dal nodo (negoziando il gradino come in ogni invio di immagini). **Volume = NO:** B resta in voce, l'oggetto aspetta e **B è riavvisata dopo 10 minuti**.
+3. NB, quando ha l'oggetto, **avvisa B con un testo V3**: «V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU» (richiesta iniziata dal nodo, con «da IU5HJU»). **PTT = SÌ**: B passa in Dati e scarica subito dal nodo (negoziando il gradino come in ogni invio di immagini). **Volume = NO:** B resta in voce, l'oggetto aspetta e **B è riavvisata dopo 10 minuti**.
 4. B può anche **chiedere al nodo** ciò che ha per lei, in qualunque momento.
 5. A scaricamento riuscito NB lo comunica a NA, che **avvisa A** con un testo V2 **«consegnato a IK5PWR»** e, se il telefono è collegato, con un evento nell'app. Se l'oggetto scade, avviso di scadenza.
 6. Senza Internet, **ogni nodo ricorda chi ha sentito** (rubrica dei sentiti con l'ora dell'ultimo ascolto; RAM, poi salvata sulla SD).
@@ -82,7 +82,7 @@ La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nod
 ## 8. Che cosa c'è e che cosa manca
 | Parte | PC | scheda |
 |---|---|---|
-| Risponditore, quota, dialogo in voce V2 | sì | no |
+| Risponditore, quota, dialogo con testi V3 | sì | no |
 | Beacon da 18 byte, conto della finestra, arbitro | sì | no |
 | Codici Sysop 8-11 e firma lato app | sì | no |
 | Simulatore del percorso e dei ritentativi | sì | no |
@@ -117,7 +117,7 @@ La mobile che sa di essere sotto la copertura di un nodo (per esempio il suo nod
 **Da fare:** le porte vere (testi V2 in voce con la voce del nodo; sessioni dati con la SD come sorgente e destinazione; client del reflector con `REFL_INOLTRO`/`REFL_ESITO` e un messaggio nuovo «consegnato» fra nodi, che oggi nel reflector V3 non c'è; inoltro per radio fra nodi); il testo «da» nella visualizzazione della mobile destinataria; la ripetizione dei mancanti nel CQ (`CqAlly`) dentro la sessione dati.
 
 ## 10. Memoria e partizioni: primi numeri dalla T3 (07/12/2026)
-Prima prova su una T3 V1.6.1 con SD SDHC da 8 GB (nessuna radio in uso): **avvio senza riavvii**, radio SX1278 inizializzata a R10, `PROVA` 14 controlli su 14 in circa 1,4 s e **nessuna perdita di memoria** (heap identico prima e dopo, due volte). Heap libero: 213 KB all'avvio, 185 KB dopo la SD, 166 KB dopo il Bluetooth, **116 KB con anche il Wi-Fi acceso**; minimo 108 KB durante `PROVA`; blocco massimo 102 KB (un oggetto da 64 KB non si tiene in RAM: va letto e scritto a blocchi dalla SD). Guscio 2944 byte, archivio logico 1416 byte. SD: scrittura 379 kB/s, lettura 423 kB/s a 4 MHz; l'area OTA da 4 MB si crea in circa 10 s, una volta. **Partizioni:** il nodo usa `min_spiffs.csv` (due slot da circa 1,9 MB) perché con `huge_app.csv` l'OTA a doppia partizione non è possibile; il programma è circa 1,1 MB. **Da misurare** con la voce V2 dentro (il suo stack costa RAM). Dopo il cambio di tabella si riscrive tutta la flash: riscrivere `CALL IU5HJU` (il nominativo sta nella memoria interna, non sulla SD) e **la SD non va riformattata**.
+Prima prova su una T3 V1.6.1 con SD SDHC da 8 GB (nessuna radio in uso): **avvio senza riavvii**, radio SX1278 inizializzata a R10, `PROVA` 14 controlli su 14 in circa 1,4 s e **nessuna perdita di memoria** (heap identico prima e dopo, due volte). Heap libero: 213 KB all'avvio, 185 KB dopo la SD, 166 KB dopo il Bluetooth, **116 KB con anche il Wi-Fi acceso**; minimo 108 KB durante `PROVA`; blocco massimo 102 KB (un oggetto da 64 KB non si tiene in RAM: va letto e scritto a blocchi dalla SD). Guscio 2944 byte, archivio logico 1416 byte. SD: scrittura 379 kB/s, lettura 423 kB/s a 4 MHz; l'area OTA da 4 MB si crea in circa 10 s, una volta. **Partizioni:** il nodo usa `min_spiffs.csv` (due slot da circa 1,9 MB) perché con `huge_app.csv` l'OTA a doppia partizione non è possibile; il programma è circa 1,1 MB. **Da misurare** con il ripetitore della voce standard dentro (non ha Codec2). Dopo il cambio di tabella si riscrive tutta la flash: riscrivere `CALL IU5HJU` (il nominativo sta nella memoria interna, non sulla SD) e **la SD non va riformattata**.
 
 ## 11. L'OLED del nodo (07/12/2026)
 Il nodo ha un OLED minimo (SSD1306 128x64, a bordo della T3 V1.6.1) perché il sysop capisca che cosa sta facendo. **Stesso disegno e stessi font della mobile** (`display_model.h`, `display_draw.h`), con la lettera **N** in alto a destra. Schermate (`node_display.h`):

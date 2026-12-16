@@ -20,7 +20,7 @@ La linea retta è una **rappresentazione logica** (chi ha sentito chi), non il p
 
 | Dato | Dove nasce | Stato |
 |---|---|---|
-| Nominativo e **posizione del mobile** (GPS o QTH, 7 byte: 24 bit lat + 24 bit lon, passo ~1,2 / 2,4 m) | pacchetto `START` della voce v2, flag `POSITION` | documentato ([protocollo.md](https://github.com/IU5HJU/VoLoRa/blob/main/docs/protocollo.md)); sulla scheda va acceso `pos` |
+| Nominativo e **posizione del mobile** (GPS o QTH, 7 byte: 24 bit lat + 24 bit lon, passo ~1,2 / 2,4 m) | pacchetto 0 (`START`) della voce standard V3, posizione di 7 byte | documentato ([voce-standard-v3.md](voce-standard-v3.md)); sulla scheda va acceso `pos` |
 | Pacchetto **ritrasmesso da un ripetitore** | flag `RELAYED` (bit 7) della v2 | documentato |
 | Chi trasmette, **da quale nodo entra in rete** (RX), **a quali nodi viene mandata** (TX), distanza dal nodo, qualità (RSSI/SNR, perdite radio e rete) | **reflector**: pagina pubblica ogni 3 s e `/status.json` | provato su server vero ([reflector.md](https://github.com/IU5HJU/VoLoRa/blob/main/docs/reflector.md)) |
 | **Posizione fissa del nodo** (`QTH`, `NODESSID`), ridichiarata ogni 10 min e ricordata in `nodi.cache` | presentazione nodo → reflector (la stessa usata per APRS) | documentato |
@@ -28,7 +28,7 @@ La linea retta è una **rappresentazione logica** (chi ha sentito chi), non il p
 | V3: **destinatario** (invio indirizzato, CQ di gruppo, via nodo), **salti** (bit 5-7 del flag), identificativo globale dell'oggetto, **posizione** in POLL-REPLY / OFFERTA / TESTO, **GRAFO di ascolto** con RSSI e SNR | protocollo V3 ([mesh-v3.md](mesh-v3.md), [protocollo-immagini.md](protocollo-immagini.md)) | provato **sul PC**, non su schede |
 | Telefono ↔ scheda via **BLE**, `C_POSITION`, app Android Capacitor che incapsula `site/telefono.html` | [ble-telefono.md](ble-telefono.md), [app-android.md](app-android.md) | app compilata dalla CI, **mai provata su un telefono** |
 
-Conseguenza: la **voce v2 è broadcast senza destinatario** (nessun indirizzamento). Per la voce la tratta è quindi *mobile → nodo/ripetitore RX → (Internet) → reflector → nodi TX*, cioè un albero, non una linea mittente → destinatario. Il destinatario "vero" esiste solo per i trasferimenti V3.
+Conseguenza: la **voce è broadcast senza destinatario** (nessun indirizzamento). Per la voce la tratta è quindi *mobile → nodo/ripetitore RX → (Internet) → reflector → nodi TX*, cioè un albero, non una linea mittente → destinatario. Il destinatario "vero" esiste solo per i trasferimenti V3.
 
 ## 3. Modello dei dati
 
@@ -139,7 +139,7 @@ Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa r
 4. **Tag dei nodi per l'offline: rubrica nel pacchetto zona** (costo radio zero); niente posizione nel beacon.
 
 **Ancora aperte:**
-1. Per la voce v2 (broadcast) basta l'**albero** mobile → nodo → reflector → nodi TX, o si vuole indicare un destinatario (gruppo/QSO)?
+1. Per la voce (broadcast) basta l'**albero** mobile → nodo → reflector → nodi TX, o si vuole indicare un destinatario (gruppo/QSO)?
 2. Quali frame **ascoltati** la scheda mobile può passare al telefono via BLE (RSSI, salti, posizione)?
 3. Il **reflector** non ha una posizione dichiarata: dove si disegna sulla mappa (posizione del server, o un simbolo fuori mappa)?
 4. Si parte con la fase 2 (collettore sul reflector) o con la versione mobile reale (fase 3)?
@@ -186,7 +186,7 @@ Ogni fase dovrà dichiarare cosa è provato su scheda, cosa solo sul PC e cosa r
 
 ## 13. Collettore dei percorsi V3 sul reflector (07/12/2026)
 
-`reflector/collettore.patch` (terza patch, dopo `v3.patch` e `mappa.patch`): ogni busta V3 instradata dal reflector lascia una riga (`ReflectorCore::recentV3Routes()`, le ultime 10): nominativo del mittente e del destinatario (decodificati dal formato compatto), nodo da cui la busta è entrata, nodo a cui è uscita (0 = destinatario non trovato o busta rifiutata per TTL) ed esito. `/status.json` pubblico li riporta in `routes` (solo nominativi e nomi dei nodi, mai il contenuto), e la pagina `/mappa` li disegna come tratta Internet tratteggiata fra i due nodi, con l'esito nell'elenco. Provato sul PC: `test_reflector_v3` 43 controlli (i due nuovi sul collettore), prova della pagina con percorsi finti, JSON verificato su un reflector avviato. **Limiti:** il reflector non conosce la posizione del mittente di una busta (sta nel frame interno, non si decodifica): la tratta va da nodo a nodo, non da stazione a stazione; i percorsi della voce V2 restano quelli già visibili in `talking`.
+`reflector/collettore.patch` (terza patch, dopo `v3.patch` e `mappa.patch`): ogni busta V3 instradata dal reflector lascia una riga (`ReflectorCore::recentV3Routes()`, le ultime 10): nominativo del mittente e del destinatario (decodificati dal formato compatto), nodo da cui la busta è entrata, nodo a cui è uscita (0 = destinatario non trovato o busta rifiutata per TTL) ed esito. `/status.json` pubblico li riporta in `routes` (solo nominativi e nomi dei nodi, mai il contenuto), e la pagina `/mappa` li disegna come tratta Internet tratteggiata fra i due nodi, con l'esito nell'elenco. Provato sul PC: `test_reflector_v3` 43 controlli (i due nuovi sul collettore), prova della pagina con percorsi finti, JSON verificato su un reflector avviato. **Limiti:** il reflector non conosce la posizione del mittente di una busta (sta nel frame interno, non si decodifica): la tratta va da nodo a nodo, non da stazione a stazione; i percorsi della voce restano quelli già visibili in `talking`.
 
 ## 14. Rubrica della zona per la mappa senza Internet (07/12/2026)
 

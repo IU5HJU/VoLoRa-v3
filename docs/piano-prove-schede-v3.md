@@ -1,6 +1,6 @@
 # Piano di prova su schede vere (V3): dal punto-punto al ping-pong
 
-> **Aggiornamento del 08/12/2026:** la voce V2 è abbandonata nel firmware V3. Le prove **P8, P13, P20** e l'esito del 04/12/2026 parlano della voce V2 e restano come storico. Le prove della voce di oggi (standard, diretta, ripetitore del nodo) sono nella sezione «Prove della voce V3» in fondo.
+> **Aggiornamento del 08/12/2026:** la voce V2 è abbandonata nel firmware V3 (costava circa 168 kB di RAM: vedi [voce-standard-v3.md](voce-standard-v3.md)). Le prove della voce (standard, diretta, ripetitore del nodo) sono nella sezione «Prove della voce V3» in fondo.
 
 
 **Stato (02/12/2026):** tutto il resto di questo piano è **provato solo sul PC**. Su schede vere sono state provate, a voce e senza registro, soltanto le cose elencate in [prove-laboratorio-v3.md](prove-laboratorio-v3.md) (testo e immagine fra due T3 via Bluetooth). Questo piano mette in fila le prove nuove, dalla più semplice alla più complessa, con ciò che il simulatore prevede e il criterio per dire «passata». Le regole di sicurezza del ricevitore (attenuazione 60-100 dB, mai senza carico) sono quelle di [prove-laboratorio-v3.md](prove-laboratorio-v3.md) e non si ripetono qui.
@@ -32,7 +32,6 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P5b | Ping-pong con un ripetitore spento a metà | 5 | due finestre senza HAVE, GRUPPO revisione + 1 | D finisce lo stesso | circa il doppio del tempo |
 | P6 | Ping-pong con orologi diversi (uno da telefono, uno GPS, uno senza) | 5 | slot sfasati, frame persi per l'orologio | oggetto intero con la guardia del GRUPPO sopra lo scarto misurato | in sim oltre la guardia riesce circa la metà |
 | P7 | Fontana a nodi ISO (quando c'è un nodo) | nodo + 2 | codice 2 del GRUPPO | invio a due destinatari con una trasmissione | - |
-| P8 | Coesistenza con la V2: voce a 3200 sullo stesso canale e con la frequenza V3 vicina | nodo V2 + 2 | CAD, collisioni | la voce V2 è decodificata come prima della prova; nessun pacchetto V2 perso dal trasferimento V3 | **da misurare** |
 
 ## Prove aggiunte il 02/12/2026
 | # | Prova | Schede | Passata se |
@@ -41,7 +40,6 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P10 | **Ora dai beacon**: `BEACON ON` su 3 schede in fila, la prima con telefono collegato | 3 | la seconda e la terza ricevono l'ora, incertezza ≈ 15 e 25 ms + deriva; l'errore misurato (con PPS o con un oscilloscopio sui GPIO) resta dentro l'incertezza |
 | P11 | **Ora spenta**: nessuna sorgente | 3 | i turni a orologio restano sospesi, i testi partono, il display lo dice |
 | P12 | **SYSOP V3**: STATO, POTENZA, SPEGNI A TEMPO e testo da remoto (serve il ruolo di nodo) | nodo + 1 | risposte firmate uguali a quelle del Python; contatore basso: esito 4 |
-| P13 | **Voce V2 + testo V3 sullo stesso nodo** | nodo V2+V3 + 2 | la voce V2 a 3200 passa come prima mentre il nodo ritrasmette un TESTO V3 |
 
 ## Voce diretta fra due mobili (03/12/2026, ancora senza codice nel firmware)
 | # | Prova | Schede | Passata se |
@@ -49,13 +47,10 @@ Ogni scheda: firmware dell'ambiente giusto (`mobile_t3`, `mobile_tbeam1262`, `mo
 | P14 | **Negoziazione a R10** con la chiamata a un nominativo | 2 | collegate in circa **13 s con 3 PROBE** (decisione del 03/12/2026); lo schermo mostra il tempo, il nominativo e le barre |
 | P15 | **Modi 3200 R5, 1200 R7, 700C R8** a distanze crescenti | 2 | la perdita di pacchetti per modo e la distanza alla quale supera il 20 % confermano (o smentiscono) i rapporti di portata x1,2 / 1,6 / 2,2 |
 | P16 | **Comprensibilità** del 700C e del 1200 con buchi | 2 + ascoltatore | il parlato si capisce con il 10 % di pacchetti persi |
-| P20 | **Firmware con la voce V2, avvio**: parte, display «ASCOLTO» con S, heap libero, `VSTATO` | 1 | `[voce] V2 pronta`; heap stampato |
 | P21 | **Audio** (INMP441, MAX98357A) del firmware con voce | 1 | livelli come la v2 |
 | P22 | **Voce V3 → V2** (PTT sulla V3, ascolto su scheda V2 Standard) | 1 V3 + 1 V2 | voce intelligibile |
-| P23 | **Voce V2 → V3** | 1 V3 + 1 V2 | voce intelligibile, `RX nominativo` sul display |
 | P24 | **Via ripetitore V2** (RELAYED, «via RPT», «ID») | 1 V3 + ripetitore V2 | come una scheda V2 |
 | P25 | **Voce ↔ dati** (PTT durante un invio, invio durante una frase, ritorno alla voce dopo 20 s): tempi dei cambi, frame persi | 2 V3 | nessun blocco |
-| P26 | **Richiesta in voce prima dei dati** (testo V2, PTT = SI, volume = NO): una scheda V2 vicina deve vedere il testo senza errori; SI → dati e immagine consegnata; NO e nessuna risposta → invio non partito, motivo 102/103 sul telefono; CQ con avviso | 2 V3 + 1 V2 | come descritto; tempi del dialogo misurati |
 | P27 | **Negoziazione FSK** (R0-R2) fra due schede vicine, con il registro nuovo (livello stimato, gradini comuni, cambi di gradino): si deve vedere R0; altrimenti lo scivolamento R0 → R1 → R2 → R3 dice che il cambio FSK fallisce ([negoziazione-fsk.md](negoziazione-fsk.md)) | 2 | R0 negoziato a meno di -96 dBm di livello |
 | P28 | **Sysop dall'app**: chiave nuova, comando STATO a un ripetitore V2 vero, risposta verificata nel telefono; contatore basso (risincronizzazione) | 1 V3 con voce + ripetitore V2 | risposta «eseguito» con stato e potenza |
 | P29 | **Testo dall'app** (C_TEXT_SEND) e **registro della scheda via Bluetooth** (C_LOG) | 2 V3 + telefono | il testo arriva con posizione; il registro si scarica |
@@ -95,9 +90,7 @@ Scheda, ambiente di compilazione, `FREQ`, `POWER`, attenuazione totale, RSSI e S
 I registri vanno confrontati con i vettori e i test del PC (`make -C firmware/v3 test`): una differenza di comportamento si riproduce prima nel simulatore (Python o C++) con gli stessi parametri e poi si corregge. Cosa è già in C++ e cosa no: [allineamento-mesh.md](allineamento-mesh.md), sezioni 12 e seguenti.
 
 
-## Esiti della prova del 04/12/2026 (T3 con la voce V2, autore)
 
-P19-P30 (voce V2 nel V3): **superati su T3:** avvio della voce, PTT (il nodo V2 sente), ricezione dei beacon, bip, menù, Bluetooth cifrato, cambio Voce/Dati con riavvio, registro con gli eventi della voce. **Da fare:** conversazione in ricezione, ripetitore, Diretta standard, Alte prestazioni, T-Beam, fasi dell'invio (OLED, app, registro) con due schede in modo Dati, FSK nella negoziazione.
 
 CQ con il nodo e più mobili in copertura (principio «il nodo è alleato, non archivio»): casi Q1-Q16 in [prove-cq-nodo-v3.md](prove-cq-nodo-v3.md).
 
