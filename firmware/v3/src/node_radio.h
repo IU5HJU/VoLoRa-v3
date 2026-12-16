@@ -13,7 +13,9 @@
 #include <cstdio>
 #include <cstring>
 
+#include "mesh_group.h"
 #include "node_data.h"
+#include "node_rest.h"
 #include "node_shell.h"
 #include "node_v2text.h"
 #include "voice_repeater.h"
@@ -47,10 +49,23 @@ class NodeRadio : public Ports {
  public:
   NodeRadio(const char* ownCall, RadioMode* mode, V2Tx* tx, NodeData* data, Fs* fs, NodeEnv* env, NetLink* net)
       : mode_(mode), tx_(tx), data_(data), fs_(fs), env_(env), net_(net) { std::snprintf(call_, sizeof(call_), "%.12s", ownCall); sink_.o = this; }
+  ~NodeRadio() override { delete rest_; }
   void bind(Shell* sh) { shell_ = sh; }
   // Ripetitore della voce standard V3: la stazione (ruolo Node) ascolta e ritrasmette sulla radio in voce; i TESTO 14/12 che non sono voce arrivano qui. nullptr = come prima (testi V2).
   void setRepeater(vs::Repeater* st) { rep_ = st; if (rep_) rep_->setSink(&sink_); }
   bool repeaterOn() const { return rep_ != nullptr; }
+
+  // ----- il nodo a due stati (docs/hello-r10-nodo-v3.md §3, §17): a riposo la radio sta a R10 (modo Dati), la sveglia HELLO R10 «voce» la porta a R5 (modo Voce) per la tenuta, poi BEACON a R5 e di nuovo R10 -----
+  // Senza enableRest() il nodo e' come prima: a riposo in voce, ai dati a richiesta. Con la voce a R5 i dati aspettano (la voce vince); quando il nodo torna a R10 riprendono.
+  void enableRest() {
+    if (rest_) return;
+    restSink_.o = this; rest_ = new RestMachine(&restSink_);
+    curMode_ = Mode::Data; mode_->toData(); lastWake_ = data_->wakeCount();
+  }
+  RestMachine* rest() { return rest_; }
+  void noteVoice(double now) { if (rest_) rest_->onVoiceFrame(now); }        // un pacchetto di voce sentito o ripetuto (di norma lo capisce da sola il ripetitore con voiceActive)
+  void (*onBeaconRest)() = nullptr;                                          // «sono a R10» per le mobili in Dati (frame con la finestra dati, lo fa chi ha l'ora)
+  void (*onRestLog)(const char*) = nullptr;                                  // righe di misura M3, M6 (diario)
 
   // ----- dalla radio -----
   // Un frame sentito in modo VOCE (V2): se e' un testo va al guscio; qualunque pacchetto con un nominativo vale come «sentito» (rubrica del nodo).
@@ -64,22 +79,23 @@ class NodeRadio : public Ports {
     if (!dedupe_.isNew(rx.from, rx.session)) return;                       // la seconda copia
     if (shell_) shell_->onText(rx.text, now);
   }
-  void txDone(double now) { txBusy_ = false; if (copiesLeft_ > 0) copyAt_ = now + v2text::kCopyGapMs / 1000.0; }
+  void txDone(double now) { txBusy_ = false; if (copiesLeft_ > 0) copyAt_ = now + v2text::kCopyGapMs / 1000.0; restApplyPending(); }
 
   // ----- il giro: cambio di modo, seconda copia del testo, sessioni dati -----
   void service(double now) {
     lastNow_ = now;
+    if (rest_) serviceRest(now);
     if (rep_ && curMode_ == Mode::Voice) rep_->loop(now);                                       // la stazione legge la radio (porta) e ripete; con i dati la radio e' sorda
     if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice && !repActive(now)) {      // la seconda copia aspetta che il ripetitore sia libero
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
     }
-    if (curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy() && !repActive(now)) { curMode_ = Mode::Data; mode_->toData(); }
-    if (curMode_ == Mode::Data && !wantData_ && !sending_) {
+    if (!rest_ && curMode_ == Mode::Voice && copiesLeft_ == 0 && !txBusy_ && wantData_ && !mode_->voiceBusy() && !repActive(now)) { curMode_ = Mode::Data; mode_->toData(); }
+    if (!rest_ && curMode_ == Mode::Data && !wantData_ && !sending_) {
       if (leaveWaitFrom_ < 0) leaveWaitFrom_ = now;
       if (data_->txPending(now) && now - leaveWaitFrom_ < kLeaveGraceS) return;       // la conferma finale all'ultimo oggetto deve uscire prima di lasciare i dati (al massimo kLeaveGraceS)
       leaveWaitFrom_ = -1;
       data_->stop(); curMode_ = Mode::Voice; mode_->toVoice();
-    } else leaveWaitFrom_ = -1;
+    } else if (!rest_ || curMode_ != Mode::Data) leaveWaitFrom_ = -1;
     if (curMode_ == Mode::Data) {
       if (!sessStarted_ && data_->receiving() && shell_) { shell_->onSessionStarted(); sessStarted_ = true; }     // da qui l'attesa dei 2 minuti non taglia piu' la sessione
       { char hc[13]; while (data_->takeHeard(hc, sizeof(hc))) if (shell_) shell_->onHeard(hc, now); }      // chi si sente in Dati vale come «sentito» (annuncio al reflector)
@@ -93,10 +109,12 @@ class NodeRadio : public Ports {
     }
   }
   bool inDataMode() const { return curMode_ == Mode::Data; }
+  bool inVoiceMode() const { return curMode_ == Mode::Voice; }
 
   // ----- Ports -----
   bool voiceBusy() override { return mode_->voiceBusy() || curMode_ != Mode::Voice || copiesLeft_ > 0 || txBusy_ || repActive(lastNow_); }
   bool sendText(const char* t) override {
+    if (rest_ && curMode_ == Mode::Data) return sendTextR10(t);              // a riposo il nodo sta a R10: i testi del dialogo escono li' (TESTO 14/12 in due copie)
     if (curMode_ != Mode::Voice || copiesLeft_ > 0 || txBusy_ || mode_->voiceBusy() || repActive(lastNow_)) return false;
     session_ = static_cast<uint16_t>(session_ * 25173u + 13849u); if (!session_) session_ = 1;
     wireLen_ = rep_ ? mesh::encTesto(wire_, sizeof(wire_), call_, repPos_, static_cast<uint8_t>(session_ & 0xFF), t, std::strlen(t)) : v2text::encode(call_, t, session_, wire_, sizeof(wire_));
@@ -173,12 +191,52 @@ class NodeRadio : public Ports {
     shell_->onText(t.text, now);
   }
   enum class Mode : uint8_t { Voice, Data };
+  // --- nodo a due stati ---
+  struct RestSinkImpl : RestSink {
+    NodeRadio* o = nullptr;
+    void setRung(int r) override { o->restSetRung(r); }
+    void sendAbortVoice(uint8_t retry) override { o->data_->requestAbortVoice(retry); o->abortSince_ = o->lastNow_; }
+    void sendBeaconLeaving() override {
+      uint8_t f[12]; const size_t n = mesh::encBeaconLeaving(f, sizeof f, o->call_, static_cast<uint8_t>(o->rest_->holdS()));
+      if (n && o->tx_->transmit(f, n)) o->txBusy_ = true;
+    }
+    void sendBeaconRest() override { if (o->onBeaconRest) o->onBeaconRest(); }
+    void sendBeaconTime(uint8_t) override {}                                  // lo manda il ripetitore (voice_repeater.h) con il suo orologio, quando la radio e' a R5
+    void log(const char* l) override { if (o->onRestLog) o->onRestLog(l); }
+  };
+  void restSetRung(int r) {
+    if (r == 5) { restWantData_ = false; restWantVoice_ = true; restApplyPending(); return; }       // a R5: aspetta che l'ABORT per voce, se c'e', sia uscito a R10
+    restWantData_ = true; restApplyPending();                                  // a R10: aspetta che il BEACON di ritorno sia uscito
+  }
+  void restApplyPending() {
+    if (!rest_) return;
+    if (restWantVoice_ && curMode_ != Mode::Voice) {
+      const bool abortOut = abortSince_ >= 0 && (data_->abortPending() || data_->txPending(lastNow_)) && lastNow_ - abortSince_ < kAbortWaitS;      // l'ABORT per voce esce a R10 al posto della prossima risposta della sessione (la mobile ascolta solo dopo le sue raffiche): si aspetta, al massimo kAbortWaitS
+      if (!abortOut) { if (data_->abortPending()) data_->dropAbort(); restWantVoice_ = false; abortSince_ = -1; curMode_ = Mode::Voice; mode_->toVoice(); }
+    } else if (restWantVoice_) { restWantVoice_ = false; abortSince_ = -1; }
+    if (restWantData_ && !txBusy_ && curMode_ != Mode::Data) { restWantData_ = false; curMode_ = Mode::Data; mode_->toData(); }
+  }
+  void serviceRest(double now) {
+    rest_->tick(now);
+    const uint32_t w = data_->wakeCount();
+    if (w != lastWake_) { lastWake_ = w; rest_->onWake(now); }                 // un HELLO R10 «voce» sentito a riposo (o durante i dati)
+    if (curMode_ == Mode::Voice && repActive(now)) rest_->onVoiceFrame(now);   // la voce rinnova la tenuta
+    const bool dataNow = curMode_ == Mode::Data && (data_->receiving() || sending_);
+    if (dataNow && !dataWas_) rest_->onDataHello(now);
+    if (!dataNow && dataWas_) rest_->onDataDone(now);
+    dataWas_ = dataNow;
+    if (rep_ && curMode_ == Mode::Data && rest_->state() == RestMachine::REST && rep_->timeBeaconDue(now)) rest_->timeBeaconDue(now);      // il BEACON dell'ora e' da mandare: breve uscita a R5
+    if (rest_->inExcursion() && rep_ && rep_->timeBeacons() != timeSentSeen_) rest_->timeBeaconSent(now);
+    timeSentSeen_ = rep_ ? rep_->timeBeacons() : 0;
+    restApplyPending();
+  }
   static constexpr int kKinds = 16;
   struct KindRec { uint16_t id = 0; uint8_t kind = 2; bool used = true; KindRec() : used(false) {} KindRec(uint16_t i, uint8_t k) : id(i), kind(k), used(true) {} };
   char call_[13];
   RadioMode* mode_; V2Tx* tx_; NodeData* data_; Fs* fs_; NodeEnv* env_; NetLink* net_;
   Shell* shell_ = nullptr;
   Mode curMode_ = Mode::Voice;
+  RestMachine* rest_ = nullptr; RestSinkImpl restSink_; uint32_t lastWake_ = 0, timeSentSeen_ = 0; bool restWantData_ = false, restWantVoice_ = false, dataWas_ = false; double abortSince_ = -1; static constexpr double kAbortWaitS = 4.0;
   bool sessStarted_ = false;
   bool wantData_ = false, txBusy_ = false, sending_ = false, startSendPending_ = false, sendFail_ = false;
   int copiesLeft_ = 0;

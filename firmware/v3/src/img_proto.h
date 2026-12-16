@@ -159,6 +159,10 @@ class Receiver {
   const char* groupCall(int i) const { return groupCall_[i]; }
   int myIndex() const { return slot_; }
   uint16_t offerSess() const { return offerSess_; }
+  // ABORT «interrotto per voce» (docs/hello-r10-nodo-v3.md §17): il mittente ascolta solo dopo le sue raffiche, quindi l'ABORT prende il posto della PROSSIMA risposta (STATUS o rapporto della prova) della sessione aperta.
+  void requestAbort(uint8_t reason, uint8_t retryS) { abortReq_ = true; abortReason_ = reason; abortRetry_ = retryS; }
+  bool abortRequested() const { return abortReq_; }
+  size_t abortFrame(uint8_t* out, size_t cap) { abortReq_ = false; aborts_++; return encAbortRetry(out, cap, offerSess_, abortReason_, abortRetry_); }
   uint32_t offerCrc() const { return objCrc_; }
   int offerPieces() const { return nPieces_; }
   int offerLayers() const { return nl_; }
@@ -400,7 +404,7 @@ class Receiver {
   uint8_t have_[kMaxPieces / 8];
   long double sumR_ = 0, sumS_ = 0;
   int nSamples_ = 0, windowHeard_ = 0, probeHeard_ = 0, probeCount_ = 0, probeRung_ = 0;
-  uint16_t offerSess_ = 0;
+  uint16_t offerSess_ = 0; bool abortReq_ = false; uint8_t abortReason_ = 0, abortRetry_ = 0;
   int ppRelays_ = 0, ppGuard10_ = 0, ppRung_ = 0, nGroup_ = 0, ppSessions_ = 0;
   bool relayRole_ = false;
   char destCall_[kMaxCall + 1] = {0};

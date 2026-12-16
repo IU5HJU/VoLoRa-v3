@@ -57,6 +57,19 @@ int main() {
     WakeTracker w; w.onHoldAnnounced(90); w.onRelayed(0.0);
     CHECK(w.awake(80.0), "tenuta 90 s dal BEACON dell'ora"); w.onHoldAnnounced(3); CHECK(w.holdS() == 90.0, "una tenuta assurda (<10 s) si ignora");
   }
+  {   // la sequenza al PTT
+    WakeTracker w; WakeSequencer q;
+    CHECK(q.step(10.0, w) == WakeSequencer::Act::SendWake && q.active(), "nodo che dorme: prima si manda la sveglia");
+    CHECK(q.step(10.01, w) == WakeSequencer::Act::Wait, "mentre la sveglia e' in aria si aspetta (una sola decisione per turno)");
+    q.wakeSent(11.5);
+    CHECK(q.step(11.6, w) == WakeSequencer::Act::Wait && q.step(11.9, w) == WakeSequencer::Act::StartTurn && !q.active(), "dopo 0,3 s dall'HELLO si apre il turno");
+    w.onRelayed(12.0);
+    CHECK(q.step(13.0, w) == WakeSequencer::Act::StartTurn && w.wakes() == 1, "nodo sveglio: nessuna sveglia, subito lo START");
+    WakeTracker l; l.setVia(VoiceVia::Local); WakeSequencer q2;
+    CHECK(q2.step(1.0, l) == WakeSequencer::Act::StartTurn, "Locale: subito lo START");
+    WakeTracker c; WakeSequencer q3; q3.step(5.0, c); q3.cancel();
+    CHECK(!q3.active() && q3.step(6.0, c) == WakeSequencer::Act::SendWake, "PTT rilasciato a meta': la sequenza riparte da capo al prossimo");
+  }
   std::printf("%d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

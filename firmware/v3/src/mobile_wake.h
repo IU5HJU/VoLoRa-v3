@@ -58,5 +58,26 @@ class WakeTracker {
   bool confirmed_ = false, pending_ = false; int repeats_ = 0; uint32_t wakes_ = 0;
 };
 
+// La sequenza al PTT (docs/hello-r10-nodo-v3.md §4): chi comanda la radio chiama step() a ogni giro mentre il PTT e' premuto da abbastanza. SendWake: mandare l'HELLO R10 «voce» (la chiamata blocca per la sua
+// durata) e poi chiamare wakeSent(); StartTurn: ora si puo' aprire il turno in voce a R5. Con «Locale» o con il nodo sveglio si va subito a StartTurn.
+class WakeSequencer {
+ public:
+  enum class Act : uint8_t { Wait, SendWake, StartTurn };
+  static constexpr double kSettleS = 0.3;                      // dopo l'HELLO il nodo cambia gradino (circa 0,15 s) e si mette in ascolto: un margine prima dello START
+  Act step(double now, WakeTracker& t) {
+    switch (st_) {
+      case St::Idle: { const WakeDecision d = t.onPtt(now); if (!d.wake) return Act::StartTurn; st_ = St::Sending; return Act::SendWake; }
+      case St::Sending: return Act::Wait;                      // si aspetta wakeSent()
+      case St::Settling: if (now >= readyAt_) { st_ = St::Idle; return Act::StartTurn; } return Act::Wait;
+    }
+    return Act::Wait;
+  }
+  void wakeSent(double now) { st_ = St::Settling; readyAt_ = now + kSettleS; }
+  void cancel() { st_ = St::Idle; }                            // PTT rilasciato prima dello START
+  bool active() const { return st_ != St::Idle; }
+ private:
+  enum class St : uint8_t { Idle, Sending, Settling } st_ = St::Idle; double readyAt_ = 0.0;
+};
+
 }  // namespace mobile
 }  // namespace v3

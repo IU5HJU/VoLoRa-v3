@@ -1082,6 +1082,22 @@ static void handleLine(char* line) {
       if (*a && strcasecmp(a, "RF")) Serial.println("ERR TONI | TONI RF");
       else v3::atest::toneTest(*hub->audio(), radio, *a != 0, call[0] != 0);
     }
+  } else if (!strncasecmp(line, "VVIA", 4)) {                            // VVIA LOCALE|RADIO|RETE: «Locale» non sveglia mai il nodo; «Via nodo solo radio» e «Via nodo + rete» lo svegliano al primo PTT dopo un silenzio (docs/hello-r10-nodo-v3.md §17)
+    const char* a = line + 4; while (*a == ' ') a++;
+    const uint8_t cur = prefs.getUChar("vvia", 2);
+    if (!*a) { Serial.printf("VVIA: %s\n", cur == 0 ? "LOCALE" : cur == 1 ? "RADIO (via nodo, solo radio)" : "RETE (via nodo + rete, di partenza)"); }
+    else {
+      uint8_t v = 255; if (!strcasecmp(a, "LOCALE")) v = 0; else if (!strcasecmp(a, "RADIO")) v = 1; else if (!strcasecmp(a, "RETE")) v = 2;
+      if (v == 255) Serial.println("ERR VVIA LOCALE|RADIO|RETE");
+      else {
+        prefs.putUChar("vvia", v);
+        if (v != 0) prefs.putBool("vnet", v == 2);
+#if defined(VL3_VOICE_V2)
+        if (hub && hub->ok()) { hub->setVia(v == 0 ? v3::mobile::VoiceVia::Local : v == 1 ? v3::mobile::VoiceVia::RadioOnly : v3::mobile::VoiceVia::Net); if (v != 0) hub->session().setRadioOnly(v == 1); }
+#endif
+        Serial.printf("OK voce: %s (salvato)\n", v == 0 ? "LOCALE, il nodo non si sveglia mai" : v == 1 ? "VIA NODO, solo radio" : "VIA NODO + rete");
+      }
+    }
   } else if (!strncasecmp(line, "VRETE ", 6)) {                         // VRETE ON|OFF: la voce standard va anche in rete attraverso il nodo (ON, di partenza) o solo in radio (OFF): come NET per gli oggetti
     const char* a = line + 6; while (*a == ' ') a++;
     if (!strcasecmp(a, "ON") || !strcasecmp(a, "OFF")) {
@@ -1411,6 +1427,7 @@ void setup() {
       if (hub) hub->setTimeSink(&mobTimeSink);
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
+      if (ok) { const uint8_t via = prefs.getUChar("vvia", 2); hub->setVia(via == 0 ? v3::mobile::VoiceVia::Local : via == 1 ? v3::mobile::VoiceVia::RadioOnly : v3::mobile::VoiceVia::Net); }
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
       if (ok) tlog.addf(nowSec(), "voce %s pronta (heap libero %u byte)", curMode == kVoiceStd ? "standard" : "diretta", static_cast<unsigned>(ESP.getFreeHeap()));
       else { Serial.printf("ERRORE: la voce non parte (%s)\n", hub ? hub->failReason() : "memoria"); setNotice("VOCE ERRORE"); tlog.addf(nowSec(), "voce NON partita: %s", hub ? hub->failReason() : "memoria"); }

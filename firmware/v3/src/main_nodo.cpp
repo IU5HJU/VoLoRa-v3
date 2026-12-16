@@ -403,7 +403,12 @@ static v3::node::Shell* ensureShell() {
   shell->setColdCall(true);                                               // chiama la destinataria da solo: avviso a R5 e, se non risponde, a R10 (13/12/2026)
   nodeRadio->bind(shell);
   if (nodeNet) { nodeNet->bind(shell); pushNodeInfo(); }
-  boardMode.toVoice();                                                    // il nodo sta in voce: ascolta i testi V2
+  if (repMode && prefs.getBool("riposo", true)) {                          // nodo a due stati (docs/hello-r10-nodo-v3.md §17): a riposo a R10, la sveglia HELLO R10 «voce» lo porta a R5 per la tenuta (40 s, TENUTA <s>)
+    nodeRadio->enableRest();
+    nodeRadio->rest()->setHoldS(prefs.getUChar("tenuta", 40));
+    nodeRadio->onRestLog = [](const char* l) { Serial.println(l); };
+    Serial.printf("[nodo] A RIPOSO a R10; la voce lo sveglia con un HELLO R10 (tenuta %.0f s). RIPOSO OFF = come prima, sempre in voce a R5\n", nodeRadio->rest()->holdS());
+  } else boardMode.toVoice();                                             // il nodo sta in voce: ascolta i testi V2
   Serial.printf("[nodo] guscio pronto: %s, radio in modo VOCE\n", nodeCall());
   return shell;
 }
@@ -563,6 +568,20 @@ static bool nodeCommand(char* line) {
     repStation->nodeSeen(c, static_cast<long>(khz) * 1000, nowS());
     Serial.printf("[ripetitore] nodo %s su %lu kHz annotato (conflitti: %d)\n", c, khz, repStation->conflicts(nowS()));
     return true;
+  }
+  if (!strncasecmp(line, "RIPOSO", 6)) {                                // RIPOSO ON|OFF: il nodo a due stati (riposo a R10, voce a R5 su sveglia); si salva e si applica al riavvio
+    const char* a = line + 6; while (*a == ' ') a++;
+    if (!*a) { Serial.printf("RIPOSO: %s (applicato %s); tenuta %u s\n", prefs.getBool("riposo", true) ? "ON" : "OFF", nodeRadio && nodeRadio->rest() ? "si'" : "no", static_cast<unsigned>(prefs.getUChar("tenuta", 40))); return true; }
+    if (!strcasecmp(a, "ON") || !strcasecmp(a, "OFF")) { prefs.putBool("riposo", !strcasecmp(a, "ON")); Serial.printf("OK RIPOSO %s: vale dal riavvio\n", a); return true; }
+    Serial.println("ERR RIPOSO ON|OFF"); return true;
+  }
+  if (!strncasecmp(line, "TENUTA", 6)) {                                // TENUTA <10-120>: quanti secondi resta sveglio dopo l'ultimo pacchetto di voce
+    const char* a = line + 6; while (*a == ' ') a++;
+    if (!*a) { Serial.printf("TENUTA: %u s\n", static_cast<unsigned>(prefs.getUChar("tenuta", 40))); return true; }
+    const int v = atoi(a);
+    if (v < 10 || v > 120) { Serial.println("ERR TENUTA 10-120 (secondi)"); return true; }
+    prefs.putUChar("tenuta", static_cast<uint8_t>(v)); if (nodeRadio && nodeRadio->rest()) nodeRadio->rest()->setHoldS(v);
+    Serial.printf("OK TENUTA %d s\n", v); return true;
   }
   if (!strncasecmp(line, "ORA R10", 7)) {                               // ORA R10 ON | OFF: il BEACON con l'ora anche a R10 (per le mobili in voce diretta a riposo); salvato
     const char* a = line + 7; while (*a == ' ') a++;

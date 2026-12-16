@@ -39,7 +39,9 @@ struct Rig {
   uint8_t cM[6], cN[8];
   Station mob, node; NodeData nd; std::unique_ptr<NodeRadio> nr; std::unique_ptr<Shell> shell;
   std::vector<std::string> sent;                      // testi V2 trasmessi dal nodo (una volta per testo)
+  std::vector<std::vector<uint8_t>> raw;              // tutti i frame trasmessi dal nodo con il suo V2Tx, com'erano
   struct Tx : V2Tx { Rig* r; bool transmit(const uint8_t* f, size_t n) override {
+      r->raw.emplace_back(f, f + n);
       v3::v2text::Rx rx; if (v3::v2text::decode(f, n, &rx)) { if (r->sent.empty() || r->sent.back() != rx.text || r->lastSession != rx.session) r->sent.push_back(rx.text); r->lastSession = rx.session; }
       r->w.schedule(0.15, [r = r] { r->nr->txDone(r->w.t); }); return true; } } tx;
   uint16_t lastSession = 0;
@@ -281,7 +283,55 @@ static void helloHurry() {
   CHECK(hurriedBefore == 0 && "con la finestra chiusa (winIn > 0) non anticipa niente");
 }
 
+
+// Il nodo a due stati collegato a NodeRadio (docs/hello-r10-nodo-v3.md §17): riposo a R10, sveglia per la voce, tenuta, BEACON a R5 di ritorno, ABORT per voce.
+static void sendWake(Rig& r, double at) {
+  r.w.schedule(at - r.w.t, [&r] {
+    const uint8_t call[] = {'I', 'U', '5', 'H', 'J', 'U'}; uint8_t f[40];
+    const size_t n = v3::img::encHelloVoice(f, sizeof f, static_cast<uint16_t>(r.w.t * 100), call, 6, false, 0x7FFF, 255, 100);
+    r.w.radio[0].transmit(f, n);
+  });
+}
+static void restTwoStates() {
+  {   // sveglia, voce, tenuta, BEACON di ritorno a R5 e rientro a R10
+    Rig r(41, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+    CHECK(!r.nr->inVoiceMode() && r.mode.data == 1 && r.mode.voice == 0 && "con il nodo a due stati la radio parte a R10 (modo Dati)");
+    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (r.nr->inVoiceMode() && t < 20.0) r.nr->noteVoice(t); };      // la voce continua fino a t = 20 s
+    sendWake(r, 5.0);
+    r.w.run(12.0, never);
+    CHECK(r.nr->inVoiceMode() && r.mode.voice == 1 && r.nr->rest()->awake() && "la sveglia sentita a R10 porta la radio a R5");
+    r.w.run(75.0, never);
+    CHECK(!r.nr->inVoiceMode() && r.mode.data == 2 && "scaduta la tenuta (40 s dall'ultima voce) la radio torna a R10");
+    int leaving = 0; for (auto& f : r.raw) { char c[9]; uint8_t h = 0; if (v3::mesh::decodeBeaconLeaving(f.data(), f.size(), c, &h) && h == 40 && std::string(c) == "IU5HJU/N") leaving++; }
+    CHECK(leaving == 1 && "prima di tornare a R10 il nodo ha trasmesso il BEACON «torno a R10» (tenuta 40 s)");
+  }
+  {   // chiamata a vuoto: nessuna voce
+    Rig r(42, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+    sendWake(r, 5.0); r.w.run(9.0, never);
+    CHECK(r.nr->inVoiceMode() && "sveglia: a R5");
+    r.w.run(15.0, never);
+    CHECK(!r.nr->inVoiceMode() && r.nr->rest()->emptyCalls() == 1 && "nessuna voce entro 6 s: rientra a R10");
+    bool any = false; for (auto& f : r.raw) { char c[9]; uint8_t h; if (v3::mesh::decodeBeaconLeaving(f.data(), f.size(), c, &h)) any = true; }
+    CHECK(!any && "la chiamata a vuoto non manda BEACON di ritorno");
+  }
+  {   // sveglia durante una sessione dati: ABORT per voce alla mobile, che si ferma con motivo e riprova
+    Rig r(43, "IU5HJU", "IU5HJU/N"); r.nr->enableRest(); r.nd.listen("");
+    std::vector<uint8_t> obj(20000); std::mt19937 rg(3); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+    const uint16_t ends[1] = {static_cast<uint16_t>(20000 / 16 + 1)}; MemSource src(obj.data(), obj.size());
+    const uint8_t dest[] = {'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
+    r.mob.startSend(&src, obj.size(), ends, 1, 900.0, 0x4321, img::kProbeCount, 2, nullptr, dest, 8, nullptr, 0, false);
+    bool woke = false;
+    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); if (!woke && r.nr->rest()->state() == RestMachine::DATA && r.nd.receiving() && r.mob.piecesAcked() > 5) {
+      woke = true; const uint8_t call[] = {'I', 'K', '5', 'X', 'Y', 'Z'}; uint8_t f[40];      // la sveglia di una terza stazione, sentita dal nodo
+      const size_t n = v3::img::encHelloVoice(f, sizeof f, 0x0777, call, 6, false, 0x7FFF, 255, 100); r.node.onRx(f, n, -60.0, 5.0, t); } };
+    r.w.run(120.0, [](World& w) { return w.st[0]->sendFinished(); });
+    CHECK(woke && "la sessione dati e' cominciata a R10 (nodo in stato DATI)");
+    CHECK(r.mob.sendFailure() == FAIL_ABORT && r.mob.sendAbortReason() == ABORT_VOICE && r.mob.sendAbortRetryS() == 45 && "la mobile riceve l'ABORT per voce con riprova 45 s e si ferma");
+    CHECK(r.nr->inVoiceMode() && "e il nodo e' passato a R5");
+  }
+}
+
 int main() {
-  receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
+  restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

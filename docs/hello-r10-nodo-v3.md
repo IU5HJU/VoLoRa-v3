@@ -270,3 +270,18 @@ Prova C++ sul PC (`tests/test_node_rest.cpp`, con `sim_world.h`), stessa struttu
 - **Passano:** sveglia riuscita e voce ripetuta (B sente il primo RELAYED 1-2 s dopo la sveglia); tenuta e BEACON a R5 di ritorno (B scopre che il nodo dorme e al PTT dopo sveglia); dentro la tenuta nessuna sveglia in più; sveglia persa e ripetizione (una sola); chiamata a vuoto; sveglia durante i dati (ABORT «voce», riprova 45 s); nessun nodo in zona (la voce parte lo stesso dopo 1,6 s; sveglia a ogni PTT oltre la tenuta).
 - **Trovato dal simulatore:** due mobili che svegliano insieme si scontrano **due volte** (anche le ripetizioni, che avvengono alla stessa distanza dal PTT). **Serve uno scarto casuale (0-1,5 s) prima della ripetizione**: aggiunto `WakeTracker::setRepeatJitterS`. **Chi chiama deve impostarlo con un numero casuale** a ogni turno: oggi nessuno lo fa (non c'è ancora il collegamento al PTT).
 - **Non coperto:** collisioni fra voce delle mobili e copia del nodo (il modello assume la pausa descritta in `voce-standard-v3.md`, da verificare in aria); più nodi nella stessa zona; BEACON dell'ora.
+
+## 20. Collegamento di nodo e mobile (16/12/2026, codice scritto)
+**Nodo** (`node_radio.h`, `main_nodo.cpp`):
+- `NodeRadio::enableRest()` porta il nodo a due stati: a riposo la radio sta a R10 (modo Dati); la sveglia sentita (`NodeData::wakeCount`) fa passare a R5; la voce rinnova la tenuta (`voiceActive`); scaduta la tenuta esce il BEACON «torno a R10» **a R5** (`encBeaconLeaving`), poi si torna a R10; chiamata a vuoto dopo 6 s; i testi del dialogo a riposo escono a R10 (`sendTextR10`).
+- **ABORT per voce:** se arriva una sveglia con una sessione dati aperta, l'ABORT (motivo 6, riprova tenuta + 5 s) **prende il posto della prossima risposta** (STATUS o rapporto della prova) della sessione, perché la mobile ascolta solo dopo le sue raffiche; il nodo aspetta fino a 4 s prima di passare a R5 (in quel tempo la voce è in ritardo). Provato nel simulatore: una prima versione con un solo ABORT subito non arrivava mai (la mobile stava trasmettendo).
+- BEACON dell'ora: il nodo a riposo esce a R5 solo quando il ripetitore lo ha da mandare (`Repeater::timeBeaconDue`), e torna a R10 appena spedito o dopo 1 s.
+- Comandi seriali: `RIPOSO ON|OFF` (di base ON, vale dal riavvio), `TENUTA <10-120>`. **Non ci sono ancora nella pagina di configurazione.** Solo con il ripetitore acceso (`RIPETITORE ON`); senza, il nodo resta com'era.
+- Prova: `tests/test_node_radio.cpp` (sveglia, voce, tenuta, BEACON a R5 di ritorno, chiamata a vuoto, ABORT per voce con la mobile vera che si ferma).
+
+**Mobile** (`mobile_wake.h`, `voice_direct_board.h`, `main_mobile.cpp`):
+- In **voce standard** il PTT premuto da 300 ms passa da `WakeSequencer`: se il nodo dorme manda l'HELLO R10 «voce» (`encHelloVoice`, il microfono sta fermo), torna a R5, aspetta 0,3 s e apre il turno. `RELAYED` sentito = nodo sveglio; BEACON «torno a R10» sentito = il nodo dorme.
+- Comando `VVIA LOCALE|RADIO|RETE` (salvato; di base RETE): «Locale» non sveglia mai.
+- **Non fatto:** ripetizione della sveglia a metà turno (richiede di interrompere la voce), scarto casuale `setRepeatJitterS` (nessuno lo imposta), tono di «pronto», comando a tre posizioni nell'app e nella pagina, BEACON «sono a R10» per le mobili in Dati (decisione 8).
+- `voice_direct_board.h`, `main_mobile.cpp` e `main_nodo.cpp` **si compilano solo in CI**: il controllo vero è quello.
+- **Niente di tutto questo è provato su schede.**

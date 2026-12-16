@@ -78,11 +78,19 @@ int main() {
     Rec r; RestMachine m(&r); m.tick(0); m.onWake(1.0); m.onDataHello(2.0);
     CHECK(m.state() == RestMachine::VOICE, "in VOICE l'HELLO dati non cambia lo stato");
   }
-  {   // BEACON dell'ora: ogni 10 minuti, solo a riposo, con la tenuta annunciata, uscita breve a R5 e ritorno
-    Rec r; RestMachine m(&r); m.tick(0); run(m, 1.0, 1250.0, 1.0);
-    CHECK(r.beaconTime == 2 && r.holdAnnounced == 40 && r.rung() == 10, "in 20 minuti due BEACON dell'ora (tenuta 40 s annunciata), poi di nuovo a R10 (BEACON %d)", r.beaconTime);
-    Rec r2; RestMachine m2(&r2); m2.tick(0); m2.onWake(500.0); m2.onVoiceFrame(501.0); for (double t = 501; t < 700; t += 1) { m2.onVoiceFrame(t); m2.tick(t); }
-    CHECK(r2.beaconTime == 0, "in VOICE niente BEACON dell'ora (la voce occupa R5)");
+  {   // BEACON dell'ora: solo quando e' da mandare, a riposo; uscita a R5 e ritorno a R10 appena spedito o dopo 1 s
+    Rec r; RestMachine m(&r); m.tick(0);
+    m.timeBeaconDue(100.0);
+    CHECK(r.rung() == 5 && r.beaconTime == 1 && r.holdAnnounced == 40 && m.inExcursion(), "BEACON dell'ora da mandare: esce a R5 e annuncia la tenuta (40 s)");
+    m.tick(100.4); CHECK(r.rung() == 5, "ancora a R5 dopo 0,4 s");
+    m.timeBeaconSent(100.5); m.tick(100.6); CHECK(r.rung() == 10 && !m.inExcursion(), "spedito il BEACON torna subito a R10");
+    m.timeBeaconDue(200.0); m.tick(200.5); CHECK(r.rung() == 5, "senza conferma resta a R5 fino a 1 s"); m.tick(201.2); CHECK(r.rung() == 10, "dopo 1 s torna a R10 comunque");
+    Rec r2; RestMachine m2(&r2); m2.tick(0); m2.onWake(500.0); m2.onVoiceFrame(501.0); m2.timeBeaconDue(502.0);
+    CHECK(r2.beaconTime == 0, "in VOICE nessuna uscita per il BEACON dell'ora (la voce occupa R5)");
+    Rec r3; RestMachine m3(&r3); m3.tick(0); m3.onDataHello(1.0); m3.timeBeaconDue(2.0);
+    CHECK(r3.beaconTime == 0 && r3.rung() == 10, "in DATI niente uscita a R5");
+    Rec r4; RestMachine m4(&r4); m4.tick(0); m4.timeBeaconDue(10.0); m4.onWake(10.2);
+    CHECK(m4.state() == RestMachine::VOICE && r4.rung() == 5 && !m4.inExcursion(), "una sveglia durante l'uscita porta in VOICE");
   }
   {   // tenuta regolabile
     Rec r; RestMachine m(&r); m.setHoldS(5.0); CHECK(m.holdS() == 10.0, "tenuta minima 10 s"); m.setHoldS(500.0); CHECK(m.holdS() == 120.0, "tenuta massima 120 s");

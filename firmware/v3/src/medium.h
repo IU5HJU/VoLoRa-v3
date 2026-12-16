@@ -558,6 +558,7 @@ class Station {
     size_t n = reply_.len;
     if (reply_.kind == Rep::Status) n = rx_.status(reply_.buf, sizeof(reply_.buf));
     else if (reply_.kind == Rep::Probe) n = rx_.probeReport(reply_.buf, sizeof(reply_.buf));
+    if (n > 0 && rx_.abortRequested() && (reply_.kind == Rep::Status || reply_.kind == Rep::Probe)) n = rx_.abortFrame(reply_.buf, sizeof(reply_.buf));       // il nodo deve lasciare R10 per la voce: l'ABORT prende il posto della risposta
     reply_.pending = false;
     if (n == 0) return;
     startTx(reply_.buf, n, Tx::Reply);

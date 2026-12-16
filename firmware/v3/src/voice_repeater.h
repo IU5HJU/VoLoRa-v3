@@ -85,6 +85,7 @@ class Repeater {
   void setTimeEvery(double everyS) { timeEveryS_ = everyS; if (everyS > 0 && timeDue_ > everyS + 30.0) timeDue_ = everyS; }
   double timeEvery() const { return timeEveryS_; }
   uint32_t timeBeacons() const { return timeSent_; }
+  bool timeBeaconDue(double now) const { return time_ && timeEveryS_ > 0 && now >= timeDue_; }        // il nodo a riposo a R10 esce a R5 solo quando il BEACON dell'ora e' da mandare
   void setUplink(VoiceUplink* u) { up_ = u; }                       // il ponte del reflector (09/12/2026): la voce sentita in aria va su, quella che arriva si trasmette
 
   // Un giro del ciclo principale: legge la radio, ripete, si identifica.

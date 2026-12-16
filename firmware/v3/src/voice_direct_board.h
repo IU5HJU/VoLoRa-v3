@@ -11,7 +11,11 @@
 #include "audio_io.h"
 #include "radio_board.h"
 #include "settings.h"                          // lcr::kDefaultVolume e lcr::kDefaultMicFloorDb (impostazioni dell'audio)
+#include "frames.h"
+#include "mesh_group.h"
+#include "mobile_wake.h"
 #include "voice_direct.h"
+#include "voice_std.h"
 
 namespace v3 {
 namespace vdb {
@@ -94,6 +98,11 @@ class Board {
     rung_ = -1;
     return true;
   }
+  // Il nodo a due stati (docs/hello-r10-nodo-v3.md §17): «Locale / Via nodo solo radio / Via nodo + rete». Con «Via nodo» il primo PTT dopo un silenzio sveglia il nodo con un HELLO R10 «voce».
+  void setVia(mobile::VoiceVia v) { wake_.setVia(v); }
+  mobile::VoiceVia via() const { return wake_.via(); }
+  const mobile::WakeTracker& wakeTracker() const { return wake_; }
+  uint32_t wakesSent() const { return wakesSent_; }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
   int volume() const { return audio_ ? audio_->volumeStep() : -1; }
@@ -136,6 +145,11 @@ class Board {
     const size_t n = radio_->benchPollRx(buf, sizeof(buf), &rssi, &snr);
     if (n) {
       rxPackets_++;
+      {                                                                              // il nodo a due stati: il BEACON «torno a R10» (il nodo dorme) e i frame RELAYED (il nodo e' sveglio)
+        char bc[9]; uint8_t bh = 0;
+        if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
+        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) wake_.onRelayed(now); }
+      }
       if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
       else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
       else {
@@ -186,6 +200,15 @@ class Board {
       sess_.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS;
     }
   }
+  // La sveglia del nodo: HELLO R10 «voce» (senza risposta, 1,32 s), poi si torna a R5. La chiamata blocca per la durata della trasmissione, come benchSend di ogni altro frame. Il microfono sta fermo (niente tono nel microfono).
+  void sendWakeHello() {
+    uint8_t f[40]; wakeSess_ = static_cast<uint16_t>(wakeSess_ * 25173u + 13849u); if (!wakeSess_) wakeSess_ = 1;
+    const size_t n = img::encHelloVoice(f, sizeof f, wakeSess_, reinterpret_cast<const uint8_t*>(call_), strlen(call_), kBoardSx1262, 0x7FFF, 255, 100);
+    audio_->mic().stop(); wakeMicOff_ = true;
+    radio_->benchSetRung(10); const bool ok = n && radio_->benchSend(f, n);
+    const int back = sess_.rungNow(); radio_->benchSetRung(back); rung_ = back; wakesSent_++;
+    Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s, poi R%d\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", back);
+  }
   void sendStartOnly(double now) {
     uint8_t f[vd::kMaxFrame];
     const size_t len = sess_.txStartOnly(f, sizeof(f), now);
@@ -201,14 +224,20 @@ class Board {
       else { Serial.println("[voce] PTT ignorato (non collegato)"); audio_->beep(300, 150); }       // come la v2 (ui.cpp, pttDenied): bip grave, 300 Hz 150 ms, quando il PTT e' rifiutato
     }
     if (pttPending_) {
-      if (!pttDown) { pttPending_ = false; audio_->mic().stop(); Serial.println("[voce] clic breve sul PTT: non trasmetto"); }          // sotto i 300 ms e' un clic (o il rumore del tasto), non una trasmissione
+      if (!pttDown) { pttPending_ = false; wakeSeq_.cancel(); wakeMicOff_ = false; audio_->mic().stop(); Serial.println("[voce] clic breve sul PTT: non trasmetto"); }          // sotto i 300 ms e' un clic (o il rumore del tasto), non una trasmissione; o PTT rilasciato durante la sveglia
       else if (now - pressAt_ >= kPttHoldS) {
+        mobile::WakeSequencer::Act act = mobile::WakeSequencer::Act::StartTurn;
+        if (sub_ == kSubStd && sess_.locked()) act = wakeSeq_.step(now, wake_);           // voce standard: prima la sveglia del nodo, se serve
+        if (act == mobile::WakeSequencer::Act::SendWake) { sendWakeHello(); wakeSeq_.wakeSent(now); }
+        else if (act == mobile::WakeSequencer::Act::StartTurn) {
         pttPending_ = false;
+        if (wakeMicOff_) { audio_->mic().start(); wakeMicOff_ = false; }                  // il microfono era fermo durante la sveglia
         if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
           talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;     // il microfono e' gia' in registrazione dalla pressione
           if (sess_.locked()) sendStartOnly(now);                                                                         // come la v2: il pacchetto 0 e' un START piccolo (nominativo, posizione, rapporto), senza audio, subito
           Serial.println("[voce] PTT: parlo");
         } else { audio_->mic().stop(); audio_->beep(300, 150); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
+        }
       }
     }
     if (!pttDown) pttHeld_ = false;
@@ -295,6 +324,7 @@ class Board {
   uint8_t txtBuf_[120] = {0}; size_t txtLen_ = 0; int txtLeft_ = 0; double txtDue_ = 0;
   bool utcValid_ = false; uint64_t utcMs_ = 0; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeSink* timeSink_ = nullptr; uint32_t announced_ = 0, announceBusy_ = 0;
   bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
+  mobile::WakeTracker wake_; mobile::WakeSequencer wakeSeq_; bool wakeMicOff_ = false; uint16_t wakeSess_ = 0x2B41; uint32_t wakesSent_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;
