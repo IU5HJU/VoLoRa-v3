@@ -29,6 +29,8 @@
 #include "node_selftest.h"
 #include "node_shell.h"
 #include "freq.h"
+#include <Arduino.h>
+#include <limits.h>                                         // CHAR_BIT: senza, mbedtls (WiFiClientSecure) non compila
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include "ota_fetch.h"                                       // aggiornamento da indirizzo: build.json e nodo.vl3f (docs/ota-nodo-v3.md §9)
