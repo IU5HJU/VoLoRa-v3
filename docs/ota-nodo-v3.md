@@ -140,3 +140,15 @@ La **pagina con il caricamento di un file** e la **firma sul PC** restano come v
 3. **Caricamento a mano di un file: tolto.** Resta solo il tasto che scarica dall'indirizzo. Conseguenza: **senza Internet non si aggiorna dalla pagina** (resta il cavo USB e la pagina di installazione).
 4. **Controllo automatico notturno: no.** Solo a mano (tasto o comando del sysop); il nodo non esce su Internet da solo per questo.
 **Ora lo studio è chiuso nelle scelte.** Prima del codice restano da fare: misurare la RAM libera per una connessione HTTPS (anche senza verifica serve un blocco grande), controllare se il sito accetta richieste a intervallo (`Range`) per la ripresa, e decidere il formato esatto di `nodo.vl3f` senza firma (campo «firmata» a 0). Le richieste `/api/ota/pezzo`, `/verifica`, `/applica` della pagina attuale vanno sostituite da `/api/ota/cerca`, `/scarica`, `/applica`, `/annulla`.
+
+## 10. Il codice scritto (16/12/2026): che cosa c'è e che cosa NO
+**Fatto e provato sul PC (server finto, nessuna rete vera):**
+- `firmware/v3/src/ota_fetch.h` + `tests/test_ota_fetch.cpp` (33 controlli): unione dell'indirizzo, lettura di `build.json` (`build`, `tag`, `size`, `sha256`), «Cerca aggiornamento», scaricamento di `nodo.vl3f` a pezzi da 256 byte sull'appoggio, rifiuto al primo pezzo (scheda, ruolo, versione non più nuova), controllo CRC/SHA-256 della busta **e** che lo SHA-256 sia quello di `build.json`, flusso interrotto, SD che fallisce, annullamento, secondo tentativo da capo.
+- **Nessuna ripresa:** ogni scaricamento riparte da capo (la ripresa con `Range` non è stata scritta).
+- `ota_esp.h`: la regola «solo firmware firmato» è tolta (`requireSigned = false`, niente chiave).
+- Pagina del nodo (`firmware/v3/web/nodo.html`, prova `tests/page/run_nodo_rete.js`): campo «Indirizzo del firmware», **Salva l'indirizzo**, **Cerca aggiornamento**, **Scarica e installa**, **Annulla**; il caricamento a mano è tolto. Rotte nuove: `POST /api/ota/indirizzo`, `/cerca`, `/scarica`, `/annulla`, `/applica` (interna), `GET /api/ota` (stato). Le rotte `/pezzo` e `/verifica` non ci sono più.
+- CI (`.github/workflows/build.yml`, `tools/make_site.sh`): `build.json` porta anche `size` e `sha256` del programma; per `nodo_t3` si pubblica `firmware-v3/nodo_t3/nodo.vl3f` (busta non firmata). Il comando `ota_image.py pack` senza `--key` è provato sul PC; il passo della CI no, finché non gira.
+
+**Scritto ma MAI compilato né eseguito su una scheda** (la CI è l'unica conferma): `main_nodo.cpp` (client `HTTPClient` + `WiFiClientSecure::setInsecure`, `otaTick()` esteso: cerca, scarica un po' per giro e fermo con la voce in corso, poi installa con la solita applicazione e l'avvio «in prova»). Non misurata la RAM libera per la connessione HTTPS. Non verificato che GitHub Pages risponda come previsto (reindirizzamenti, `Content-Length`).
+
+**NON fatto:** il comando radio 8 AGGIORNA collegato al nodo vero (nel codice del nodo il Sysop via radio non è ancora collegato: resta solo la logica sul PC in `node_sysop.h`); risposta testuale al sysop; avviso sull'OLED; controllo notturno (deciso: no).

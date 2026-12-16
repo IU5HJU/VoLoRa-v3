@@ -82,7 +82,8 @@ struct Ota {
   }
   ota::Policy policy() const {
     ota::Policy p; p.board = ota::kBoardT3V161; p.role = ota::kRoleNode; p.running = kFwBuild;
-    p.key = haveKey ? key : nullptr; p.keyLen = sizeof key; p.requireSigned = true; p.allowDowngrade = false; p.badVersion = rec.badVersion;
+    p.key = nullptr; p.keyLen = 0; p.requireSigned = false;   // niente firma (decisione dell'autore, docs/ota-nodo-v3.md §9): la busta si controlla con CRC, SHA-256 e lo SHA-256 di build.json
+    p.allowDowngrade = false; p.badVersion = rec.badVersion;
     return p;
   }
   void saveRecord() { uint8_t b[ota::kBootRecordBytes]; ota::packRecord(rec, b); prefs->putBytes("otaboot", b, sizeof b); }

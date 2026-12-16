@@ -8,8 +8,8 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
 const nodo = { ntext: '', idint: 10, freq: 433.475, power: 17, pmin: 2, pmax: 17, call: '', loc: '', wssid: '', rhost: '', rport: 0, rid: 0, rkey: false, wpass: false, rep: false, ora10: true, ora10n: 3, skey: false, nssid: 11, wifi: true, link: false, v3: false, chip: 'SX1278', fw: 'prova', ip: '192.168.1.50' };
 const log = { salva: [], cfg: 0 };
 // il nodo finto dell'OTA: tiene i pezzi, verifica quando richiesto (a modo suo: busta che comincia per VL3F e firma «buona» se il byte 70 e' 1), applica
-const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, pezzi: [], buf: Buffer.alloc(0), valida: false, versione: 0, verifica: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0 };
-const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, chiave: nodo.skey, ricevuti: Math.ceil(ota.buf.length / 256), pezzi: ota.total ? Math.ceil(ota.total / 256) : 0, prossimo: -1, valida: ota.valida, versione: ota.versione, verifica: ota.verifica > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
+const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, url: 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/', disponibile: 0, cerco: 0, scarico: 0, valida: false, versione: 0, applico: false, pct: 0, prova: 0, msg: '', applied: 0, cleared: 0, searches: 0, downloads: 0, wifi: true, saved: [] };
+const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, url: ota.url, disponibile: ota.disponibile, ricevuti: ota.scarico > 0 ? 40 - 10 * ota.scarico : 0, pezzi: ota.scarico > 0 ? 40 : 0, valida: ota.valida, versione: ota.versione, cerco: ota.cerco > 0, scarico: ota.scarico > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
 const sdPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), sdTxt = Buffer.from('Sono arrivato in vetta, qui IZ5FSN');
 const deliv = { req: [], state: 'nessuna', polls: 0, mode: 'ok' };
 const sdUp = [], sdLog = { file: [], up: [], togli: [] }; let sdFull = false;
@@ -19,19 +19,20 @@ const server = http.createServer((req, res) => {
   if (Date.now() < downUntil) { req.socket.destroy(); return; }                       // il nodo si sta riavviando
   if (req.url === '/api/cfg') { log.cfg++; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo)); return; }
   if (req.url === '/api/identifica' && req.method === 'POST') { log.idnow = (log.idnow || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo.loc ? { ok: true, msg: 'Identificativo in coda: parte appena il canale e\' libero.' } : { ok: false, msg: 'L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.' })); return; }
-  if (req.url === '/api/ota' && req.method === 'GET') { if (ota.verifica > 0 && --ota.verifica === 0) { ota.valida = ota.buf.length >= 96 && ota.buf[70] === 1; ota.versione = ota.buf[9]; ota.msg = ota.valida ? 'Immagine valida: versione ' + ota.versione + ', pronta da installare.' : 'Immagine non valida: firma sbagliata.'; } res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(otaJson()); return; }
-  if (req.url.startsWith('/api/ota/pezzo') && req.method === 'POST') {
-    const chunks = []; req.on('data', d => chunks.push(d)); req.on('end', () => {
-      const off = +new URL(req.url, 'http://x').searchParams.get('off'), body = Buffer.concat(chunks); ota.pezzi.push([off, body.length]);
-      const j = o => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
-      if (!nodo.skey) return j({ ok: false, msg: 'Manca la chiave del sysop del nodo (SYSOPKEY o la pagina): senza non si accetta nessun firmware.' });
-      if (off === 0) { if (body[0] !== 0x56 || body[5] === 9) return j({ ok: false, msg: 'Firmware rifiutato: per un\'altra scheda.' }); ota.buf = Buffer.alloc(0); ota.total = body.readUInt32BE(12) + 96; }
-      ota.buf = Buffer.concat([ota.buf, body]); j({ ok: true, msg: ota.buf.length >= ota.total ? 'Tutti i pezzi ricevuti: si puo\' verificare.' : '', completa: ota.buf.length >= ota.total });
-    }); return;
+  const jj = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  if (req.url === '/api/ota' && req.method === 'GET') {
+    if (ota.cerco > 0 && --ota.cerco === 0) { ota.disponibile = 130; ota.msg = 'Disponibile la versione 130 (installata 120).'; }
+    if (ota.scarico > 0 && --ota.scarico === 0) { ota.valida = true; ota.versione = 130; ota.msg = 'Firmware 130 scaricato e verificato.'; ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 900); }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(otaJson()); return;
   }
-  if (req.url === '/api/ota/verifica' && req.method === 'POST') { ota.verifica = 2; ota.msg = 'Verifica in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Verifica in corso.' })); return; }
-  if (req.url === '/api/ota/applica' && req.method === 'POST') { ota.applied++; ota.msg = 'Installazione in corso...'; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: ota.valida, msg: ota.valida ? 'Installazione in corso.' : 'Non c\'e\' nessuna immagine valida da installare.' })); ota.applico = true; setTimeout(() => { ota.applico = false; ota.prova = 1; downUntil = Date.now() + 1500; ota.msg = ''; }, 700); return; }
-  if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.buf = Buffer.alloc(0); ota.valida = false; ota.total = 0; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'Appoggio svuotato.' })); return; }
+  if (req.url === '/api/ota/indirizzo' && req.method === 'POST') {
+    let b = ''; req.on('data', d => { b += d; }); req.on('end', () => { const u = new URLSearchParams(b).get('url'); ota.saved.push(u);
+      if (u && !/^https?:\/\//.test(u)) return jj({ ok: false, msg: 'Indirizzo non valido: deve cominciare con https:// o http://' });
+      ota.url = u || 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/'; jj({ ok: true, msg: 'Indirizzo salvato.' }); }); return;
+  }
+  if (req.url === '/api/ota/cerca' && req.method === 'POST') { ota.searches++; if (!ota.wifi) { ota.msg = 'Manca il Wi-Fi: l\'aggiornamento si fa solo da Wi-Fi.'; return jj({ ok: true, msg: 'Cerco...' }); } ota.cerco = 2; ota.msg = 'Cerco l\'aggiornamento...'; return jj({ ok: true, msg: ota.msg }); }
+  if (req.url === '/api/ota/scarica' && req.method === 'POST') { ota.downloads++; ota.scarico = 4; ota.msg = 'Scarico il firmware...'; return jj({ ok: true, msg: ota.msg }); }
+  if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.scarico = 0; ota.valida = false; ota.msg = ''; return jj({ ok: true, msg: 'Annullato: appoggio svuotato.' }); }
   // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina
   // il server vero (ESPAsyncWebServer) fa rispondere /api/sd anche a /api/sd/file: l'elenco sta su /api/sd/elenco e un /api/sd senza altro non esiste
   if (req.url === '/api/sd' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"sbagliato":true}'); return; }
@@ -114,29 +115,32 @@ const server = http.createServer((req, res) => {
   check(await wait(() => /Niente da salvare/.test(document.getElementById('st').textContent)), 'senza modifiche: «niente da salvare» e nessun riavvio');
   await page.click('#idnow');
   check(await wait(() => /Identificativo in coda/.test(document.getElementById('idnowmsg').textContent)) && log.idnow === 1, 'pulsante «Trasmetti l\'identificativo adesso»: una richiesta al nodo e la sua risposta sulla pagina');
-  // chiave del sysop: senza, il nodo non accetta nessun firmware; si imposta dalla pagina e poi resta «salvata»
-  check(await page.getAttribute('#skey', 'placeholder') === '' && /NON impostata/.test(await page.textContent('#otast')), 'senza chiave del sysop la sezione dell\'aggiornamento lo dice');
-  const mk = n => { const b = Buffer.alloc(n); b.write('VL3F', 0); b[4] = 1; b[5] = 1; b[6] = 1; b[7] = 1; b[9] = 130; b.writeUInt32BE(n - 96, 12); b[70] = 1; b[96] = 0xE9; return b; };
-  fs.writeFileSync('/tmp/nodo_ota_test.vl3f', mk(9000));
-  await page.setInputFiles('#otafile', '/tmp/nodo_ota_test.vl3f'); await page.click('#otaup');
-  check(await wait(() => /Manca la chiave del sysop/.test(document.getElementById('otamsg').textContent)) && ota.pezzi.length === 1, 'caricare senza la chiave del sysop: il nodo rifiuta al primo pezzo e la pagina lo dice');
+  // chiave del sysop (serve ai comandi via radio): si imposta dalla pagina e poi resta «salvata»
+  check(await page.getAttribute('#skey', 'placeholder') === '', 'chiave del sysop non ancora impostata');
   await page.fill('#skey', '000102030405060708090a0b0c0d0e0f'); await page.click('#save');
   check(await wait(() => /Fatto: il nodo è ripartito|Niente da salvare/.test(document.getElementById('st').textContent), 20000) && nodo.skey === true && log.salva[log.salva.length - 1].skey === '000102030405060708090a0b0c0d0e0f' && await page.inputValue('#skey') === '' && await page.getAttribute('#skey', 'placeholder') === 'salvata', 'chiave del sysop salvata dalla pagina: il campo si svuota e resta «salvata»');
-  // un file che non e' un firmware VoLoRa: la pagina lo rifiuta prima di mandarlo
-  fs.writeFileSync('/tmp/nodo_ota_bad.bin', Buffer.alloc(500, 7)); const before = ota.pezzi.length;
-  await page.setInputFiles('#otafile', '/tmp/nodo_ota_bad.bin'); await page.click('#otaup');
-  check(await wait(() => /Non è un firmware VoLoRa/.test(document.getElementById('otamsg').textContent)) && ota.pezzi.length === before, 'un file che non comincia per VL3F: rifiutato dalla pagina, niente inviato al nodo');
-  // il caso buono: 9000 byte = 3 richieste da 4096, 4096, 808; poi verifica, poi installa
-  ota.pezzi.length = 0; await page.setInputFiles('#otafile', '/tmp/nodo_ota_test.vl3f'); await page.click('#otaup');
-  check(await wait(() => /Immagine valida: versione 130/.test(document.getElementById('otamsg').textContent), 15000), 'caricata la busta: il nodo la verifica e la pagina dice «immagine valida versione 130»');
-  check(JSON.stringify(ota.pezzi) === JSON.stringify([[0, 4096], [4096, 4096], [8192, 808]]) && ota.cleared >= 1, 'caricata a pezzi da 4096 byte con l\'offset giusto (0, 4096, 8192) dopo aver svuotato l\'appoggio');
-  check(!(await page.isDisabled('#otago')), 'l\'installazione si abilita solo con un\'immagine valida');
+  // ---- aggiornamento da indirizzo (docs/ota-nodo-v3.md §9)
+  check(await page.inputValue('#otaurl') === 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/', 'l\'indirizzo di base e\' quello del progetto su GitHub');
+  check(!(await page.$('#otafile')) && !(await page.$('#otaup')), 'il caricamento a mano del file non c\'e\' piu\'');
+  check(/Versione in funzione: 120/.test(await page.textContent('#otast')) && !/firmat|chiave del sysop/i.test(await page.textContent('#otast')), 'lo stato dice la versione in funzione e non parla piu\' di firma');
+  await page.fill('#otaurl', 'ftp://sbagliato/'); await page.click('#otasave');
+  check(await wait(() => /Indirizzo non valido/.test(document.getElementById('otamsg').textContent)) && ota.url.startsWith('https://iu5hju'), 'indirizzo che non comincia per http: rifiutato e quello vecchio resta');
+  await page.fill('#otaurl', 'https://esempio.it/fw/'); await page.click('#otasave');
+  check(await wait(() => /Indirizzo salvato/.test(document.getElementById('otamsg').textContent)) && ota.url === 'https://esempio.it/fw/', 'indirizzo salvato nel nodo');
+  await page.fill('#otaurl', ''); await page.click('#otasave');
+  await page.waitForTimeout(600); check(ota.url.startsWith('https://iu5hju'), 'indirizzo vuoto: torna quello di base');
+  await page.click('#otasearch');
+  check(await wait(() => /Disponibile la versione 130 \(installata 120\)/.test(document.getElementById('otamsg').textContent), 15000) && ota.searches === 1, '«Cerca aggiornamento»: la pagina dice installata 120 e disponibile 130');
+  check(/Disponibile: 130 \(più nuova\)/.test(await page.textContent('#otast')), 'lo stato mostra la versione disponibile');
+  ota.wifi = false; ota.disponibile = 0; await page.click('#otasearch');
+  check(await wait(() => /Manca il Wi-Fi/.test(document.getElementById('otamsg').textContent), 15000), 'senza Wi-Fi il nodo lo dice');
+  ota.wifi = true;
   page.once('dialog', d => d.accept());
   await page.click('#otago');
-  check(await wait(() => /Il nodo è ripartito: firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 30000) && ota.applied === 1, 'installa: il nodo si riavvia e la pagina dice che il firmware 130 e\' in prova');
+  check(await wait(() => /Il nodo è ripartito: firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 40000) && ota.downloads === 1, '«Scarica e installa»: scarica, installa, il nodo si riavvia e la pagina dice che il 130 e\' in prova');
   check(/IN PROVA/.test(await page.textContent('#otast')), 'lo stato mostra il firmware in prova');
   await page.click('#otaclear');
-  check(await wait(() => /Appoggio svuotato/.test(document.getElementById('otamsg').textContent)), '«Svuota l\'appoggio»');
+  check(await wait(() => /Annullato/.test(document.getElementById('otamsg').textContent)), '«Annulla»');
   // ---- archivio della SD: elenco, anteprime, scarico, caricamento con trascina e rilascia, cancellazione (13/12/2026)
   check(await wait(() => document.querySelectorAll('#sdobj .sdc').length === 3), 'SD: l\'elenco mostra i tre oggetti arrivati dalla radio');
   check(/SD: .* usati su /.test(await page.textContent('#sdst')), 'SD: spazio usato e totale');

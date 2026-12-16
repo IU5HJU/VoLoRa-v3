@@ -29,6 +29,9 @@
 #include "node_selftest.h"
 #include "node_shell.h"
 #include "freq.h"
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include "ota_fetch.h"                                       // aggiornamento da indirizzo: build.json e nodo.vl3f (docs/ota-nodo-v3.md §9)
 #include "ota_esp.h"                                         // aggiornamento OTA: SD come appoggio, partizioni, registro d'avvio (docs/ota-nodo-v3.md)
 #include "beacon_time.h"                                  // l'ora UTC del nodo (NTP) e il BEACON con l'ora per le mobili
 #include "clock.h"
@@ -55,6 +58,7 @@ static bool radioOk = false, sdOk = false, bleOn = false, wifiOn = false;
 static uint32_t restartAtMs = 0;
 static bool autoRestart = true, restartWanted = false;                 // AUTORIAVVIO OFF (solo in RAM): la pagina di configurazione manda tutte le impostazioni e poi un solo RIAVVIA
 static void restartNow() { restartAtMs = millis() + 800; if (!restartAtMs) restartAtMs = 1; }
+static void otaLoadUrl();                                                    // definita piu' sotto (l'indirizzo da cui il nodo preleva il firmware)
 static v3::otaesp::Ota otaMgr;                                               // aggiornamento OTA del nodo (ota_esp.h)
 static void restartSoon() { restartWanted = true; if (autoRestart) restartNow(); else Serial.println("[nodo] riavvio in attesa: scrivi RIAVVIA per applicare le impostazioni"); }
 
@@ -733,7 +737,7 @@ void setup() {
   Serial.printf("\nVoLoRa V3 NODO (scheletro e misure, STUDIO) %s, firmware %s\n", VL3_CHIP, LCR_VERSION);
   stage("avvio");
   prefs.begin("vl3nodo", false);
-  otaMgr.prefs = &prefs; otaMgr.boot();                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
+  otaMgr.prefs = &prefs; otaMgr.boot(); otaLoadUrl();                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
   Serial.printf("[ota] versione in funzione %u (numero di compilazione), chiave del sysop %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "NON impostata: il nodo non accetta aggiornamenti OTA");
   { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
@@ -791,31 +795,73 @@ static void radioLoop() {
 // «[web]» all'avvio). Stesse impostazioni della pagina USB, un solo riavvio. Il server gira nel task di rete (ESPAsyncWebServer, come la v2): qui si valida, e il salvataggio lo fa il ciclo principale.
 static void otaProgress(uint32_t done, uint32_t total) { otaMgr.applyPct = total ? static_cast<uint32_t>((static_cast<uint64_t>(done) * 100) / total) : 0; yield(); }
 // Il lavoro lungo dell'OTA (verifica dell'appoggio, applicazione) si fa qui, nel ciclo principale, non nei gestori web: leggere oltre 1 MB dalla SD dura secondi e il gestore web ha un cane da guardia.
-// I pezzi che arrivano dalla pagina (gestore del corpo della richiesta): il segmento si raccoglie in otaBody e alla fine si dà a Stage::put a pezzi da 256 byte.
-static uint8_t otaBody[4096]; static size_t otaBodyLen = 0; static bool otaPieceOk = false; static char otaPieceMsg[96] = "";
-static void otaPieceDone(uint64_t off) {
-  if (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Manca l'area OTA sulla SD (comando OTAPREPARA)."); return; }
-  if (!otaMgr.haveKey) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Manca la chiave del sysop del nodo (SYSOPKEY o la pagina): senza non si accetta nessun firmware."); return; }
-  if (otaMgr.applying || otaMgr.verifying) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Il nodo sta lavorando sull'immagine: aspetta."); return; }
-  v3::ota::Stage& st = otaMgr.st();
-  v3::ota::Put r = v3::ota::Put::Ok; size_t pieces = 0;
-  for (size_t k = 0; k < otaBodyLen; k += v3::ota::kGranule) {
-    const size_t n = otaBodyLen - k < v3::ota::kGranule ? otaBodyLen - k : v3::ota::kGranule;
-    r = st.put(off + k, otaBody + k, n); pieces++;
-    if (r != v3::ota::Put::Ok && r != v3::ota::Put::Complete) break;
+// L'aggiornamento da indirizzo (docs/ota-nodo-v3.md §9): «Cerca aggiornamento» legge build.json, «Scarica e installa» porta nodo.vl3f sull'appoggio della SD a pezzi da 256 byte
+// (un po' per giro, mai con la voce in corso) e poi lo installa. Il certificato HTTPS non si verifica (decisione dell'autore): i controlli veri sono quelli sulla busta (otafetch).
+static const char kOtaDefaultUrl[] = "https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/";
+static char otaUrl[v3::otafetch::kUrlMax] = "";
+class EspHttp : public v3::otafetch::HttpGet {
+ public:
+  bool open(const char* url) override {
+    close();
+    const bool tls = strncmp(url, "https://", 8) == 0;
+    if (tls) { tls_.setInsecure(); open_ = http_.begin(tls_, url); } else open_ = http_.begin(plain_, url);
+    if (!open_) return false;
+    http_.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS); http_.setTimeout(8000);
+    code_ = http_.GET(); size_ = http_.getSize(); got_ = 0; lastData_ = millis();
+    if (code_ <= 0) { close(); return false; }
+    stream_ = http_.getStreamPtr();
+    return true;
   }
-  otaMgr.sinceSave += pieces; if (otaMgr.sinceSave >= 64 || r == v3::ota::Put::Complete) { otaMgr.sinceSave = 0; otaMgr.saveMeta(); }
-  switch (r) {
-    case v3::ota::Put::Ok: otaPieceOk = true; otaPieceMsg[0] = 0; break;
-    case v3::ota::Put::Complete: otaPieceOk = true; snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Tutti i pezzi ricevuti: si puo' verificare."); break;
-    case v3::ota::Put::Rejected: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Firmware rifiutato: %s.", v3::ota::verdictText(st.rejectedWhy())); break;
-    case v3::ota::Put::NeedHeader: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Si comincia dal primo pezzo (offset 0)."); break;
-    case v3::ota::Put::StorageError: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Scrittura sulla SD non riuscita."); break;
-    default: snprintf(otaPieceMsg, sizeof(otaPieceMsg), "Pezzo non valido (offset o lunghezza)."); break;
+  int status() const override { return code_; }
+  int read(uint8_t* buf, size_t n) override {
+    if (!stream_) return -1;
+    if (size_ >= 0 && got_ >= size_) return -1;                          // tutto il corpo e' arrivato
+    const int a = stream_->available();
+    if (a <= 0) {
+      if (millis() - lastData_ > 10000 || !(http_.connected() || stream_->connected())) return -1;
+      return 0;
+    }
+    const int k = stream_->readBytes(buf, n < static_cast<size_t>(a) ? n : static_cast<size_t>(a));
+    if (k <= 0) return 0;
+    got_ += k; lastData_ = millis(); return k;
   }
-}
+  void close() override { if (open_) { http_.end(); open_ = false; } stream_ = nullptr; code_ = 0; }
+ private:
+  HTTPClient http_; WiFiClientSecure tls_; WiFiClient plain_; WiFiClient* stream_ = nullptr; bool open_ = false; int code_ = 0, size_ = -1, got_ = 0; uint32_t lastData_ = 0;
+};
+static EspHttp otaHttp; static v3::otafetch::BuildInfo otaInfo; static v3::otafetch::Download otaDl;
+static bool otaSearchReq = false, otaInstallReq = false, otaFetching = false;
+static void otaLoadUrl() { const String u = prefs.getString("otaurl", ""); snprintf(otaUrl, sizeof(otaUrl), "%s", u.length() ? u.c_str() : kOtaDefaultUrl); }
 static void otaTick() {
   otaMgr.confirmIfHealthy(radioOk);
+  if (otaSearchReq) {
+    otaSearchReq = false;
+    if (WiFi.status() != WL_CONNECTED) snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Manca il Wi-Fi: l'aggiornamento si fa solo da Wi-Fi.");
+    else { otaInfo = v3::otafetch::search(otaHttp, otaUrl, v3::otaesp::kFwBuild, otaMgr.msg, sizeof(otaMgr.msg)); Serial.printf("[ota] cerca aggiornamento: %s\n", otaMgr.msg); }
+  }
+  if (otaInstallReq) {
+    otaInstallReq = false;
+    const bool voice = repStation && repStation->voiceActive(nowS());
+    if (WiFi.status() != WL_CONNECTED) snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Manca il Wi-Fi: l'aggiornamento si fa solo da Wi-Fi.");
+    else if (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes) snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Manca l'area OTA sulla SD (comando OTAPREPARA).");
+    else if (voice || otaMgr.applying || otaMgr.verifying) snprintf(otaMgr.msg, sizeof(otaMgr.msg), "C'e' una voce in corso o un lavoro in corso: riprova fra poco.");
+    else {
+      if (!otaInfo.ok) otaInfo = v3::otafetch::search(otaHttp, otaUrl, v3::otaesp::kFwBuild, otaMgr.msg, sizeof(otaMgr.msg));
+      if (otaInfo.ok && otaInfo.build <= v3::otaesp::kFwBuild) snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Il nodo e' aggiornato (versione %u).", static_cast<unsigned>(v3::otaesp::kFwBuild));
+      else if (otaInfo.ok) {
+        otaFetching = otaDl.begin(otaHttp, otaUrl, otaInfo, otaMgr.st(), otaMgr.msg, sizeof(otaMgr.msg));
+        Serial.printf("[ota] scarico la versione %u: %s\n", static_cast<unsigned>(otaInfo.build), otaMgr.msg);
+      }
+    }
+  }
+  if (otaFetching) {
+    if (repStation && repStation->voiceActive(nowS())) {}                // con la voce in corso il flusso aspetta (il server tiene la connessione)
+    else {
+      const v3::otafetch::Download::State ds = otaDl.tick(4096);
+      if (ds == v3::otafetch::Download::State::Done) { otaFetching = false; otaMgr.saveMeta(); Serial.printf("[ota] %s\n", otaMgr.msg); otaMgr.applyReq = true; }
+      else if (ds == v3::otafetch::Download::State::Failed) { otaFetching = false; Serial.printf("[ota] scaricamento fallito: %s\n", otaMgr.msg); }
+    }
+  }
   if (otaMgr.verifyReq) {
     otaMgr.verifyReq = false; otaMgr.verifying = true;
     const v3::ota::Verdict v = otaMgr.st().finish(); otaMgr.saveMeta();
@@ -1084,34 +1130,38 @@ static void webStart() {
   webServer->on("/api/ota", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     const uint64_t otaBytes = otaFileBytes(); const bool area = otaMgr.areaReady(sdOk, otaBytes);
-    char j[620]; unsigned got = 0, tot = 0; int next = -1; bool valid = false; unsigned ver = 0;
-    if (otaMgr.stage) { got = otaMgr.stage->received(); tot = otaMgr.stage->granules(); next = otaMgr.stage->nextMissing(); valid = otaMgr.stage->stagedValid(); ver = otaMgr.stage->stagedVersion(); }
-    char m[128]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg);
-    snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"chiave\":%s,\"ricevuti\":%u,\"pezzi\":%u,\"prossimo\":%d,\"valida\":%s,\"versione\":%u,\"verifica\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"msg\":\"%s\"}",
-             static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", otaMgr.haveKey ? "true" : "false", got, tot, next, valid ? "true" : "false", ver,
-             otaMgr.verifying || otaMgr.verifyReq ? "true" : "false", otaMgr.applying || otaMgr.applyReq ? "true" : "false", static_cast<unsigned>(otaMgr.applyPct), static_cast<unsigned>(otaMgr.rec.state), static_cast<unsigned>(otaMgr.rec.tries),
+    char j[760]; unsigned got = 0, tot = 0; bool valid = false; unsigned ver = 0;
+    if (otaMgr.stage) { got = otaMgr.stage->received(); tot = otaMgr.stage->granules(); valid = otaMgr.stage->stagedValid(); ver = otaMgr.stage->stagedVersion(); }
+    char m[128], u[v3::otafetch::kUrlMax * 2]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg); v3::nodoweb::jsonEsc(u, sizeof(u), otaUrl);
+    snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"url\":\"%s\",\"disponibile\":%u,\"ricevuti\":%u,\"pezzi\":%u,\"valida\":%s,\"versione\":%u,\"cerco\":%s,\"scarico\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"msg\":\"%s\"}",
+             static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", u, otaInfo.ok ? static_cast<unsigned>(otaInfo.build) : 0u, got, tot, valid ? "true" : "false", ver,
+             otaSearchReq ? "true" : "false", otaFetching || otaInstallReq ? "true" : "false", otaMgr.applying || otaMgr.applyReq ? "true" : "false", static_cast<unsigned>(otaMgr.applyPct), static_cast<unsigned>(otaMgr.rec.state), static_cast<unsigned>(otaMgr.rec.tries),
              static_cast<unsigned>(otaMgr.rec.newVersion), static_cast<unsigned>(otaMgr.rec.badVersion), m);
     r->send(200, "application/json", j);
   });
-  // un pezzo (o piu', fino a 4096 byte, multipli di 256 salvo l'ultimo): POST /api/ota/pezzo?off=<byte> con i byte nel corpo. Il corpo arriva a segmenti: si raccoglie e si processa alla fine.
-  webServer->on("/api/ota/pezzo", HTTP_POST, [](AsyncWebServerRequest* r) {
+  // «Cerca aggiornamento»: il lavoro lo fa otaTick(); la pagina chiede /api/ota fino alla risposta.
+  webServer->on("/api/ota/cerca", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
-    char j[300], m[128]; v3::nodoweb::jsonEsc(m, sizeof(m), otaPieceMsg);
-    snprintf(j, sizeof(j), "{\"ok\":%s,\"msg\":\"%s\",\"ricevuti\":%u,\"pezzi\":%u,\"prossimo\":%d,\"completa\":%s}", otaPieceOk ? "true" : "false", m, otaMgr.stage ? otaMgr.stage->received() : 0u, otaMgr.stage ? otaMgr.stage->granules() : 0u,
-             otaMgr.stage ? static_cast<int>(otaMgr.stage->nextMissing()) : 0, otaMgr.stage && otaMgr.stage->complete() ? "true" : "false");
-    r->send(200, "application/json", j);
-  }, nullptr, [](AsyncWebServerRequest* r, uint8_t* data, size_t len, size_t index, size_t total) {
-    if (!r->authenticate("volora", webPass)) return;
-    if (index == 0) { otaBodyLen = 0; otaPieceOk = false; snprintf(otaPieceMsg, sizeof(otaPieceMsg), "pezzo non elaborato"); }
-    if (total > sizeof(otaBody) || index + len > sizeof(otaBody)) { snprintf(otaPieceMsg, sizeof(otaPieceMsg), "pezzo troppo grande (massimo %u byte)", static_cast<unsigned>(sizeof(otaBody))); return; }
-    memcpy(otaBody + index, data, len); otaBodyLen = index + len;
-    if (index + len == total) otaPieceDone(r->hasParam("off") ? static_cast<uint64_t>(strtoull(r->getParam("off")->value().c_str(), nullptr, 10)) : 0);
+    if (otaFetching || otaMgr.applying) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un aggiornamento e' gia' in corso.\"}"); return; }
+    otaInfo = v3::otafetch::BuildInfo(); otaSearchReq = true; snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Cerco l'aggiornamento...");
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Cerco l'aggiornamento...\"}");
   });
-  webServer->on("/api/ota/verifica", HTTP_POST, [](AsyncWebServerRequest* r) {
+  webServer->on("/api/ota/scarica", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
-    if (!otaMgr.stage || !otaMgr.stage->complete()) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Mancano ancora dei pezzi.\"}"); return; }
-    otaMgr.verifyReq = true; snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Verifica in corso...");
-    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Verifica in corso.\"}");
+    if (otaFetching || otaMgr.applying) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un aggiornamento e' gia' in corso.\"}"); return; }
+    otaInstallReq = true; snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Avvio l'aggiornamento...");
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Avvio l'aggiornamento...\"}");
+  });
+  // l'indirizzo da cui prelevare il firmware (campo libero della pagina); vuoto = quello di base
+  webServer->on("/api/ota/indirizzo", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    const String u = r->hasParam("url", true) ? r->getParam("url", true)->value() : String("");
+    char t[v3::otafetch::kUrlMax], chk[v3::otafetch::kUrlMax + 16];
+    snprintf(t, sizeof(t), "%s", u.c_str());
+    if (t[0] && (u.length() >= sizeof(t) || !v3::otafetch::joinUrl(t, "build.json", chk, sizeof(chk)))) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Indirizzo non valido: deve cominciare con https:// o http://\"}"); return; }
+    if (t[0]) prefs.putString("otaurl", t); else prefs.remove("otaurl");
+    otaLoadUrl(); otaInfo = v3::otafetch::BuildInfo();
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Indirizzo salvato.\"}");
   });
   webServer->on("/api/ota/applica", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
@@ -1122,9 +1172,10 @@ static void webStart() {
   webServer->on("/api/ota/annulla", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     if (otaMgr.applying) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Installazione in corso: non si puo' annullare.\"}"); return; }
+    if (otaFetching) { otaDl.abort(); otaFetching = false; }
     if (otaMgr.stage) otaMgr.stage->reset();
     prefs.remove("otameta"); otaMgr.msg[0] = 0;
-    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Appoggio svuotato.\"}");
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Annullato: appoggio svuotato.\"}");
   });
   webServer->onNotFound([](AsyncWebServerRequest* r) { r->send(404, "text/plain; charset=utf-8", "non trovato"); });
   webServer->begin();
