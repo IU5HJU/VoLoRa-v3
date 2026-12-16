@@ -1086,6 +1086,21 @@ static void handleLine(char* line) {
       if (*a && strcasecmp(a, "RF")) Serial.println("ERR TONI | TONI RF");
       else v3::atest::toneTest(*hub->audio(), radio, *a != 0, call[0] != 0);
     }
+  } else if (!strncasecmp(line, "VBIP", 4)) {                            // VBIP | VBIP PROVA: suona i bip e mostra lo schermo della sveglia, senza trasmettere; VBIP <f1> <f2> <f3> [ms] [pausa] [guardia]: regola e salva (docs/tono-attesa-voce-v3.md)
+#if defined(VL3_VOICE_V2)
+    const char* a = line + 4; while (*a == ' ') a++;
+    if (!hub || !hub->ok()) Serial.println("ERR la voce non e' attiva");
+    else {
+      auto& t = hub->tones();
+      if (*a && strncasecmp(a, "PROVA", 5)) {
+        int v[6] = {t.hz[0], t.hz[1], t.hz[2], t.ms, t.gapMs, t.guardMs}; const int n = sscanf(a, "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+        if (n < 3 || v[0] < 200 || v[0] > 3000 || v[1] < 200 || v[1] > 3000 || v[2] < 200 || v[2] > 3000 || v[3] < 30 || v[3] > 400 || v[4] < 0 || v[4] > 200 || v[5] < 0 || v[5] > 1000) Serial.println("ERR VBIP f1 f2 f3 (200-3000 Hz) [durata 30-400 ms] [pausa 0-200 ms] [guardia 0-1000 ms]");
+        else { t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.gapMs = v[4]; t.guardMs = v[5]; char b[48]; snprintf(b, sizeof(b), "%d %d %d %d %d %d", v[0], v[1], v[2], v[3], v[4], v[5]); prefs.putString("vbip", b); Serial.printf("OK bip della sveglia: %s (salvato)\n", b); hub->wakeCue(); }
+      } else { Serial.printf("bip della sveglia: %d %d %d Hz, %d ms, pausa %d ms, guardia %d ms (all'inizio %d Hz %d ms)\n", t.hz[0], t.hz[1], t.hz[2], t.ms, t.gapMs, t.guardMs, t.startHz, t.startMs); hub->wakeCue(); }
+    }
+#else
+    Serial.println("ERR serve il firmware con la voce");
+#endif
   } else if (!strncasecmp(line, "VVIA", 4)) {                            // VVIA LOCALE|RADIO|RETE: «Locale» non sveglia mai il nodo; «Via nodo solo radio» e «Via nodo + rete» lo svegliano al primo PTT dopo un silenzio (docs/hello-r10-nodo-v3.md §17)
     const char* a = line + 4; while (*a == ' ') a++;
     const uint8_t cur = prefs.getUChar("vvia", 2);
@@ -1432,6 +1447,7 @@ void setup() {
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
       if (ok) hub->onWake = wakeNotice;
+      if (ok) { const String vb = prefs.getString("vbip", ""); int v[6]; if (vb.length() && sscanf(vb.c_str(), "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { auto& t = hub->tones(); t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.gapMs = v[4]; t.guardMs = v[5]; } }
       if (ok) { const uint8_t via = prefs.getUChar("vvia", 2); hub->setVia(via == 0 ? v3::mobile::VoiceVia::Local : via == 1 ? v3::mobile::VoiceVia::RadioOnly : v3::mobile::VoiceVia::Net); }
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
       if (ok) tlog.addf(nowSec(), "voce %s pronta (heap libero %u byte)", curMode == kVoiceStd ? "standard" : "diretta", static_cast<unsigned>(ESP.getFreeHeap()));

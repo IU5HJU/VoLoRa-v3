@@ -105,6 +105,22 @@ class Board {
   uint32_t wakesSent() const { return wakesSent_; }
   // Avviso all'operatore durante la sveglia (schermo): 0 = «sveglio il nodo» (prima del blocco della trasmissione, 1,3 s), 1 = «parla ora». Lo imposta chi ha il display.
   void (*onWake)(int fase) = nullptr;
+  // I bip della sveglia (docs/tono-attesa-voce-v3.md): uno corto all'inizio, tre crescenti a sveglia finita, poi una quiete prima di riaccendere il microfono. Regolabili col comando VBIP (da banco, senza nodo).
+  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, gapMs = 40, guardMs = 250, startHz = 700, startMs = 90; };
+  Tones& tones() { return tones_; }
+  void readyTone() {
+    for (int i = 0; i < 3; i++) { audio_->beep(tones_.hz[i], tones_.ms); if (tones_.gapMs > 0) delay(static_cast<uint32_t>(tones_.gapMs)); }
+    if (tones_.guardMs > 0) delay(static_cast<uint32_t>(tones_.guardMs));
+  }
+  // Prova da banco (VBIP): schermo e bip della sveglia come in aria, ma senza trasmettere niente (la trasmissione vera dura 1,3 s).
+  void wakeCue() {
+    if (!ok_) return;
+    if (onWake) onWake(0);
+    audio_->beep(tones_.startHz, tones_.startMs);
+    delay(1500);
+    if (onWake) onWake(1);
+    readyTone();
+  }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
   int volume() const { return audio_ ? audio_->volumeStep() : -1; }
@@ -208,7 +224,7 @@ class Board {
     const size_t n = img::encHelloVoice(f, sizeof f, wakeSess_, reinterpret_cast<const uint8_t*>(call_), strlen(call_), kBoardSx1262, 0x7FFF, 255, 100);
     audio_->mic().stop(); wakeMicOff_ = true;
     if (onWake) onWake(0);                                                   // lo schermo dice «sveglio il nodo» prima che la trasmissione blocchi il ciclo
-    audio_->beep(700, 90);                                                   // bip: la radio sta per trasmettere la sveglia (il microfono e' fermo: non lo registra)
+    audio_->beep(tones_.startHz, tones_.startMs);                            // bip: la radio sta per trasmettere la sveglia (il microfono e' fermo: non lo registra)
     radio_->benchSetRung(10); const bool ok = n && radio_->benchSend(f, n);
     const int back = sess_.rungNow(); radio_->benchSetRung(back); rung_ = back; wakesSent_++;
     Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s, poi R%d\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", back);
@@ -237,8 +253,7 @@ class Board {
         pttPending_ = false;
         if (wakeMicOff_) {                                                                 // il microfono era fermo durante la sveglia
           if (onWake) onWake(1);                                                          // schermo: «parla ora»
-          for (int i = 0; i < 3; i++) { audio_->beep(500 + 200 * i, 120); delay(40); }     // tre bip crescenti: il nodo e' pronto, si puo' parlare (docs/tono-attesa-voce-v3.md)
-          delay(250);                                                                      // un po' di quiete prima di riaccendere il microfono: il tono non deve entrarci
+          readyTone();                                                                     // tre bip crescenti (il nodo e' pronto, si puo' parlare) e un po' di quiete: il tono non deve entrare nel microfono
           audio_->mic().start(); wakeMicOff_ = false;
         }
         if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
@@ -333,7 +348,7 @@ class Board {
   uint8_t txtBuf_[120] = {0}; size_t txtLen_ = 0; int txtLeft_ = 0; double txtDue_ = 0;
   bool utcValid_ = false; uint64_t utcMs_ = 0; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeSink* timeSink_ = nullptr; uint32_t announced_ = 0, announceBusy_ = 0;
   bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
-  mobile::WakeTracker wake_; mobile::WakeSequencer wakeSeq_; bool wakeMicOff_ = false; uint16_t wakeSess_ = 0x2B41; uint32_t wakesSent_ = 0;
+  Tones tones_; mobile::WakeTracker wake_; mobile::WakeSequencer wakeSeq_; bool wakeMicOff_ = false; uint16_t wakeSess_ = 0x2B41; uint32_t wakesSent_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;
