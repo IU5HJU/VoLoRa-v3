@@ -251,3 +251,9 @@ Prova C++ sul PC (`tests/test_node_rest.cpp`, con `sim_world.h`), stessa struttu
 - Ponte (`live_bridge.h`): evento **`E_ABORT` 0x96** `[obj(2), motivo, riprova]` prima dell'`E_DONE` fallito; il riepilogo `E_DIAG` ha il motivo 9.
 - Pagina (`site/telefono.html`, `gestisciAbort`): riprova 0 = definitivo con il motivo; riprova N = aspetta N s + 0-20 % e rimanda lo stesso `C_BEGIN`; rinuncia dopo 3 interruzioni o 15 minuti; «Annulla» durante l'attesa ferma tutto.
 - **Non provato su schede.** Manca ancora il lato nodo che *manda* l'ABORT «voce» (nodo a due stati) e l'app Android non ha prove proprie oltre alla pagina.
+
+## 17. Nodo a due stati (16/12/2026, codice scritto, NON collegato)
+- `firmware/v3/src/node_rest.h` (`RestMachine`): RIPOSO (R10) / VOCE (R5) / DATI (R10). Sveglia = HELLO R10 «voce»; tenuta 40 s (10-120 s, regolabile); ritorno a R10 con il BEACON «sono a R10»; chiamata a vuoto dopo 6 s senza START; sveglia durante una sessione dati = ABORT «voce» con riprova tenuta + 5 s; BEACON dell'ora a R5 ogni 10 minuti solo a riposo (uscita breve e ritorno); righe di log per M3 e M6.
+- Prova: `tests/test_node_rest.cpp` (26 controlli, logica pura con un finto della radio). **Non è il simulatore a due stati con mobili e mezzo radio** del §15.5: quello (sveglia persa per collisione, voce ripetuta fra mobile e nodo vero) manca.
+- **NON collegata** a `NodeRadio` e `main_nodo.cpp`: oggi il nodo riposa ancora a R5 e passa ai dati a richiesta (`docs/ascolto-gradini-turni-v3.md` §6). Il collegamento cambia il riposo del nodo e va fatto con calma, perché tocca il ripetitore della voce. Mai provato su schede.
+- Mancano ancora: l'invio vero dell'HELLO «voce» dalla mobile al PTT e il tono di attesa; le righe di log M1, M2, M4, M5.
