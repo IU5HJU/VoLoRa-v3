@@ -156,12 +156,13 @@ class Repeater {
     return vs::conflicts(freqHz_, seen_, nSeen_, now, names ? names : tmp, names ? cap : kMaxSeen);
   }
   uint32_t relayedPackets() const { return relayed_; }
+  uint32_t permitCopies() const { return permit_; }                        // START-only ripetuti come via libera con la ripetizione spenta
   uint32_t identifications() const { return idCount_; }
   bool relaySilent() const { return silent_; }
   bool relayOwner() const { return owner_; }
 
  private:
-  struct Pending { uint8_t b[kMaxFrame]; size_t n = 0; double due = 0, firstTry = 0; bool election = false; };
+  struct Pending { uint8_t b[kMaxFrame]; size_t n = 0; double due = 0, firstTry = 0; bool election = false, permit = false; };
 
   void onFrame(const uint8_t* b, size_t n, double rssi, double snr, double now) {
     Frame fr;
@@ -178,6 +179,7 @@ class Repeater {
       bool turn = false; for (int i = 0; i < k; i++) if (ev[i].type == EvType::Turn) turn = true;
       qual_.onPacket(fr.v.seq, fr.v.last, turn, rssi, true, snr, radio_->crcErrors(), now);       // il rapporto di ricezione per il reflector (come la v2)
       up_->voiceUp(b, n); uplinked_++; }       // l'originale sentito in aria va al ponte (salvo «solo radio»); le copie RELAYED no (le ha gia' mandate chi ha sentito l'originale)
+    if (!relayOn_ && !fr.relayed && !dup && fr.v.start && fr.v.seq == 0 && fr.v.audioLen == 0) permitCopy(b, n, now);       // via libera della sveglia (docs/talk-permit-dmr-v3.md): anche senza ripetizione radio, lo START-only si ripete una volta
     if (relayOn_ && (!dup || fr.relayed)) nodeRelay(fr, b, n, rssi, now);        // anche la copia ripetuta di un pacchetto gia' sentito dice «un altro nodo ripete questo turno»: chi non e' il ripetitore tace (con i pacchetti brevi la copia finisce prima che scada l'attesa)
     lastRxT_ = now;
   }
@@ -209,10 +211,18 @@ class Repeater {
     const double margin = rssi - sensitivityDbm(5);
     pending_.n = relayCopy(b, n, pending_.b, sizeof pending_.b);
     if (!pending_.n) return;
-    pending_.election = !owner_;
+    pending_.election = !owner_; pending_.permit = false;
     pending_.due = now + (owner_ ? kRelayOwnerDelayS : electionDelayS(margin));
     pending_.firstTry = pending_.due;
     pendingValid_ = true;
+  }
+  // Con la ripetizione radio -> radio SPENTA il nodo non manda copie in aria; ma la mobile che lo ha appena svegliato ha bisogno di sapere che e' stata ricevuta. Lo START-only (22 byte, nessun audio, seq 0) si
+  // ripete quindi UNA volta con RELAYED (circa 0,03 s di aria): e' il «via libera». L'audio no. Non conta come turno ripetuto (niente identificazione, niente proprieta' del turno).
+  void permitCopy(const uint8_t* b, size_t n, double now) {
+    if (pendingValid_) return;
+    pending_.n = relayCopy(b, n, pending_.b, sizeof pending_.b);
+    if (!pending_.n) return;
+    pending_.election = false; pending_.permit = true; pending_.due = now + kRelayOwnerDelayS; pending_.firstTry = pending_.due; pendingValid_ = true;
   }
   void firePending(double now) {
     if (!pendingValid_ || now < pending_.due) return;
@@ -223,6 +233,7 @@ class Repeater {
       return;
     }
     radio_->send(pending_.b, pending_.n);
+    if (pending_.permit) { permit_++; pendingValid_ = false; return; }       // via libera: non e' una ripetizione del turno
     relayed_++; owner_ = true; pendingValid_ = false;
   }
   void sendNodeInfo(double now) {
@@ -309,7 +320,7 @@ class Repeater {
   uint32_t rxPackets_ = 0, dupPackets_ = 0, lostPackets_ = 0;
   Pending pending_;
   bool pendingValid_ = false, silent_ = false, owner_ = false;
-  uint32_t relayed_ = 0, relayedAtTurnStart_ = 0, idCount_ = 0;
+  uint32_t relayed_ = 0, permit_ = 0, relayedAtTurnStart_ = 0, idCount_ = 0;
   NodoSeen seen_[kMaxSeen];
   int nSeen_ = 0;
   Identification idn_;

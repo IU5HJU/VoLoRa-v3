@@ -69,3 +69,10 @@ Se la sveglia si perde: O2 la ripete dopo 0,3 s; il secondo tentativo costa altr
 - **Tempi attesi:** nodo che risponde, via libera a circa 1,6 s dal PTT; nodo che non risponde, bip grave a circa 3,6 s (modello, non misurato).
 - **Prova da banco:** `VBIP` (nodo che riceve), `VBIP GRAVE` (nodo che non riceve), `VBIP f1 f2 f3 [durata] [guardia] [assestamento] [grave Hz] [grave ms]`.
 - **Provato sul PC:** `PermitProbe` e `WakeTracker::absent` in `tests/test_mobile_wake.cpp` (37 controlli). **Non provato:** tutto il gioco con la radio e il nodo veri (`voice_direct_board.h` si compila solo in CI).
+
+## 11. Senza la spunta «Ripetitore isofrequenza» (controllo del 16/12/2026)
+**Problema trovato:** con la ripetizione radio → radio spenta (`setRelay(false)`) il nodo **non manda nessuna copia RELAYED**: la sonda dello START non avrebbe mai avuto risposta, e la mobile avrebbe detto «NODO NON RISPONDE» (e rifatto la sveglia a ogni PTT) anche con il nodo che riceveva benissimo e portava la voce al reflector.
+**Correzioni:**
+- **Via libera anche senza ripetizione:** `Repeater::permitCopy` ripete **una sola volta** lo START-only (22 byte, nessun audio, seq 0) con RELAYED, anche a ripetizione spenta (circa 0,03 s di aria). L'audio non si ripete. Non conta come turno ripetuto (niente identificazione, niente «proprietà» del turno). Chi sente solo il nodo vede un turno con il nominativo e senza audio, che si chiude per silenzio.
+- **La mobile rinnova da sola la tenuta:** con la ripetizione spenta non arrivano copie dei pacchetti, quindi `WakeTracker::onOwnVoice` rinnova la convinzione «nodo sveglio» a ogni pacchetto trasmesso (il nodo rinnova la sua tenuta a ogni pacchetto che sente). Senza, la mobile rifaceva una sveglia inutile al PTT successivo.
+**Per il resto la logica regge senza la spunta:** sveglia, tenuta, BEACON «torno a R10», ABORT per voce e BEACON dell'ora dipendono dal nominativo e dal ripetitore della voce (sempre attivo), non dalla ripetizione. **Provato sul PC:** `test_voice_repeater.cpp` (caso 18b: una copia dello START, nessuna dell'audio) e `test_mobile_wake.cpp`. Non provato su schede.

@@ -213,7 +213,7 @@ class Board {
     uint8_t f[vd::kMaxFrame];
     sendParityIfDue(1e18);                                                 // una parita' ancora in attesa esce prima del pacchetto seguente
     const size_t len = sess_.txPacket(audio, static_cast<size_t>(vd::modeInfo(m).audioBytes), last, f, sizeof(f), now);
-    if (len) { radio_->benchSend(f, len); txPackets_++; }
+    if (len) { radio_->benchSend(f, len); txPackets_++; wake_.onOwnVoice(now); }
     if (len && !sess_.txOver()) audio_->beep(1000, 50);                    // «roger» come la v2 (ui.cpp, txEnded): 1000 Hz, 50 ms a fine trasmissione; qui l'ultimo pacchetto e' appena uscito (anche per il limite del turno)
     if (len && sess_.parityPending()) {                                    // voce standard: dopo ogni 4 pacchetti (e dopo l'ultimo) esce la parita' XOR, come nella v2; dopo la copia del ripetitore (0,36 s), per non coprirla
       sess_.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS;

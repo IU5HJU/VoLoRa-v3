@@ -85,6 +85,12 @@ int main() {
     CHECK(!w.absent(131.0) && w.onPtt(131.0).wake, "dopo 30 s si riprova");
     w.onWakeFailed(200.0); w.onRelayed(205.0); CHECK(!w.absent(206.0), "un RELAYED riporta il nodo fra i presenti");
   }
+  {   // ripetizione radio spenta: nessuna copia dell'audio, solo il via libera dello START; la tenuta si rinnova con la propria voce
+    WakeTracker w; w.onRelayed(100.0);                       // la copia dello START
+    for (double t = 105.0; t < 140.0; t += 5.0) w.onOwnVoice(t);
+    CHECK(w.awake(170.0) && !w.awake(185.0), "parlando fino a 140 s il nodo si considera sveglio fino a 180 s");
+    WakeTracker d; d.onOwnVoice(10.0); CHECK(!d.awake(11.0), "se il nodo non e' sveglio la propria voce non lo sveglia (serve la sveglia)");
+  }
   std::printf("%d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

@@ -433,6 +433,19 @@ int main() {
     n.downlink(f, len, r.w.now); r.run(0.5);
     CHECK(n.downSent() == 1 && c.got.size() == 1 && strcmp(n.netCall(), "IK5ZZZ") == 0, "da Internet il nodo trasmette in radio anche senza ripetitore (%zu, NET %s)", c.got.size(), n.netCall());
   }
+  // 18b) ripetitore SPENTO: lo START-only della mobile che sveglia il nodo si ripete UNA volta con RELAYED (via libera), l'audio no (16/12/2026, docs/talk-permit-dmr-v3.md)
+  {
+    struct Ear : vs::VoiceUplink { void voiceUp(const uint8_t*, size_t) override {} };
+    Rig r; LockedMobile a, c; vs::Repeater n; Ear up; mob(a, r, "IU5HJU", 0); mob(c, r, "IZ5ABC", 2); node(n, r, "IU5HJU/N", 3);
+    n.setUplink(&up); n.setRelay(false);
+    r.w.link(0, 3, -100); r.w.link(3, 0, -100); r.w.link(3, 2, -100);
+    CHECK(a.pttStart(r.w.now), "PTT");
+    r.run(0.4);
+    CHECK(n.permitCopies() == 1 && n.relayedPackets() == 0, "il nodo ha ripetuto lo START-only una volta come via libera (%u) e nessuna ripetizione di turno (%u)", static_cast<unsigned>(n.permitCopies()), static_cast<unsigned>(n.relayedPackets()));
+    CHECK(strcmp(c.rxCall(), "IU5HJU") == 0, "la copia con RELAYED e' davvero in aria: C, che sente solo il nodo, legge il nominativo della mobile (%s)", c.rxCall());
+    r.talk(a, 8); r.run(1.0);
+    CHECK(n.permitCopies() == 1 && n.relayedPackets() == 0 && c.got.empty(), "l'audio non si ripete: copie via libera %u, ripetizioni %u, C non sente audio (%zu)", static_cast<unsigned>(n.permitCopies()), static_cast<unsigned>(n.relayedPackets()), c.got.size());
+  }
   // 19) turno di 1 s: il START iniziale si perde, il nominativo arriva dall'ultimo pacchetto (come il END della v2)
   {
     vd::Session tx, rx; tx.begin("IU5HJU", kPos, true); rx.begin("IZ5FSN", kPos, true);
