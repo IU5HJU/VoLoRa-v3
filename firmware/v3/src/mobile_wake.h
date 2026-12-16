@@ -43,16 +43,18 @@ class WakeTracker {
     pending_ = true; wakes_++;
     return d;
   }
+  // Scarto casuale (secondi, 0-1,5) da aggiungere all'attesa prima della ripetizione: due mobili che svegliano insieme non devono ripetere insieme (si scoprono nel simulatore, tests/test_rest_sim.cpp).
+  void setRepeatJitterS(double s) { jitter_ = s < 0 ? 0 : s > 1.5 ? 1.5 : s; }
   // A meta' turno (chiamare ogni tanto durante la voce): la sveglia non e' stata confermata? Una sola ripetizione.
   bool shouldRepeatWake(double now) {
-    if (!pending_ || confirmed_ || repeats_ >= 1 || now - turnStart_ < kConfirmS) return false;
+    if (!pending_ || confirmed_ || repeats_ >= 1 || now - turnStart_ < kConfirmS + jitter_) return false;
     repeats_++; wakes_++; return true;
   }
   bool awake(double now) const { return awakeUntil_ - now >= kEnoughS; }
   uint32_t wakes() const { return wakes_; }
 
  private:
-  VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0;
+  VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0, jitter_ = 0.0;
   bool confirmed_ = false, pending_ = false; int repeats_ = 0; uint32_t wakes_ = 0;
 };
 
