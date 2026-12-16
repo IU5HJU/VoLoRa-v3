@@ -34,13 +34,13 @@ Se è bloccato, **l'invio non si perde: resta in attesa** e parte appena le cond
 | Dati | a riposo R10 | a R10, la mobile è già lì: nessun costo |
 | Dati | in sessione dati con la mobile | niente beacon: la sessione porta già la posizione |
 | Voce, nessuno parla | a riposo R10 | breve uscita a R10 (~1,5 s: 1,3 s di trasmissione + cambio gradino), poi ritorno a R5. In quel tempo la mobile non sente una chiamata |
-| Voce, qualcuno parla | sveglio a R5 | il nodo non ascolta R10: **niente beacon R10**. La posizione viaggia dentro il flusso voce, a ogni PTT |
+| Voce, qualcuno parla | sveglio a R5 | il nodo non ascolta R10: **niente beacon R10**. La posizione c'è già nel pacchetto 0 di ogni PTT |
 
-Conseguenza utile: la posizione a ogni trasmissione in Voce (difetto segnalato dall'autore: oggi in Voce parte solo in modo Dati) si risolve con la stessa regola. **Da verificare nel codice** come e quando oggi la posizione esce in Voce.
+**Correzione (16/12/2026, su indicazione dell'autore):** a R5 in Voce le mobili mandano **sempre** la posizione. Sta nel pacchetto 0 (START senza audio, 22 byte: nominativo, posizione, rapporto) all'inizio di **ogni** trasmissione (`docs/voce-standard-v3.md`, righe sul START e §«Pacchetto 0»). Quindi la posizione in Voce c'è già a ogni PTT; il beacon automatico serve solo **fra un PTT e l'altro**, quando la mobile è in Voce ma nessuno parla da molto. Non c'è nessun difetto da risolvere con questa idea.
 
 ## 5. Decisioni aperte (all'autore)
 1. **Intervalli:** fermo 10 min; in movimento 20 m e T = 30 o 60 s?
-2. **Mobile in Voce con nodo a riposo:** si ammette la breve uscita a R10 (rischio: una chiamata persa in 1,5 s), oppure la posizione parte solo al PTT?
+2. **Mobile in Voce con nodo a riposo e nessun PTT da tempo:** si ammette la breve uscita a R10 (rischio: una chiamata persa in 1,5 s), oppure la posizione resta quella dell'ultimo PTT?
 3. **Nessun nodo in ascolto:** la mobile manda comunque (spreco di aria) o aspetta di aver sentito un BEACON del nodo?
 4. **Soglia «fermo»:** sotto quale velocità/spostamento si passa ai 10 minuti (rumore del GPS)?
 5. **Frame:** un tipo nuovo di BEACON di posizione, o si riusa un frame esistente? Da leggere `frames.h`.
