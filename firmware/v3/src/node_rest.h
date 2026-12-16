@@ -1,5 +1,5 @@
 // Il nodo a due stati (docs/hello-r10-nodo-v3.md §3 e §15.5): a RIPOSO ascolta a R10 (incontro e dati); un HELLO R10 «voce» (opzione 12, senza ACK) lo SVEGLIA e passa a R5 come ripetitore della voce;
-// finita la voce, dopo la TENUTA (40 s di base, regolabile dalla pagina) torna a R10 e lo annuncia con il BEACON «sono a R10». I dati stanno a R10 (stato DATI, la radio non cambia). La voce vince
+// finita la voce, scaduta la TENUTA (40 s di base, regolabile dalla pagina) il nodo manda un BEACON a R5 («torno a R10: al prossimo PTT serve la sveglia», le mobili in voce ascoltano solo R5), poi torna a R10 e manda il BEACON «sono a R10» per le mobili in Dati. I dati stanno a R10 (stato DATI, la radio non cambia). La voce vince
 // sui dati: se arriva una sveglia durante una sessione dati, il nodo manda l'ABORT «interrotto per voce, riprova fra N s» e passa a R5. Una sveglia senza voce (chiamata a vuoto) rientra dopo pochi secondi.
 // Ogni 10 minuti, a RIPOSO, esce a R5 per un attimo (BEACON dell'ora e della tenuta) e torna a R10.
 // Solo logica, senza radio: parla con l'esterno attraverso `Sink`. Provata sul PC (tests/test_node_rest.cpp). STUDIO: NON ancora collegata a NodeRadio/main_nodo.cpp, mai su una scheda.
@@ -14,7 +14,8 @@ struct RestSink {
   virtual ~RestSink() = default;
   virtual void setRung(int rung) = 0;                              // 10 = R10 (riposo e dati), 5 = R5 (voce)
   virtual void sendAbortVoice(uint8_t retryS) = 0;                 // ABORT «interrotto per voce» (motivo 6) con la riprova, alla sessione dati aperta
-  virtual void sendBeaconRest() = 0;                               // BEACON «sono a R10, chiamami con HELLO R10» (a R10, al ritorno a riposo)
+  virtual void sendBeaconLeaving() = 0;                            // BEACON a R5 PRIMA di lasciare R5 (scaduta la tenuta): «torno a R10, al prossimo PTT serve la sveglia». Le mobili in voce ascoltano solo R5
+  virtual void sendBeaconRest() = 0;                               // BEACON «sono a R10, chiamami con HELLO R10» a R10, dopo il rientro (per le mobili in Dati, che ascoltano R10)
   virtual void sendBeaconTime(uint8_t holdS) = 0;                  // BEACON dell'ora a R5 (ogni 10 minuti) con la tenuta annunciata
   virtual void log(const char* line) = 0;                          // righe di misura M1-M6 (docs/hello-r10-nodo-v3.md §15.4)
 };
@@ -76,8 +77,9 @@ class RestMachine {
   void enterVoice(double now) { st_ = VOICE; until_ = now + hold_; sink_->setRung(5); }
   void leaveVoice(double now, bool announce) {
     st_ = REST; callPending_ = false; since_ = now; nextBeacon_ = now + kBeaconPeriodS;
+    if (announce) sink_->sendBeaconLeaving();                      // ancora a R5: lo sentono le mobili in voce, che da ora al prossimo PTT devono svegliare il nodo
     sink_->setRung(10);
-    if (announce) sink_->sendBeaconRest();                         // le mobili in attesa anticipano l'HELLO (windowHurried)
+    if (announce) sink_->sendBeaconRest();                         // a R10: le mobili in Dati in attesa anticipano l'HELLO (windowHurried)
   }
   uint8_t retryByte() const { const double r = hold_ + kAbortMarginS; return static_cast<uint8_t>(r > 254.0 ? 255 : (r < 1.0 ? 1 : static_cast<int>(r + 0.999))); }
   template <typename A> void line(const char* fmt, A a) { char b[96]; std::snprintf(b, sizeof b, fmt, a); sink_->log(b); }

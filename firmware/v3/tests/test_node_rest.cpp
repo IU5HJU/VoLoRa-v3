@@ -10,9 +10,10 @@ static int g_fails = 0, g_checks = 0;
 #define CHECK(c, ...) do { g_checks++; if (!(c)) { g_fails++; std::printf("FALLITO: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 struct Rec : RestSink {
-  std::vector<int> rungs; int aborts = 0, abortRetry = 0, beaconRest = 0, beaconTime = 0, holdAnnounced = 0; std::vector<std::string> logs;
+  std::vector<int> rungs; int aborts = 0, abortRetry = 0, beaconRest = 0, beaconLeaving = 0, rungAtLeaving = -1, beaconTime = 0, holdAnnounced = 0; std::vector<std::string> logs;
   void setRung(int r) override { rungs.push_back(r); }
   void sendAbortVoice(uint8_t r) override { aborts++; abortRetry = r; }
+  void sendBeaconLeaving() override { beaconLeaving++; rungAtLeaving = rung(); }
   void sendBeaconRest() override { beaconRest++; }
   void sendBeaconTime(uint8_t h) override { beaconTime++; holdAnnounced = h; }
   void log(const char* l) override { logs.push_back(l); }
@@ -34,7 +35,8 @@ int main() {
     CHECK(m.state() == RestMachine::VOICE && m.awake(), "39 s dopo l'ultimo pacchetto il nodo e' ancora sveglio (tenuta 40 s)");
     run(m, 59.5, 61.0);
     CHECK(m.state() == RestMachine::REST && r.rung() == 10 && !m.awake(), "40 s dopo l'ultimo pacchetto torna a R10");
-    CHECK(r.beaconRest == 1, "al ritorno annuncia «sono a R10» una volta (BEACON)");
+    CHECK(r.beaconLeaving == 1 && r.rungAtLeaving == 5, "scaduta la tenuta manda il BEACON «torno a R10» ancora a R5 (le mobili in voce ascoltano solo R5)");
+    CHECK(r.beaconRest == 1, "dopo il rientro manda «sono a R10» a R10 (per le mobili in Dati)");
   }
   {   // la voce rinnova la tenuta
     Rec r; RestMachine m(&r); m.tick(0); m.onWake(1.0); m.onVoiceFrame(2.0);
@@ -47,7 +49,7 @@ int main() {
     CHECK(m.state() == RestMachine::VOICE, "entro pochi secondi aspetta lo START");
     run(m, 10.5, 12.0);
     CHECK(m.state() == RestMachine::REST && r.rung() == 10 && m.emptyCalls() == 1, "senza START rientra a R10 (chiamata a vuoto)");
-    CHECK(r.beaconRest == 0, "una chiamata a vuoto non manda il BEACON di ritorno");
+    CHECK(r.beaconRest == 0 && r.beaconLeaving == 0, "una chiamata a vuoto non manda nessun BEACON di ritorno");
   }
   {   // sveglia ripetuta in VOICE: rinnova la tenuta, non conta come uscita
     Rec r; RestMachine m(&r); m.tick(0); m.onWake(1.0); m.onVoiceFrame(2.0); m.onWake(30.0);
