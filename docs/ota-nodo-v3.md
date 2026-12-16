@@ -155,3 +155,17 @@ La **pagina con il caricamento di un file** e la **firma sul PC** restano come v
 
 ## 11. Prima prova su scheda dell'indirizzo (16/12/2026)
 La pagina del nodo (versione 543) dice **«Non riesco a collegarmi all'indirizzo»** a «Cerca aggiornamento» (`https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/`); il Wi-Fi del nodo funziona (si risolve e si collega a `iu5hju.ddns.net`). Il messaggio non diceva **perché**: aggiunto il motivo (codice di `HTTPClient`, errore TLS, memoria libera e blocco massimo) nel messaggio della pagina e nel diario `[ota] collegamento fallito: ...`. Sospetto principale, **non verificato**: la memoria per la connessione TLS (il nodo ha circa 100 kB liberi con Wi-Fi e Bluetooth). Con il nuovo firmware «Cerca aggiornamento» dirà quale. Nel diario del nodo il frame da 9 byte ora si chiama «BEACON «torno a R10»» e non «TESTO V3».
+
+## 12. Modalità aggiornamento: il nodo scarica da solo (16/12/2026)
+
+**Problema (log dell'autore):** con tutto acceso restano ~44 kB liberi e un blocco da 22 kB; il TLS verso GitHub ne chiede oltre 50 → «SSL - Memory allocation failed».
+
+**Decisione dell'autore:** il nodo si aggiorna in autonomia e, durante l'aggiornamento, libera risorse. Il browser **non** fa da tramite.
+
+**Come:** «Scarica e installa» salva il flag `otamode` e riavvia. All'avvio, con il flag, il nodo parte **senza** Bluetooth, guscio, ripetitore, server web e reflector. Restano radio ferma, OLED, SD e Wi-Fi. Poi cerca, scarica, verifica, installa e si riavvia in prova.
+- Un solo tentativo: il flag si azzera subito. Tempo massimo 10 minuti.
+- L'OLED mostra «AGGIORNO» con la barra; il diario seriale stampa heap libero e blocco ogni 5 s.
+- L'esito (`otares`) si vede nella pagina al riavvio normale.
+- Voce ferma per alcuni minuti. Si parte solo con Wi-Fi, area OTA sulla SD e senza voce in corso.
+
+**Provato:** logica della pagina e test C++ sul PC. **Non provato su scheda:** quanta memoria libera resta davvero in modalità aggiornamento (stima 110-130 kB) e se il TLS riesce. Serve il log.

@@ -31,7 +31,7 @@ const server = http.createServer((req, res) => {
       ota.url = u || 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/'; jj({ ok: true, msg: 'Indirizzo salvato.' }); }); return;
   }
   if (req.url === '/api/ota/cerca' && req.method === 'POST') { ota.searches++; if (!ota.wifi) { ota.msg = 'Manca il Wi-Fi: l\'aggiornamento si fa solo da Wi-Fi.'; return jj({ ok: true, msg: 'Cerco...' }); } ota.cerco = 2; ota.msg = 'Cerco l\'aggiornamento...'; return jj({ ok: true, msg: ota.msg }); }
-  if (req.url === '/api/ota/scarica' && req.method === 'POST') { ota.downloads++; ota.scarico = 4; ota.msg = 'Scarico il firmware...'; return jj({ ok: true, msg: ota.msg }); }
+  if (req.url === '/api/ota/scarica' && req.method === 'POST') { ota.downloads++; ota.msg = 'Riavvio in modalita\' aggiornamento'; jj({ ok: true, msg: ota.msg }); setTimeout(() => { downUntil = Date.now() + 5000; ota.prova = 1; ota.versione = 130; ota.msg = 'Installato: il nodo si riavvia nel firmware 130 (in prova).'; }, 300); return; }
   if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.scarico = 0; ota.valida = false; ota.msg = ''; return jj({ ok: true, msg: 'Annullato: appoggio svuotato.' }); }
   // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina
   // il server vero (ESPAsyncWebServer) fa rispondere /api/sd anche a /api/sd/file: l'elenco sta su /api/sd/elenco e un /api/sd senza altro non esiste
@@ -148,7 +148,7 @@ const server = http.createServer((req, res) => {
   ota.wifi = true;
   page.once('dialog', d => d.accept());
   await page.click('#otago');
-  check(await wait(() => /Il nodo è ripartito: firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 40000) && ota.downloads === 1, '«Scarica e installa»: scarica, installa, il nodo si riavvia e la pagina dice che il 130 e\' in prova');
+  check(await wait(() => /Installato: il nodo si riavvia nel firmware 130 \(in prova\)\. Firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 40000) && ota.downloads === 1, '«Scarica e installa»: scarica, installa, il nodo si riavvia e la pagina dice che il 130 e\' in prova');
   check(/IN PROVA/.test(await page.textContent('#otast')), 'lo stato mostra il firmware in prova');
   await page.click('#otaclear');
   check(await wait(() => /Annullato/.test(document.getElementById('otamsg').textContent)), '«Annulla»');

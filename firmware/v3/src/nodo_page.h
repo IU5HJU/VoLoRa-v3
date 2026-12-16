@@ -345,20 +345,24 @@ $('otasearch').addEventListener('click', async () => {
   } catch (e) { otaSay('Il nodo non risponde: ' + e.message, 'err'); }
 });
 $('otago').addEventListener('click', async () => {
-  if (!confirm('Scaricare e installare il firmware? Il nodo si riavvia. Se non si conferma torna da solo alla versione di prima. Non farlo con una voce in corso.')) return;
+  if (!confirm('Scaricare e installare il firmware? Il nodo si riavvia in modalità aggiornamento (voce ferma, alcuni minuti), scarica da solo e si riavvia ancora. Se non si conferma torna da solo alla versione di prima. Non farlo con una voce in corso.')) return;
   try {
     const sv = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim()));
     if (!sv.ok) { otaSay(sv.msg, 'err'); return; }
     const a = await otaPost('/api/ota/scarica'); if (!a.ok) { otaSay(a.msg, 'err'); return; }
     otaSay(a.msg);
-    let s = await otaWait('scarico', x => 'Scarico… ' + x.ricevuti + ' pezzi su ' + x.pezzi);
-    if (!s.applico && !s.valida) { otaSay(s.msg || 'Aggiornamento non riuscito.', 'err'); return; }
-    otaSay('Scaricato e verificato. Installo…');
-    const t0 = Date.now();
+    // il nodo si riavvia in modalità aggiornamento (senza Bluetooth, radio e pagina: serve la memoria per il collegamento sicuro): la pagina aspetta che sparisca e torni
+    const t0 = Date.now(); let gone = false;
     for (;;) {
-      await new Promise(r => setTimeout(r, 1000));
-      try { s = otaShow(await otaStatus()); if (s.applico) { otaSay('Installo… ' + s.pct + '%'); continue; } if (s.msg && !/Installazione in corso|Installato|scaricato e verificato/i.test(s.msg)) { otaSay(s.msg, 'err'); break; } if (/Installato/.test(s.msg)) otaSay(s.msg); }
-      catch (e) { otaSay('Il nodo si sta riavviando nel firmware nuovo…'); await new Promise(r => setTimeout(r, 6000)); try { const s2 = otaShow(await otaStatus()); otaSay(s2.prova === 1 ? 'Il nodo è ripartito: firmware ' + s2.nuova + ' in prova.' : 'Il nodo è ripartito.', 'ok'); break; } catch (e2) { if (Date.now() - t0 > 120000) { otaSay('Il nodo non risponde: aspetta e ricarica la pagina.', 'err'); break; } } }
+      await new Promise(r => setTimeout(r, 3000));
+      try {
+        const s = await otaStatus();
+        if (gone) { otaShow(s); otaSay((s.msg || 'Il nodo è ripartito.') + (s.prova === 1 ? ' Firmware ' + s.nuova + ' in prova.' : ''), /non riuscit|Non installato/i.test(s.msg || '') ? 'err' : 'ok'); break; }
+        if (Date.now() - t0 > 20000) { otaSay('Il nodo non si è riavviato: ' + (s.msg || 'riprova.'), 'err'); break; }
+      } catch (e) {
+        if (!gone) { gone = true; otaSay('Il nodo scarica e installa da solo: ci vogliono alcuni minuti. Guarda lo schermo del nodo.'); }
+        if (Date.now() - t0 > 900000) { otaSay('Il nodo non risponde: aspetta e ricarica la pagina.', 'err'); break; }
+      }
     }
   } catch (e) { otaSay('Il nodo non risponde: ' + e.message, 'err'); }
 });
