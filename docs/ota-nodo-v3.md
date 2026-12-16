@@ -169,3 +169,7 @@ La pagina del nodo (versione 543) dice **«Non riesco a collegarmi all'indirizzo
 - Voce ferma per alcuni minuti. Si parte solo con Wi-Fi, area OTA sulla SD e senza voce in corso.
 
 **Provato:** logica della pagina e test C++ sul PC. **Non provato su scheda:** quanta memoria libera resta davvero in modalità aggiornamento (stima 110-130 kB) e se il TLS riesce. Serve il log.
+
+## 13. Da fare: feedback del comando AGGIORNA via radio (16/12/2026)
+
+Quando la mobile manda al nodo il comando radio «AGGIORNA», serve un **feedback alla mobile** (ricevuto, riavvio in modalità aggiornamento, esito). Il nodo in modalità aggiornamento ha la radio ferma e la voce spenta per alcuni minuti: la mobile deve saperlo. **Da studiare in seguito** (decisione dell'autore): nessun codice scritto, niente deciso su formato e tempi.
