@@ -57,6 +57,11 @@ button.sec{background:#5b6573}
 <p class="hint">Ogni quanti minuti di attività il ripetitore dice il suo nominativo. Si applica al riavvio.</p>
 <button type="button" id="idnow">Trasmetti l'identificativo adesso</button>
 <p class="hint" id="idnowmsg">Per provare il nodo: dice il nominativo con il <code>/N</code> e la frequenza, solo se il canale è libero. Non cambia nessuna impostazione.</p>
+<h2>Riposo e sveglia</h2>
+<label><input id="riposo" type="checkbox" checked>Nodo a riposo a R10: la voce lo sveglia</label>
+<p class="hint">A riposo il nodo ascolta a R10 (incontro e dati). La mobile in <strong>voce standard</strong> lo sveglia con un HELLO R10 al primo PTT dopo un silenzio; il nodo passa a R5 e ripete la voce. Spenta, il nodo sta sempre in voce a R5 (come prima). Vale dal riavvio; serve il ripetitore acceso.</p>
+<label for="tenuta">Tenuta: secondi di veglia dopo l'ultimo pacchetto di voce (10-120)</label><input id="tenuta" type="number" min="10" max="120" value="40">
+<p class="hint">Scaduta la tenuta il nodo manda un BEACON a R5 («torno a R10: al prossimo PTT serve la sveglia») e torna a R10.</p>
 <h2>L'ora per le mobili</h2>
 <label><input id="ora10" type="checkbox" checked>BEACON con l'ora anche a R10 (per le mobili in voce diretta a riposo)</label>
 <p class="hint">Il nodo prende l'ora da NTP e la manda alle mobili con un BEACON ogni 10 minuti a R5 (voce standard). Con questa spunta ne manda anche uno a <strong>R10</strong>, per le mobili ferme in voce diretta che ascoltano a R10. Il beacon a R10 esce in una <strong>finestra riservata ai nodi</strong> (gli ultimi 2 s del ciclo da 10 s, che le mobili non usano), scelta dal nominativo: una mobile con lo stesso nominativo base non si sovrappone mai. A R10 il frame dura circa 1,3 s e in quel tempo il nodo non sente la voce a R5. Serve il Wi-Fi (NTP).</p>
@@ -124,6 +129,8 @@ async function load() {
   if (first || document.activeElement !== $('rep')) $('rep').checked = !!c.rep;
   if (first || document.activeElement !== $('ora10')) $('ora10').checked = c.ora10 !== false;
   set('ora10n', c.ora10n === undefined ? 3 : c.ora10n);
+  if (first || document.activeElement !== $('riposo')) $('riposo').checked = c.riposo !== false;
+  set('tenuta', c.tenuta === undefined ? 40 : c.tenuta);
   $('wpass').placeholder = c.wpass ? 'salvata' : ''; $('rkey').placeholder = c.rkey ? 'salvata' : ''; $('skey').placeholder = c.skey ? 'salvata' : '';
   $('stato').textContent = 'Nodo ' + c.chip + ', firmware ' + c.fw + ' · ' + (c.call ? 'nominativo ' + c.call : 'NOMINATIVO NON IMPOSTATO (la radio non ascolta)') + ' · Wi-Fi ' + (c.wifi ? 'collegato (' + c.ip + ')' : 'non collegato') +
     ' · reflector ' + (c.rhost ? (c.link ? 'collegamento ATTIVO' + (c.v3 ? ' (V3)' : '') : 'collegamento giù') : 'non configurato') + ' · ripetitore ' + (c.rep ? 'acceso' : 'spento');
@@ -132,8 +139,8 @@ async function load() {
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault(); $('save').disabled = true; say('Salvo…', 'wait');
   const b = new URLSearchParams();
-  for (const id of ['skey', 'ora10n', 'ntext', 'idint', 'freq', 'pow', 'call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
-  b.set('rep', $('rep').checked ? '1' : '0'); b.set('ora10', $('ora10').checked ? '1' : '0');
+  for (const id of ['skey', 'ora10n', 'tenuta', 'ntext', 'idint', 'freq', 'pow', 'call', 'loc', 'wssid', 'wpass', 'rhost', 'rport', 'rid', 'rkey', 'nssid']) b.set(id, $(id).value);
+  b.set('rep', $('rep').checked ? '1' : '0'); b.set('ora10', $('ora10').checked ? '1' : '0'); b.set('riposo', $('riposo').checked ? '1' : '0');
   try {
     const r = await fetch('/api/salva', { method: 'POST', body: b });
     const j = await r.json();

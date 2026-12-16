@@ -16,7 +16,7 @@ namespace v3 {
 namespace nodoweb {
 
 struct Form {                      // i campi del modulo cosi' come arrivano (testo)
-  bool ntextSet = false; char ntext[48] = "", idint[8] = "", freq[16] = "", pow[8] = "", call[24] = "", loc[16] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rport[12] = "", rid[16] = "", rkey[48] = "", rep[8] = "", nssid[8] = "", ora10[8] = "", ora10n[8] = "", skey[48] = "";
+  bool ntextSet = false; char ntext[48] = "", idint[8] = "", freq[16] = "", pow[8] = "", call[24] = "", loc[16] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rport[12] = "", rid[16] = "", rkey[48] = "", rep[8] = "", nssid[8] = "", ora10[8] = "", ora10n[8] = "", skey[48] = "", riposo[8] = "", tenuta[8] = "";
 };
 struct Current {                   // quello che il nodo ha adesso
   const char* call = "";           // «IU5HJU/N» o vuoto
@@ -26,19 +26,20 @@ struct Current {                   // quello che il nodo ha adesso
   unsigned rport = 0, rid = 0;
   bool skeySet = false;                                                              // la chiave del sysop del nodo c'e' (firma comandi e aggiornamenti)
   bool rkeySet = false, rep = false, hasLoc = false, ora10 = true;                 // ora10: il BEACON con l'ora a R10 (voice_repeater.h), di base si'
+  bool riposo = true; unsigned tenuta = 40;                                         // nodo a due stati (node_rest.h): a riposo a R10, sveglia per la voce; tenuta in secondi (10-120)
   unsigned ora10n = 3;                                                              // regola automatica: si salta con almeno questi turni di voce nel periodo (0 = mai)
   unsigned nssid = 11;
   const char* ntext = ""; unsigned idint = 10;
   double freqMhz = 433.475; int power = 17, pmin = 2, pmax = 17; bool sx1262 = false;
 };
 struct Plan {                      // quello che va applicato (solo i campi cambiati)
-  bool ntext = false, idint = false, freq = false, pow = false, call = false, loc = false, wifi = false, refl = false, rep = false, nssid = false, ora10 = false, ora10n = false, skey = false;
-  unsigned khz = 0, idintOut = 10, ora10nOut = 3; int powOut = 17; char ntextOut[48] = "";
+  bool ntext = false, idint = false, freq = false, pow = false, call = false, loc = false, wifi = false, refl = false, rep = false, nssid = false, ora10 = false, ora10n = false, skey = false, riposo = false, tenuta = false;
+  unsigned khz = 0, idintOut = 10, ora10nOut = 3, tenutaOut = 40; bool riposoOn = true; int powOut = 17; char ntextOut[48] = "";
   char skeyOut[40] = "";
   char callOut[16] = "", locOut[8] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rkey[40] = "";
   unsigned rport = 0, rid = 0, nssidOut = 11;
   bool repOn = false, ora10On = true;
-  bool any() const { return ntext || idint || freq || pow || call || loc || wifi || refl || rep || nssid || ora10 || ora10n || skey; }
+  bool any() const { return ntext || idint || freq || pow || call || loc || wifi || refl || rep || nssid || ora10 || ora10n || skey || riposo || tenuta; }
 };
 
 inline bool validLocator(const char* l) {
@@ -57,7 +58,7 @@ inline void trim(char* s) {
 // Valida il modulo contro lo stato attuale. true = piano pronto (anche vuoto: niente da salvare); false = errore in `err` (in italiano, per la pagina).
 inline bool plan(Form f, const Current& cur, Plan* p, char* err, size_t cap) {
   *p = Plan();
-  trim(f.ntext); trim(f.idint); trim(f.freq); trim(f.pow); trim(f.call); trim(f.loc); trim(f.wssid); trim(f.rhost); trim(f.rport); trim(f.rid); trim(f.rkey); trim(f.rep); trim(f.nssid); trim(f.ora10); trim(f.ora10n); trim(f.skey);
+  trim(f.ntext); trim(f.idint); trim(f.freq); trim(f.pow); trim(f.call); trim(f.loc); trim(f.wssid); trim(f.rhost); trim(f.rport); trim(f.rid); trim(f.rkey); trim(f.rep); trim(f.nssid); trim(f.ora10); trim(f.ora10n); trim(f.skey); trim(f.riposo); trim(f.tenuta);
   auto fail = [&](const char* m) { std::snprintf(err, cap, "%s", m); return false; };
   {                                                                         // testo del nodo su APRS (vuoto = quello di base): fino a 40 caratteri ASCII stampabili
     size_t n = std::strlen(f.ntext);
@@ -120,6 +121,15 @@ inline bool plan(Form f, const Current& cur, Plan* p, char* err, size_t cap) {
     const bool on = f.ora10[0] == '1';
     if (on != cur.ora10) { p->ora10 = true; p->ora10On = on; }
   }
+  if (f.riposo[0]) {                               // nodo a due stati: 1 = a riposo a R10 (di base), 0 = sempre in voce a R5; vale dal riavvio
+    const bool on = f.riposo[0] == '1';
+    if (on != cur.riposo) { p->riposo = true; p->riposoOn = on; }
+  }
+  if (f.tenuta[0]) {                               // tenuta: secondi di veglia dopo l'ultimo pacchetto di voce
+    const unsigned long v = std::strtoul(f.tenuta, nullptr, 10);
+    if (v < 10 || v > 120) return fail("La tenuta va da 10 a 120 secondi.");
+    if (v != cur.tenuta) { p->tenuta = true; p->tenutaOut = static_cast<unsigned>(v); }
+  }
   if (f.skey[0]) {                                  // chiave del sysop del nodo: 32 cifre esadecimali (vuota = si lascia quella salvata)
     if (!validKey(f.skey)) return fail("La chiave del sysop ha 32 cifre esadecimali.");
     p->skey = true; std::snprintf(p->skeyOut, sizeof(p->skeyOut), "%s", f.skey); for (char* c = p->skeyOut; *c; c++) if (*c >= 'A' && *c <= 'F') *c = static_cast<char>(*c + 32);
@@ -152,8 +162,8 @@ struct Status { const char* chip = ""; const char* fw = ""; const char* ip = "";
 inline size_t cfgJson(char* out, size_t cap, const Current& c, const Status& s, bool wpassSet) {
   char nt[100], call[40], loc[16], ws[100], rh[120], chip[40], fw[48], ip[40];
   jsonEsc(nt, sizeof nt, c.ntext); jsonEsc(call, sizeof call, c.call); jsonEsc(loc, sizeof loc, c.loc); jsonEsc(ws, sizeof ws, c.wssid); jsonEsc(rh, sizeof rh, c.rhost); jsonEsc(chip, sizeof chip, s.chip); jsonEsc(fw, sizeof fw, s.fw); jsonEsc(ip, sizeof ip, s.ip);
-  return static_cast<size_t>(std::snprintf(out, cap, "{\"ntext\":\"%s\",\"idint\":%u,\"freq\":%.3f,\"power\":%d,\"pmin\":%d,\"pmax\":%d,\"call\":\"%s\",\"loc\":\"%s\",\"wssid\":\"%s\",\"wpass\":%s,\"rhost\":\"%s\",\"rport\":%u,\"rid\":%u,\"rkey\":%s,\"rep\":%s,\"ora10\":%s,\"ora10n\":%u,\"skey\":%s,\"nssid\":%u,\"wifi\":%s,\"link\":%s,\"v3\":%s,\"chip\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\"}",
-                                           nt, c.idint, c.freqMhz, c.power, c.pmin, c.pmax, call, loc, ws, wpassSet ? "true" : "false", rh, c.rport, c.rid, c.rkeySet ? "true" : "false", c.rep ? "true" : "false", c.ora10 ? "true" : "false", c.ora10n, c.skeySet ? "true" : "false", c.nssid, s.wifi ? "true" : "false", s.link ? "true" : "false", s.v3 ? "true" : "false", chip, fw, ip));
+  return static_cast<size_t>(std::snprintf(out, cap, "{\"ntext\":\"%s\",\"idint\":%u,\"freq\":%.3f,\"power\":%d,\"pmin\":%d,\"pmax\":%d,\"call\":\"%s\",\"loc\":\"%s\",\"wssid\":\"%s\",\"wpass\":%s,\"rhost\":\"%s\",\"rport\":%u,\"rid\":%u,\"rkey\":%s,\"rep\":%s,\"ora10\":%s,\"ora10n\":%u,\"riposo\":%s,\"tenuta\":%u,\"skey\":%s,\"nssid\":%u,\"wifi\":%s,\"link\":%s,\"v3\":%s,\"chip\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\"}",
+                                           nt, c.idint, c.freqMhz, c.power, c.pmin, c.pmax, call, loc, ws, wpassSet ? "true" : "false", rh, c.rport, c.rid, c.rkeySet ? "true" : "false", c.rep ? "true" : "false", c.ora10 ? "true" : "false", c.ora10n, c.riposo ? "true" : "false", c.tenuta, c.skeySet ? "true" : "false", c.nssid, s.wifi ? "true" : "false", s.link ? "true" : "false", s.v3 ? "true" : "false", chip, fw, ip));
 }
 
 }  // namespace nodoweb

@@ -18,6 +18,7 @@ static Form F(const char* k1 = nullptr, const char* v1 = nullptr, const char* k2
     else if (!std::strcmp(k, "ntext")) { std::snprintf(f.ntext, sizeof f.ntext, "%s", v); f.ntextSet = true; } else if (!std::strcmp(k, "idint")) std::snprintf(f.idint, sizeof f.idint, "%s", v);
     else if (!std::strcmp(k, "nssid")) std::snprintf(f.nssid, sizeof f.nssid, "%s", v);
     else if (!std::strcmp(k, "ora10")) std::snprintf(f.ora10, sizeof f.ora10, "%s", v); else if (!std::strcmp(k, "ora10n")) std::snprintf(f.ora10n, sizeof f.ora10n, "%s", v); else if (!std::strcmp(k, "skey")) std::snprintf(f.skey, sizeof f.skey, "%s", v);
+    else if (!std::strcmp(k, "riposo")) std::snprintf(f.riposo, sizeof f.riposo, "%s", v); else if (!std::strcmp(k, "tenuta")) std::snprintf(f.tenuta, sizeof f.tenuta, "%s", v);
   };
   set(k1, v1); set(k2, v2); set(k3, v3); set(k4, v4);
   return f;
@@ -70,6 +71,15 @@ int main() {
     CHECK(plan(F("ora10n", "8"), c, &p, err, sizeof err) && p.ora10n && p.ora10nOut == 8 && p.any() && "regola automatica a 8");
     CHECK(plan(F("ora10n", "0"), c, &p, err, sizeof err) && p.ora10n && p.ora10nOut == 0 && "0 = non saltare mai");
     CHECK(plan(F("ora10n", "3"), c, &p, err, sizeof err) && !p.ora10n && !p.any() && "uguale: niente da salvare");
+    // nodo a due stati: riposo (di base acceso) e tenuta (di base 40 s, da 10 a 120)
+    CHECK(c.riposo && c.tenuta == 40 && "di base riposo acceso e tenuta 40 s");
+    CHECK(plan(F("riposo", "0"), c, &p, err, sizeof err) && p.riposo && !p.riposoOn && p.any() && "riposo spento dalla pagina");
+    CHECK(plan(F("riposo", "1"), c, &p, err, sizeof err) && !p.riposo && !p.any() && "riposo acceso e gia' acceso: niente da salvare");
+    CHECK(plan(F("tenuta", "90"), c, &p, err, sizeof err) && p.tenuta && p.tenutaOut == 90 && p.any() && "tenuta 90 s");
+    CHECK(plan(F("tenuta", "40"), c, &p, err, sizeof err) && !p.tenuta && !p.any() && "tenuta uguale: niente da salvare");
+    CHECK(plan(F("tenuta", "10"), c, &p, err, sizeof err) && p.tenutaOut == 10 && plan(F("tenuta", "120"), c, &p, err, sizeof err) && p.tenutaOut == 120 && "tenuta ai limiti (10 e 120)");
+    CHECK(!plan(F("tenuta", "9"), c, &p, err, sizeof err) && std::string(err).find("10 a 120") != std::string::npos && "sotto 10: errore");
+    CHECK(!plan(F("tenuta", "121"), c, &p, err, sizeof err) && "sopra 120: errore");
     CHECK(!plan(F("ora10n", "51"), c, &p, err, sizeof err) && std::string(err).find("0 a 50") != std::string::npos && "oltre 50: errore");
     // chiave del sysop (firma comandi e aggiornamenti): 32 cifre esadecimali, minuscole in memoria; vuota = si lascia quella salvata
     CHECK(plan(F("skey", "000102030405060708090A0B0C0D0E0F"), c, &p, err, sizeof err) && p.skey && std::string(p.skeyOut) == "000102030405060708090a0b0c0d0e0f" && p.any() && "chiave valida (e portata in minuscolo)");
