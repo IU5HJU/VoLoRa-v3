@@ -103,6 +103,8 @@ class Board {
   mobile::VoiceVia via() const { return wake_.via(); }
   const mobile::WakeTracker& wakeTracker() const { return wake_; }
   uint32_t wakesSent() const { return wakesSent_; }
+  // Avviso all'operatore durante la sveglia (schermo): 0 = «sveglio il nodo» (prima del blocco della trasmissione, 1,3 s), 1 = «parla ora». Lo imposta chi ha il display.
+  void (*onWake)(int fase) = nullptr;
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
   int volume() const { return audio_ ? audio_->volumeStep() : -1; }
@@ -148,7 +150,7 @@ class Board {
       {                                                                              // il nodo a due stati: il BEACON «torno a R10» (il nodo dorme) e i frame RELAYED (il nodo e' sveglio)
         char bc[9]; uint8_t bh = 0;
         if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
-        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) wake_.onRelayed(now); }
+        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); } }
       }
       if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
       else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
@@ -205,6 +207,8 @@ class Board {
     uint8_t f[40]; wakeSess_ = static_cast<uint16_t>(wakeSess_ * 25173u + 13849u); if (!wakeSess_) wakeSess_ = 1;
     const size_t n = img::encHelloVoice(f, sizeof f, wakeSess_, reinterpret_cast<const uint8_t*>(call_), strlen(call_), kBoardSx1262, 0x7FFF, 255, 100);
     audio_->mic().stop(); wakeMicOff_ = true;
+    if (onWake) onWake(0);                                                   // lo schermo dice «sveglio il nodo» prima che la trasmissione blocchi il ciclo
+    audio_->beep(700, 90);                                                   // bip: la radio sta per trasmettere la sveglia (il microfono e' fermo: non lo registra)
     radio_->benchSetRung(10); const bool ok = n && radio_->benchSend(f, n);
     const int back = sess_.rungNow(); radio_->benchSetRung(back); rung_ = back; wakesSent_++;
     Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s, poi R%d\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", back);
@@ -231,7 +235,12 @@ class Board {
         if (act == mobile::WakeSequencer::Act::SendWake) { sendWakeHello(); wakeSeq_.wakeSent(now); }
         else if (act == mobile::WakeSequencer::Act::StartTurn) {
         pttPending_ = false;
-        if (wakeMicOff_) { audio_->mic().start(); wakeMicOff_ = false; }                  // il microfono era fermo durante la sveglia
+        if (wakeMicOff_) {                                                                 // il microfono era fermo durante la sveglia
+          if (onWake) onWake(1);                                                          // schermo: «parla ora»
+          for (int i = 0; i < 3; i++) { audio_->beep(500 + 200 * i, 120); delay(40); }     // tre bip crescenti: il nodo e' pronto, si puo' parlare (docs/tono-attesa-voce-v3.md)
+          delay(250);                                                                      // un po' di quiete prima di riaccendere il microfono: il tono non deve entrarci
+          audio_->mic().start(); wakeMicOff_ = false;
+        }
         if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
           talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;     // il microfono e' gia' in registrazione dalla pressione
           if (sess_.locked()) sendStartOnly(now);                                                                         // come la v2: il pacchetto 0 e' un START piccolo (nominativo, posizione, rapporto), senza audio, subito

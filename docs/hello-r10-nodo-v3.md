@@ -285,3 +285,10 @@ Prova C++ sul PC (`tests/test_node_rest.cpp`, con `sim_world.h`), stessa struttu
 - **Non fatto:** ripetizione della sveglia a metà turno (richiede di interrompere la voce), scarto casuale `setRepeatJitterS` (nessuno lo imposta), tono di «pronto», comando a tre posizioni nell'app e nella pagina, BEACON «sono a R10» per le mobili in Dati (decisione 8).
 - `voice_direct_board.h`, `main_mobile.cpp` e `main_nodo.cpp` **si compilano solo in CI**: il controllo vero è quello.
 - **Niente di tutto questo è provato su schede.**
+
+## 21. Avvisi della sveglia sulla mobile (16/12/2026, dopo la prima prova)
+Prima prova su scheda (log dell'autore): la mobile parte e manda la sveglia a ogni PTT (`SVEGLIA del nodo: HELLO R10 «voce» 19 byte trasmesso`), ma **non c'era nessun avviso** (né bip né schermo) e **non si vede nessun RELAYED** (ogni PTT risveglia, anche a 7 s dal precedente: il nodo non rispondeva o non era aggiornato). Aggiunti:
+- **Schermo:** «SVEGLIO IL NODO...» prima della trasmissione (che blocca il ciclo per 1,3 s; lo schermo si aggiorna prima) e «PARLA ORA» a sveglia finita.
+- **Bip:** uno corto (700 Hz, 90 ms) all'inizio della sveglia; **tre crescenti** (500, 700, 900 Hz, 120 ms) a sveglia finita, poi 250 ms di quiete prima di riaccendere il microfono (il tono non deve entrare nel microfono). Frequenze e durate sono quelle proposte nello studio `tono-attesa-voce-v3.md`, **non misurate**.
+- **Diario:** `[voce] il nodo e' SVEGLIO: sentita la copia RELAYED` la prima volta che si sente la copia del nodo dopo un silenzio.
+Se nel log non compare mai quella riga, il nodo non ripete: controllare che il nodo abbia il firmware nuovo, il nominativo, e leggere nel suo log `[nodo] SVEGLIA: passo a R5`.

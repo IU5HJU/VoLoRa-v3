@@ -407,6 +407,10 @@ static void phaseShow(double now, char* l1, size_t n1, char* l2, size_t n2, int 
   phaseTextsNow(l1, n1, l2, n2, pct);
 }
 
+static void updateDisplay(double now);
+#if defined(VL3_VOICE_V2)
+static void wakeNotice(int fase) { setNotice(fase == 0 ? "SVEGLIO IL NODO..." : "PARLA ORA"); updateDisplay(nowS()); }      // prima della trasmissione bloccante: lo schermo si aggiorna subito
+#endif
 static void updateDisplay(double now) {
   static int seenDone = 0;
   static char lastCall[16] = "";
@@ -1427,6 +1431,7 @@ void setup() {
       if (hub) hub->setTimeSink(&mobTimeSink);
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
+      if (ok) hub->onWake = wakeNotice;
       if (ok) { const uint8_t via = prefs.getUChar("vvia", 2); hub->setVia(via == 0 ? v3::mobile::VoiceVia::Local : via == 1 ? v3::mobile::VoiceVia::RadioOnly : v3::mobile::VoiceVia::Net); }
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
       if (ok) tlog.addf(nowSec(), "voce %s pronta (heap libero %u byte)", curMode == kVoiceStd ? "standard" : "diretta", static_cast<unsigned>(ESP.getFreeHeap()));
