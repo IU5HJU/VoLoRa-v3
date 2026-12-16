@@ -12,7 +12,7 @@
 #include "estimate.h"
 #include "send_phase.h"
 #include "frames.h"
-#include "limits.h"
+#include "chip_limits.h"
 #include "mesh_group.h"
 #include "group_tx.h"
 

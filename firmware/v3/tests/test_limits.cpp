@@ -1,11 +1,11 @@
-// Conformita' di src/limits.h al riferimento Python (tools/limiti_chip.py): maschere dei gradini, singoli controlli e maschera comune. Uso: test_limits <cartella dei vettori>
+// Conformita' di src/chip_limits.h al riferimento Python (tools/limiti_chip.py): maschere dei gradini, singoli controlli e maschera comune. Uso: test_limits <cartella dei vettori>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
 
-#include "../src/limits.h"
+#include "../src/chip_limits.h"
 
 using namespace v3;
 

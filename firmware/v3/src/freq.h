@@ -9,7 +9,7 @@
 #include <cstring>
 #include <strings.h>
 
-#include "limits.h"
+#include "chip_limits.h"
 
 namespace v3 {
 

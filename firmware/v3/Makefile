@@ -58,16 +58,16 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_data_request
 	./build/test_ack_perso
 	$(MAKE) -s oled-real
-build/test_medium: tests/test_medium.cpp tests/sim_world.h src/medium.h src/img_proto.h src/frames.h src/limits.h src/estimate.h
+build/test_medium: tests/test_medium.cpp tests/sim_world.h src/medium.h src/img_proto.h src/frames.h src/chip_limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_medium.cpp
-build/test_live: tests/test_live.cpp tests/sim_world.h src/live_bridge.h src/ble_bridge.h src/medium.h src/img_proto.h src/frames.h src/limits.h src/estimate.h
+build/test_live: tests/test_live.cpp tests/sim_world.h src/live_bridge.h src/ble_bridge.h src/medium.h src/img_proto.h src/frames.h src/chip_limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_live.cpp
 build/test_clock: tests/test_clock.cpp src/clock.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_clock.cpp
-build/test_rxgruppo: tests/test_rxgruppo.cpp src/img_proto.h src/frames.h src/mesh_group.h src/estimate.h src/limits.h tests/vettori/rxgruppo.txt
+build/test_rxgruppo: tests/test_rxgruppo.cpp src/img_proto.h src/frames.h src/mesh_group.h src/estimate.h src/chip_limits.h tests/vettori/rxgruppo.txt
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_rxgruppo.cpp
 build/test_slot: tests/test_slot.cpp src/medium.h src/img_proto.h
@@ -115,7 +115,7 @@ build/test_pps: tests/test_pps.cpp src/pps.h
 build/test_boost: tests/test_boost.cpp src/boost.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_boost.cpp
-build/test_freq: tests/test_freq.cpp tests/sim_world.h src/freq.h src/limits.h src/medium.h src/img_proto.h src/frames.h src/estimate.h
+build/test_freq: tests/test_freq.cpp tests/sim_world.h src/freq.h src/chip_limits.h src/medium.h src/img_proto.h src/frames.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_freq.cpp
 build/test_display: tests/test_display.cpp src/display_model.h src/battery_info.h
@@ -136,7 +136,7 @@ build/test_testlog: tests/test_testlog.cpp src/testlog.h tests/testing.h
 build/test_send_phase: tests/test_send_phase.cpp src/send_phase.h src/img_proto.h src/medium.h tests/sim_world.h tests/testing.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_send_phase.cpp
-build/test_ack_perso: tests/test_ack_perso.cpp tests/sim_world.h src/medium.h src/img_proto.h src/frames.h src/limits.h src/estimate.h
+build/test_ack_perso: tests/test_ack_perso.cpp tests/sim_world.h src/medium.h src/img_proto.h src/frames.h src/chip_limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_ack_perso.cpp
 build/test_data_request: tests/test_data_request.cpp src/data_request.h tests/testing.h
@@ -211,10 +211,10 @@ build/test_ota: tests/test_ota.cpp src/ota_image.h src/ota_stage.h src/ota_boot.
 build/test_data_dialog: tests/test_data_dialog.cpp src/data_dialog.h src/data_request.h src/node_responder.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -I src -o $@ tests/test_data_dialog.cpp
-build/test_protocol: tests/test_protocol.cpp src/img_proto.h src/frames.h src/limits.h src/estimate.h
+build/test_protocol: tests/test_protocol.cpp src/img_proto.h src/frames.h src/chip_limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_protocol.cpp
-build/test_limits: tests/test_limits.cpp src/limits.h src/estimate.h
+build/test_limits: tests/test_limits.cpp src/chip_limits.h src/estimate.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -o $@ tests/test_limits.cpp
 build/test_frames: tests/test_frames.cpp src/frames.h

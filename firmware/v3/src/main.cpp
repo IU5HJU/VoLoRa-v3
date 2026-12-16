@@ -8,7 +8,7 @@
 
 #include "ble_bridge.h"
 #include "img_proto.h"
-#include "limits.h"
+#include "chip_limits.h"
 
 #if defined(RADIO_SX1262)
 constexpr bool kSx1262 = true;
