@@ -72,7 +72,7 @@ class WakeSequencer {
     }
     return Act::Wait;
   }
-  void wakeSent(double now) { st_ = St::Settling; readyAt_ = now + kSettleS; }
+  void wakeSent(double now, double settleS = kSettleS) { st_ = St::Settling; readyAt_ = now + settleS; }       // settleS = 0 se l'assestamento e' gia' passato (i bip della sveglia lo coprono)
   void cancel() { st_ = St::Idle; }                            // PTT rilasciato prima dello START
   bool active() const { return st_ != St::Idle; }
  private:

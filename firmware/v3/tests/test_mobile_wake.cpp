@@ -65,6 +65,7 @@ int main() {
     CHECK(q.step(11.6, w) == WakeSequencer::Act::Wait && q.step(11.9, w) == WakeSequencer::Act::StartTurn && !q.active(), "dopo 0,3 s dall'HELLO si apre il turno");
     w.onRelayed(12.0);
     CHECK(q.step(13.0, w) == WakeSequencer::Act::StartTurn && w.wakes() == 1, "nodo sveglio: nessuna sveglia, subito lo START");
+    { WakeTracker w4; WakeSequencer q4; q4.step(1.0, w4); q4.wakeSent(2.0, 0.0); CHECK(q4.step(2.0, w4) == WakeSequencer::Act::StartTurn, "assestamento 0 (coperto dai bip): subito lo START"); }
     WakeTracker l; l.setVia(VoiceVia::Local); WakeSequencer q2;
     CHECK(q2.step(1.0, l) == WakeSequencer::Act::StartTurn, "Locale: subito lo START");
     WakeTracker c; WakeSequencer q3; q3.step(5.0, c); q3.cancel();

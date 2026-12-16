@@ -105,21 +105,16 @@ class Board {
   uint32_t wakesSent() const { return wakesSent_; }
   // Avviso all'operatore durante la sveglia (schermo): 0 = «sveglio il nodo» (prima del blocco della trasmissione, 1,3 s), 1 = «parla ora». Lo imposta chi ha il display.
   void (*onWake)(int fase) = nullptr;
-  // I bip della sveglia (docs/tono-attesa-voce-v3.md): uno corto all'inizio, tre crescenti a sveglia finita, poi una quiete prima di riaccendere il microfono. Regolabili col comando VBIP (da banco, senza nodo).
-  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, gapMs = 40, guardMs = 250, startHz = 700, startMs = 90; };
+  // I bip della sveglia (docs/tono-attesa-voce-v3.md): tre bip CRESCENTI che riempiono l'attesa (HELLO in aria + assestamento del nodo, circa 1,6 s); il primo parte con la sveglia, l'ULTIMO finisce
+  // proprio quando l'operatore puo' cominciare a parlare. Regolabili col comando VBIP (da banco, senza nodo).
+  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, guardMs = 100, settleMs = 300; };       // guardMs: quiete dopo l'ultimo bip prima di riaccendere il microfono; settleMs: dopo la fine dell'HELLO il nodo passa a R5
   Tones& tones() { return tones_; }
-  void readyTone() {
-    for (int i = 0; i < 3; i++) { audio_->beep(tones_.hz[i], tones_.ms); if (tones_.gapMs > 0) delay(static_cast<uint32_t>(tones_.gapMs)); }
-    if (tones_.guardMs > 0) delay(static_cast<uint32_t>(tones_.guardMs));
-  }
-  // Prova da banco (VBIP): schermo e bip della sveglia come in aria, ma senza trasmettere niente (la trasmissione vera dura 1,3 s).
+  // Prova da banco (VBIP): schermo e bip della sveglia come in aria, ma senza trasmettere niente.
   void wakeCue() {
     if (!ok_) return;
     if (onWake) onWake(0);
-    audio_->beep(tones_.startHz, tones_.startMs);
-    delay(1500);
-    if (onWake) onWake(1);
-    readyTone();
+    playWakeBeeps(static_cast<uint32_t>(frameAirtimeS(10, 19) * 1000.0 + 0.5), false, 0);
+    delay(static_cast<uint32_t>(tones_.guardMs));
   }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
@@ -218,16 +213,36 @@ class Board {
       sess_.parityFrame(parBuf_, sizeof parBuf_); parDue_ = now + vd::kStdLastGuardS;
     }
   }
-  // La sveglia del nodo: HELLO R10 «voce» (senza risposta, 1,32 s), poi si torna a R5. La chiamata blocca per la durata della trasmissione, come benchSend di ogni altro frame. Il microfono sta fermo (niente tono nel microfono).
+  // La sveglia del nodo: HELLO R10 «voce» (senza risposta, 1,3 s), poi si torna a R5. La trasmissione parte senza aspettare la fine: mentre e' in aria suonano i primi bip, l'ultimo finisce quando il nodo
+  // e' pronto e l'operatore puo' parlare. Il microfono sta fermo fino alla fine (nessun bip nel microfono). Blocca per tutta l'attesa (circa 1,7 s).
   void sendWakeHello() {
     uint8_t f[40]; wakeSess_ = static_cast<uint16_t>(wakeSess_ * 25173u + 13849u); if (!wakeSess_) wakeSess_ = 1;
     const size_t n = img::encHelloVoice(f, sizeof f, wakeSess_, reinterpret_cast<const uint8_t*>(call_), strlen(call_), kBoardSx1262, 0x7FFF, 255, 100);
     audio_->mic().stop(); wakeMicOff_ = true;
-    if (onWake) onWake(0);                                                   // lo schermo dice «sveglio il nodo» prima che la trasmissione blocchi il ciclo
-    audio_->beep(tones_.startHz, tones_.startMs);                            // bip: la radio sta per trasmettere la sveglia (il microfono e' fermo: non lo registra)
-    radio_->benchSetRung(10); const bool ok = n && radio_->benchSend(f, n);
-    const int back = sess_.rungNow(); radio_->benchSetRung(back); rung_ = back; wakesSent_++;
-    Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s, poi R%d\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", back);
+    if (onWake) onWake(0);                                                   // lo schermo dice «sveglio il nodo» prima del blocco
+    radio_->benchSetRung(10);
+    const bool ok = n && radio_->benchSendBegin(f, n);
+    const int back = sess_.rungNow();
+    const uint32_t airMs = static_cast<uint32_t>(frameAirtimeS(10, static_cast<int>(n)) * 1000.0 + 0.5);
+    playWakeBeeps(airMs, ok, back);
+    wakesSent_++;
+    Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s (%u ms in aria), poi R%d; 3 bip, l'ultimo = parla ora\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", static_cast<unsigned>(airMs), back);
+    delay(static_cast<uint32_t>(tones_.guardMs));                            // un po' di quiete: l'ultimo bip non deve entrare nel microfono (che riparte appena si apre il turno)
+  }
+  // I tre bip distribuiti sull'attesa W = aria + assestamento: il primo a 0, l'ultimo che finisce a W (e a quel punto lo schermo dice «parla ora»). Con `real` controlla la fine della trasmissione e
+  // riporta la radio a R5 appena e' finita; senza e' solo la prova da banco.
+  void playWakeBeeps(uint32_t airMs, bool real, int back) {
+    const uint32_t W = airMs + static_cast<uint32_t>(tones_.settleMs), len = static_cast<uint32_t>(tones_.ms);
+    const uint32_t t0 = millis();
+    bool ended = !real;
+    auto poll = [&]() { if (!ended && radio_->benchSendDone()) { radio_->benchSendEnd(); radio_->benchSetRung(back); rung_ = back; ended = true; } };
+    for (int i = 0; i < 3; i++) {
+      const uint32_t at = W > len ? static_cast<uint32_t>((static_cast<uint64_t>(W - len) * i) / 2) : 0;
+      while (millis() - t0 < at) { poll(); delay(1); }
+      if (i == 2 && onWake) onWake(1);                                       // l'ultimo bip: da qui si parla
+      audio_->beep(tones_.hz[i], tones_.ms);
+    }
+    while (!ended) { poll(); delay(0); }                                     // (non dovrebbe servire: l'ultimo bip arriva dopo la fine dell'HELLO)
   }
   void sendStartOnly(double now) {
     uint8_t f[vd::kMaxFrame];
@@ -248,12 +263,10 @@ class Board {
       else if (now - pressAt_ >= kPttHoldS) {
         mobile::WakeSequencer::Act act = mobile::WakeSequencer::Act::StartTurn;
         if (sub_ == kSubStd && sess_.locked()) act = wakeSeq_.step(now, wake_);           // voce standard: prima la sveglia del nodo, se serve
-        if (act == mobile::WakeSequencer::Act::SendWake) { sendWakeHello(); wakeSeq_.wakeSent(now); }
+        if (act == mobile::WakeSequencer::Act::SendWake) { sendWakeHello(); wakeSeq_.wakeSent(now, 0.0); }       // l'assestamento del nodo e' gia' nell'attesa dei bip
         else if (act == mobile::WakeSequencer::Act::StartTurn) {
         pttPending_ = false;
         if (wakeMicOff_) {                                                                 // il microfono era fermo durante la sveglia
-          if (onWake) onWake(1);                                                          // schermo: «parla ora»
-          readyTone();                                                                     // tre bip crescenti (il nodo e' pronto, si puo' parlare) e un po' di quiete: il tono non deve entrare nel microfono
           audio_->mic().start(); wakeMicOff_ = false;
         }
         if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
