@@ -21,6 +21,7 @@ class WakeTracker {
  public:
   static constexpr double kHoldDefaultS = 40.0, kEnoughS = 3.0;             // il nodo si considera sveglio se lo sara' ancora per almeno kEnoughS
   static constexpr double kWakeDelayS = 1.6;                                 // HELLO R10 «voce» (1,32 s) + commutazioni, modello non misurato
+  static constexpr double kAbsentS = 30.0;                                    // dopo una sveglia senza risposta il nodo si da' per assente per tanto
   static constexpr double kConfirmS = 2.0;                                   // dopo la sveglia: se entro tanti secondi dall'inizio del turno non si sente RELAYED, una ripetizione
 
   void setVia(VoiceVia v) { via_ = v; }
@@ -28,16 +29,19 @@ class WakeTracker {
   double holdS() const { return hold_; }
 
   // Un frame RELAYED sentito: il nodo e' sveglio fino a ora + tenuta. Conferma anche la sveglia in corso.
-  void onRelayed(double now) { awakeUntil_ = now + hold_; confirmed_ = true; }
+  void onRelayed(double now) { awakeUntil_ = now + hold_; confirmed_ = true; absentUntil_ = 0.0; }
   // BEACON «torno a R10» (a R5): il nodo dorme da adesso. La tenuta annunciata vale per le prossime sveglie.
   void onLeaving(double now, uint8_t holdS) { (void)now; awakeUntil_ = 0.0; if (holdS >= 10) hold_ = holdS; pending_ = false; }
+  // La sveglia e' stata ripetuta senza che il nodo rispondesse: per un po' si da' per assente (niente attese di 3 s a ogni PTT); un RELAYED o un BEACON del nodo lo riporta fra i presenti.
+  void onWakeFailed(double now) { absentUntil_ = now + kAbsentS; awakeUntil_ = 0.0; }
+  bool absent(double now) const { return now < absentUntil_; }
   // BEACON dell'ora con la tenuta (BEACON R5 del nodo ogni 10 minuti): aggiorna solo la tenuta.
   void onHoldAnnounced(uint8_t holdS) { if (holdS >= 10) hold_ = holdS; }
 
   // PTT premuto: serve la sveglia? Con «Locale» mai.
   WakeDecision onPtt(double now) {
     WakeDecision d; turnStart_ = now; repeats_ = 0; confirmed_ = false; pending_ = false;
-    if (via_ == VoiceVia::Local) return d;
+    if (via_ == VoiceVia::Local || now < absentUntil_) return d;                 // «Locale», oppure il nodo non ha risposto da poco: niente sveglia
     if (awakeUntil_ - now >= kEnoughS) { confirmed_ = true; return d; }       // il nodo e' sveglio ancora a lungo: si parla subito
     d.wake = true; d.tone = true; d.delayS = kWakeDelayS;
     pending_ = true; wakes_++;
@@ -54,7 +58,7 @@ class WakeTracker {
   uint32_t wakes() const { return wakes_; }
 
  private:
-  VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0, jitter_ = 0.0;
+  VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0, jitter_ = 0.0, absentUntil_ = 0.0;
   bool confirmed_ = false, pending_ = false; int repeats_ = 0; uint32_t wakes_ = 0;
 };
 
@@ -77,6 +81,30 @@ class WakeSequencer {
   bool active() const { return st_ != St::Idle; }
  private:
   enum class St : uint8_t { Idle, Sending, Settling } st_ = St::Idle; double readyAt_ = 0.0;
+};
+
+// Il «via libera» del nodo (docs/talk-permit-dmr-v3.md, O2), SOLO durante la sveglia: dopo l'HELLO R10 la mobile manda lo START-only a R5 (e' il pacchetto 0 del turno) e ascolta al massimo kWaitS: se
+// sente la copia RELAYED del proprio START il nodo l'ha ricevuta (via libera: l'ultimo bip, poi si parla); altrimenti ripete la sveglia (al massimo kMaxTries volte in tutto) e poi dice «nodo assente».
+// Nelle trasmissioni normali a R5 non si usa.
+class PermitProbe {
+ public:
+  enum class Ev : uint8_t { None, Granted, Retry, Failed };
+  static constexpr double kWaitS = 0.30;                       // ascolto dopo lo START-only: ritardo del nodo (0-0,12 s) + due frame da 0,03 s + margine
+  static constexpr int kMaxTries = 2;                          // sveglie in tutto per ogni PTT
+  void reset() { waiting_ = false; granted_ = false; tries_ = 0; }
+  void startAttempt(double now) { waiting_ = true; granted_ = false; since_ = now; tries_++; }
+  bool waiting() const { return waiting_; }
+  int tries() const { return tries_; }
+  void onOwnStartRelayed() { if (waiting_) granted_ = true; }  // chiamata quando si sente la copia RELAYED con il proprio nominativo (pacchetto 0)
+  Ev poll(double now) {
+    if (!waiting_) return Ev::None;
+    if (granted_) { waiting_ = false; return Ev::Granted; }
+    if (now - since_ < kWaitS) return Ev::None;
+    waiting_ = false;
+    return tries_ < kMaxTries ? Ev::Retry : Ev::Failed;
+  }
+ private:
+  bool waiting_ = false, granted_ = false; int tries_ = 0; double since_ = 0.0;
 };
 
 }  // namespace mobile

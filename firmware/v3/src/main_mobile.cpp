@@ -409,7 +409,7 @@ static void phaseShow(double now, char* l1, size_t n1, char* l2, size_t n2, int 
 
 static void updateDisplay(double now);
 #if defined(VL3_VOICE_V2)
-static void wakeNotice(int fase) { setNotice(fase == 0 ? "SVEGLIO IL NODO..." : "PARLA ORA"); updateDisplay(nowS()); }      // prima della trasmissione bloccante: lo schermo si aggiorna subito
+static void wakeNotice(int fase) { setNotice(fase == 0 ? "SVEGLIO IL NODO..." : fase == 1 ? "PARLA ORA" : "NODO NON RISPONDE"); updateDisplay(nowS()); }      // prima della trasmissione bloccante: lo schermo si aggiorna subito
 #endif
 static void updateDisplay(double now) {
   static int seenDone = 0;
@@ -1086,17 +1086,18 @@ static void handleLine(char* line) {
       if (*a && strcasecmp(a, "RF")) Serial.println("ERR TONI | TONI RF");
       else v3::atest::toneTest(*hub->audio(), radio, *a != 0, call[0] != 0);
     }
-  } else if (!strncasecmp(line, "VBIP", 4)) {                            // VBIP | VBIP PROVA: suona i tre bip e mostra lo schermo della sveglia, senza trasmettere; VBIP <f1> <f2> <f3> [durata] [guardia] [assestamento]: regola e salva (docs/tono-attesa-voce-v3.md)
+  } else if (!strncasecmp(line, "VBIP", 4)) {                            // VBIP | VBIP PROVA | VBIP GRAVE: suona la sequenza della sveglia (nodo che riceve: 3 bip; nodo che non riceve: due sveglie e bip grave) senza trasmettere; VBIP <f1> <f2> <f3> [durata] [guardia] [assestamento] [grave Hz] [grave ms]: regola e salva
 #if defined(VL3_VOICE_V2)
     const char* a = line + 4; while (*a == ' ') a++;
     if (!hub || !hub->ok()) Serial.println("ERR la voce non e' attiva");
     else {
       auto& t = hub->tones();
-      if (*a && strncasecmp(a, "PROVA", 5)) {
-        int v[6] = {t.hz[0], t.hz[1], t.hz[2], t.ms, t.guardMs, t.settleMs}; const int n = sscanf(a, "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
-        if (n < 3 || v[0] < 200 || v[0] > 3000 || v[1] < 200 || v[1] > 3000 || v[2] < 200 || v[2] > 3000 || v[3] < 30 || v[3] > 400 || v[4] < 0 || v[4] > 1000 || v[5] < 0 || v[5] > 1000) Serial.println("ERR VBIP f1 f2 f3 (200-3000 Hz) [durata 30-400 ms] [guardia 0-1000 ms] [assestamento 0-1000 ms]");
-        else { t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.guardMs = v[4]; t.settleMs = v[5]; char b[48]; snprintf(b, sizeof(b), "%d %d %d %d %d %d", v[0], v[1], v[2], v[3], v[4], v[5]); prefs.putString("vbip2", b); Serial.printf("OK bip della sveglia: %s (salvato)\n", b); hub->wakeCue(); }
-      } else { Serial.printf("bip della sveglia: %d %d %d Hz, %d ms ciascuno, guardia %d ms, assestamento del nodo %d ms; i tre bip riempiono l'attesa (HELLO + assestamento) e l'ultimo finisce quando si puo' parlare\n", t.hz[0], t.hz[1], t.hz[2], t.ms, t.guardMs, t.settleMs); hub->wakeCue(); }
+      if (!strncasecmp(a, "GRAVE", 5)) { hub->wakeCue(false); }
+      else if (*a && strncasecmp(a, "PROVA", 5)) {
+        int v[8] = {t.hz[0], t.hz[1], t.hz[2], t.ms, t.guardMs, t.settleMs, t.lowHz, t.lowMs}; const int n = sscanf(a, "%d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+        if (n < 3 || v[0] < 200 || v[0] > 3000 || v[1] < 200 || v[1] > 3000 || v[2] < 200 || v[2] > 3000 || v[3] < 30 || v[3] > 400 || v[4] < 0 || v[4] > 1000 || v[5] < 0 || v[5] > 1000 || v[6] < 100 || v[6] > 600 || v[7] < 50 || v[7] > 1000) Serial.println("ERR VBIP f1 f2 f3 (200-3000 Hz) [durata 30-400 ms] [guardia 0-1000 ms] [assestamento 0-1000 ms] [grave 100-600 Hz] [durata grave 50-1000 ms]");
+        else { t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.guardMs = v[4]; t.settleMs = v[5]; t.lowHz = v[6]; t.lowMs = v[7]; char b[64]; snprintf(b, sizeof(b), "%d %d %d %d %d %d %d %d", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]); prefs.putString("vbip3", b); Serial.printf("OK bip della sveglia: %s (salvato)\n", b); hub->wakeCue(true); }
+      } else { Serial.printf("bip della sveglia: %d %d %d Hz, %d ms ciascuno, guardia %d ms, assestamento del nodo %d ms, bip grave %d Hz %d ms. Due bip riempiono l'attesa, il terzo suona quando il nodo ripete il mio START (via libera); senza risposta: sveglia ripetuta e bip grave\n", t.hz[0], t.hz[1], t.hz[2], t.ms, t.guardMs, t.settleMs, t.lowHz, t.lowMs); hub->wakeCue(true); }
     }
 #else
     Serial.println("ERR serve il firmware con la voce");
@@ -1447,7 +1448,7 @@ void setup() {
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
       if (ok) hub->onWake = wakeNotice;
-      if (ok) { const String vb = prefs.getString("vbip2", ""); int v[6]; if (vb.length() && sscanf(vb.c_str(), "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { auto& t = hub->tones(); t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.guardMs = v[4]; t.settleMs = v[5]; } }
+      if (ok) { const String vb = prefs.getString("vbip3", ""); int v[8]; if (vb.length() && sscanf(vb.c_str(), "%d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8) { auto& t = hub->tones(); t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.guardMs = v[4]; t.settleMs = v[5]; t.lowHz = v[6]; t.lowMs = v[7]; } }
       if (ok) { const uint8_t via = prefs.getUChar("vvia", 2); hub->setVia(via == 0 ? v3::mobile::VoiceVia::Local : via == 1 ? v3::mobile::VoiceVia::RadioOnly : v3::mobile::VoiceVia::Net); }
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria
       if (ok) tlog.addf(nowSec(), "voce %s pronta (heap libero %u byte)", curMode == kVoiceStd ? "standard" : "diretta", static_cast<unsigned>(ESP.getFreeHeap()));

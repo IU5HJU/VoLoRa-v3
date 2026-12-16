@@ -105,16 +105,21 @@ class Board {
   uint32_t wakesSent() const { return wakesSent_; }
   // Avviso all'operatore durante la sveglia (schermo): 0 = «sveglio il nodo» (prima del blocco della trasmissione, 1,3 s), 1 = «parla ora». Lo imposta chi ha il display.
   void (*onWake)(int fase) = nullptr;
-  // I bip della sveglia (docs/tono-attesa-voce-v3.md): tre bip CRESCENTI che riempiono l'attesa (HELLO in aria + assestamento del nodo, circa 1,6 s); il primo parte con la sveglia, l'ULTIMO finisce
-  // proprio quando l'operatore puo' cominciare a parlare. Regolabili col comando VBIP (da banco, senza nodo).
-  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, guardMs = 100, settleMs = 300; };       // guardMs: quiete dopo l'ultimo bip prima di riaccendere il microfono; settleMs: dopo la fine dell'HELLO il nodo passa a R5
+  // I bip della sveglia (docs/tono-attesa-voce-v3.md, docs/talk-permit-dmr-v3.md O2): due bip crescenti riempiono l'attesa (HELLO in aria + assestamento del nodo, circa 1,5 s); poi lo START-only a R5 fa da
+  // sonda: se il nodo ne ripete la copia suona il TERZO bip (il piu' acuto) = il nodo ti ha ricevuto, parla; se non risponde la sveglia si ripete una volta e poi suona un bip GRAVE (il nodo non ti ascolta).
+  // Solo durante la sveglia, mai nelle trasmissioni normali a R5. Regolabili col comando VBIP (da banco, senza nodo).
+  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, guardMs = 100, settleMs = 200, lowHz = 200, lowMs = 400; };       // guardMs: quiete dopo l'ultimo bip prima di riaccendere il microfono; settleMs: dopo la fine dell'HELLO il nodo passa a R5
   Tones& tones() { return tones_; }
-  // Prova da banco (VBIP): schermo e bip della sveglia come in aria, ma senza trasmettere niente.
-  void wakeCue() {
+  // Prova da banco (VBIP): schermo e bip della sveglia come in aria, ma senza trasmettere niente. riceve = true: il nodo risponde (terzo bip); false: due sveglie senza risposta e bip grave.
+  void wakeCue(bool riceve = true) {
     if (!ok_) return;
-    if (onWake) onWake(0);
-    playWakeBeeps(static_cast<uint32_t>(frameAirtimeS(10, 19) * 1000.0 + 0.5), false, 0);
-    delay(static_cast<uint32_t>(tones_.guardMs));
+    const uint32_t air = static_cast<uint32_t>(frameAirtimeS(10, 19) * 1000.0 + 0.5);
+    for (int tentativo = 0; tentativo < (riceve ? 1 : 2); tentativo++) {
+      if (onWake) onWake(0);
+      playWakeBeeps(air, false, 0);
+      delay(riceve ? 120 : static_cast<uint32_t>(mobile::PermitProbe::kWaitS * 1000.0));            // la copia del nodo arriva dopo circa 0,12 s; senza nodo si aspetta 0,3 s
+    }
+    if (riceve) permitGranted(); else permitFailed(0.0);
   }
   void setPosition(const uint8_t* pos7) { memcpy(pos_, pos7, 7); sess_.setPos(pos7); }
   void setVolume(int step) { if (audio_) audio_->setVolumeStep(step); }
@@ -161,7 +166,7 @@ class Board {
       {                                                                              // il nodo a due stati: il BEACON «torno a R10» (il nodo dorme) e i frame RELAYED (il nodo e' sveglio)
         char bc[9]; uint8_t bh = 0;
         if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
-        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); } }
+        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
       }
       if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
       else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
@@ -177,6 +182,7 @@ class Board {
     sendParityIfDue(now);
     if (lastPending_ && now >= lastDue_) { lastPending_ = false; sendPacket(true, now); }
     // 4) il PTT
+    pollPermit(now);
     handlePtt(pttDown, now);
     // 5) la voce ricevuta
     playback(now);
@@ -226,23 +232,49 @@ class Board {
     const uint32_t airMs = static_cast<uint32_t>(frameAirtimeS(10, static_cast<int>(n)) * 1000.0 + 0.5);
     playWakeBeeps(airMs, ok, back);
     wakesSent_++;
-    Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s (%u ms in aria), poi R%d; 3 bip, l'ultimo = parla ora\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", static_cast<unsigned>(airMs), back);
-    delay(static_cast<uint32_t>(tones_.guardMs));                            // un po' di quiete: l'ultimo bip non deve entrare nel microfono (che riparte appena si apre il turno)
+    Serial.printf("[voce] SVEGLIA del nodo: HELLO R10 «voce» %u byte %s (%u ms in aria), poi R%d; due bip, ora lo START a R5 come sonda\n", static_cast<unsigned>(n), ok ? "trasmesso" : "NON PARTITO", static_cast<unsigned>(airMs), back);
   }
-  // I tre bip distribuiti sull'attesa W = aria + assestamento: il primo a 0, l'ultimo che finisce a W (e a quel punto lo schermo dice «parla ora»). Con `real` controlla la fine della trasmissione e
-  // riporta la radio a R5 appena e' finita; senza e' solo la prova da banco.
+  // I DUE primi bip distribuiti sull'attesa W = aria + assestamento: il primo a 0, il secondo a meta'; poi si aspetta la fine di W (e a quel punto parte lo START-only). Con `real` controlla la fine della
+  // trasmissione e riporta la radio a R5 appena e' finita; senza e' solo la prova da banco.
   void playWakeBeeps(uint32_t airMs, bool real, int back) {
     const uint32_t W = airMs + static_cast<uint32_t>(tones_.settleMs), len = static_cast<uint32_t>(tones_.ms);
     const uint32_t t0 = millis();
     bool ended = !real;
     auto poll = [&]() { if (!ended && radio_->benchSendDone()) { radio_->benchSendEnd(); radio_->benchSetRung(back); rung_ = back; ended = true; } };
-    for (int i = 0; i < 3; i++) {
-      const uint32_t at = W > len ? static_cast<uint32_t>((static_cast<uint64_t>(W - len) * i) / 2) : 0;
+    for (int i = 0; i < 2; i++) {
+      const uint32_t at = i == 0 ? 0 : (W > len ? (W - len) / 2 : 0);
       while (millis() - t0 < at) { poll(); delay(1); }
-      if (i == 2 && onWake) onWake(1);                                       // l'ultimo bip: da qui si parla
       audio_->beep(tones_.hz[i], tones_.ms);
     }
-    while (!ended) { poll(); delay(0); }                                     // (non dovrebbe servire: l'ultimo bip arriva dopo la fine dell'HELLO)
+    while (millis() - t0 < W || !ended) { poll(); delay(1); }                // fino a W: a quel punto il nodo e' passato a R5 e lo START-only puo' partire
+  }
+  // Via libera: la copia RELAYED del mio START e' arrivata. Terzo bip (il piu' acuto), schermo «parla ora», un po' di quiete e il microfono riparte.
+  void permitGranted() {
+    if (onWake) onWake(1);
+    audio_->beep(tones_.hz[2], tones_.ms);
+    delay(static_cast<uint32_t>(tones_.guardMs));
+    if (wakeMicOff_) { audio_->mic().start(); wakeMicOff_ = false; }
+  }
+  // Il nodo non ha risposto nemmeno alla sveglia ripetuta: bip GRAVE, schermo «nodo non risponde», e il turno prosegue in diretta (senza ripetizione). Per 30 s non si sveglia piu' a ogni PTT.
+  void permitFailed(double now) {
+    if (onWake) onWake(2);
+    audio_->beep(tones_.lowHz, tones_.lowMs);
+    delay(static_cast<uint32_t>(tones_.guardMs));
+    wake_.onWakeFailed(now);
+    if (wakeMicOff_) { audio_->mic().start(); wakeMicOff_ = false; }
+  }
+  // Un giro della sonda: copia sentita = via libera; niente in 0,3 s = si ripete la sveglia (al massimo una volta) oppure si rinuncia.
+  void pollPermit(double now) {
+    const mobile::PermitProbe::Ev e = probe_.poll(now);
+    if (e == mobile::PermitProbe::Ev::None) return;
+    if (e == mobile::PermitProbe::Ev::Granted) { Serial.printf("[voce] VIA LIBERA: il nodo ha ripetuto il mio START (tentativo %d)\n", probe_.tries()); permitGranted(); return; }
+    if (e == mobile::PermitProbe::Ev::Retry) {
+      Serial.printf("[voce] nessuna copia del mio START dal nodo (tentativo %d): ripeto la sveglia\n", probe_.tries());
+      sess_.endOver(); talking_ = false; pttPending_ = true; pressAt_ = now - kPttHoldS; wakeSeq_.cancel();     // si ricomincia dal PTT: sveglia, START, ascolto
+      return;
+    }
+    Serial.printf("[voce] IL NODO NON MI ASCOLTA: nessuna copia dopo %d sveglie; parlo in diretta\n", probe_.tries());
+    permitFailed(now);
   }
   void sendStartOnly(double now) {
     uint8_t f[vd::kMaxFrame];
@@ -254,7 +286,7 @@ class Board {
   }
   void handlePtt(bool pttDown, double now) {
     if (!talking_ && !lastPending_ && pttDown && !pttHeld_) {
-      pttHeld_ = true;
+      pttHeld_ = true; probe_.reset();
       if (sess_.state() == vd::State::Connected && codec_->mode() == sess_.mode()) { pttPending_ = true; pressAt_ = now; audio_->mic().start(); }       // come la v2: il microfono si bufferizza subito, la trasmissione parte solo se il PTT resta premuto 300 ms
       else { Serial.println("[voce] PTT ignorato (non collegato)"); audio_->beep(300, 150); }       // come la v2 (ui.cpp, pttDenied): bip grave, 300 Hz 150 ms, quando il PTT e' rifiutato
     }
@@ -266,18 +298,16 @@ class Board {
         if (act == mobile::WakeSequencer::Act::SendWake) { sendWakeHello(); wakeSeq_.wakeSent(now, 0.0); }       // l'assestamento del nodo e' gia' nell'attesa dei bip
         else if (act == mobile::WakeSequencer::Act::StartTurn) {
         pttPending_ = false;
-        if (wakeMicOff_) {                                                                 // il microfono era fermo durante la sveglia
-          audio_->mic().start(); wakeMicOff_ = false;
-        }
         if (sess_.startOver(now, sess_.locked() && radio_->channelBusyV2())) {
           talking_ = true; talkStartS_ = now; nFrames_ = 0; playing_ = false; haveRx_ = false; pre_ = true; preAt_ = 0;     // il microfono e' gia' in registrazione dalla pressione
           if (sess_.locked()) sendStartOnly(now);                                                                         // come la v2: il pacchetto 0 e' un START piccolo (nominativo, posizione, rapporto), senza audio, subito
-          Serial.println("[voce] PTT: parlo");
-        } else { audio_->mic().stop(); audio_->beep(300, 150); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
+          if (wakeMicOff_) { probe_.startAttempt(now); Serial.println("[voce] START mandato a R5: ascolto la copia del nodo (via libera)"); }        // solo dopo una sveglia: il microfono resta fermo fino al via libera
+          else Serial.println("[voce] PTT: parlo");
+        } else { audio_->mic().stop(); wakeMicOff_ = false; probe_.reset(); audio_->beep(300, 150); Serial.println("[voce] PTT ignorato (canale occupato o l'altra mobile sta parlando)"); }
         }
       }
     }
-    if (!pttDown) pttHeld_ = false;
+    if (!pttDown) { pttHeld_ = false; if (probe_.waiting() || wakeMicOff_) { probe_.reset(); wakeMicOff_ = false; } }       // PTT rilasciato durante la sveglia: niente piu' attesa
     if (!talking_) return;
     const size_t fb = codec_->frameBytes();
     int16_t pcm[320];
@@ -361,7 +391,7 @@ class Board {
   uint8_t txtBuf_[120] = {0}; size_t txtLen_ = 0; int txtLeft_ = 0; double txtDue_ = 0;
   bool utcValid_ = false; uint64_t utcMs_ = 0; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeSink* timeSink_ = nullptr; uint32_t announced_ = 0, announceBusy_ = 0;
   bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
-  Tones tones_; mobile::WakeTracker wake_; mobile::WakeSequencer wakeSeq_; bool wakeMicOff_ = false; uint16_t wakeSess_ = 0x2B41; uint32_t wakesSent_ = 0;
+  Tones tones_; mobile::WakeTracker wake_; mobile::WakeSequencer wakeSeq_; mobile::PermitProbe probe_; bool wakeMicOff_ = false; uint16_t wakeSess_ = 0x2B41; uint32_t wakesSent_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;
   bool pre_ = true;

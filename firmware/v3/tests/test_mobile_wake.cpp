@@ -71,6 +71,20 @@ int main() {
     WakeTracker c; WakeSequencer q3; q3.step(5.0, c); q3.cancel();
     CHECK(!q3.active() && q3.step(6.0, c) == WakeSequencer::Act::SendWake, "PTT rilasciato a meta': la sequenza riparte da capo al prossimo");
   }
+  {   // via libera del nodo (solo durante la sveglia)
+    PermitProbe p; p.startAttempt(10.0);
+    CHECK(p.poll(10.1) == PermitProbe::Ev::None && p.waiting(), "ascolta fino a 0,3 s");
+    p.onOwnStartRelayed(); CHECK(p.poll(10.15) == PermitProbe::Ev::Granted && !p.waiting(), "copia del proprio START sentita: via libera");
+    PermitProbe q; q.startAttempt(20.0);
+    CHECK(q.poll(20.31) == PermitProbe::Ev::Retry && q.tries() == 1, "nessuna copia in 0,3 s: si ripete la sveglia");
+    q.startAttempt(23.0); CHECK(q.poll(23.31) == PermitProbe::Ev::Failed && q.tries() == 2, "ancora niente: nodo assente");
+    q.reset(); CHECK(q.tries() == 0 && q.poll(99.0) == PermitProbe::Ev::None, "nuovo PTT: si riparte");
+    PermitProbe r; r.onOwnStartRelayed(); CHECK(r.poll(1.0) == PermitProbe::Ev::None, "una copia sentita senza sonda in corso non conta");
+    WakeTracker w; w.onWakeFailed(100.0);
+    CHECK(w.absent(110.0) && !w.onPtt(110.0).wake, "dopo una sveglia fallita il nodo e' assente: i PTT seguenti non perdono 3 s");
+    CHECK(!w.absent(131.0) && w.onPtt(131.0).wake, "dopo 30 s si riprova");
+    w.onWakeFailed(200.0); w.onRelayed(205.0); CHECK(!w.absent(206.0), "un RELAYED riporta il nodo fra i presenti");
+  }
   std::printf("%d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

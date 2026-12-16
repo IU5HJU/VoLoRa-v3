@@ -1,6 +1,6 @@
 # Studio: «via libera» del nodo alla mobile, in stile DMR (16/12/2026)
 
-**STUDIO. Nessun codice scritto, niente provato su schede.** I tempi in aria sono calcolati con `frameAirtimeS` (`estimate.h`); i ritardi del nodo vengono dal codice (`voice_repeater.h`, `voice_std.h`). Dove il numero è una stima, c'è scritto.
+**O2 realizzata il 16/12/2026 (vedi §10); il resto resta studio. Niente provato su schede.** I tempi in aria sono calcolati con `frameAirtimeS` (`estimate.h`); i ritardi del nodo vengono dal codice (`voice_repeater.h`, `voice_std.h`). Dove il numero è una stima, c'è scritto.
 
 ## 1. La richiesta
 Nel DMR il ripetitore dà un **tono di «talk permit»**: l'operatore preme il PTT, aspetta il tono e solo allora parla; sa così che il ripetitore lo ha ricevuto. Per VoLoRa l'autore propone: la mobile manda la **sveglia a R10**, poi manda un **HELLO a R5**; il **nodo risponde** («ti ricevo, stai transitando»); la mobile, che si mette in ascolto per una frazione di secondo, **sa subito e durante la trasmissione se passa dal nodo**. Il tutto sfruttando il ripetitore isofrequenza che c'è già.
@@ -61,3 +61,11 @@ Se la sveglia si perde: O2 la ripete dopo 0,3 s; il secondo tentativo costa altr
 3. **Percentuale di START-only copiati** a vari livelli (−60, −90, −110 dBm).
 4. **I 22 ms di margine** fra la copia e il pacchetto dopo, in aria (il rischio già noto).
 5. **Quante mobili in zona** fanno crescere le sveglie a R10 (il 3,7 % del punto 5 è un calcolo).
+
+## 10. O2 realizzata (16/12/2026, richiesta dell'autore: solo durante la sveglia, non nelle trasmissioni normali a R5)
+- **Sequenza** (`voice_direct_board.h`, `mobile_wake.h`): sveglia HELLO R10 (la trasmissione parte senza bloccare) con **due bip** (500 e 700 Hz, a 0 e a metà attesa); fine HELLO, radio a R5, assestamento 200 ms; **START-only a R5** come sonda; la mobile ascolta **0,3 s**: se sente la **copia RELAYED con il proprio nominativo e seq 0** suona il **terzo bip (900 Hz)**, lo schermo dice «PARLA ORA», 100 ms di quiete e il microfono riparte. Il microfono resta fermo fino al via libera (i bip non entrano).
+- **Nodo che non risponde:** dopo 0,3 s la sveglia si **ripete una volta** (stesso PTT, nuovo START); se ancora niente: **bip grave (200 Hz, 400 ms)**, schermo «NODO NON RISPONDE», il turno prosegue **in diretta** (a R5, senza ripetizione). Per **30 s** il nodo si dà per assente: i PTT seguenti non perdono 3-4 s (`WakeTracker::onWakeFailed`); un RELAYED o un BEACON del nodo lo riportano fra i presenti.
+- **Solo durante la sveglia:** la sonda si arma solo se in quel turno è partita una sveglia (`wakeMicOff_`); nelle trasmissioni normali a R5 non cambia niente.
+- **Tempi attesi:** nodo che risponde, via libera a circa 1,6 s dal PTT; nodo che non risponde, bip grave a circa 3,6 s (modello, non misurato).
+- **Prova da banco:** `VBIP` (nodo che riceve), `VBIP GRAVE` (nodo che non riceve), `VBIP f1 f2 f3 [durata] [guardia] [assestamento] [grave Hz] [grave ms]`.
+- **Provato sul PC:** `PermitProbe` e `WakeTracker::absent` in `tests/test_mobile_wake.cpp` (37 controlli). **Non provato:** tutto il gioco con la radio e il nodo veri (`voice_direct_board.h` si compila solo in CI).
