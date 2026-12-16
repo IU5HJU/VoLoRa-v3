@@ -752,6 +752,7 @@ static void updateOled() {
 }
 
 static void otaModeRun();
+static void otaTick();
 static void wifiWatch();
 void setup() {
   Serial.begin(115200);
