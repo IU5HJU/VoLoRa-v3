@@ -427,7 +427,6 @@ jobs:
           npm install --no-save playwright@1.49.1
           test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
           node tests/page/run.js _site
-          node tests/page/run_nodo.js _site
           node tests/page/run_telefono.js _site
           node tests/page/run_telefono_abort.js _site
           node tests/page/run_tracce.js

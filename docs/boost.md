@@ -30,7 +30,7 @@ In BOOST ogni trasmissione conta in una **finestra scorrevole di 100 s**; sopra 
 | Comando, avvisi, schermo | `firmware/misura/src/main.cpp`, `status_display.h` |
 | Tabella dei profili e rischi | `tools/limiti_chip.py` (`PROFILE_POWER_DBM`, `boost_dbm`, `boost_risks`) |
 | Configurazione del nodo | `tools/config_nodo.py` (`boost`, `boost_rischio_accettato`, `potenze`), `site/nodo.html` |
-| Prove | `firmware/misura/tests/test_core.cpp`, `tests/sim/test_config_nodo.py`, `tests/page/run_nodo.js` |
+| Prove | `firmware/misura/tests/test_core.cpp`, `tests/sim/test_config_nodo.py` |
 
 ## Nel firmware V3 (scheda mobile e banco)
 Il BOOST è nel driver radio V3 (`firmware/v3/src/radio_board.h`) con il nucleo `firmware/v3/src/boost.h` (stesso comando, stessi testi, stesso conteggio del ciclo di lavoro di `misura_core.h`). **Provato sul PC** (`tests/test_boost.cpp`, 26 controlli per il BOOST e 10 per l'IOF MODE: comando, potenza, finestra di 100 s, avvisi, nessuno spegnimento automatico); **compilato dalla CI, mai eseguito su una scheda**.

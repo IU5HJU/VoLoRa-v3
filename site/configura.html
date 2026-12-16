@@ -83,7 +83,7 @@
       </ul>
     </div>
     <p class="err" id="missing" hidden>Il firmware di questa scheda non &egrave; ancora pubblicato su questa pagina. Compilalo con PlatformIO: <code>cd firmware/v3 &amp;&amp; pio run -e <span id="envname">mobile_voce_t3</span> -t upload</code>, poi vai al passo 3.</p>
-    <p class="muted"><strong>La scheda ha gi&agrave; il firmware V3?</strong> Salta questo passo e vai al <a href="#passo3">passo 3</a>.</p>
+    <p class="muted"><strong>La scheda ha gi&agrave; il firmware V3?</strong> Salta questo passo e vai al <a href="#passo3">passo 3</a>. <strong>Un nodo gi&agrave; collegato alla rete di casa</strong> si aggiorna senza cavo dalla sua pagina (tasti «Cerca aggiornamento» e «Scarica e installa», solo Wi-Fi): vedi il passo 4.</p>
   </section>
 
   <section id="passo3">
@@ -142,7 +142,7 @@
     <input id="n_rkey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
     <label for="n_skey">Chiave del sysop del nodo (32 cifre esadecimali; vuota = lascia quella salvata)</label>
     <input id="n_skey" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
-    <p class="hint">Firma i comandi del sysop e i <strong>firmware dell'aggiornamento (OTA)</strong>: senza chiave il nodo non accetta nessun aggiornamento. Una chiave per nodo; non si rilegge mai dal nodo. L'aggiornamento si fa dalla pagina del nodo sulla rete di casa (spiegazione in <code>docs/ota-nodo-v3.md</code>).</p>
+    <p class="hint">Serve a firmare i comandi del sysop mandati via radio. <strong>Non serve per aggiornare il firmware</strong>. Una chiave per nodo; non si rilegge mai dal nodo.</p>
     <h3>Il nodo su APRS e identificazione</h3>
     <label for="n_ntext">Testo del nodo su APRS (facoltativo, fino a 40 caratteri)</label>
     <input id="n_ntext" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Nodo VoLoRa V3">
@@ -153,23 +153,12 @@
     <p style="margin-top:1em"><button type="button" id="n_idnow">Trasmetti l'identificativo adesso</button></p>
     <p class="hint" id="n_idnowmsg">Per provare il nodo: dice il nominativo con il <code>/N</code> e la frequenza, solo se il canale è libero. Non cambia nessuna impostazione e non riavvia.</p>
     <label class="inline" style="margin-top:1em"><input id="n_ora10" type="checkbox" checked> BEACON con l'ora anche a R10 (per le mobili in voce diretta a riposo)</label>
-    <p class="hint">Il nodo prende l'ora da NTP (serve il Wi-Fi) e la manda alle mobili con un BEACON ogni 10 minuti a R5. Con questa spunta ne manda anche uno a <strong>R10</strong>, per le mobili ferme in voce diretta, che ascoltano a R10. Esce in una <strong>finestra riservata ai nodi</strong> (gli ultimi 2 s del ciclo da 10 s, che le mobili non usano), scelta dal nominativo: una mobile con lo stesso nominativo base non si sovrappone mai. A R10 dura circa 1,3 s e in quel tempo il nodo non sente la voce a R5.</p>
+    <p class="hint">Il nodo prende l'ora da NTP (serve il Wi-Fi) e la manda alle mobili con un BEACON a R5 ogni 10 minuti. Con questa spunta ne manda uno anche a <strong>R10</strong>, per le mobili ferme in voce diretta, che ascoltano a R10.</p>
     <label for="n_ora10n">Salta il beacon a R10 se nel periodo ci sono almeno questi turni di voce (0 = non saltare mai)</label>
     <input id="n_ora10n" type="number" min="0" max="50" value="3">
-    <p class="hint"><strong>Regola automatica.</strong> Un nodo in altura con molto traffico ha già le mobili sincronizzate dal beacon a R5, che sentono di continuo, e il beacon a R10 toglie alla voce circa 1,3 s di sordità. Se nei 10 minuti precedenti il nodo ha sentito o trasmesso almeno questo numero di turni di voce (di base 3), il beacon a R10 di quel periodo <strong>si salta</strong>. Con poco traffico (un nodo di casa) esce sempre. Vale solo con la spunta qui sopra accesa: la spunta è l'interruttore generale.</p>
+    <p class="hint">Un nodo con molto traffico salta il BEACON a R10: tocca alla voce circa 1,3 s di sordità. Se nei 10 minuti precedenti ha sentito o trasmesso almeno questo numero di turni di voce, quel BEACON non parte.</p>
     <label class="inline" style="margin-top:1em"><input id="n_rep" type="checkbox"> Ripetitore isofrequenza (in più): il nodo ripete in aria la voce che sente in aria</label>
-    <strong>Che cosa fa il ripetitore</strong>
-<ul class="hint" style="margin:.3em 0 0 1.2em;padding:0">
-<li><strong>Anche con la spunta spenta</strong> il nodo ascolta sempre la voce V3, la manda in Internet (reflector) e trasmette in radio quello che arriva da Internet. La spunta aggiunge solo la ripetizione radio → radio.</li>
-<li>Il nodo è un <strong>ripetitore isofrequenza</strong>: riceve e ritrasmette sulla <strong>stessa frequenza</strong>. Non usa due frequenze come i ripetitori FM.</li>
-<li>Lavora a <strong>turni molto veloci</strong>: prima ascolta (RX), poi trasmette (TX), poi torna ad ascoltare. Non fa le due cose insieme.</li>
-<li>Una scheda mobile parla in <strong>Voce standard</strong> vicino al nodo. Il nodo ripete la sua voce subito dopo, con un ritardo di una frazione di secondo.</li>
-<li>Così la sentono anche le mobili che non la sentirebbero direttamente: <strong>più portata</strong>, come con un ripetitore su un colle.</li>
-<li>Con il <strong>reflector</strong> collegato, il nodo porta la stessa voce anche in rete.</li>
-<li>Ogni tanto il nodo dice il suo nominativo, con il <code>/N</code> in fondo.</li>
-<li>Due nodi che si sentono fra loro vanno messi su <strong>frequenze diverse</strong>.</li>
-<li>Per accenderlo servono il nominativo e il locatore del nodo.</li>
-</ul>
+    <p class="hint"><strong>Il ripetitore isofrequenza</strong> riceve e ritrasmette sulla stessa frequenza, a turni (prima ascolta, poi trasmette): le mobili in voce standard vicine al nodo si sentono anche da più lontano. Anche con la spunta spenta il nodo ascolta la voce, la manda al reflector e trasmette in radio quello che arriva da Internet. Due nodi che si sentono fra loro vanno messi su <strong>frequenze diverse</strong>. Per accenderlo servono nominativo e locatore del nodo.</p>
     <label for="n_nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label>
     <input id="n_nssid" type="number" min="1" max="15" value="11">
     <div style="margin-top:1em"><button type="button" id="n_save">Salva e riavvia il nodo</button><button type="button" id="n_backup" class="sec">Salva le impostazioni in un file</button><button type="button" id="n_restore" class="sec">Ripristina da un file</button><input id="n_file" type="file" accept="application/json,.json" hidden></div>
@@ -202,11 +191,6 @@
     <div id="a_out" class="muted" role="status"></div>
   </section>
 
-  <section>
-    <h2>Registro della scheda</h2>
-    <pre id="log"></pre>
-  </section>
-
   <section id="passo4">
     <h2><span class="n">4.</span> Usa la scheda</h2>
     <div id="dopo_mobile">
@@ -220,6 +204,7 @@
     <div id="dopo_nodo" hidden>
       <p><strong>Nodo.</strong> Con il Wi-Fi collegato il nodo ha una <strong>pagina sulla rete di casa</strong>: l&rsquo;indirizzo e la password compaiono nel passo 3 (&laquo;Mostra&raquo;); da l&igrave; cambi le impostazioni senza cavo.</p>
       <ul>
+        <li><strong>Aggiornare il firmware</strong> del nodo senza cavo: nella sua pagina sulla rete di casa, sezione «Aggiornamento del firmware»: «Cerca aggiornamento» e «Scarica e installa» (solo Wi-Fi; se il nuovo firmware non si conferma, il nodo torna da solo a quello di prima).</li>
         <li>Collegamento al reflector: il nodo compare sulla mappa del reflector (arancione = nodo V3) quando ha il locatore.</li>
         <li>Il ripetitore della voce standard ripete le mobili vicine; con il reflector il nodo porta la voce anche in rete.</li>
         <li>Come si realizza un nodo: <a href="https://github.com/IU5HJU/VoLoRa-v3/blob/main/docs/guida-nodo-v3.md">guida del nodo V3</a>.</li>
@@ -228,6 +213,11 @@
     <details><summary>Potenza estrema (rischio tecnico)</summary>
       <p class="hint">Di base si trasmette a <strong>+17 dBm</strong>. Dal menu della scheda mobile (volume lungo, «Potenza») la voce <strong>20 dBm BOOST</strong> apre un avviso e chiede conferma; resta sempre spenta all&rsquo;avvio e non si salva. Sul T-Beam con SX1262 esiste anche il livello <code>IOF</code> (+22 dBm). Limiti solo tecnici: calore, alimentazione, saturazione del ricevitore, spurie.</p>
     </details>
+  </section>
+
+  <section>
+    <h2>Registro della scheda</h2>
+    <pre id="log"></pre>
   </section>
 
   <p class="muted">Progetto software libero (GPL-3): <a href="https://github.com/IU5HJU/VoLoRa-v3">repository</a>. Studio: tutto quello che qui &egrave; scritto &egrave; provato sul PC; sulle schede vere &egrave; in prova.</p>

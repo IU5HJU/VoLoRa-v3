@@ -9,8 +9,8 @@
 | **`configura.html`** | chi ha una scheda | **il percorso completo in una pagina**: 1. scegli la scheda (mobile o nodo) · 2. installa il firmware · 3. collega e configura (USB, un solo riavvio, file di backup) · 4. usa la scheda (app Android e telefono per la mobile; pagina sulla rete di casa e reflector per il nodo) |
 | `telefono.html` | chi usa la scheda | invia testo, file e immagini dal telefono via Bluetooth (è anche il cuore dell'app Android) |
 | `modi.html` | chi vuole capire | i modi radio e come si accordano le stazioni (generata da `tools/gen_doc_modi.py`) |
-| `misura.html`, `nodo.html`, `mappa.html` | studi e strumenti | il firmware di misura (non è il V3), il modulo per il sysop, la mappa prototipo: raggiungibili solo dalla Home, in fondo |
-| `scheda.html`, `firmware-v3.html` | vecchi indirizzi | **rimandano a `configura.html`**: i vecchi collegamenti continuano a funzionare |
+| `misura.html`, `mappa.html` | studi e strumenti | il firmware di misura (non è il V3) e la mappa prototipo: raggiungibili solo dalla Home, in fondo |
+| `scheda.html`, `firmware-v3.html`, `nodo.html` | vecchi indirizzi | **rimandano a `configura.html`**: i vecchi collegamenti continuano a funzionare |
 
 Ogni pagina ha la stessa **barra in alto** (`nav.js`: Home · Installa e configura · Telefono e app · I modi radio), un solo posto da modificare; non compare nell'app Android.
 
@@ -28,3 +28,10 @@ Ogni pagina ha la stessa **barra in alto** (`nav.js`: Home · Installa e configu
 
 ## Provato
 `node tests/page/run_v3.js _site` (i quattro passi, il ruolo mobile/nodo, il rimando al passo 3 a installazione finita, la barra), `run_scheda.js` e `run_scheda_nodo.js` (la configurazione, ora su `configura.html`), `run.js` (il firmware di misura, ora `misura.html`), `test_doc_modi.py`. **Non provato:** il flasher vero (ESP Web Tools è sostituito da un componente vuoto nei test) e la pagina con una scheda vera.
+
+## Pulizia della pagina «Installa e configura» (16/12/2026)
+- **Ritirato il «modulo per il sysop»** (`nodo.html`, ruoli gateway/pappagallo per la v2, attesa dopo il QSO v2, lock v2): non serviva più, ora rimanda a `configura.html`. Tolta anche la sua prova (`run_nodo.js`).
+- **Chiave del sysop:** il testo non dice più che serve per l'aggiornamento del firmware (non serve: l'aggiornamento è dalla pagina del nodo, solo Wi-Fi, [ota-nodo-v3.md](ota-nodo-v3.md)).
+- **Aggiornamento del nodo senza cavo:** detto nel passo 2 e nel passo 4.
+- Spiegazioni sul ripetitore e sul BEACON a R10 accorciate; il registro della scheda è in fondo alla pagina.
+- Provato sul PC: `run_scheda.js` e `run_scheda_nodo.js`. `run_v3.js` gira solo con il sito assemblato dalla CI (servono i firmware).
