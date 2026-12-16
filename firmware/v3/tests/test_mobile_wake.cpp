@@ -1,0 +1,62 @@
+// Lato mobile del nodo a due stati (src/mobile_wake.h) e il BEACON «torno a R10» (mesh_group.h): quando si sveglia il nodo prima di parlare.
+#include <cstdio>
+#include <cstring>
+
+#include "../src/mesh_group.h"
+#include "../src/mobile_wake.h"
+
+using namespace v3::mobile;
+static int g_fails = 0, g_checks = 0;
+#define CHECK(c, ...) do { g_checks++; if (!(c)) { g_fails++; std::printf("FALLITO: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+int main() {
+  {   // il BEACON «torno a R10»
+    uint8_t b[16]; char call[9]; uint8_t hold = 0;
+    const size_t n = v3::mesh::encBeaconLeaving(b, sizeof b, "IU5HJU/N", 40);
+    CHECK(n == 9 && v3::mesh::decodeBeaconLeaving(b, n, call, &hold) && std::strcmp(call, "IU5HJU/N") == 0 && hold == 40, "BEACON «torno a R10»: 9 byte, nominativo e tenuta");
+    char c2[9]; v3::mesh::BeaconTime t;
+    CHECK(!v3::mesh::decodeBeacon(b, n, c2) && !v3::mesh::decodeBeaconTime(b, n, &t), "i decoder del BEACON vecchi lo scartano");
+    uint8_t b7[16]; const size_t n7 = v3::mesh::encBeacon(b7, sizeof b7, "IU5HJU/N");
+    CHECK(!v3::mesh::decodeBeaconLeaving(b7, n7, call, &hold), "un BEACON normale non e' «torno a R10»");
+    b[7] = 2; CHECK(!v3::mesh::decodeBeaconLeaving(b, n, call, &hold), "un tipo sconosciuto si scarta");
+  }
+  {   // mai sentito il nodo: «Via nodo» sveglia al primo PTT, con il tono e 1,6 s
+    WakeTracker w; const WakeDecision d = w.onPtt(100.0);
+    CHECK(d.wake && d.tone && d.delayS > 1.5 && d.delayS < 1.7, "primo PTT senza RELAYED: sveglia, tono, circa 1,6 s");
+  }
+  {   // nodo sveglio per un RELAYED sentito: si parla subito
+    WakeTracker w; w.onRelayed(100.0);
+    CHECK(!w.onPtt(120.0).wake && w.awake(120.0), "RELAYED 20 s fa (tenuta 40 s): nessuna sveglia");
+    CHECK(w.onPtt(139.0).wake, "a 39 s restano meno di 3 s di tenuta: si sveglia");
+    CHECK(w.onPtt(160.0).wake, "dopo 60 s senza RELAYED: si sveglia");
+  }
+  {   // BEACON «torno a R10»: il nodo dorme subito, anche se il RELAYED era recente
+    WakeTracker w; w.onRelayed(100.0); w.onLeaving(110.0, 60);
+    CHECK(!w.awake(111.0) && w.onPtt(112.0).wake, "dopo il BEACON «torno a R10» il PTT successivo sveglia");
+    CHECK(w.holdS() == 60.0, "la tenuta annunciata (60 s) vale per le prossime volte");
+    w.onRelayed(200.0); CHECK(w.awake(230.0) && !w.awake(262.0), "con la tenuta di 60 s il RELAYED dura 60 s");
+  }
+  {   // «Locale»: mai la sveglia
+    WakeTracker w; w.setVia(VoiceVia::Local);
+    const WakeDecision d = w.onPtt(5.0);
+    CHECK(!d.wake && !d.tone && d.delayS == 0.0, "Locale: nessuna sveglia, nessun ritardo");
+    w.setVia(VoiceVia::RadioOnly); CHECK(w.onPtt(10.0).wake, "Via nodo solo radio: sveglia");
+    w.setVia(VoiceVia::Net); CHECK(w.onPtt(20.0).wake, "Via nodo + rete: sveglia");
+  }
+  {   // conferma implicita e una sola ripetizione
+    WakeTracker w; w.onPtt(0.0);
+    CHECK(!w.shouldRepeatWake(1.0), "troppo presto per ripetere");
+    CHECK(w.shouldRepeatWake(2.5), "nessun RELAYED a 2,5 s: si ripete la sveglia");
+    CHECK(!w.shouldRepeatWake(5.0) && w.wakes() == 2, "una sola ripetizione per turno");
+    WakeTracker w2; w2.onPtt(0.0); w2.onRelayed(1.2);
+    CHECK(!w2.shouldRepeatWake(3.0) && w2.wakes() == 1, "RELAYED sentito: sveglia confermata, nessuna ripetizione");
+    WakeTracker w3; w3.onRelayed(0.0); w3.onPtt(5.0);
+    CHECK(!w3.shouldRepeatWake(9.0) && w3.wakes() == 0, "nodo gia' sveglio: nessuna sveglia da ripetere");
+  }
+  {   // la tenuta annunciata dal BEACON dell'ora
+    WakeTracker w; w.onHoldAnnounced(90); w.onRelayed(0.0);
+    CHECK(w.awake(80.0), "tenuta 90 s dal BEACON dell'ora"); w.onHoldAnnounced(3); CHECK(w.holdS() == 90.0, "una tenuta assurda (<10 s) si ignora");
+  }
+  std::printf("%d controlli, %d falliti\n", g_checks, g_fails);
+  return g_fails ? 1 : 0;
+}

@@ -258,3 +258,9 @@ Prova C++ sul PC (`tests/test_node_rest.cpp`, con `sim_world.h`), stessa struttu
 - **NON collegata** a `NodeRadio` e `main_nodo.cpp`: oggi il nodo riposa ancora a R5 e passa ai dati a richiesta (`docs/ascolto-gradini-turni-v3.md` §6). Il collegamento cambia il riposo del nodo e va fatto con calma, perché tocca il ripetitore della voce. Mai provato su schede.
 - Mancano ancora: l'invio vero dell'HELLO «voce» dalla mobile al PTT e il tono di attesa; le righe di log M1, M2, M4, M5.
 - **Correzione dell'autore (16/12/2026):** il BEACON di ritorno va mandato **a R5, prima di lasciare R5**. Lato mobile (da scrivere): sentito quel BEACON, la mobile segna «nodo a riposo» e al prossimo PTT manda la sveglia (HELLO R10 «voce»).
+
+## 18. Lato mobile della sveglia (16/12/2026, codice scritto, NON collegato)
+- **BEACON «torno a R10»** (`mesh_group.h`: `encBeaconLeaving` / `decodeBeaconLeaving`): 9 byte = BEACON da 7 + tipo 1 + tenuta in secondi. Il nodo lo manda **a R5** allo scadere della tenuta (§17). Le mobili con firmware vecchio lo scartano (accettano solo 7, 16, 18 byte). **Non c'è ancora il riferimento Python** del frame (`tools/`), solo C++.
+- **`WakeTracker`** (`src/mobile_wake.h`): «Via nodo» sveglia al PTT se non si è sentito un RELAYED da più di una tenuta (40 s, o quella annunciata), o se si è sentito il BEACON «torno a R10». «Locale» non sveglia mai. Con la sveglia: tono di «pronto» e ritardo previsto circa 1,6 s (modello, **non misurato**). Conferma implicita: un RELAYED nei primi pacchetti; se non arriva entro 2 s, **una sola ripetizione**.
+- Prova: `tests/test_mobile_wake.cpp` (21 controlli).
+- **Manca il collegamento** al PTT di `main_mobile.cpp` (invio dell'HELLO R10 «voce» con `encHelloVoice`, cambio di gradino, tono, riconoscimento del flag RELAYED nei frame VOCE ricevuti, comando a tre posizioni nell'app) e al nodo (`RestMachine` che manda il BEACON con `encBeaconLeaving`). Mai provato su schede.

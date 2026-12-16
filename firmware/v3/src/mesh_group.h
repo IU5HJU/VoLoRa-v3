@@ -145,6 +145,20 @@ inline bool decodeBeaconTime(const uint8_t* b, size_t n, BeaconTime* t) {
   return true;
 }
 
+// BEACON «torno a R10» (16/12/2026, docs/hello-r10-nodo-v3.md §17): il nodo lo manda A R5 quando scade la tenuta, prima di tornare a riposo su R10. Le mobili in voce ascoltano solo R5: sentito questo BEACON
+// sanno che il nodo dorme e che al prossimo PTT serve la sveglia (HELLO R10 «voce»). 9 byte = i 7 del BEACON + tipo (1 = torno a R10) + tenuta in secondi. I decoder vecchi (7, 16, 18 byte) lo scartano.
+constexpr uint8_t kBeaconLeaving = 1;
+inline size_t encBeaconLeaving(uint8_t* out, size_t cap, const char* call, uint8_t holdS) {
+  if (cap < 9 || encBeacon(out, cap, call) != 7) return 0;
+  out[7] = kBeaconLeaving; out[8] = holdS;
+  return 9;
+}
+inline bool decodeBeaconLeaving(const uint8_t* b, size_t n, char call[9], uint8_t* holdS) {
+  if (n != 9 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTBeacon || b[7] != kBeaconLeaving || !unpackCall(b + 1, call)) return false;
+  *holdS = b[8];
+  return true;
+}
+
 // ------------------------------------------------------------------------------------------------ TESTO 14/12 (02/12/2026)
 // Testo breve del dispositivo mobile, senza telefono, GPS, NTP, orologio ne' sessione. Corpo: nominativo (6), posizione (7), identificativo (1), lunghezza (1), testo ASCII (1-150).
 constexpr size_t kTextMax = 150;
