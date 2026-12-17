@@ -883,13 +883,9 @@ class Sender {
       }
       from = s.rung_;
       for (rep = 0; rep < 3; rep++) {
-        // 17/12/2026 (log dell'autore: foto da 73 e 81 s invece di 15): il ricevitore passa al nuovo gradino dopo aver mandato il MODE-ACK, sia che il mittente lo senta o no. Se l'ACK si perde, le ripetizioni
-        // a questo gradino non le sente piu' nessuno e la ricerca costava 30 s o piu' (prova: test_ack_perso, +260 s con 3 ACK persi). L'ULTIMA ripetizione si prova quindi gia' al gradino nuovo:
-        // se il ricevitore c'e' gia', rimanda l'ACK (un MODE-SET si accetta sempre) e si continua senza ricerca.
-        if (rep == 2 && target != from) VL_CO_YIELD(s.mkSetRung(target));
         VL_CO_YIELD(s.mkModeSet(target, k, rep));
         if (s.ans_.kind == Answer::FrameIn) {
-          if (s.rung_ != target) VL_CO_YIELD(s.mkSetRung(target));
+          VL_CO_YIELD(s.mkSetRung(target));
           s.kNow_ = k;
           VL_CO_YIELD(s.wait(kGuardS));
           ok = true;
@@ -897,7 +893,20 @@ class Sender {
         }
         VL_CO_YIELD(s.wait(frameAirtimeS(s.rung_, 8) + 2 * kGuardS));
       }
-      if (s.rung_ == target && target != from && !s.lost_) VL_CO_YIELD(s.mkSetRung(from));       // nessuna risposta nemmeno al gradino nuovo (e il collegamento non e' ancora in ricerca): si torna dov'eravamo
+      // 17/12/2026 (log dell'autore: foto da 73 e 81 s invece di 15): il ricevitore passa al nuovo gradino dopo aver mandato il MODE-ACK, sia che il mittente lo senta o no. Se SOLO l'ACK si e' perso, le
+      // ripetizioni al gradino vecchio non le sente piu' nessuno e la ricerca costa 30 s o piu' (test_ack_perso: un ACK perso +37 s, tre +260 s). Dopo le tre ripetizioni di sempre se ne prova UNA al gradino
+      // nuovo: se il ricevitore c'e' gia', rimanda l'ACK e si continua senza ricerca. (La terza ripetizione resta al gradino vecchio: sostituirla perderebbe i casi in cui e' il MODE-SET a non essere stato sentito.)
+      if (target != from) {
+        VL_CO_YIELD(s.mkSetRung(target));
+        VL_CO_YIELD(s.mkModeSet(target, k, 2));
+        if (s.ans_.kind == Answer::FrameIn) {
+          s.kNow_ = k;
+          VL_CO_YIELD(s.wait(kGuardS));
+          ok = true;
+          VL_CO_FINISH;
+        }
+        if (s.rung_ == target && !s.lost_) VL_CO_YIELD(s.mkSetRung(from));       // nessuna risposta nemmeno al gradino nuovo: si torna dov'eravamo (se il collegamento e' gia' in ricerca, il gradino lo decide lei)
+      }
       ok = false;
       VL_CO_END;
     } };

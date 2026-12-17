@@ -76,6 +76,9 @@ def scan_order_for(chip_a, mask_a, chip_b, mask_b):
     return tuple(r for r in SCAN_ORDER if m >> r & 1) or (pi.RENDEZVOUS,)
 
 
+SWITCH_QUARTA_AL_NUOVO = True      # 17/12/2026: dopo le tre ripetizioni del MODE-SET una quarta al gradino nuovo (il ricevitore passa comunque dopo l'ACK)
+
+
 class Failure(Exception):
     pass
 
@@ -596,20 +599,25 @@ class Sender:
             return True
         start = self.rung
         for rep in range(3):
-            # 17/12/2026: il ricevitore passa al nuovo gradino dopo il MODE-ACK, sia che il mittente lo senta o no. Se l'ACK si perde le ripetizioni al gradino vecchio non le sente piu' nessuno
-            # (ricerca di 30 s o piu', +37 s per un solo ACK perso). L'ULTIMA ripetizione si prova al gradino nuovo: se il ricevitore c'e' gia', rimanda l'ACK e si continua senza ricerca.
-            if rep == 2 and target != start:
-                yield ("setrung", target)
             ack = yield ("modeset", enc_mode_set(self.sess, target, k, rep), target)
             if ack is not None:
-                if self.rung != target:
-                    yield ("setrung", target)
+                yield ("setrung", target)
                 self.k_now = k
                 yield ("wait", GUARD_S)
                 return True
             yield ("wait", pi.frame_airtime_s(self.rung, 8) + 2 * GUARD_S)
-        if self.rung == target and target != start and not self.lost:
-            yield ("setrung", start)        # nessuna risposta nemmeno al gradino nuovo (e il collegamento non e' ancora in ricerca): si torna dov'eravamo; se e' in ricerca il gradino lo decide lei
+        # 17/12/2026: il ricevitore passa al nuovo gradino dopo aver mandato il MODE-ACK, sia che il mittente lo senta o no. Se SOLO l'ACK si e' perso, le ripetizioni al gradino vecchio non le sente piu' nessuno e la
+        # ricerca costa 30 s o piu' (un ACK perso: +37 s; tre: +260 s). Dopo le tre ripetizioni di sempre se ne prova UNA al gradino nuovo: se il ricevitore c'e' gia', rimanda l'ACK e si continua senza ricerca.
+        # (La terza ripetizione resta al gradino vecchio: sostituirla farebbe perdere i casi in cui e' il MODE-SET a non essere stato sentito.)
+        if SWITCH_QUARTA_AL_NUOVO and target != start:
+            yield ("setrung", target)
+            ack = yield ("modeset", enc_mode_set(self.sess, target, k, 2), target)
+            if ack is not None:
+                self.k_now = k
+                yield ("wait", GUARD_S)
+                return True
+            if self.rung == target and not self.lost:
+                yield ("setrung", start)        # nessuna risposta nemmeno al gradino nuovo: si torna dov'eravamo (se il collegamento e' gia' in ricerca, il gradino lo decide lei)
         return False
 
     def resync(self):
@@ -630,7 +638,8 @@ class Sender:
             r = yield ("exchange", self.hello_frame(), T["HELLO"], 1)
             if r is not None:
                 self.k_now = self.k_for(self.rung)
-                self.just_reconnected = True     # lo scambio di HELLO ha gia' provato il collegamento: niente nuova raffica di PROBE
+                if "rssi" in r:                  # come il C++ (13-14/12/2026, «dopo la ricerca si rinegozia il gradino»): la misura della risposta all'HELLO alimenta la negoziazione, che riparte
+                    self.hello_metrics = (pi.level_dbm(r["rssi"], r["snr"], self.rung), r["snr"])
                 yield ("note", f"ritrovati a R{self.rung} dopo {self.t - t0:.0f} s")
                 return
             rnd = yield ("rand",)
