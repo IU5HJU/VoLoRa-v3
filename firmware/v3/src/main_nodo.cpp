@@ -877,7 +877,7 @@ static bool otaModeStart(char* why, size_t n, bool searchOnly) {
   if (!searchOnly && (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes)) { snprintf(why, n, "Manca l'area OTA sulla SD (comando OTAPREPARA)."); return false; }
   if (WiFi.status() != WL_CONNECTED) { snprintf(why, n, "Manca il Wi-Fi: l'aggiornamento si fa solo da Wi-Fi."); return false; }
   if ((repStation && repStation->voiceActive(nowS())) || otaMgr.applying || otaMgr.verifying) { snprintf(why, n, "C'e' una voce in corso o un lavoro in corso: riprova fra poco."); return false; }
-  prefs.putUChar("otamode", searchOnly ? 2 : 1); restartNow(); return true;
+  snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Riavvio in modalita' aggiornamento..."); prefs.putUChar("otamode", searchOnly ? 2 : 1); restartNow(); return true;
 }
 static void otaModeScreen(const char* big, int bar, const char* foot) {
   v3::disp::Screen s; s.kind = v3::disp::Kind::Message;

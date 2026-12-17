@@ -169,7 +169,11 @@ La pagina del nodo (versione 543) dice **«Non riesco a collegarmi all'indirizzo
 - L'esito (`otares`) si vede nella pagina al riavvio normale.
 - Voce ferma per alcuni minuti. Si parte solo con Wi-Fi, area OTA sulla SD e senza voce in corso.
 
-**Provato:** logica della pagina e test C++ sul PC. **Non provato su scheda:** quanta memoria libera resta davvero in modalità aggiornamento (stima 110-130 kB) e se il TLS riesce. Serve il log.
+**Provato su scheda (log dell'autore, T3, 17/12/2026, 07:35-07:38):** il nodo ha scaricato da solo dal sito la versione 552 e si è aggiornato dalla 551, ripartendo «in prova».
+- Memoria in modalità aggiornamento: all'ingresso **113 kB liberi, blocco 102 kB**; durante il download **55 kB liberi, blocco 41-43 kB** (a nodo normale: 43 kB e blocco 20 kB, TLS fallito).
+- Tempi: collegamento Wi-Fi 3 s, download circa 63 s, applicazione circa 86 s, in tutto circa 3 minuti.
+- Restano da vedere: la conferma dopo 180 s di funzionamento sano e il caso di un download interrotto.
+
 
 ## 13. Da fare: feedback del comando AGGIORNA via radio (16/12/2026)
 
