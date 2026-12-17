@@ -895,7 +895,7 @@ struct DlgCarrier : v3::dd::Carrier {
   // e dopo 4 s il dialogo passa al testo a R5 come prima. STUDIO: provato sul PC, mai su schede.
   bool probeOn = false; uint16_t probeSess = 0;
   bool probeBegin() override {
-    if (!station || !station->sender() || station->sending() || station->receiver().receiving()) return false;
+    if (!station || station->sending() || station->receiver().receiving()) return false;
     probeOn = true; haveLast = false;
     radio.benchSetRung(kRendezvous);
     Serial.println("[dialogo] radio a R10: HELLO «dati per il nodo» (se il nodo riposa risponde e apre i dati da solo)");
@@ -904,7 +904,7 @@ struct DlgCarrier : v3::dd::Carrier {
   bool probeSend(const char* node) override {
     if (radio.channelBusyV2()) return false;
     uint8_t fr[48]; probeSess = static_cast<uint16_t>(esp_random());
-    const size_t n = station->sender()->dataProbeFrame(fr, sizeof fr, probeSess, node);
+    const size_t n = station->dataProbeFrame(fr, sizeof fr, probeSess, node);
     if (!n || !radio.benchSend(fr, n)) return false;
     Serial.printf("[dialogo] HELLO dati a %s mandato (%u byte, sessione %u)\n", node, static_cast<unsigned>(n), static_cast<unsigned>(probeSess));
     return true;

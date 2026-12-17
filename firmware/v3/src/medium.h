@@ -186,6 +186,14 @@ class Station {
   double lastRxAt() const { return lastRxAt_; }
   uint32_t rxFrames() const { return rxFrames_; }
   Sender* sender() { return snd_; }
+  // Il frame «dati per il nodo» della SONDA a R10 (17/12/2026): un HELLO con l'opzione kOptData verso `dest` (il nodo). Non richiede un invio in corso (la prima versione lo prendeva dal Sender, che esiste
+  // solo durante un invio: la sonda non partiva mai e il dialogo andava subito a R5).
+  size_t dataProbeFrame(uint8_t* out, size_t cap, uint16_t sess, const char* dest) const {
+    uint8_t o[16]; size_t on = 0; const size_t dl = strlen(dest);
+    if (dl >= 1 && dl <= 12) { o[on++] = kOptDest; o[on++] = static_cast<uint8_t>(dl); for (size_t i = 0; i < dl; i++) o[on++] = static_cast<uint8_t>(toupper(dest[i])); }
+    o[on++] = kOptData; o[on++] = 0;
+    return encHello(out, cap, sess, call_, callLen_, sx1262_, static_cast<uint16_t>(rungMask(sx1262_, tcxo_, khz_) & ~unsupported_), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, o, on);
+  }
   const Receiver& receiver() const { return rx_; }
   Receiver& receiver() { return rx_; }
   const Link& link() const { return link_; }

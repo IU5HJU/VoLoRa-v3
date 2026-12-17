@@ -342,6 +342,11 @@ static void restTwoStates() {
 static void restDataHello() {
   {   // 17/12/2026: nodo a riposo a R10, la mobile manda via nodo SENZA dialogo a R5: l'HELLO «dati per il nodo» apre l'ascolto, l'oggetto arriva
     Rig r(51, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+    {   // la sonda non dipende da un invio in corso: la Station nuova (nessun Sender) fa il frame (log del 17/12/2026: la sonda non partiva mai)
+      uint8_t f[48]; const size_t n = r.mob.dataProbeFrame(f, sizeof f, 77, "iu5hju/n"); v3::img::Msg m;
+      CHECK(!r.mob.sending() && n > 0 && v3::img::decode(f, n, &m) && v3::img::helloIsData(m) && m.sess == 77 && m.callLen == 6 && std::memcmp(m.call, "IU5HJU", 6) == 0 && "sonda: la Station senza invio in corso costruisce l'HELLO «dati per il nodo»");
+      const uint8_t* dv; size_t dn; CHECK(m.hasOpts && v3::img::detail::findOpt(m.opts, m.optsLen, v3::img::kOptDest, &dv, &dn) && dn == 8 && std::memcmp(dv, "IU5HJU/N", 8) == 0 && "sonda: il destinatario e' il nodo, maiuscolo");
+    }
     r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); };
     r.w.run(9.5, never); r.sent.clear(); r.raw.clear();
     std::vector<uint8_t> obj(3000); std::mt19937 rg(9); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);

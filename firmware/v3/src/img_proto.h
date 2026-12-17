@@ -769,13 +769,6 @@ class Sender {
   }
  public:
   void setDataHello(bool on) { dataHello_ = on; }
-  // Il frame «dati per il nodo» da mandare PRIMA di una sessione (sonda a R10 della mobile): stessi campi dell'HELLO di apertura, sessione `sess`, destinatario `dest` (il nodo).
-  size_t dataProbeFrame(uint8_t* out, size_t cap, uint16_t sess, const char* dest) {
-    uint8_t o[16]; size_t on = 0; const size_t dl = strlen(dest);
-    if (dl >= 1 && dl <= 12) { o[on++] = kOptDest; o[on++] = static_cast<uint8_t>(dl); for (size_t i = 0; i < dl; i++) o[on++] = static_cast<uint8_t>(toupper(dest[i])); }
-    o[on++] = kOptData; o[on++] = 0;
-    return encHello(out, cap, sess, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, o, on);
-  }
  private:
   double giveUp() const { const double a = 4.0 * window_ * frameAirtimeS(rung_, kDataHeader + 2 * kPiece); return a > kGiveUpS ? a : kGiveUpS; }
   int predictedBest(double prx, const int* al, int n, double margin) const {
