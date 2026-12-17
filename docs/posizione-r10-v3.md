@@ -52,3 +52,47 @@ Se è bloccato, **l'invio non si perde: resta in attesa** e parte appena le cond
 - Tempo d'aria vero del fotogramma di posizione a R10.
 - Quante mobili in movimento regge un nodo a R10 senza perdere HELLO.
 - Perdita di una chiamata voce durante la breve uscita a R10.
+
+## 8. Uscita momentanea su LoRa APRS (rete di Guzman) ogni 10 min (idea dell'autore, 17/12/2026)
+
+**Stato:** idea da studiare. **Nessun codice, niente provato su schede.** Riguarda la **mobile**; lo stesso meccanismo per il nodo è già in `docs/roadmap-nodo-v3.md` (Road3).
+
+### 8.1 L'idea
+Ogni **10 minuti** la mobile cambia **modo e frequenza** per un momento, manda **una posizione** sulla rete LoRa APRS e torna a come era. Si abilita con una **spunta** (di partenza **spenta**). Nominativo e posizione vanno sempre (`docs/regole-radioamatoriali.md`).
+
+### 8.2 Parametri della rete: da verificare
+- Non sono scritti in questo repository: il solo riferimento è il formato della batteria «come il firmware LoRa APRS iGate di Guzman» (`battery_info.h`).
+- **[?]** I valori che conosco a memoria (frequenza europea 433,775 MHz; BW 125, SF 12, CR 4/5, preambolo 8; parola di sincronismo diversa dalla nostra; pacchetto = intestazione di 3 byte + testo APRS) **non sono verificati qui**. Prima di scrivere codice si leggono dal firmware di Guzman e dalla rete (o si chiedono all'autore). Frequenza e parametri restano **impostabili** (campo del chip da controllare; 433,775 cade nei canali digitali di `docs/band-plan.md`).
+- Riferimento tecnico: i parametri LoRa di R10 sono BW125 SF12 CR4/5 preambolo 8; se i valori APRS sono quelli sopra, **cambiano solo frequenza, sincronismo e frame**.
+
+### 8.3 Costo in tempo d'aria (calcolo, formula verificata sul HELLO da 19 B = 1,319 s)
+| Pacchetto APRS | Aria a SF12 BW125 | Ogni 10 min |
+|---|---|---|
+| 45 B | 2,14 s | 0,36 % |
+| 60 B | 2,63 s | 0,44 % |
+| 80 B | 3,28 s | 0,55 % |
+Sotto l'1 % del chip anche a +20 dBm. In più c'è il tempo di **cambio dei parametri e ritorno** (non misurato: **[?]**).
+
+### 8.4 Regole di uscita (proposta, da approvare)
+1. **Stessi blocchi di §4:** PTT non premuto, nessuna voce in ricezione, nessun «nodo sveglio» (RELAYED) negli ultimi 40 s, nessuna sessione dati. La voce vince.
+2. **Canale libero** (controllo del canale) sulla frequenza APRS prima di trasmettere.
+3. Se bloccata, l'uscita **resta in attesa** e parte appena possibile (solo l'ultima posizione).
+4. **Ritorno garantito:** un tempo massimo fuori frequenza (proposta 6 s); allo scadere si torna comunque al modo di prima.
+5. Serve la posizione valida (GPS o locatore); senza, niente uscita.
+6. **Durante l'uscita la mobile è sorda** a VoLoRa (voce, HELLO, dati) per ~3-5 s: il costo vero è questo, non l'aria.
+
+### 8.5 Rapporto con il beacon a R10 (§1-§5)
+Sono due cose separate: il beacon a R10 va **al nodo VoLoRa** (traccia sul reflector); questa va **alla rete APRS**. Possono coesistere; la spunta decide solo la seconda.
+
+### 8.6 Decisioni aperte (all'autore)
+1. **Dove sta la spunta:** pagina di configurazione, comando seriale, app, o tutte?
+2. **Parametri APRS** (frequenza, sincronismo, formato): confermarli o darmi la fonte.
+3. **Simbolo e commento** del pacchetto (es. commento «VoLoRa V3 mobile»).
+4. **Sempre ogni 10 min** anche in movimento, o più spesso in movimento (la rete APRS è condivisa: più pacchetti = più aria per gli altri)?
+5. **Potenza** del pacchetto APRS: +17 dBm, o anche qui +20 (legato al beacon, §5 punto 6)?
+6. **Mobile in Voce:** l'uscita di 3-5 s è accettata solo a PTT fermo da un po' (come il punto 2 di §5)?
+
+### 8.7 Misure da fare prima del codice
+- Parametri veri della rete e un pacchetto reale ricevuto da un iGate (log).
+- Tempo vero di cambio parametri e ritorno sulla scheda.
+- Se un iGate vicino sente il pacchetto e lo porta su APRS-IS (dichiarazione dell'autore o log).
