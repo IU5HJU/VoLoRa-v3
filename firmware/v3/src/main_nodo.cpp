@@ -752,6 +752,7 @@ static void updateOled() {
 }
 
 static void otaModeRun(bool searchOnly);
+static uint32_t otaAvailBuild = 0;           // versione trovata dall'ultima ricerca fatta in modalita' aggiornamento (sopravvive al riavvio)
 static void otaTick();
 static void wifiWatch();
 void setup() {
@@ -868,7 +869,6 @@ class EspHttp : public v3::otafetch::HttpGet {
   HTTPClient http_; WiFiClientSecure tls_; WiFiClient plain_; WiFiClient* stream_ = nullptr; bool open_ = false; int code_ = 0, size_ = -1, got_ = 0; uint32_t lastData_ = 0; char err_[120] = "";
 };
 static EspHttp otaHttp; static v3::otafetch::BuildInfo otaInfo; static v3::otafetch::Download otaDl;
-static uint32_t otaAvailBuild = 0;           // versione trovata dall'ultima ricerca fatta in modalita' aggiornamento (sopravvive al riavvio)
 static bool otaSearchReq = false, otaInstallReq = false, otaFetching = false;
 static void otaLoadUrl() { const String u = prefs.getString("otaurl", ""); snprintf(otaUrl, sizeof(otaUrl), "%s", u.length() ? u.c_str() : kOtaDefaultUrl); }
 // ---- modalita' aggiornamento (decisione dell'autore 16/12/2026: il nodo si aggiorna in autonomia, liberando risorse). Con il Bluetooth, il guscio, il ripetitore, il server web e il reflector accesi restano ~44 kB liberi e un blocco da 22 kB:
