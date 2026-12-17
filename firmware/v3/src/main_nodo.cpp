@@ -4,6 +4,7 @@
 //   MISURA  tutte le tappe di memoria      SDTEST  scrive e rilegge 64 kB sulla SD      OTAPREPARA  rifà a mano la preparazione della SD (di norma la fa da solo al primo avvio)      WIFI <ssid> <password>  si collega e misura      CALL <nominativo>      STATO      ?
 #include <Arduino.h>
 #include <NimBLEDevice.h>
+#include "loop_stat.h"                       // misura del ciclo principale (17/12/2026)
 #include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
@@ -1343,7 +1344,14 @@ static void nodeDataLog(double now) {
   if (rx.doneCount() != seenDone) { seenDone = rx.doneCount(); Serial.printf("[nodo %.1f] ricezione finita: %s, %u byte\n", now, rx.doneOk() ? "ok" : "NON riuscita", static_cast<unsigned>(rx.doneBytes())); }
 }
 
+static v3::LoopStat loopStat;                       // giri del loop: massimo, medio, lenti (stampato ogni 60 s)
+static void loopStatPrint() {
+  Serial.printf("[misura] ciclo: massimo %u ms, medio %u us, giri oltre 50 ms %u su %u; heap libero %u, minimo %u, blocco massimo %u\n", static_cast<unsigned>(loopStat.maxUs() / 1000), static_cast<unsigned>(loopStat.avgUs()),
+                static_cast<unsigned>(loopStat.slow()), static_cast<unsigned>(loopStat.count()), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  loopStat.reset();
+}
 void loop() {
+  const uint32_t loopT0 = micros();
   static char line[256];
   static int n = 0;
   while (Serial.available()) {
@@ -1359,5 +1367,7 @@ void loop() {
   webTick();
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();
+  loopStat.add(micros() - loopT0);                                                  // durata del giro senza la pausa
+  { static uint32_t lastStatMs = 0; if (millis() - lastStatMs >= 60000) { lastStatMs = millis(); loopStatPrint(); } }
   delay(2);
 }

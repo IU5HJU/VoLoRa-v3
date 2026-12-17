@@ -22,6 +22,7 @@
 #include "freq.h"
 #include "gps_board.h"
 #include "position.h"
+#include "loop_stat.h"                          // misura del ciclo principale (17/12/2026)
 #include "pos_beacon.h"                          // posizione GPS automatica a R10 (decisioni del 16-17/12/2026, docs/posizione-r10-v3.md)
 #include "texts.h"
 #include "send_phase.h"
@@ -208,6 +209,12 @@ static int audioVolume() { return curMode != 0 && hub && hub->ok() ? hub->volume
 #endif
 static int forcedRung = -1;                         // GRADINO: gradino bloccato per gli invii di questa scheda (-1 = negoziazione normale); non si salva
 static uint32_t gapMs = 0;                           // pausa fra i frame di una raffica (PROBE e dati), in ms; GAP <ms> la cambia. Di base 0 come prima (con 6 l'invio delle immagini si e' fermato a R10, 04/12/2026): e' un esperimento, non un'impostazione
+static v3::LoopStat loopStat;                        // giri del loop: massimo, medio, lenti (stampato ogni 60 s e a ogni fine invio)
+static void loopStatPrint() {
+  Serial.printf("[misura] ciclo: massimo %u ms, medio %u us, giri oltre 50 ms %u su %u; heap libero %u, minimo %u, blocco massimo %u\n", static_cast<unsigned>(loopStat.maxUs() / 1000), static_cast<unsigned>(loopStat.avgUs()),
+                static_cast<unsigned>(loopStat.slow()), static_cast<unsigned>(loopStat.count()), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  loopStat.reset();
+}
 static uint32_t loopMaxUs = 0;                       // durata massima di un giro del ciclo principale dall'ultimo STATO: se e' lunga, la radio non viene servita in tempo
 static bool beaconOn = false;                         // BEACON periodico con l'ora (BEACON ON)
 static v3::UtcClock utcClock;                       // ora UTC per i turni: GPS di bordo (T-Beam) o cellulare collegato (C_TIME); vince l'incertezza minore
@@ -1548,6 +1555,7 @@ void setup() {
 }
 
 void loop() {
+  const uint32_t loopT0 = micros();
   static uint32_t lastUs = 0; { const uint32_t u = micros(); if (lastUs && u - lastUs > loopMaxUs) loopMaxUs = u - lastUs; lastUs = u; }
   Frame f;
   while (pop(&f)) {
@@ -1632,8 +1640,10 @@ void loop() {
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
   else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); }
   bridge->poll(now);
-  { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) station->returnToRendezvous(now); wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte
+  { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) { station->returnToRendezvous(now); loopStatPrint(); } wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte
   logChanges(now);
   updateDisplay(now);
+  loopStat.add(micros() - loopT0);                                                  // durata del giro senza la pausa
+  { static uint32_t lastStatMs = 0; if (millis() - lastStatMs >= 60000) { lastStatMs = millis(); loopStatPrint(); } }
   delay(1);
 }
