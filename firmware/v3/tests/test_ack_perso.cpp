@@ -54,6 +54,14 @@ int main(int argc, char** argv) {
     CHECK(lost.ok && lost.intact, "seme %llu: con gli ACK persi l'oggetto deve arrivare identico", (unsigned long long)seed);
     CHECK(lost.tail < 60.0, "seme %llu: dopo il rientro sul gradino di incontro si deve rinegoziare e finire presto: %.0f s (limite 60 s)", (unsigned long long)seed, lost.tail);
   }
+  {   // UN solo MODE-ACK perso (il caso comune, log dell'autore 17/12/2026: foto da 73 e 81 s invece di 15): l'ultima ripetizione al gradino nuovo ritrova il ricevitore, niente ricerca
+    for (uint64_t seed = 1; seed <= 4; seed++) {
+      const Out base = run(seed, 0), one = run(seed, 1);
+      std::printf("seme %llu: un MODE-ACK perso: %.0f s contro %.0f s senza perdite\n", (unsigned long long)seed, one.t, base.t);
+      CHECK(one.dropped == 1 && one.ok && one.intact, "seme %llu: con un ACK perso l'oggetto arriva identico (persi %d)", (unsigned long long)seed, one.dropped);
+      CHECK(one.t < base.t + 25.0, "seme %llu: con un solo ACK perso non c'e' una ricerca di 30 s o piu': %.0f s contro %.0f s (limite +25 s)", (unsigned long long)seed, one.t, base.t);
+    }
+  }
   {   // il nodo rientra in Dati: il gradino e' R10 e resta R10, anche con il collegamento di una sessione chiusa andato in 'perso'
     World w(1, ChannelParams{-35.0, 0, 0, 1, "fisso"});
     MemStore sa, sb;

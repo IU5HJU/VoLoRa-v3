@@ -594,14 +594,22 @@ class Sender:
             self.k_now = k
             yield ("wait", GUARD_S)
             return True
+        start = self.rung
         for rep in range(3):
+            # 17/12/2026: il ricevitore passa al nuovo gradino dopo il MODE-ACK, sia che il mittente lo senta o no. Se l'ACK si perde le ripetizioni al gradino vecchio non le sente piu' nessuno
+            # (ricerca di 30 s o piu', +37 s per un solo ACK perso). L'ULTIMA ripetizione si prova al gradino nuovo: se il ricevitore c'e' gia', rimanda l'ACK e si continua senza ricerca.
+            if rep == 2 and target != start:
+                yield ("setrung", target)
             ack = yield ("modeset", enc_mode_set(self.sess, target, k, rep), target)
             if ack is not None:
-                yield ("setrung", target)
+                if self.rung != target:
+                    yield ("setrung", target)
                 self.k_now = k
                 yield ("wait", GUARD_S)
                 return True
             yield ("wait", pi.frame_airtime_s(self.rung, 8) + 2 * GUARD_S)
+        if self.rung == target and target != start and not self.lost:
+            yield ("setrung", start)        # nessuna risposta nemmeno al gradino nuovo (e il collegamento non e' ancora in ricerca): si torna dov'eravamo; se e' in ricerca il gradino lo decide lei
         return False
 
     def resync(self):

@@ -860,7 +860,7 @@ class Sender {
       if (ok) { rec = s.ans_.msg.received; exp = s.ans_.msg.expected; rssi = levelDbm(s.ans_.msg.rssi, s.ans_.msg.snr, s.rung_); snr = s.ans_.msg.snr; }
       VL_CO_END;
     } };
-  struct SwitchP { int pc = 0; bool done = false; bool ok; int target, k, rep; uint32_t acked; Action tmp;
+  struct SwitchP { int pc = 0; bool done = false; bool ok; int target, k, rep, from; uint32_t acked; Action tmp;
     void start(int tg) { pc = 0; done = false; target = tg; }
     Action step(Sender& s) {
       VL_CO_BEGIN
@@ -881,10 +881,15 @@ class Sender {
         ok = true;
         VL_CO_FINISH;
       }
+      from = s.rung_;
       for (rep = 0; rep < 3; rep++) {
+        // 17/12/2026 (log dell'autore: foto da 73 e 81 s invece di 15): il ricevitore passa al nuovo gradino dopo aver mandato il MODE-ACK, sia che il mittente lo senta o no. Se l'ACK si perde, le ripetizioni
+        // a questo gradino non le sente piu' nessuno e la ricerca costava 30 s o piu' (prova: test_ack_perso, +260 s con 3 ACK persi). L'ULTIMA ripetizione si prova quindi gia' al gradino nuovo:
+        // se il ricevitore c'e' gia', rimanda l'ACK (un MODE-SET si accetta sempre) e si continua senza ricerca.
+        if (rep == 2 && target != from) VL_CO_YIELD(s.mkSetRung(target));
         VL_CO_YIELD(s.mkModeSet(target, k, rep));
         if (s.ans_.kind == Answer::FrameIn) {
-          VL_CO_YIELD(s.mkSetRung(target));
+          if (s.rung_ != target) VL_CO_YIELD(s.mkSetRung(target));
           s.kNow_ = k;
           VL_CO_YIELD(s.wait(kGuardS));
           ok = true;
@@ -892,6 +897,7 @@ class Sender {
         }
         VL_CO_YIELD(s.wait(frameAirtimeS(s.rung_, 8) + 2 * kGuardS));
       }
+      if (s.rung_ == target && target != from && !s.lost_) VL_CO_YIELD(s.mkSetRung(from));       // nessuna risposta nemmeno al gradino nuovo (e il collegamento non e' ancora in ricerca): si torna dov'eravamo
       ok = false;
       VL_CO_END;
     } };
