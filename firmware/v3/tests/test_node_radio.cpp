@@ -399,6 +399,7 @@ static void restDataHello() {
     r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = r.nr->inVoiceMode(); }; r.w.run(r.w.t + 5.0, never);
     CHECK(r.mob.sendFinished() && r.mob.sendOk() && "la mobile riceve la conferma finale");
     CHECK(r.shell->responder().senderBytes("IU5HJU") == 3000 && "la quota del mittente e' contata a oggetto arrivato");
+    CHECK(r.node.link().rung == v3::kRendezvous && "a sessione finita il nodo a riposo e' di nuovo a R10 subito (non dopo 30 s di «collegamento perso»), cosi' sente il prossimo HELLO");
   }
 }
 

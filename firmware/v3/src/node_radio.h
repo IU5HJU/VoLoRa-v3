@@ -226,7 +226,8 @@ class NodeRadio : public Ports {
     if (curMode_ == Mode::Voice && repActive(now)) rest_->onVoiceFrame(now);   // la voce rinnova la tenuta
     const bool dataNow = curMode_ == Mode::Data && (data_->receiving() || sending_ || (shell_ && shell_->dataOpen()));      // anche l'attesa dei dati (HELLO dati o SI sentito) e' «dati»: il nodo a riposo non esce a R5 per il BEACON dell'ora mentre la mobile negozia (17/12/2026)
     if (dataNow && !dataWas_) rest_->onDataHello(now);
-    if (!dataNow && dataWas_) rest_->onDataDone(now);
+    if (!dataNow && dataWas_) { rest_->onDataDone(now); backToR10_ = true; }
+    if (backToR10_ && curMode_ == Mode::Data && !data_->txPending(now) && !data_->textBusy()) { backToR10_ = false; data_->returnToRendezvous(now); }      // sessione finita (e la conferma finale e' uscita): a R10 subito, non fra 30 s
     dataWas_ = dataNow;
     if (rep_ && curMode_ == Mode::Data && rest_->state() == RestMachine::REST && !sending_ && !data_->receiving() && !data_->textBusy()) {      // il BEACON dell'ora a R10 esce dal nodo a riposo (gia' a R10, senza uscite)
       uint8_t bf[24]; const size_t bn = rep_->timeBeacon10AtRest(now, false, bf, sizeof bf);
@@ -245,7 +246,7 @@ class NodeRadio : public Ports {
   Mode curMode_ = Mode::Voice;
   RestMachine* rest_ = nullptr; int bootAnn_ = 0; RestSinkImpl restSink_; uint32_t lastWake_ = 0, timeSentSeen_ = 0; bool restWantData_ = false, restWantVoice_ = false, dataWas_ = false; double abortSince_ = -1; static constexpr double kAbortWaitS = 4.0;
   bool sessStarted_ = false;
-  uint32_t lastDataHello_ = 0;
+  uint32_t lastDataHello_ = 0; bool backToR10_ = false;
   bool wantData_ = false, txBusy_ = false, sending_ = false, startSendPending_ = false, sendFail_ = false;
   int copiesLeft_ = 0;
   double copyAt_ = 0, lastFrameAt_ = 0, leaveWaitFrom_ = -1; uint8_t noticeIdent_ = 0;

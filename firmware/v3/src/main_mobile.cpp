@@ -1632,6 +1632,7 @@ void loop() {
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
   else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); }
   bridge->poll(now);
+  { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) station->returnToRendezvous(now); wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte
   logChanges(now);
   updateDisplay(now);
   delay(1);

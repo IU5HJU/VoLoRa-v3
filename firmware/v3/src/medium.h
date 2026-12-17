@@ -199,6 +199,13 @@ class Station {
   const Receiver& receiver() const { return rx_; }
   Receiver& receiver() { return rx_; }
   const Link& link() const { return link_; }
+  // Fine di una sessione (17/12/2026, log dell'autore): la Station restava al gradino dei dati (R4...) per 30 s, finche' scattava «collegamento perso: ricerca», e in quei 30 s non sentiva il
+  // nuovo HELLO a R10 della mobile (la seconda foto di fila non partiva). Si torna subito a R10, senza dire «collegamento perso».
+  void returnToRendezvous(double now) {
+    LinkEvent ev;
+    if (link_.setRung(kRendezvous, &ev)) radio_->setRung(kRendezvous);
+    link_.hadLink = false; link_.lost = false; link_.hold = false; link_.lastHeard = now;
+  }
   // Il nodo, finita una sessione, riporta la stazione sul gradino di incontro prima di rimettersi in ascolto dei dati (07/12/2026)
   void parkAtRung(int r) { link_ = Link(); setRung(r); }      // per le prove: la radio resta su un gradino senza collegamento, come dopo una sessione con un'altra stazione
   void toRendezvous() { link_ = Link(); setRung(kRendezvous); }      // collegamento nuovo: la ricerca a calendario di una sessione chiusa non deve portare il nodo a R11 (14/12/2026)
