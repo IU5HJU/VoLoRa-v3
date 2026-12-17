@@ -983,6 +983,7 @@ static void posBeaconTick(double now) {
   if (now < posNextCheckAt) return;
   posNextCheckAt = now + 2.0;                                                                // un controllo ogni 2 s
   if (!station || !call[0]) return;
+  { static uint32_t seenNodeBeacons = 0; if (station->nodeBeacons() != seenNodeBeacons) { seenNodeBeacons = station->nodeBeacons(); nodeHeardAt = station->nodeBeaconAt(); } }      // il BEACON del nodo a R10 (finestra dei nodi) vale come «nodo sentito»
   v3::posb::Inputs in; in.now = now; in.voiceMode = false;
   in.dataSession = station->sending() || station->receiver().receiving() || dlg.active() || dlgGoAt > 0;
   in.nodeHeardAgoS = nodeHeardAt < -1e8 ? -1.0 : now - nodeHeardAt;

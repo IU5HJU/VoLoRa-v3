@@ -72,6 +72,8 @@ class Station {
   void stopBeacon() { beaconOn_ = false; }
   uint32_t beaconsSent() const { return beaconsSent_; }
   uint32_t beaconsAdopted() const { return beaconsAdopted_; }
+  uint32_t nodeBeacons() const { return nodeBeacons_; }          // BEACON di nodi sentiti (e quando l'ultimo: nodeBeaconAt, sull'orologio di poll(now))
+  double nodeBeaconAt() const { return nodeBeaconAt_; }
 
   // ----- avvio del ping-pong: OFFER con ruoli, GRUPPO, sessioni dei ripetitori con D (02/12/2026) -----
   // S: manda l'OFFER (destinatario, elenco dei ripetitori con il ruolo), ascolta gli ACCEPT a slot, manda il GRUPPO due volte con start_utc = fine stimata dell'apertura, poi parte il motore.
@@ -323,6 +325,7 @@ class Station {
   void onBeacon(const uint8_t* f, size_t n, double now) {
     mesh::BeaconTime b;
     if (!mesh::decodeBeaconTime(f, n, &b)) return;
+    { const size_t cl = strlen(b.call); if (cl >= 2 && b.call[cl - 2] == '/' && toupper(b.call[cl - 1]) == 'N') { nodeBeaconAt_ = now; nodeBeacons_++; } }      // BEACON di un NODO (nominativo con /N) a R10: la mobile in Dati sa che c'e' un nodo (posizione automatica, 17/12/2026)
     // Finestra dati di un nodo (14/12/2026): se e' aperta adesso (winIn = 0) e il nostro HELLO sta aspettando il tentativo dopo, lo si fa partire subito: il nodo ascolta i dati solo per pochi secondi.
     if (b.hasWindow && b.winIn == 0 && b.winLen >= 3 && snd_ && snd_->helloWaiting() && ex_.st == Exec::Timer) {
       ex_.deadline = now + 0.3 + radio_->random() * 0.4; windowHurry_++;
@@ -667,7 +670,8 @@ class Station {
   mesh::Testo lastText_;
   double lastTextRssi_ = 0, lastTextSnr_ = 0;
   uint32_t windowHurry_ = 0;
-  uint32_t textCount_ = 0, beaconsSent_ = 0, beaconsAdopted_ = 0;
+  uint32_t textCount_ = 0, beaconsSent_ = 0, beaconsAdopted_ = 0, nodeBeacons_ = 0;
+  double nodeBeaconAt_ = -1e9;
   bool beaconOn_ = false;
   char beaconCall_[9] = {0};
   uint8_t beaconBuf_[16];

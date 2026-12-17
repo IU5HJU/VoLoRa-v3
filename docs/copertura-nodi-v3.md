@@ -56,4 +56,4 @@ Ogni volta che un nodo sente una mobile, conosce **dove** era (la posizione nel 
 3. **Finestra di tempo di partenza** (proposta: 7 giorni) e **quanti punti tenere** per nodo.
 4. **Valore di partenza di *n*** finché i punti sono pochi (proposta: 3,0).
 5. **La potenza** va nel frame del BEACON di posizione (1 byte) o si dà per nota?
-6. **Il nodo manda un BEACON «sono a R10»** ogni tanto? Oggi una mobile in Dati non sa che il nodo esiste, quindi la regola «posizione solo se si è sentito un nodo negli ultimi 15 minuti» rischia di non farla partire mai (§ `docs/posizione-r10-v3.md`).
+6. ~~Il nodo manda un BEACON «sono a R10»~~: **non serve** (17/12/2026): il BEACON con l'ora che il nodo manda a R10 basta. Resta da far uscire quel BEACON dal nodo a riposo (`docs/posizione-r10-v3.md` §9).

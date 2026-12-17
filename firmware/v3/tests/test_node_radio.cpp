@@ -340,6 +340,16 @@ static void restTwoStates() {
 }
 
 static void restDataHello() {
+  {   // la mobile in Dati ascolta R10: il BEACON di un NODO (/N) vale come «nodo sentito» per la posizione automatica; quello di una mobile no
+    Rig r(52, "IU5HJU", "IU5HJU/N"); uint8_t f[24];
+    CHECK(r.mob.nodeBeacons() == 0 && r.mob.nodeBeaconAt() < -1e8 && "all'inizio nessun nodo sentito");
+    size_t n = v3::mesh::encBeacon(f, sizeof f, "IK5XYZ"); r.mob.onRx(f, n, -80.0, 3.0, 10.0);
+    CHECK(r.mob.nodeBeacons() == 0 && "il BEACON di una mobile non conta");
+    n = v3::mesh::encBeacon(f, sizeof f, "IK5XYZ/N"); r.mob.onRx(f, n, -80.0, 3.0, 20.0);
+    CHECK(r.mob.nodeBeacons() == 1 && r.mob.nodeBeaconAt() == 20.0 && "il BEACON di un nodo (/N) conta, con l'ora");
+    n = v3::mesh::encBeaconPosition(f, sizeof f, "IK5ABC/N", reinterpret_cast<const uint8_t*>("\x01\x80\x00\x00\x80\x00\x00")); r.mob.onRx(f, n, -80.0, 3.0, 30.0);
+    CHECK(r.mob.nodeBeacons() == 1 && "il BEACON di posizione non e' un BEACON di nodo");
+  }
   {   // 17/12/2026: nodo a riposo a R10, la mobile manda via nodo SENZA dialogo a R5: l'HELLO «dati per il nodo» apre l'ascolto, l'oggetto arriva
     Rig r(51, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
     {   // la sonda non dipende da un invio in corso: la Station nuova (nessun Sender) fa il frame (log del 17/12/2026: la sonda non partiva mai)
