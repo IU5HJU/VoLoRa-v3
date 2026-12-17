@@ -1,0 +1,36 @@
+# App Android: la posizione GPS non arriva alla scheda a schermo spento (STUDIO, 17/12/2026)
+
+**Stato:** problema segnalato dall'autore (IU5HJU): con lo schermo spento il Bluetooth «si addormenta» e la scheda mobile non riceve più la posizione GPS aggiornata. L'app è autorizzata a lavorare in background e mostra la notifica fissa. **Nessuna correzione scritta; la causa NON è ancora individuata.** Il servizio in primo piano è nel codice come «MAI provato su un telefono» (`PosizioneService.java`). Qui c'è la catena, che cosa manca nel codice e come si trova la causa.
+
+## 1. La catena (letta nel codice)
+1. `PosizioneService` (servizio in primo piano, tipo `location`) legge il GPS con `LocationManager` ogni 3 s.
+2. Ogni fix va alla pagina con l'evento «posizione» del plugin `GpsTime` (`GpsTimePlugin.fix`).
+3. La pagina (`site/telefono.html`, `onGpsFix`) manda un nuovo POSITION alla scheda se ci si è mossi di almeno 25 m o sono passati 60 s (`POS_MOVE_M`, `POS_EVERY_MS`).
+4. L'invio è `writeCmd` → plugin Bluetooth LE (`@capacitor-community/bluetooth-le`) → scheda. Se `S.connected` è falso, `sendPos` non fa niente.
+Ogni anello può fermarsi. **I punti in cui si può fermare sono quattro: il GPS del servizio, l'arrivo dell'evento alla pagina, la pagina che gira, il Bluetooth.**
+
+## 2. Che cosa manca nel codice (fatti, non ipotesi)
+- **Nessun `WAKE_LOCK`** (`scripts/patch-android.py`, `android-src/`): il servizio in primo piano tiene vivo il processo, ma non tiene sveglia la CPU. A schermo spento la CPU può addormentarsi fra un fix e l'altro.
+- **Nessuna richiesta di esclusione dall'ottimizzazione della batteria** (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). «Autorizzata a lavorare in background» e la notifica non bastano su molti telefoni: i produttori aggiungono proprie regole (avvio automatico, «attività in background», batteria «nessuna restrizione»).
+- Il servizio ha solo il tipo `location`. Con il Bluetooth collegato Android 14 prevede anche il tipo `connectedDevice` (permesso `FOREGROUND_SERVICE_CONNECTED_DEVICE`). **Non so se serva**: è da provare.
+- La pagina è nascosta a schermo spento: il WebView la considera «nascosta» (è il motivo per cui il GPS è passato al servizio, 15/12/2026) e Chromium può **rallentare i timer** delle pagine nascoste. La catena passa da promesse e plugin, non da timer, ma `writeCmd` ha pause con `setTimeout` (400 ms ×) e la pagina usa `setInterval`.
+- La pagina scrive nel log gli eventi, ma **non registra l'ora dell'ultimo fix arrivato dal servizio né l'esito dell'invio** in un posto leggibile dopo: a schermo spento non si vede dove si ferma.
+
+## 3. Ipotesi, in ordine di probabilità (da verificare, nessuna è provata)
+1. **Il telefono ferma o rallenta l'app** (batteria/avvio automatico del produttore) o addormenta la CPU senza wake lock: il servizio vive ma i fix o le scritture si fermano.
+2. **Il Bluetooth si disconnette** a schermo spento (e la riconnessione automatica non parte con la pagina nascosta): `S.connected` falso, nessun invio.
+3. **Timer della pagina rallentati**: la pausa del `writeCmd` o i controlli di età (`controllaEta`, 5 s) arrivano in ritardo; meno probabile come causa dello stop totale.
+
+## 4. Come si trova la causa (prima di correggere)
+Aggiungere alla pagina un **diario della posizione che si legge dopo**, con l'ora di ogni passo:
+- ora dell'**ultimo fix ricevuto dal servizio** (se si ferma = problema del GPS o del servizio);
+- ora e **esito dell'ultimo invio alla scheda** (se i fix arrivano e l'invio no = Bluetooth o pagina);
+- ora delle **disconnessioni e riconnessioni** Bluetooth;
+- stato dello schermo (visibile/nascosto).
+Poi una prova a schermo spento di 5-10 minuti, in movimento, e si legge il diario riaccendendo lo schermo. In più, **sul lato scheda** il log della mobile dice quando arriva un POSITION (se è già stampato; da verificare).
+
+## 5. Correzioni probabili (da decidere con l'autore dopo la diagnosi)
+- Wake lock parziale nel servizio mentre la scheda è collegata.
+- Richiesta dell'esclusione dalla batteria, con istruzioni sul telefono dell'autore.
+- Tipo `connectedDevice` del servizio.
+- Se la pagina resta il punto debole: **mandare la posizione alla scheda dal lato nativo** (il servizio scrive direttamente sul collegamento), senza passare dal WebView. È la soluzione più robusta ma la più grande.
