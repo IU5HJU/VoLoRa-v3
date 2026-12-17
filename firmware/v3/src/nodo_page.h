@@ -29,6 +29,7 @@ h3{font-size:1rem;margin:1rem 0 0}
 .sdc pre{margin:.3rem 0 0;white-space:pre-wrap;max-height:6rem;overflow:auto;font-size:.8rem;background:#eef2f7;color:#14181f;padding:.3rem;border-radius:.3rem}
 .sdc a,.sdc button.lnk{font:inherit;display:inline-block;width:auto;margin:.3rem .6rem 0 0;padding:0;background:none;color:#0b5ed7;border:0;text-decoration:underline;cursor:pointer}
 button.sec{background:#5b6573}
+button.locked{background:#b26a00;color:#fff;opacity:.85;cursor:not-allowed}
 </style></head><body>
 <h1>VoLoRa V3: il nodo</h1>
 <p id="stato">Leggo le impostazioni…</p>
@@ -311,12 +312,15 @@ let otaUrlSet = false;
 function otaShow(s) {
   let t = 'Versione in funzione: ' + s.build + ' (' + s.tag + '). SD: ' + (s.sd ? 'si' : 'NO') + ', area OTA ' + (s.area ? 'pronta' : 'NON pronta') + '.';
   if (s.disponibile) t += ' Disponibile: ' + s.disponibile + (s.disponibile > s.build ? ' (più nuova)' : ' (già installata o più vecchia)') + '.';
-  if (s.prova === 1) t += ' Firmware nuovo IN PROVA (versione ' + s.nuova + ', avvio ' + s.avvii + ' di 3): si conferma da solo dopo 3 minuti sani.';
+  if (s.prova === 1) t += ' Firmware nuovo IN PROVA (versione ' + s.nuova + ', avvio ' + s.avvii + ' di 3): si conferma da solo dopo 3 minuti sani. «Cerca» e «Scarica» sono bloccati (arancioni) finché non si conferma.';
   if (s.prova === 2) t += ' Tornato alla versione di prima: la ' + s.cattiva + ' non si è confermata.';
   $('otast').textContent = t;
   if (!otaUrlSet && s.url) { $('otaurl').value = s.url; otaUrlSet = true; }
   const busy = s.cerco || s.scarico || s.applico;
-  $('otasearch').disabled = busy; $('otago').disabled = busy; $('otasave').disabled = busy;
+  const trial = s.prova === 1;                     // firmware in prova: un riavvio prima della conferma lo farebbe tornare indietro, quindi Cerca e Scarica restano bloccati (e di un altro colore)
+  $('otasearch').disabled = busy || trial; $('otago').disabled = busy || trial; $('otasave').disabled = busy;
+  $('otasearch').classList.toggle('locked', trial); $('otago').classList.toggle('locked', trial);
+  $('otasearch').title = $('otago').title = trial ? 'Bloccato: il firmware nuovo e\' in prova, aspetta la conferma' : '';
   $('otabar').style.width = (s.scarico && s.pezzi ? Math.round(100 * s.ricevuti / s.pezzi) : 0) + '%';
   return s;
 }

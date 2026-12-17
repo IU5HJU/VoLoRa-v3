@@ -172,6 +172,7 @@ La pagina del nodo (versione 543) dice **«Non riesco a collegarmi all'indirizzo
 **Provato su scheda (log dell'autore, T3, 17/12/2026, 07:35-07:38):** il nodo ha scaricato da solo dal sito la versione 552 e si è aggiornato dalla 551, ripartendo «in prova».
 - Memoria in modalità aggiornamento: all'ingresso **113 kB liberi, blocco 102 kB**; durante il download **55 kB liberi, blocco 41-43 kB** (a nodo normale: 43 kB e blocco 20 kB, TLS fallito).
 - Tempi: collegamento Wi-Fi 3 s, download circa 63 s, applicazione circa 86 s, in tutto circa 3 minuti.
+- **Blocco in prova (17/12/2026):** con il firmware in prova i tasti «Cerca aggiornamento» e «Scarica e installa» sono **bloccati e arancioni** (anche il nodo rifiuta la richiesta): ogni riavvio in modalità aggiornamento contava come avvio di prova e un riavvio prima della conferma (3 minuti sani) faceva tornare il nodo indietro. L'autore aveva visto «avvio 3 di 3» dopo aver premuto i tasti.
 - Restano da vedere: la conferma dopo 180 s di funzionamento sano e il caso di un download interrotto.
 
 

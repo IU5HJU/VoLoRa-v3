@@ -874,6 +874,7 @@ static void otaLoadUrl() { const String u = prefs.getString("otaurl", ""); snpri
 // ---- modalita' aggiornamento (decisione dell'autore 16/12/2026: il nodo si aggiorna in autonomia, liberando risorse). Con il Bluetooth, il guscio, il ripetitore, il server web e il reflector accesi restano ~44 kB liberi e un blocco da 22 kB:
 // il TLS (GitHub) chiede oltre 50 kB. Allora «Scarica e installa» salva il flag «otamode» e riavvia; setup() ne vede il flag, NON avvia nulla di tutto cio', scarica, verifica, installa e riavvia (esito in «otares», mostrato dalla pagina).
 static bool otaModeStart(char* why, size_t n, bool searchOnly) {
+  if (otaMgr.rec.state == v3::ota::BootState::Pending) { snprintf(why, n, "Il firmware nuovo e' in prova: aspetta che si confermi (3 minuti sani), poi riprova. Un riavvio adesso lo farebbe tornare indietro."); return false; }
   if (!searchOnly && (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes)) { snprintf(why, n, "Manca l'area OTA sulla SD (comando OTAPREPARA)."); return false; }
   if (WiFi.status() != WL_CONNECTED) { snprintf(why, n, "Manca il Wi-Fi: l'aggiornamento si fa solo da Wi-Fi."); return false; }
   if ((repStation && repStation->voiceActive(nowS())) || otaMgr.applying || otaMgr.verifying) { snprintf(why, n, "C'e' una voce in corso o un lavoro in corso: riprova fra poco."); return false; }

@@ -150,6 +150,8 @@ const server = http.createServer((req, res) => {
   await page.click('#otago');
   check(await wait(() => /Installato: il nodo si riavvia nel firmware 130 \(in prova\)\. Firmware 130 in prova/.test(document.getElementById('otamsg').textContent), 40000) && ota.downloads === 1, '«Scarica e installa»: scarica, installa, il nodo si riavvia e la pagina dice che il 130 e\' in prova');
   check(/IN PROVA/.test(await page.textContent('#otast')), 'lo stato mostra il firmware in prova');
+  check(await page.$eval('#otasearch', e => e.disabled && e.classList.contains('locked')) && await page.$eval('#otago', e => e.disabled && e.classList.contains('locked')), 'in prova «Cerca» e «Scarica» sono bloccati e di un altro colore');
+  check(await page.$eval('#otasave', e => !e.disabled), 'in prova «Salva l\'indirizzo» resta attivo');
   await page.click('#otaclear');
   check(await wait(() => /Annullato/.test(document.getElementById('otamsg').textContent)), '«Annulla»');
   // ---- archivio della SD: elenco, anteprime, scarico, caricamento con trascina e rilascia, cancellazione (13/12/2026)
