@@ -128,8 +128,8 @@ class Station {
     rx_.setOwnObject(static_cast<uint32_t>(len), obj->crcAll());      // il mio oggetto non lo accetto se mi torna indietro (nodo che ridistribuisce il CQ)
     if (pos7) snd_->setPosition(pos7);
     viaSend_ = via && viaLen;
-    if (via && viaLen) { snd_->setDest(via, viaLen); snd_->setFinal(dest, destLen); snd_->setRadioOnly(radioOnly); }      // via nodo: HELLO e OFFER al nodo (opzione 5), destinatario finale solo nell'OFFER (opzione 10)
-    else snd_->setDest(dest, destLen);
+    if (via && viaLen) { snd_->setDest(via, viaLen); snd_->setFinal(dest, destLen); snd_->setRadioOnly(radioOnly); snd_->setDataHello(true); }      // via nodo: HELLO e OFFER al nodo (opzione 5), destinatario finale solo nell'OFFER (opzione 10)
+    else { snd_->setDest(dest, destLen); snd_->setDataHello(false); }
     // CQ (destinatario «CQ», senza VIA): CQ DI GRUPPO a slot (14/12/2026). Prima la Station lo mandava come punto-punto verso un destinatario chiamato «CQ»: tutti i ricevitori in zona
     // rispondevano nello stesso istante e uno solo entrava nella sessione (log del 14/12: il nodo si', IZ5FSN no). Ora ognuno risponde nel proprio slot, entrano fino a 8 stazioni e il gradino
     // lo decide quella che sente peggio. Il ricevitore a slot c'era gia' (Receiver::onFrame, HELLO con opzione slot).

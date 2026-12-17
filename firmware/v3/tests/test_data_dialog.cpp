@@ -31,7 +31,34 @@ static dd::Result run(dd::Dialog& d, Chan& c, double secs) {
   return dd::Result::Working;
 }
 
+// Il canale con la SONDA a R10 (17/12/2026): un nodo a riposo risponde all'HELLO «dati per il nodo» con l'ACK dopo 3 s; un nodo in voce non lo sente.
+struct PChan : Chan {
+  bool hears = true; double ackAt = -1; int psends = 0, pends = 0; bool pe = false;
+  bool probeBegin() override { pe = true; return true; }
+  bool probeSend(const char*) override { psends++; if (hears) ackAt = now + 3.0; return true; }
+  bool probeReply(const char*) override { return ackAt >= 0 && now >= ackAt; }
+  void probeEnd() override { pe = false; pends++; }
+};
+
 int main() {
+  {   // sonda a R10 (17/12/2026): nodo a riposo = ACK = Go senza testo
+    PChan c; c.caps.sdFreeBytes = 100ull << 20; c.caps.archiveTotalBytes = 50ull << 20; dd::Dialog d(&c);
+    CHECK(d.begin("IU5HJU", "IU5HJU/N", 2, 38000, 0) && d.active() && !c.entered && c.pe && "con la sonda la radio NON va a R5: resta a R10");
+    CHECK(run(d, c, 10) == dd::Result::Go && d.probed() && c.enters == 0 && c.sends == 0 && c.psends == 1 && c.pends == 1 && !c.pe && !d.active() && "ACK dal nodo a riposo: Go, nessun testo, un solo HELLO");
+    CHECK(d.poll(c.now) == dd::Result::Idle && "il risultato si da' una volta sola"); }
+  {   // nodo in voce: nessun ACK entro 4 s, si passa al testo a R5 come prima
+    PChan c; c.hears = false; c.caps.sdFreeBytes = 100ull << 20; c.caps.archiveTotalBytes = 50ull << 20; dd::Dialog d(&c);
+    d.begin("IU5HJU", "IU5HJU/N", 2, 38000, 0);
+    CHECK(run(d, c, 3.0) == dd::Result::Working && c.enters == 0 && "entro 4 s si aspetta ancora l'ACK");
+    CHECK(run(d, c, 20) == dd::Result::Go && !d.probed() && c.enters == 1 && c.sends == 1 && c.psends == 1 && c.pends == 1 && c.leaves == 1 && "senza ACK: testo a R5, il nodo risponde SI, la radio torna ai dati"); }
+  {   // nodo in voce che dice NO (SD piena): il NO arriva dal testo
+    PChan c; c.hears = false; c.caps.sdFreeBytes = 0; c.caps.archiveTotalBytes = 50ull << 20; dd::Dialog d(&c);
+    d.begin("IU5HJU", "IU5HJU/N", 2, 38000, 0);
+    CHECK(run(d, c, 20) == dd::Result::Denied && std::string(d.reason()) == "PIENO" && "dopo la sonda a vuoto il NO PIENO arriva dal testo"); }
+  {   // annullato durante la sonda
+    PChan c; dd::Dialog d(&c); d.begin("IU5HJU", "IU5HJU/N", 2, 100, 0); d.cancel();
+    CHECK(!d.active() && c.pends == 1 && !c.entered && c.leaves == 0 && "annullato nella sonda: la radio torna com'era, nessun leave del testo"); }
+
   { Chan c; c.caps.sdFreeBytes = 100ull << 20; c.caps.archiveTotalBytes = 50ull << 20; dd::Dialog d(&c);
     CHECK(d.begin("IU5HJU", "IU5HJU/N", 2, 38000, 0) && d.active() && c.entered && "si comincia: la radio va a R5");
     CHECK(run(d, c, 10) == dd::Result::Go && !d.active() && !c.entered && c.leaves == 1 && c.sends == 1 && "il nodo risponde SI: Go, la radio torna ai dati, un solo testo mandato");

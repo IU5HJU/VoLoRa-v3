@@ -9,7 +9,26 @@ using namespace v3::mobile;
 static int g_fails = 0, g_checks = 0;
 #define CHECK(c, ...) do { g_checks++; if (!(c)) { g_fails++; std::printf("FALLITO: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
+#include "../src/frames.h"
 int main() {
+  {   // BEACON di POSIZIONE (17/12/2026, predisposto) e HELLO «dati per il nodo»
+    uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'f', 'm'}, b[24], p2[7]; char call[9];
+    const size_t n = v3::mesh::encBeaconPosition(b, sizeof b, "IU5HJU", pos);
+    CHECK(n == 15 && v3::mesh::decodeBeaconPosition(b, n, call, p2) && std::strcmp(call, "IU5HJU") == 0 && std::memcmp(pos, p2, 7) == 0, "BEACON di posizione: 15 byte, nominativo e posizione");
+    char c2[9]; uint8_t h = 0; v3::mesh::BeaconTime t;
+    CHECK(!v3::mesh::decodeBeacon(b, n, c2) && !v3::mesh::decodeBeaconTime(b, n, &t) && !v3::mesh::decodeBeaconLeaving(b, n, c2, &h), "i decoder del BEACON vecchi lo scartano");
+    b[7] = 1; CHECK(!v3::mesh::decodeBeaconPosition(b, n, call, p2), "un altro sottotipo non e' di posizione");
+    CHECK(v3::mesh::encBeaconPosition(b, 14, "IU5HJU", pos) == 0, "buffer troppo piccolo: 0");
+    uint8_t f[64]; const uint8_t opt[4] = {v3::img::kOptData, 0, 0, 0};
+    const uint8_t callb[6] = {'I', 'U', '5', 'H', 'J', 'U'};
+    size_t fn = v3::img::encHello(f, sizeof f, 7, callb, 6, false, 0x7FFF, 255, 100, false, nullptr, nullptr, nullptr, opt, 2);
+    v3::img::Msg m; CHECK(fn > 0 && v3::img::decode(f, fn, &m) && v3::img::helloIsData(m) && !v3::img::helloIsVoice(m), "HELLO con opzione 13: e' «dati», non e' la sveglia per la voce");
+    const uint8_t opt12[2] = {v3::img::kOptVoice, 0};
+    fn = v3::img::encHello(f, sizeof f, 7, callb, 6, false, 0x7FFF, 255, 100, false, nullptr, nullptr, nullptr, opt12, 2);
+    CHECK(fn > 0 && v3::img::decode(f, fn, &m) && v3::img::helloIsVoice(m) && !v3::img::helloIsData(m), "HELLO con opzione 12: e' la sveglia, non e' «dati»");
+    fn = v3::img::encHello(f, sizeof f, 7, callb, 6, false, 0x7FFF, 255, 100, false, nullptr, nullptr, nullptr, nullptr, 0);
+    CHECK(fn > 0 && v3::img::decode(f, fn, &m) && !v3::img::helloIsData(m) && !v3::img::helloIsVoice(m), "HELLO normale: ne' sveglia ne' «dati»");
+  }
   {   // il BEACON «torno a R10»
     uint8_t b[16]; char call[9]; uint8_t hold = 0;
     const size_t n = v3::mesh::encBeaconLeaving(b, sizeof b, "IU5HJU/N", 40);

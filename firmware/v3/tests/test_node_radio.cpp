@@ -339,7 +339,31 @@ static void restTwoStates() {
   }
 }
 
+static void restDataHello() {
+  {   // 17/12/2026: nodo a riposo a R10, la mobile manda via nodo SENZA dialogo a R5: l'HELLO «dati per il nodo» apre l'ascolto, l'oggetto arriva
+    Rig r(51, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); };
+    r.w.run(9.5, never); r.sent.clear(); r.raw.clear();
+    std::vector<uint8_t> obj(3000); std::mt19937 rg(9); for (auto& x : obj) x = static_cast<uint8_t>(rg() & 255);
+    const uint16_t ends[1] = {static_cast<uint16_t>(3000 / 16 + 1)};
+    MemSource src(obj.data(), obj.size());
+    const uint8_t dest[] = {'I', 'K', '5', 'P', 'W', 'R'}, via[] = {'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
+    r.mob.startSend(&src, obj.size(), ends, 1, 600.0, 0x4322, img::kProbeCount, 2, nullptr, dest, 6, via, 8, false);
+    g_stop = false;
+    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = r.nr->inVoiceMode(); if (r.shell->store().count() >= 1) g_stop = true; };
+    r.w.run(900.0, stopFlag);
+    CHECK(r.shell->store().count() == 1 && r.shell->store().entry(0).size == 3000 && std::string(r.shell->store().entry(0).fin) == "IK5PWR" && "a riposo l'oggetto arriva con il solo HELLO a R10 (nessun dialogo)");
+    CHECK(!r.saw("V3 IU5HJU/N>IU5HJU SI") && r.sent.empty() && "il nodo non ha mandato nessun testo di dialogo");
+    CHECK(r.nd.dataHelloCount() >= 1 && std::string(r.nd.dataHelloCall()) == "IU5HJU" && "il nodo ha contato l'HELLO «dati per il nodo» e ricorda chi e'");
+    CHECK(!r.nr->inVoiceMode() && "la radio e' rimasta a R10 (la sessione dati non e' una sveglia per la voce)");
+    r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); r.w.offAir[1] = r.nr->inVoiceMode(); }; r.w.run(r.w.t + 5.0, never);
+    CHECK(r.mob.sendFinished() && r.mob.sendOk() && "la mobile riceve la conferma finale");
+    CHECK(r.shell->responder().senderBytes("IU5HJU") == 3000 && "la quota del mittente e' contata a oggetto arrivato");
+  }
+}
+
 int main() {
+  restDataHello();
   restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

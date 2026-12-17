@@ -131,6 +131,9 @@ class Receiver {
   uint32_t abortsSent() const { return aborts_; }
   uint32_t wakeCount() const { return wakeCount_; }
   const char* wakeCall() const { return wakeCall_; }
+  // HELLO «dati per il nodo» (17/12/2026, kOptData): ricevuto e risposto come ogni HELLO; qui si conta e si ricorda chi l'ha mandato.
+  uint32_t dataHelloCount() const { return dataHelloCount_; }
+  const char* dataHelloCall() const { return dataHelloCall_; }
   double wakeAt() const { return wakeAt_; }
   // quello che l'ultima offerta e l'ultimo DONE hanno detto
   int doneCount() const { return doneCount_; }
@@ -209,6 +212,7 @@ class Receiver {
           return r;
         }
         if (!f.reply) {
+          if (helloIsData(f)) { dataHelloCount_++; const size_t cl = f.callLen > kMaxCall ? kMaxCall : f.callLen; memcpy(dataHelloCall_, f.call, cl); dataHelloCall_[cl] = 0; }
           haveCaps_ = true; peerSx1262_ = f.chip != 0; peerMask_ = f.rungMask;
           { const int a = piecesPerFrame(rung, sx1262_), b = piecesPerFrame(rung, peerSx1262_); k_ = a < b ? a : b; }
           if (lost) { const double h = 12.0 * frameAirtimeS(rung, kProbeBytes); r.hasHold = true; r.holdUntil = t + (h > 60.0 ? h : 60.0); }
@@ -413,7 +417,7 @@ class Receiver {
   char groupCall_[8][kMaxCall + 1] = {};
   bool sameLayers(const Msg& f) const { for (int i = 0; i < f.nl; i++) if (layerEnds_[i] != f.layerEnds[i]) return false; return true; }
   bool ownSet_ = false; uint32_t ownSize_ = 0, ownCrc_ = 0;
-  bool rejectReply_ = false; uint8_t refuseReason_ = ABORT_BUSY, refuseRetry_ = 20; uint32_t typeMask_ = 0xFFFFFFFFu, aborts_ = 0, wakeCount_ = 0; double wakeAt_ = 0; char wakeCall_[kMaxCall + 1] = {0};
+  bool rejectReply_ = false; uint8_t refuseReason_ = ABORT_BUSY, refuseRetry_ = 20; uint32_t typeMask_ = 0xFFFFFFFFu, aborts_ = 0, wakeCount_ = 0, dataHelloCount_ = 0; double wakeAt_ = 0; char wakeCall_[kMaxCall + 1] = {0}, dataHelloCall_[kMaxCall + 1] = {0};
   bool hasDone_ = false, doneOk_ = false, accepting_ = true, offerHasPos_ = false, rxActive_ = false;
   uint32_t maxBytes_ = 0xFFFFFFFFu, objSize_ = 0, objCrc_ = 0, doneBytes_ = 0;
   uint8_t peerCall_[kMaxCall + 1] = {0}, objType_ = 0, offerPos_[7] = {0}, ownPos_[7] = {0}, doneLayers_ = 0;
@@ -757,7 +761,22 @@ class Sender {
   }
   Action wait(double s) { Action a; a.kind = Action::Wait; a.seconds = s; return a; }
   Action simple(Action::Kind k) { Action a; a.kind = k; return a; }
-  size_t helloFrame() { return txLen_ = encHello(tx_, sizeof(tx_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, destOptLen_ ? destOpt_ : nullptr, destOptLen_); }
+  // HELLO di apertura. Via nodo (17/12/2026) porta anche l'opzione kOptData («dati per il nodo»): il nodo a riposo risponde con l'ACK e apre l'ascolto senza il dialogo a R5.
+  size_t helloFrame() {
+    uint8_t o[16]; size_t on = destOptLen_; if (on) memcpy(o, destOpt_, on);
+    if (dataHello_) { o[on++] = kOptData; o[on++] = 0; }
+    return txLen_ = encHello(tx_, sizeof(tx_), sess_, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, on ? o : nullptr, on);
+  }
+ public:
+  void setDataHello(bool on) { dataHello_ = on; }
+  // Il frame «dati per il nodo» da mandare PRIMA di una sessione (sonda a R10 della mobile): stessi campi dell'HELLO di apertura, sessione `sess`, destinatario `dest` (il nodo).
+  size_t dataProbeFrame(uint8_t* out, size_t cap, uint16_t sess, const char* dest) {
+    uint8_t o[16]; size_t on = 0; const size_t dl = strlen(dest);
+    if (dl >= 1 && dl <= 12) { o[on++] = kOptDest; o[on++] = static_cast<uint8_t>(dl); for (size_t i = 0; i < dl; i++) o[on++] = static_cast<uint8_t>(toupper(dest[i])); }
+    o[on++] = kOptData; o[on++] = 0;
+    return encHello(out, cap, sess, call_, callLen_, sx1262_, mask(), static_cast<uint8_t>(maxFrame(10, sx1262_)), 100, false, nullptr, nullptr, nullptr, o, on);
+  }
+ private:
   double giveUp() const { const double a = 4.0 * window_ * frameAirtimeS(rung_, kDataHeader + 2 * kPiece); return a > kGiveUpS ? a : kGiveUpS; }
   int predictedBest(double prx, const int* al, int n, double margin) const {
     const double ms[2] = {margin, 3.0};
@@ -1193,6 +1212,7 @@ class Sender {
   bool hasPos_ = false;
   uint8_t pos_[7] = {0};
   uint8_t destOpt_[14] = {0};
+  bool dataHello_ = false;
   size_t destOptLen_ = 0;
   uint8_t finalOpt_[14] = {0};
   size_t finalOptLen_ = 0;

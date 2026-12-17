@@ -295,3 +295,27 @@ Se nel log non compare mai quella riga, il nodo non ripete: controllare che il n
 - **Prova da banco dei bip (senza nodo):** comando `VBIP` (o `VBIP PROVA`) suona i bip e mostra lo schermo della sveglia come in aria, senza trasmettere. `VBIP <f1> <f2> <f3> [durata ms] [pausa ms] [guardia ms]` li regola e li salva (di base 500 700 900 Hz, 120 ms, pausa 40 ms, guardia 250 ms; limiti 200-3000 Hz, 30-400 ms, 0-200 ms, 0-1000 ms). Serve a scegliere frequenze e guardia a orecchio prima della prova col nodo (decisioni ancora aperte in `tono-attesa-voce-v3.md`). **Non provato su scheda.**
 
 **Correzione dei bip (16/12/2026, su indicazione dell'autore):** i tre bip crescenti **riempiono l'attesa** della sveglia (HELLO in aria 1,32 s + 0,3 s di assestamento del nodo = circa 1,6 s); **l'ultimo finisce proprio quando l'operatore può cominciare a parlare**. Prima il firmware suonava un bip corto, il vuoto e i tre bip *dopo* la sveglia: sbagliato. Ora la trasmissione dell'HELLO parte senza bloccare (`benchSendBegin / benchSendDone / benchSendEnd` in `radio_board.h`), i bip cadono a 0, a metà e alla fine dell'attesa (il terzo finisce a W = aria + assestamento), la radio torna a R5 appena finisce l'HELLO, poi 100 ms di quiete e il microfono riparte. Lo schermo dice «SVEGLIO IL NODO...» all'inizio e «PARLA ORA» al terzo bip. `VBIP` (da banco) suona la stessa sequenza senza trasmettere; `VBIP f1 f2 f3 [durata] [guardia] [assestamento]` la regola (di base 500 700 900 Hz, 120 ms, guardia 100 ms, assestamento 300 ms). **Non provato su scheda.**
+
+## 22. I tre HELLO/BEACON di R10 e i dati via nodo senza dialogo a R5 (17/12/2026)
+**Stato:** scritto e provato **sul PC**; **niente provato su schede**. Decisione dell'autore (17/12/2026): con il nodo a riposo a R10 l'invio via nodo parte con l'**HELLO a R10 per primo**; il messaggio a R5 resta **solo** come ripiego se il nodo è già in voce.
+
+### 22.1 Tre scopi, tre frame (tutti a R10)
+| Scopo | Frame | Risposta | Stato |
+|---|---|---|---|
+| Svegliare il nodo per la **voce** (→ R5) | HELLO con opzione **12** (`kOptVoice`) | nessuna | fatto (14-16/12/2026) |
+| Aprire una sessione **dati** con il nodo | HELLO con opzione **13** (`kOptData`, vuota, 2 byte) | **ACK** = l'HELLO di risposta di sempre (con RSSI e SNR) | **fatto sul PC** (17/12/2026) |
+| **Posizione** automatica (§ `docs/posizione-r10-v3.md`) | **BEACON** tipo 13, sottotipo 2, 15 byte, **non** un HELLO | nessuna | **predisposto** (codifica e decodifica, nessun comportamento) |
+Perché la posizione non è un HELLO: a R10 il nodo a riposo è già in ascolto, quindi non c'è niente da svegliare. Un HELLO con la posizione sarebbe di 26 byte (1,65 s) contro i 15 del BEACON (1,155 s) e porterebbe capacità inutili.
+
+### 22.2 Che cosa fa il nodo
+- L'HELLO dati si distingue dalla sveglia (opzione 12) e dall'HELLO normale (`helloIsData`). Il ricevitore risponde con l'ACK come a ogni HELLO e **conta** l'HELLO dati (`dataHelloCount`, `dataHelloCall`).
+- A riposo il guscio apre l'ascolto per quel nominativo (`Responder::openOnHello`, stato «Hold» come dopo un SÌ, attesa massima 120 s) **senza testo a R5**. Non apre se c'è già un dialogo o una sessione, se il nodo è occupato o se la SD ha meno di 1 MB liberi.
+- **Tipo e dimensione non si sanno ancora** (stanno nell'OFFER): li controlla il ricevitore all'OFFER con l'ABORT con motivo di §15 (GRANDE, TIPO, OCCUPATO). **La quota del mittente si conta a oggetto arrivato** (con la dimensione vera). **Non verificato:** il rifiuto PIENO (SD piena) a metà strada; oggi solo l'ingresso con meno di 1 MB liberi.
+
+### 22.3 Che cosa fa la mobile (via nodo, in modo Dati)
+1. **Sonda a R10**: la radio resta a R10, un HELLO dati verso il nodo (`Sender::dataProbeFrame`), attesa dell'ACK **4 s**. Con l'ACK il nodo ha già aperto: l'invio parte dopo 0,3 s (non i 2,5 s del dialogo a R5).
+2. **Senza ACK** (nodo in voce, che non ascolta R10): **testo a R5 + SÌ, come prima**, con tutti i suoi motivi di NO (PIENO, OCCUPATO, GRANDE, TIPO).
+3. Costo del tentativo a vuoto: circa 4 s (accettato: «qualche secondo»). Una sola sonda, nessuna ripetizione.
+4. L'HELLO dell'invio vero porta anche l'opzione 13, perché il nodo la riconosca anche senza la sonda.
+- Codice: `src/frames.h` (`kOptData`, `helloIsData`), `src/img_proto.h` (Sender e Receiver), `src/data_dialog.h` (`Dialog`, `Carrier::probe*`), `src/node_responder.h`, `src/node_shell.h`, `src/node_radio.h`, `src/main_mobile.cpp` (`DlgCarrier::probe*`), `src/mesh_group.h` (`encBeaconPosition`). Prove: `tests/test_data_dialog.cpp` (sonda con ACK, senza ACK, NO dopo la sonda, annullo), `tests/test_node_radio.cpp` (nodo a riposo, oggetto via nodo senza testo, quota), `tests/test_mobile_wake.cpp` (frame).
+- **Da provare su schede:** HELLO dati a R10 con il nodo a riposo; nodo in voce (ripiego a R5); log di entrambe.

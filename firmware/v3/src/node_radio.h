@@ -220,7 +220,9 @@ class NodeRadio : public Ports {
     rest_->tick(now);
     if (bootAnn_ < 2 && now >= (bootAnn_ == 0 ? 3.0 : 8.0)) { bootAnn_++; rest_->announceBoot(now); }      // dopo l'avvio, due volte (3 s e 8 s): le mobili sono in ascolto a R5 e ricevono il BEACON «torno a R10»
     const uint32_t w = data_->wakeCount();
-    if (w != lastWake_) { lastWake_ = w; rest_->onWake(now); }                 // un HELLO R10 «voce» sentito a riposo (o durante i dati)
+    if (w != lastWake_) { lastWake_ = w; rest_->onWake(now); }
+    const uint32_t dh = data_->dataHelloCount();
+    if (dh != lastDataHello_) { lastDataHello_ = dh; if (shell_) shell_->onDataHello(data_->dataHelloCall(), now); }      // HELLO «dati per il nodo» (opzione 13): l'ascolto si apre senza il dialogo a R5                 // un HELLO R10 «voce» sentito a riposo (o durante i dati)
     if (curMode_ == Mode::Voice && repActive(now)) rest_->onVoiceFrame(now);   // la voce rinnova la tenuta
     const bool dataNow = curMode_ == Mode::Data && (data_->receiving() || sending_);
     if (dataNow && !dataWas_) rest_->onDataHello(now);
@@ -239,6 +241,7 @@ class NodeRadio : public Ports {
   Mode curMode_ = Mode::Voice;
   RestMachine* rest_ = nullptr; int bootAnn_ = 0; RestSinkImpl restSink_; uint32_t lastWake_ = 0, timeSentSeen_ = 0; bool restWantData_ = false, restWantVoice_ = false, dataWas_ = false; double abortSince_ = -1; static constexpr double kAbortWaitS = 4.0;
   bool sessStarted_ = false;
+  uint32_t lastDataHello_ = 0;
   bool wantData_ = false, txBusy_ = false, sending_ = false, startSendPending_ = false, sendFail_ = false;
   int copiesLeft_ = 0;
   double copyAt_ = 0, lastFrameAt_ = 0, leaveWaitFrom_ = -1; uint8_t noticeIdent_ = 0;

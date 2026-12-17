@@ -74,16 +74,30 @@ class Responder {
     if (pendingYes_) { phase_ = Phase::Hold; holdUntil_ = now + kHoldS; pendingYes_ = false; }
     else if (phase_ == Phase::Hold) holdUntil_ = now + kHoldS;                 // SI rimandato: l'attesa riparte da qui
   }
+  // HELLO «dati per il nodo» sentito a riposo (17/12/2026, docs/hello-r10-nodo-v3.md §22): niente dialogo a R5. Si apre l'attesa dei dati per `peer` come dopo un SI, ma tipo e dimensione non si sanno ancora:
+  // il tipo e il limite di dimensione li controlla il ricevitore all'OFFER (ABORT con motivo), la quota del mittente si conta a sessione finita (sessionEnded con la dimensione vera).
+  // false = il nodo non puo' (dialogo o sessione in corso, altra richiesta, nodo occupato, SD senza spazio): l'ACK dell'HELLO parte lo stesso, l'OFFER avra' il rifiuto con motivo.
+  bool openOnHello(const char* peer, double now, const Caps& caps) {
+    if (phase_ != Phase::Voice || reply_[0] || pendingYes_ || caps.busy || !peer || !peer[0]) return false;
+    if (caps.sdFreeBytes < kSdReserve) return false;
+    std::snprintf(peer_, sizeof(peer_), "%s", peer);
+    phase_ = Phase::Hold; holdUntil_ = now + kHoldS; curSize_ = 0; helloOpened_ = true; ++accepted_;
+    return true;
+  }
   // La sessione dati e' cominciata (il mittente si e' fatto vivo) o finita.
   void sessionStarted() { if (phase_ == Phase::Hold) phase_ = Phase::Session; }
   // ok = l'oggetto e' arrivato (resta sull'archivio e conta nella quota del mittente); altrimenti la riserva si libera
-  void sessionEnded(bool ok = true) { if (!ok) releaseCurrent(); phase_ = Phase::Voice; peer_[0] = 0; cqAt_ = -1; curSize_ = 0; }
+  void sessionEnded(bool ok = true, uint64_t bytes = 0) {
+    if (!ok) releaseCurrent();
+    else if (helloOpened_ && bytes && peer_[0]) quota_.reserve(peer_, bytes);        // aperta dall'HELLO: la quota si conta ora, a oggetto arrivato
+    phase_ = Phase::Voice; peer_[0] = 0; cqAt_ = -1; curSize_ = 0; helloOpened_ = false;
+  }
   // l'archivio ha cancellato o consegnato un oggetto di quel mittente
   void objectGone(const char* from, uint64_t bytes) { quota_.release(from, bytes); }
   uint64_t senderBytes(const char* from) const { return quota_.used(from); }
   // A ogni giro: scade l'attesa, si apre la finestra di un CQ annunciato.
   void poll(double now) {
-    if (phase_ == Phase::Hold && now >= holdUntil_) { releaseCurrent(); phase_ = Phase::Voice; peer_[0] = 0; curSize_ = 0; ++timeouts_; }
+    if (phase_ == Phase::Hold && now >= holdUntil_) { releaseCurrent(); phase_ = Phase::Voice; peer_[0] = 0; curSize_ = 0; helloOpened_ = false; ++timeouts_; }
     if (cqAt_ >= 0 && phase_ == Phase::Voice && now >= cqAt_) { phase_ = Phase::Hold; holdUntil_ = now + kHoldS; cqAt_ = -1; }
   }
   Phase phase() const { return phase_; }
@@ -148,6 +162,7 @@ class Responder {
   void releaseCurrent() { if (peer_[0] && curSize_) quota_.release(peer_, curSize_); }
   SenderQuota quota_;
   uint32_t curSize_ = 0;
+  bool helloOpened_ = false;
   char call_[13] = "", peer_[13] = "", reply_[dr::kMaxText + 1] = "", lastReason_[12] = "";
   Phase phase_ = Phase::Voice;
   double holdUntil_ = 0, cqAt_ = -1, lastId_ = -1;

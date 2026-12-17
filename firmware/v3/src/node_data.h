@@ -153,6 +153,8 @@ class NodeData {
   bool sendFrameOnce(const uint8_t* f, size_t n, double now) { return st_->sendFrameOnce(f, n, now); }
   // Il nodo a due stati (node_rest.h): sveglie per la voce sentite a R10, e ABORT «interrotto per voce» alla sessione dati aperta (la voce vince, la mobile riprova da capo dopo `retryS`).
   uint32_t wakeCount() const { return st_->receiver().wakeCount(); }
+  uint32_t dataHelloCount() const { return st_->receiver().dataHelloCount(); }       // HELLO «dati per il nodo» sentiti (17/12/2026)
+  const char* dataHelloCall() const { return st_->receiver().dataHelloCall(); }
   void requestAbortVoice(uint8_t retryS) { st_->receiver().requestAbort(img::ABORT_VOICE, retryS); }      // l'ABORT esce al posto della prossima risposta della sessione aperta
   bool abortPending() const { return st_->receiver().abortRequested(); }
   void dropAbort() { uint8_t tmp[8]; st_->receiver().abortFrame(tmp, sizeof tmp); }       // scaduto il tempo: l'ABORT non esce piu'      // il BEACON con la finestra dati: una copia

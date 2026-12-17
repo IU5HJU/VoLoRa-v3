@@ -159,6 +159,20 @@ inline bool decodeBeaconLeaving(const uint8_t* b, size_t n, char call[9], uint8_
   return true;
 }
 
+// BEACON di POSIZIONE (17/12/2026, docs/posizione-r10-v3.md §5 punto 5; PREDISPOSTO: nessun comportamento collegato): la mobile manda a R10 nominativo e posizione, senza ACK. 15 byte = i 7 del BEACON + tipo (2 = posizione)
+// + i 7 byte del blocco di posizione (`position.h`, kPositionBytes). A R10 dura 1,155 s. I decoder vecchi (7, 9, 16, 18 byte) lo scartano.
+constexpr uint8_t kBeaconPosition = 2;
+inline size_t encBeaconPosition(uint8_t* out, size_t cap, const char* call, const uint8_t* pos7) {
+  if (cap < 15 || encBeacon(out, cap, call) != 7) return 0;
+  out[7] = kBeaconPosition; memcpy(out + 8, pos7, 7);
+  return 15;
+}
+inline bool decodeBeaconPosition(const uint8_t* b, size_t n, char call[9], uint8_t pos7[7]) {
+  if (n != 15 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTBeacon || b[7] != kBeaconPosition || !unpackCall(b + 1, call)) return false;
+  memcpy(pos7, b + 8, 7);
+  return true;
+}
+
 // ------------------------------------------------------------------------------------------------ TESTO 14/12 (02/12/2026)
 // Testo breve del dispositivo mobile, senza telefono, GPS, NTP, orologio ne' sessione. Corpo: nominativo (6), posizione (7), identificativo (1), lunghezza (1), testo ASCII (1-150).
 constexpr size_t kTextMax = 150;

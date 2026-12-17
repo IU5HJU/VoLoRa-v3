@@ -14,6 +14,7 @@ namespace img {
 constexpr uint8_t kVersion = 3;
 enum Type : uint8_t { HELLO = 0, PROBE = 1, PROBE_REPORT = 2, MODE_SET = 3, MODE_ACK = 4, OFFER = 5, ACCEPT = 6, DATA = 7, STATUS = 8, PARITY = 9, DONE = 10, ABORT = 11, ID = 12, TEST = 15 };
 constexpr uint8_t kOptSlots = 6, kOptGroup = 7, kOptRole = 8, kOptPp = 9;   // opzione 9 (02/12/2026): nell'OFFER di un ripetitore a D, 3 byte = ripetitori, guardia in unita' di 10 ms, gradino   // CQ di gruppo (30/11/2026): opzione 6 = (numero di slot 1-8, giro) nell'HELLO; opzione 8 = ruolo di ogni partecipante dell'elenco (1 byte: 0 ricevitore, 1 ripetitore verso il destinatario, 01/12/2026); opzione 7 = elenco di nominativi (len + ASCII): in HELLO i gia' sentiti, in OFFER i partecipanti (la posizione e' lo slot)
+constexpr uint8_t kOptData = 13;    // opzione TLV (17/12/2026): lunghezza 0; HELLO «DATI per il nodo»: chi lo manda sta per aprire una sessione dati con il nodo. Il nodo a riposo risponde con l'ACK (l'HELLO di risposta di sempre) e apre l'ascolto senza il dialogo a R5
 constexpr uint8_t kOptVoice = 12;   // opzione TLV (14/12/2026, docs/hello-r10-nodo-v3.md): lunghezza 0; un HELLO con questa opzione e' la SVEGLIA del nodo per la voce: nessuna risposta, il nodo passa a R5
 constexpr uint8_t kOptRoute = 11;   // opzione TLV (06/12/2026, invio via nodo): 1 byte, 1 = SOLO RADIO (NET spento: il nodo non usa Internet); assente = radio e rete
 constexpr uint8_t kOptFinal = 10;   // opzione TLV (06/12/2026, invio VIA NODO): destinatario FINALE dell'oggetto ("CQ" o un nominativo) nell'OFFER quando l'opzione 5 e' il nodo a cui si manda; senza, vale solo l'opzione 5
@@ -248,6 +249,11 @@ inline bool decode(const uint8_t* b, size_t n, Msg* m) {
   }
 }
 
+// HELLO «dati per il nodo» (opzione kOptData, non e' una risposta; l'ACK e' l'HELLO di risposta normale)
+inline bool helloIsData(const Msg& m) {
+  const uint8_t* v = nullptr; size_t vn = 0;
+  return m.type == HELLO && !m.reply && m.hasOpts && detail::findOpt(m.opts, m.optsLen, kOptData, &v, &vn);
+}
 // HELLO di sveglia per la voce (opzione kOptVoice, non e' una risposta)
 inline bool helloIsVoice(const Msg& m) {
   const uint8_t* v = nullptr; size_t vn = 0;

@@ -891,6 +891,34 @@ struct DlgCarrier : v3::dd::Carrier {
   void service() {                                                           // la seconda copia (il dialogo la chiama a ogni giro)
     if (on && copies > 0 && static_cast<int32_t>(millis() - copyAtMs) >= 0) { radio.benchSend(wire, wlen); copies = 0; }
   }
+  // SONDA a R10 (17/12/2026, docs/hello-r10-nodo-v3.md §22): prima del testo a R5 un HELLO «dati per il nodo» a R10. Un nodo a riposo risponde con l'ACK e apre i dati da solo; un nodo in voce non lo sente
+  // e dopo 4 s il dialogo passa al testo a R5 come prima. STUDIO: provato sul PC, mai su schede.
+  bool probeOn = false; uint16_t probeSess = 0;
+  bool probeBegin() override {
+    if (!station || !station->sender() || station->sending() || station->receiver().receiving()) return false;
+    probeOn = true; haveLast = false;
+    radio.benchSetRung(kRendezvous);
+    Serial.println("[dialogo] radio a R10: HELLO «dati per il nodo» (se il nodo riposa risponde e apre i dati da solo)");
+    return true;
+  }
+  bool probeSend(const char* node) override {
+    if (radio.channelBusyV2()) return false;
+    uint8_t fr[48]; probeSess = static_cast<uint16_t>(esp_random());
+    const size_t n = station->sender()->dataProbeFrame(fr, sizeof fr, probeSess, node);
+    if (!n || !radio.benchSend(fr, n)) return false;
+    Serial.printf("[dialogo] HELLO dati a %s mandato (%u byte, sessione %u)\n", node, static_cast<unsigned>(n), static_cast<unsigned>(probeSess));
+    return true;
+  }
+  bool probeReply(const char* node) override {
+    uint8_t b[200]; double rssi = 0, snr = 0;
+    const size_t n = radio.benchPollRx(b, sizeof(b), &rssi, &snr);
+    if (!n) return false;
+    v3::img::Msg m;
+    if (!v3::img::decode(b, n, &m) || m.type != v3::img::HELLO || !m.reply || m.sess != probeSess || strncasecmp(reinterpret_cast<const char*>(m.call), node, m.callLen) != 0) return false;
+    Serial.printf("[dialogo] ACK dal nodo %s (RSSI %.0f, SNR %.1f): i dati si aprono senza testo\n", node, rssi, snr);
+    return true;
+  }
+  void probeEnd() override { if (!probeOn) return; probeOn = false; benchBack(); Serial.println("[dialogo] radio di nuovo sui dati (fine della sonda)"); }
   bool takeText(char* out, size_t cap) override {
     uint8_t b[200]; double rssi = 0, snr = 0;
     const size_t n = radio.benchPollRx(b, sizeof(b), &rssi, &snr);
@@ -909,7 +937,7 @@ static v3::dd::Dialog dlg(&dlgCarrier);
 static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void*) {
   if (!call[0]) return false;
   const bool ok = dlg.begin(call, node, kind, size, nowSec());
-  if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiedo a %s di aprire i dati (%u byte)", node, static_cast<unsigned>(size)); }
+  if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiamo %s a R10 (HELLO dati), poi eventualmente il testo a R5 (%u byte)", node, static_cast<unsigned>(size)); }
   return ok;
 }
 static bool directAsk(const char* to, uint8_t kind, uint32_t size, void*) {
@@ -933,6 +961,7 @@ static void dialogLoop(double now) {
     tlog.addf(now, "avviso diretto: HELLO");
     dlgGoAt = now + (r == v3::dd::Result::Go ? kGoDelayS : 0.0) + 0.001;
   }
+  else if (r == v3::dd::Result::Go && dlg.probed()) { Serial.println("[dialogo] il nodo ha risposto all'HELLO dati a R10: invio subito"); tlog.addf(now, "dialogo: ACK all'HELLO dati a R10, niente testo"); dlgGoAt = now + 0.3; }
   else if (r == v3::dd::Result::Go) { Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
   else if (r == v3::dd::Result::Denied) { Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
   else if (r == v3::dd::Result::NoAnswer) { Serial.println("[dialogo] il nodo non ha risposto"); tlog.addf(now, "dialogo: nessuna risposta del nodo"); bridge->askResult(v3::ble::ERR_ASK_TIMEOUT); }
