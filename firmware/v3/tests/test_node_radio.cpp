@@ -195,6 +195,21 @@ static void restBeacon10() {
   CHECK(queued && r.rep.timeBeacons10() == 1 && "a riposo il BEACON dell'ora a R10 esce dal nodo entro 10 minuti");
   CHECK(!r.nr->inVoiceMode() && r.mode.voice == 3 && "la radio e' a R10; le sole uscite a R5 sono quelle gia' previste (due avvisi d'avvio e il BEACON dell'ora a R5), nessuna per il BEACON a R10");
 }
+// 17/12/2026: dopo un HELLO «dati» il nodo a riposo NON esce a R5 (BEACON dell'ora) mentre la mobile negozia: un'uscita lo riporterebbe a R10 mentre la mobile e' gia' a un altro gradino (log dell'autore: foto ferme dopo «Invio a R4»)
+static void restNoExcursionDuringData() {
+  struct Clk : v3::vs::TimeSource { RepRig* r = nullptr; bool timeNow(uint64_t* u, uint16_t* sg, uint8_t* hp) override { *u = 1'800'000'000'000ull + static_cast<uint64_t>(r->vworld.now * 1000.0); *sg = 80; *hp = 0; return true; } };
+  RepRig r("IU5HJU/N"); Clk clk; clk.r = &r; r.rep.setTimeSource(&clk, 600.0);
+  r.nr->enableRest();
+  r.run(12.0);                                                       // passati i due avvisi d'avvio e l'eventuale BEACON a R5 del primo giro
+  r.shell->onDataHello("IU5HJU", r.vworld.now); r.shell->step(r.vworld.now);
+  const int before = r.mode.voice;
+  CHECK(r.shell->dataOpen() && "l'HELLO dati ha aperto l'attesa dei dati");
+  r.rep.setTimeSource(&clk, 10.0);                                    // il BEACON a R5 e' sempre da mandare (ogni 10 s): senza la correzione uscirebbe
+  r.run(60.0);
+  CHECK(r.mode.voice == before && r.nr->inDataMode() && "durante l'attesa dei dati la radio non esce a R5 (resta a R10)");
+  r.run(140.0);                                                       // l'attesa scade (120 s) senza sessione: si torna a riposo e le uscite riprendono
+  CHECK(!r.shell->dataOpen() && r.mode.voice > before && "scaduta l'attesa il nodo e' di nuovo a riposo e le uscite per il BEACON riprendono");
+}
 static void repeater() {
   {
     RepRig r("IU5HJU/N");
@@ -388,7 +403,7 @@ static void restDataHello() {
 }
 
 int main() {
-  restDataHello(); restBeacon10();
+  restDataHello(); restBeacon10(); restNoExcursionDuringData();
   restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

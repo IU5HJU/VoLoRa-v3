@@ -224,7 +224,7 @@ class NodeRadio : public Ports {
     const uint32_t dh = data_->dataHelloCount();
     if (dh != lastDataHello_) { lastDataHello_ = dh; if (shell_) shell_->onDataHello(data_->dataHelloCall(), now); }      // HELLO «dati per il nodo» (opzione 13): l'ascolto si apre senza il dialogo a R5                 // un HELLO R10 «voce» sentito a riposo (o durante i dati)
     if (curMode_ == Mode::Voice && repActive(now)) rest_->onVoiceFrame(now);   // la voce rinnova la tenuta
-    const bool dataNow = curMode_ == Mode::Data && (data_->receiving() || sending_);
+    const bool dataNow = curMode_ == Mode::Data && (data_->receiving() || sending_ || (shell_ && shell_->dataOpen()));      // anche l'attesa dei dati (HELLO dati o SI sentito) e' «dati»: il nodo a riposo non esce a R5 per il BEACON dell'ora mentre la mobile negozia (17/12/2026)
     if (dataNow && !dataWas_) rest_->onDataHello(now);
     if (!dataNow && dataWas_) rest_->onDataDone(now);
     dataWas_ = dataNow;

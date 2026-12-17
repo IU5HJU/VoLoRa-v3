@@ -104,6 +104,7 @@ class Shell {
   void onSessionFailed() { resp_.sessionEnded(false); }
   // HELLO «dati per il nodo» sentito (17/12/2026): il nodo a riposo apre l'ascolto dei dati per `from` senza il dialogo a R5.
   void onDataHello(const char* from, double now) { resp_.openOnHello(from, now, caps()); }
+  bool dataOpen() const { return resp_.dataOpen(); }              // attesa dei dati (dopo un SI o un HELLO dati) o sessione dati in corso
   // Un oggetto e' arrivato sulla SD: da una mobile (sessione dati del risponditore) o dall'altro nodo (inbound, rete o radio). `fin` e' il destinatario finale (opzione 10); vuoto o il nodo stesso = per il nodo.
   bool onObjectReceived(const char* from, const char* fin, uint32_t size, uint8_t kind, uint16_t id, double now, bool inbound = false, bool radioOnly = false) {
     if (!inbound) resp_.sessionEnded(true, size);
