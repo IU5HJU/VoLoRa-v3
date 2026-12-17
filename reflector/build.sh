@@ -20,6 +20,7 @@ patch -p1 -d "$out" < "$here/collettore.patch" > /dev/null   # percorsi delle bu
 cp "$here/zone_files.h" "$out/tools/zone_files.h"   # pacchetti di zona dalla porta pubblica (--zone-dir)
 patch -p1 -d "$out" < "$here/zone.patch" > /dev/null
 patch -p1 -d "$out" < "$here/tracce.patch" > /dev/null   # registro delle posizioni (tracce della mappa pubblica, 15/12/2026)
+patch -p1 -d "$out" < "$here/qualita.patch" > /dev/null   # tolleranza del 5% sulle perdite in radio nel giudizio di qualita (17/12/2026)
 python3 "$here/gen_map_header.py" "$out/tools/vlreflector_map.h"   # pagina /mappa (sola visualizzazione): pagina e Leaflet diventano stringhe C++
 cd "$out"
 make build/vlreflector > /dev/null

@@ -264,3 +264,6 @@ Quadro completo in [invii-v3-quadro.md](invii-v3-quadro.md). **Fatto (PC) dal 12
 
 ## Da fare a fine sperimentazione: ridurre le righe di diario del nodo (17/12/2026)
 La riga `[nodo] DATI: radio a R10, ... frame sentiti dalla stazione ..., interrupt ..., in invio ...` esce ogni 5 s in modo DATI (`main_nodo.cpp`, `dataDiagMs`) e riempie il log. **Per ora resta** (serve al debug). **Quando la sperimentazione finisce si riduce** (meno spesso, o solo se qualcosa cambia, o dietro un comando). Chiesto dall'autore.
+
+## Reflector: tolleranza del 5% sulle perdite in radio (17/12/2026)
+Il giudizio di qualità diceva «radio» con **un solo** pacchetto mancante o un errore CRC: con il ripetitore isofrequenza era sempre «radio». Ora le perdite contano **solo oltre il 5%** dei pacchetti della trasmissione; le soglie sul segnale debole (margine SNR 4 dB medio, 1,5 dB minimo) non cambiano. Patch `reflector/qualita.patch` (la v2 non si tocca), 7 controlli nuovi in `reflector/tests/test_reflector_v3.cpp` (92 in tutto, passano sul PC). **Non provato col reflector in funzione:** serve `~/aggiorna-reflector-v3.sh`.

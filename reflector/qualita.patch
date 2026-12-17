@@ -1,0 +1,14 @@
+--- a/lib/voicecore/quality_report.cpp
++++ b/lib/voicecore/quality_report.cpp
+@@ -72,7 +72,10 @@
+       j.marginMinDb = rep->snrMinDb - limit;
+       j.radioWeak = j.marginAvgDb < kRadioWeakAvgDb || j.marginMinDb < kRadioWeakMinDb;
+     }
+-    j.radioLoss = rep->missing > 0 || rep->crcErrors > 0;
++    // V3 (17/12/2026): con il ripetitore isofrequenza qualche pacchetto si perde sempre: la perdita in radio conta solo oltre il 5% dei pacchetti della trasmissione
++    // (prima bastava un pacchetto mancante o un errore CRC e il giudizio era sempre «radio»).
++    const uint32_t total = static_cast<uint32_t>(rep->rxPackets) + rep->missing;
++    j.radioLoss = total > 0 && (static_cast<uint32_t>(rep->missing) * 100u > 5u * total || static_cast<uint32_t>(rep->crcErrors) * 100u > 5u * total);
+   }
+   const bool radioBad = j.radioWeak || j.radioLoss;
+   const bool netBad = j.netLost > 0 || j.netGaps > 0;

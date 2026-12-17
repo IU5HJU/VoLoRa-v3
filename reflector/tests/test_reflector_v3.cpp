@@ -305,6 +305,24 @@ static void testByteBudget() {
   CHECK(r.core.stats().v3Forwarded == before + 1);
 }
 
+// Tolleranza del 5% sulle perdite in radio nel giudizio di qualita' (qualita.patch, 17/12/2026): qualche pacchetto perso con il ripetitore isofrequenza non e' piu' «radio».
+static void testQualityTolerance() {
+  lcr::QualityReport q; q.sf = 7; q.mode = 4; q.ended = true; q.snrValid = true; q.snrAvgDb = 10.0f; q.snrMinDb = 8.0f;
+  q.rxPackets = 95; q.missing = 5;                                      // 5 su 100: esattamente il 5%, ancora buona
+  CHECK(lcr::judgeTransmission(&q, 95, 0).verdict == lcr::Verdict::Good);
+  q.rxPackets = 94; q.missing = 6;                                      // 6 su 100: oltre il 5%
+  CHECK(lcr::judgeTransmission(&q, 94, 0).verdict == lcr::Verdict::Radio);
+  q.rxPackets = 100; q.missing = 0; q.crcErrors = 5;                    // 5 errori CRC su 100: tollerati
+  CHECK(lcr::judgeTransmission(&q, 100, 0).verdict == lcr::Verdict::Good);
+  q.crcErrors = 6;
+  CHECK(lcr::judgeTransmission(&q, 100, 0).verdict == lcr::Verdict::Radio);
+  q.crcErrors = 0; q.rxPackets = 20; q.missing = 1;                     // 1 su 21 = 4,8%: tollerato
+  CHECK(lcr::judgeTransmission(&q, 20, 0).verdict == lcr::Verdict::Good);
+  q.rxPackets = 10; q.missing = 1;                                      // 1 su 11 = 9%: «radio»
+  CHECK(lcr::judgeTransmission(&q, 10, 0).verdict == lcr::Verdict::Radio);
+  q.rxPackets = 100; q.missing = 0; q.snrAvgDb = -5.0f; q.snrMinDb = -7.0f;   // segnale debole: la soglia non cambia
+  CHECK(lcr::judgeTransmission(&q, 100, 0).verdict == lcr::Verdict::Radio);
+}
 static void testAnnounceRate() {
   Rig r;
   Client& g1 = r.add(4, true);
@@ -619,6 +637,7 @@ int main() {
   testRateLimits();
   testByteBudget();
   testAnnounceRate();
+  testQualityTolerance();
   testObjectCap();
   TEST_MAIN_END();
 }
