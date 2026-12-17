@@ -751,7 +751,7 @@ static void updateOled() {
   if (oledGate.shouldDraw(sc, crit, ms, lastRadioMs)) oled.show(sc, ms, false);
 }
 
-static void otaModeRun();
+static void otaModeRun(bool searchOnly);
 static void otaTick();
 static void wifiWatch();
 void setup() {
@@ -771,12 +771,14 @@ void setup() {
   stage("dopo la radio");
   if (oled.begin()) { oled.startAsync(); v3::disp::Screen st; v3::disp::buildStartup(call, LCR_VERSION, &st); oled.showNow(st); stage("dopo l'OLED"); }      // l'I2C dell'OLED gira in un task a parte (3 kB): il ciclo principale non lo aspetta
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: pagina Installa e configura, o CALL <nominativo>; il /N si aggiunge da solo)");
-  if (prefs.getBool("otamode", false)) {                  // aggiornamento autonomo: un solo tentativo (flag subito azzerato), con la memoria libera
+  const uint8_t otaModeFlag = prefs.getUChar("otamode", 0);
+  if (otaModeFlag) {                  // aggiornamento autonomo: un solo tentativo (flag subito azzerato), con la memoria libera
     prefs.remove("otamode");
     autoPrepareSd();
     { const String ss = prefs.getString("wssid", ""); if (ss.length()) { WiFi.mode(WIFI_STA); wifiOn = true; WiFi.begin(ss.c_str(), prefs.getString("wpass", "").c_str()); } }
-    otaModeRun();                                          // non ritorna
+    otaModeRun(otaModeFlag == 2);                          // 1 = scarica e installa, 2 = solo ricerca; non ritorna
   }
+  otaAvailBuild = prefs.getUInt("otaavail", 0);
   { const String r = prefs.getString("otares", ""); if (r.length()) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "%s", r.c_str()); prefs.remove("otares"); } }
   measureAll();
   autoPrepareSd();
@@ -866,33 +868,34 @@ class EspHttp : public v3::otafetch::HttpGet {
   HTTPClient http_; WiFiClientSecure tls_; WiFiClient plain_; WiFiClient* stream_ = nullptr; bool open_ = false; int code_ = 0, size_ = -1, got_ = 0; uint32_t lastData_ = 0; char err_[120] = "";
 };
 static EspHttp otaHttp; static v3::otafetch::BuildInfo otaInfo; static v3::otafetch::Download otaDl;
+static uint32_t otaAvailBuild = 0;           // versione trovata dall'ultima ricerca fatta in modalita' aggiornamento (sopravvive al riavvio)
 static bool otaSearchReq = false, otaInstallReq = false, otaFetching = false;
 static void otaLoadUrl() { const String u = prefs.getString("otaurl", ""); snprintf(otaUrl, sizeof(otaUrl), "%s", u.length() ? u.c_str() : kOtaDefaultUrl); }
 // ---- modalita' aggiornamento (decisione dell'autore 16/12/2026: il nodo si aggiorna in autonomia, liberando risorse). Con il Bluetooth, il guscio, il ripetitore, il server web e il reflector accesi restano ~44 kB liberi e un blocco da 22 kB:
 // il TLS (GitHub) chiede oltre 50 kB. Allora «Scarica e installa» salva il flag «otamode» e riavvia; setup() ne vede il flag, NON avvia nulla di tutto cio', scarica, verifica, installa e riavvia (esito in «otares», mostrato dalla pagina).
-static bool otaModeStart(char* why, size_t n) {
-  if (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes) { snprintf(why, n, "Manca l'area OTA sulla SD (comando OTAPREPARA)."); return false; }
+static bool otaModeStart(char* why, size_t n, bool searchOnly) {
+  if (!searchOnly && (!sdOk || otaFileBytes() < v3::sdl::kOtaReserveBytes)) { snprintf(why, n, "Manca l'area OTA sulla SD (comando OTAPREPARA)."); return false; }
   if (WiFi.status() != WL_CONNECTED) { snprintf(why, n, "Manca il Wi-Fi: l'aggiornamento si fa solo da Wi-Fi."); return false; }
   if ((repStation && repStation->voiceActive(nowS())) || otaMgr.applying || otaMgr.verifying) { snprintf(why, n, "C'e' una voce in corso o un lavoro in corso: riprova fra poco."); return false; }
-  prefs.putBool("otamode", true); restartNow(); return true;
+  prefs.putUChar("otamode", searchOnly ? 2 : 1); restartNow(); return true;
 }
 static void otaModeScreen(const char* big, int bar, const char* foot) {
   v3::disp::Screen s; s.kind = v3::disp::Kind::Message;
   snprintf(s.head, sizeof(s.head), "%s", call[0] ? call : "-"); snprintf(s.big, sizeof(s.big), "%s", big); snprintf(s.footer, sizeof(s.footer), "%s", foot); s.bar = bar;
   s.bigFits = strlen(s.big) <= 10; oled.showNow(s);
 }
-static void otaModeRun() {
+static void otaModeRun(bool searchOnly) {
   Serial.printf("[ota] MODALITA' AGGIORNAMENTO: niente Bluetooth, guscio, ripetitore, web e reflector. Heap libero %u, blocco %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
   otaModeScreen("AGGIORNO", -1, "collego il Wi-Fi");
   const uint32_t t0 = millis(); uint32_t lastS = 0; bool started = false; int lastBar = -2;
   for (;;) {
     wifiWatch();
-    if (!started && WiFi.status() == WL_CONNECTED) { started = true; otaInstallReq = true; otaModeScreen("AGGIORNO", -1, "cerco il firmware"); }
+    if (!started && WiFi.status() == WL_CONNECTED) { started = true; if (searchOnly) otaSearchReq = true; else otaInstallReq = true; otaModeScreen(searchOnly ? "CERCO" : "AGGIORNO", -1, "cerco il firmware"); }
     if (!started && millis() - t0 > 40000) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Aggiornamento non riuscito: il Wi-Fi non si collega."); break; }
     if (millis() - t0 > 600000) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Aggiornamento non riuscito: tempo scaduto (10 minuti)."); break; }
     otaTick();
     if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) { prefs.putString("otares", otaMgr.msg); Serial.flush(); ESP.restart(); }
-    if (started && !otaInstallReq && !otaFetching && !otaMgr.applyReq && !otaMgr.applying && !otaMgr.verifyReq && !restartAtMs) break;      // finito senza installare: l'esito e' in msg
+    if (started && !otaSearchReq && !otaInstallReq && !otaFetching && !otaMgr.applyReq && !otaMgr.applying && !otaMgr.verifyReq && !restartAtMs) break;      // finito senza installare: l'esito e' in msg
     int bar = -1; const char* foot = "cerco il firmware";
     if (otaMgr.applying) { bar = static_cast<int>(otaMgr.applyPct); foot = "installo"; }
     else if (otaFetching && otaMgr.stage && otaMgr.stage->granules()) { bar = static_cast<int>((static_cast<uint64_t>(otaMgr.stage->received()) * 100) / otaMgr.stage->granules()); foot = "scarico"; }
@@ -901,6 +904,7 @@ static void otaModeRun() {
     delay(2);
   }
   Serial.printf("[ota] fine della modalita' aggiornamento: %s\n", otaMgr.msg);
+  if (searchOnly && otaInfo.ok) prefs.putUInt("otaavail", otaInfo.build);
   prefs.putString("otares", otaMgr.msg); otaModeScreen("FINITO", -1, "riavvio"); delay(1500); Serial.flush(); ESP.restart();
 }
 static void otaTick() {
@@ -1207,7 +1211,7 @@ static void webStart() {
     if (otaMgr.stage) { got = otaMgr.stage->received(); tot = otaMgr.stage->granules(); valid = otaMgr.stage->stagedValid(); ver = otaMgr.stage->stagedVersion(); }
     char m[220], u[v3::otafetch::kUrlMax * 2]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg); v3::nodoweb::jsonEsc(u, sizeof(u), otaUrl);
     snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"url\":\"%s\",\"disponibile\":%u,\"ricevuti\":%u,\"pezzi\":%u,\"valida\":%s,\"versione\":%u,\"cerco\":%s,\"scarico\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"msg\":\"%s\"}",
-             static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", u, otaInfo.ok ? static_cast<unsigned>(otaInfo.build) : 0u, got, tot, valid ? "true" : "false", ver,
+             static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", u, otaInfo.ok ? static_cast<unsigned>(otaInfo.build) : static_cast<unsigned>(otaAvailBuild), got, tot, valid ? "true" : "false", ver,
              otaSearchReq ? "true" : "false", otaFetching || otaInstallReq ? "true" : "false", otaMgr.applying || otaMgr.applyReq ? "true" : "false", static_cast<unsigned>(otaMgr.applyPct), static_cast<unsigned>(otaMgr.rec.state), static_cast<unsigned>(otaMgr.rec.tries),
              static_cast<unsigned>(otaMgr.rec.newVersion), static_cast<unsigned>(otaMgr.rec.badVersion), m);
     r->send(200, "application/json", j);
@@ -1216,15 +1220,16 @@ static void webStart() {
   webServer->on("/api/ota/cerca", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     if (otaFetching || otaMgr.applying) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un aggiornamento e' gia' in corso.\"}"); return; }
-    otaInfo = v3::otafetch::BuildInfo(); otaSearchReq = true; snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Cerco l'aggiornamento...");
-    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Cerco l'aggiornamento...\"}");
+    char why[160];                                              // a nodo normale il TLS non ha memoria: la ricerca si fa riavviando in modalita' aggiornamento (docs/ota-nodo-v3.md §12)
+    if (!otaModeStart(why, sizeof(why), true)) { char e[200]; v3::nodoweb::jsonEsc(e, sizeof(e), why); char j[260]; snprintf(j, sizeof(j), "{\"ok\":false,\"msg\":\"%s\"}", e); r->send(200, "application/json", j); return; }
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Il nodo si riavvia per cercare l'aggiornamento (circa un minuto, la voce e' ferma).\"}");
   });
   webServer->on("/api/ota/scarica", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     if (otaFetching || otaMgr.applying) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Un aggiornamento e' gia' in corso.\"}"); return; }
     // Il nodo si aggiorna da solo, ma a runtime la memoria non basta per il TLS (blocco libero ~22 kB, ne servono >50): si riavvia in «modalita' aggiornamento» (solo radio ferma, OLED, SD, Wi-Fi) e scarica li'.
     char why[160];
-    if (!otaModeStart(why, sizeof(why))) { char e[200]; v3::nodoweb::jsonEsc(e, sizeof(e), why); char j[260]; snprintf(j, sizeof(j), "{\"ok\":false,\"msg\":\"%s\"}", e); r->send(200, "application/json", j); return; }
+    if (!otaModeStart(why, sizeof(why), false)) { char e[200]; v3::nodoweb::jsonEsc(e, sizeof(e), why); char j[260]; snprintf(j, sizeof(j), "{\"ok\":false,\"msg\":\"%s\"}", e); r->send(200, "application/json", j); return; }
     r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Il nodo si riavvia in modalita' aggiornamento: libera la memoria, scarica da solo e installa. Ci vogliono alcuni minuti; la voce e' ferma.\"}");
   });
   // l'indirizzo da cui prelevare il firmware (campo libero della pagina); vuoto = quello di base

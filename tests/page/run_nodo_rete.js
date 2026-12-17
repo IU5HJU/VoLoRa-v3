@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
       if (u && !/^https?:\/\//.test(u)) return jj({ ok: false, msg: 'Indirizzo non valido: deve cominciare con https:// o http://' });
       ota.url = u || 'https://iu5hju.github.io/VoLoRa-v3/firmware-v3/nodo_t3/'; jj({ ok: true, msg: 'Indirizzo salvato.' }); }); return;
   }
-  if (req.url === '/api/ota/cerca' && req.method === 'POST') { ota.searches++; if (!ota.wifi) { ota.msg = 'Manca il Wi-Fi: l\'aggiornamento si fa solo da Wi-Fi.'; return jj({ ok: true, msg: 'Cerco...' }); } ota.cerco = 2; ota.msg = 'Cerco l\'aggiornamento...'; return jj({ ok: true, msg: ota.msg }); }
+  if (req.url === '/api/ota/cerca' && req.method === 'POST') { ota.searches++; if (!ota.wifi) { ota.msg = 'Manca il Wi-Fi: l\'aggiornamento si fa solo da Wi-Fi.'; return jj({ ok: false, msg: ota.msg }); } ota.msg = 'Riavvio per cercare'; jj({ ok: true, msg: ota.msg }); setTimeout(() => { downUntil = Date.now() + 4000; ota.disponibile = 130; ota.msg = 'Disponibile la versione 130 (installata 120).'; }, 300); return; }
   if (req.url === '/api/ota/scarica' && req.method === 'POST') { ota.downloads++; ota.msg = 'Riavvio in modalita\' aggiornamento'; jj({ ok: true, msg: ota.msg }); setTimeout(() => { downUntil = Date.now() + 5000; ota.prova = 1; ota.versione = 130; ota.msg = 'Installato: il nodo si riavvia nel firmware 130 (in prova).'; }, 300); return; }
   if (req.url === '/api/ota/annulla' && req.method === 'POST') { ota.cleared++; ota.scarico = 0; ota.valida = false; ota.msg = ''; return jj({ ok: true, msg: 'Annullato: appoggio svuotato.' }); }
   // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina

@@ -163,6 +163,7 @@ La pagina del nodo (versione 543) dice **«Non riesco a collegarmi all'indirizzo
 **Decisione dell'autore:** il nodo si aggiorna in autonomia e, durante l'aggiornamento, libera risorse. Il browser **non** fa da tramite.
 
 **Come:** «Scarica e installa» salva il flag `otamode` e riavvia. All'avvio, con il flag, il nodo parte **senza** Bluetooth, guscio, ripetitore, server web e reflector. Restano radio ferma, OLED, SD e Wi-Fi. Poi cerca, scarica, verifica, installa e si riavvia in prova.
+- **«Cerca aggiornamento» fa lo stesso** (decisione dell'autore 17/12/2026, dopo il log con «Memory allocation failed» a nodo normale): flag `otamode` = 2, il nodo si riavvia, cerca, salva la versione trovata (`otaavail`) e l'esito (`otares`) e torna normale; ci vuole circa un minuto.
 - Un solo tentativo: il flag si azzera subito. Tempo massimo 10 minuti.
 - L'OLED mostra «AGGIORNO» con la barra; il diario seriale stampa heap libero e blocco ogni 5 s.
 - L'esito (`otares`) si vede nella pagina al riavvio normale.

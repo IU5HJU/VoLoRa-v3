@@ -336,8 +336,19 @@ $('otasearch').addEventListener('click', async () => {
     const sv = await otaPost('/api/ota/indirizzo', 'url=' + encodeURIComponent($('otaurl').value.trim()));
     if (!sv.ok) { otaSay(sv.msg, 'err'); return; }
     const j = await otaPost('/api/ota/cerca'); if (!j.ok) { otaSay(j.msg, 'err'); return; }
-    otaSay(j.msg); const s = await otaWait('cerco', () => 'Cerco l\'aggiornamento…');
-    otaSay(s.msg, s.disponibile > s.build ? 'ok' : (s.disponibile ? '' : 'err'));
+    otaSay(j.msg);
+    const t0 = Date.now(); let gone = false;                  // il nodo si riavvia in modalità aggiornamento, cerca e torna normale
+    for (;;) {
+      await new Promise(r => setTimeout(r, 3000));
+      try {
+        const s = await otaStatus();
+        if (gone) { otaShow(s); otaSay(s.msg || 'Il nodo è ripartito.', s.disponibile > s.build ? 'ok' : (s.disponibile ? '' : 'err')); break; }
+        if (Date.now() - t0 > 20000) { otaSay('Il nodo non si è riavviato: ' + (s.msg || 'riprova.'), 'err'); break; }
+      } catch (e) {
+        if (!gone) { gone = true; otaSay('Il nodo cerca da solo: ci vuole circa un minuto. Guarda lo schermo del nodo.'); }
+        if (Date.now() - t0 > 300000) { otaSay('Il nodo non risponde: aspetta e ricarica la pagina.', 'err'); break; }
+      }
+    }
   } catch (e) { otaSay('Il nodo non risponde: ' + e.message, 'err'); }
 });
 $('otago').addEventListener('click', async () => {
