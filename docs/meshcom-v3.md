@@ -1,6 +1,6 @@
-# MeshCom nel V3 (STUDIO, 17/12/2026)
+# MeshCom nel V3 (STUDIO, 17/12/2026; modalità della v2 copiate tal quali)
 
-**Stato:** studio aperto su richiesta dell'autore (IU5HJU). **Nessun codice scritto, niente provato su schede V3.** Tutto ciò che è «provato» è **della v2** (`third_party/VoLoRa-v2/docs/meshcom-testo.md`, provato in aria l'11/11/2026 con una T3 e un nodo MeshCom). La v2 non si modifica: si legge e si riusa il formato.
+**Stato:** studio aperto su richiesta dell'autore (IU5HJU). **Decisione del 17/12/2026: le modalità di escursione si copiano tal quali dalla v2 (§6); il resto se ne riparla più tardi.** **Nessun codice scritto, niente provato su schede V3.** Tutto ciò che è «provato» è **della v2** (`third_party/VoLoRa-v2/docs/meshcom-testo.md`, provato in aria l'11/11/2026 con una T3 e un nodo MeshCom). La v2 non si modifica: si legge e si riusa il formato.
 
 ## 1. Che cosa c'è nella v2 (letto, non riscritto)
 Un'**escursione a tempo** sulla rete di testo a 433,175 MHz. A riposo, dal menu:
@@ -32,15 +32,52 @@ Un'**escursione a tempo** sulla rete di testo a 433,175 MHz. A riposo, dal menu:
 3. **Ascolto:** finestra regolabile; i testi arrivano in una casella (la v2 usa «SMS» in Morse e la busta sul display; nel V3 il modo di avviso va deciso: OLED e/o app).
 4. **Comando:** il mobile V3 non ha menu: l'avvio può venire da **comando seriale**, **pagina di configurazione**, **app**. Da decidere quale.
 
-## 4. Decisioni aperte (all'autore)
-1. **Dove:** solo la **mobile** (come la v2), o anche il **nodo** come punto di ingresso/uscita (il nodo ha Wi-Fi e SD, ma la sua radio serve voce e dati)?
-2. **Avvio:** comando, pagina, app, o tutti?
-3. **Testi e destinatari:** gli stessi cinque testi e gli stessi destinatari di partenza della v2 (`22251`, `222`, `*`), o altri?
-4. **Ascolto:** durata di partenza (v2: 5 min) e come si avvisa che è arrivato un testo (la mobile in Voce non deve perdere la chiamata: l'ascolto MeshCom la rende sorda).
-5. **Risposta automatica `ackNNN`:** sì come nella v2?
-6. **Schede:** T3 e T-Beam SX1278 prima; la **Heltec SX1262** è «mai provata» nel V3: si include o si rimanda?
-7. **Spunta e ordine:** una spunta per escursione (MeshCom, LoRa APRS) o un solo comando «uscita»?
+## 4. Decisioni
+**Prese (17/12/2026): le modalità della v2 si copiano tal quali** (§6): testi e segnaposti, destinatari di partenza (`22251`, `222`, `*`), ascolto di 5 min (30-1800 s), risposta automatica `ackNNN`, firma, limiti, uscita anticipata, rientro automatico, diagnostica.
+
+**Ancora aperte (se ne riparla più tardi):**
+1. **Dove:** solo la mobile (come la v2) o anche il nodo?
+2. **Avvio:** il V3 mobile non ha menu (la v2 usa il menu a bordo con il volume lungo): comando seriale, pagina, app o tutti?
+3. **Avviso di testo arrivato** nel V3 (la v2: «SMS» in Morse e busta sul display).
+4. **Schede:** T3 e T-Beam SX1278 prima; la Heltec SX1262, mai provata nel V3, si include o si rimanda?
+5. **Una spunta per escursione** (MeshCom, LoRa APRS) o un solo comando «uscita».
 
 ## 5. Prove da fare prima di dire «provato»
 - Sul PC: codec del frame contro i frame veri della v2 (riuso dei vettori), blocchi di uscita, ritorno garantito (simulatore delle schede).
 - Su scheda V3: cambio a caldo e ritorno con `setV2`/`setV3` (tempo e rientro sul gradino giusto), invio a un nodo MeshCom vero, ricezione di una risposta. **Queste prove non sono fatte.**
+
+## 6. Le modalità della v2, copiate tal quali (fonte: `third_party/VoLoRa-v2/docs/meshcom-testo.md`)
+Tutto ciò che segue è **della v2** (provato in aria l'11/11/2026, T3 e nodo MeshCom). Per il V3 **non è provato**.
+
+**Due voci di menu**
+- **«MeshCom»:** scegli il testo (volume breve per confermare; in fondo **«(solo ascolto)»**), poi il destinatario fra quelli impostati. Cambia i parametri, controlla il canale, invia **una sola volta**, poi ascolta.
+- **«MeshCom ascolto»** (dal 14/11/2026 nella v2): solo ascolto, **senza inviare niente**, per la durata di `MCWINDOW`.
+- Display: lettera **T**, «MESHCOM», conto alla rovescia; promemoria «VOL lungo = esci». Il PTT lungo non trasmette («SOLO TESTO»).
+
+**Parametri radio:** 433,175 MHz (impostabile 430,000-440,000), SF11, BW250, CR4/6, sync 0x2B, preambolo 8.
+
+**Impostazioni (comandi della v2)**
+| Impostazione | Comando | Note |
+|---|---|---|
+| Destinatari | `CFG SET MCDEST1 22251` … `MCDEST5` | un gruppo (numero), un nominativo-SSID o `*`; `NONE` svuota; di base `22251`, `222`, `*`; valgono subito |
+| SSID | `CFG SET MCSSID 99` | 0-99, 0 = nessuno; nominativo in rete `IU5HJU-99` |
+| Ascolto dopo l'invio | `CFG SET MCWINDOW 300` | secondi, 30-1800 |
+| Frequenza | `CFG SET FREQMC 433.175` | MHz |
+| Lettura | `CFG GET MC`, `CFG GET MCDEST1` | |
+Altre stazioni possono usare lo stesso SSID: se ne sceglie uno proprio.
+
+**Firma:** ogni testo porta in coda `(Inviato da dispositivo VoLoRa)`; non si ripete se c'è già; se il testo è lungo si accorcia il testo, non la firma; **150 caratteri** in tutto.
+
+**Testi e segnaposti:** i cinque testi predefiniti; `%C` nominativo, `%M` lettera del modo, `%F` frequenza del profilo, `%%` il segno `%`. Limiti: 150 caratteri dopo la sostituzione, ASCII stampabile, **senza `{` `}`** (`{NNN` in fondo chiede la conferma). In ricezione i caratteri oltre l'ASCII diventano `?`; i testi oltre 150 si tagliano.
+
+**Ricezione:** si leggono testi con FCS giusta e mai visti (memoria di **70 ID**) che sono **diretti a te** (nominativo-SSID o solo nominativo) o di **un gruppo fra i destinatari impostati**. Non si mostrano: testi per altri, a `*`, messaggi di servizio (iniziano con `{`), posizioni, rapporti dei nodi, conferme dei propri testi. Casella con «SMS» in Morse e busta sul display, PTT breve per leggere.
+
+**Conferme:** se chi scrive a te chiede la conferma (`{NNN`), la scheda risponde dopo un attimo con `MITTENTE:ackNNN`; per i gruppi no. La scheda **non** chiede la conferma dei propri testi.
+
+**Regole di escursione:** parte solo a riposo (non durante ricezione, trasmissione o registrazione); serve il nominativo impostato; se l'invio è rifiutato (canale occupato, nessun destinatario, N0CALL) la radio torna subito com'era; **durante l'ascolto la voce non si sente**; risposte dopo la finestra non si sentono; rientro **da solo** ai parametri di prima, senza riavvio; uscita anticipata con il volume lungo (se sta trasmettendo, appena l'invio è finito).
+
+**Diagnostica (seriale 115200):** una riga per ogni frame con l'esito (`MOSTRATO`, `scartato, non e' per noi`, `copia gia' vista`, `messaggio di servizio`, `CONFERMA ackNNN INVIATA`, `FCS sbagliata`, `frame non valido`) e a fine escursione un riepilogo (frame ricevuti, testi, posizioni e rapporti, FCS sbagliata, non validi).
+
+**Formato del frame:** tipo `:` · ID 4 byte (casuale, byte basso per primo) · flag e salti 1 byte (`0x14` = mesh + 4 salti) · percorso `MITTENTE[,NODO...]` fino a `>` · destinatario fino a `:` · testo fino a `0x00` · HW 1 · MOD `0x88` · FCS 2 byte (somma a 16 bit dal tipo a MOD, byte alto per primo). Niente coda facoltativa con la versione del firmware. Un testo di 100 caratteri ≈ 1,2 s in aria (43 B 0,56 s, 58 B 0,71 s, 106 B 1,15 s: coincidono con un nodo vero).
+
+**Uso della rete (dalla v2):** rete di altri radioamatori; la v2 consiglia di accordarsi con chi la gestisce nella zona, usare il proprio nominativo, pochi messaggi brevi, destinatario preciso; un gruppo o `*` viene ripetuto da molti nodi. La scheda non ripete i frame degli altri e trasmette solo quando si sceglie un testo, o per rispondere a una conferma durante l'ascolto.
