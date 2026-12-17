@@ -115,3 +115,10 @@ Sono due cose separate: il beacon a R10 va **al nodo VoLoRa** (traccia sul refle
 - Un pacchetto reale ricevuto da un iGate (log): conferma che i valori di §8.2 sono quelli della rete in zona.
 - Tempo vero di cambio parametri e ritorno sulla scheda.
 - Se un iGate vicino sente il pacchetto e lo porta su APRS-IS (dichiarazione dell'autore o log).
+
+## 9. Codice scritto il 17/12/2026 (modo Dati; mai provato su schede)
+- **Decisione:** `src/pos_beacon.h` (`PosBeacon`), 29 controlli in `tests/test_pos_beacon.cpp`: fermo ogni 10 minuti; in movimento 20 m dall'ultimo punto mandato **e** 60 s (regolabile, mai sotto 30 s); solo con un nodo sentito negli ultimi 15 minuti; bloccato da PTT, voce in ricezione, nodo sveglio (RELAYED da meno di 40 s) e sessione dati, **senza coda** (parte l'ultima posizione); in modo Voce `excursion` dice che è un'uscita a R10; `boost` dice se l'intervallo (≥ 116 s) permette +20 dBm.
+- **Frame:** `mesh::encBeaconPosition` / `decodeBeaconPosition` (15 byte), costruito senza oggetti che esistono solo durante un invio.
+- **Scheda mobile** (`main_mobile.cpp`, `posBeaconTick`): **solo modo Dati**. Controllo ogni 2 s, canale libero (CAD), radio a R10, invio, ritorno al gradino dei dati. Comando seriale `POSAUTO ON|OFF|STATO|MOVE <secondi>` (salvato; di base ON). Righe di log `[posizione] ...` con il motivo per cui non si invia.
+- **«Nodo sentito»** oggi viene da: ACK della sonda a R10, SÌ o NO del dialogo. **Problema aperto:** il nodo non manda ancora il BEACON «sono a R10», quindi una mobile in Dati che non ha mai inviato un oggetto non ha «sentito» nessun nodo e la posizione automatica **non parte**. Serve una decisione (§ `docs/copertura-nodi-v3.md` §7 punto 6).
+- **Non fatto:** l'uscita a R10 del modo Voce (la decisione c'è, la scheda non la esegue); il **nodo** non raccoglie ancora il BEACON di posizione né lo manda al reflector; il +20 dBm non è collegato (la potenza resta quella normale).

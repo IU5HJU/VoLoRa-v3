@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copertura dei nodi, mockup</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--fg:#17202b;--muted:#5b6573;--line:#d5dbe3;
+--r10:#1f7ae0;--r5:#e8590c;--virt:#7a3fd0;--node:#111;--grid:#e6eaf0;--map:#eef2e6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151b;--card:#1a212a;--fg:#e8edf3;--muted:#9aa6b5;--line:#2c3643;
+--r10:#58a6ff;--r5:#ff922b;--virt:#b794f6;--node:#fff;--grid:#232c37;--map:#18211a}}
+:root[data-theme="dark"]{--bg:#10151b;--card:#1a212a;--fg:#e8edf3;--muted:#9aa6b5;--line:#2c3643;--r10:#58a6ff;--r5:#ff922b;--virt:#b794f6;--node:#fff;--grid:#232c37;--map:#18211a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:12px 16px 40px}
+h1{font-size:1.35rem;margin:.4em 0 .1em}
+.sub{color:var(--muted);margin:0 0 .8em}
+.banner{background:#fff3cd;color:#5c4400;border:1px solid #e6cf7a;border-radius:10px;padding:8px 12px;font-size:.9rem;margin:.6em 0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .banner{background:#3a3000;color:#ffe9a3;border-color:#6b5a00}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.layers{display:grid;gap:8px}
+.lay{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;padding:8px;border:1px solid var(--line);border-radius:10px}
+.lay input{margin-top:5px;width:20px;height:20px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+.lay b{font-size:1rem}
+.lay span.d{grid-column:2;color:var(--muted);font-size:.88rem}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:8px 0}
+label.s{display:flex;flex-direction:column;gap:2px;font-size:.9rem;min-width:200px;flex:1}
+input[type=range]{width:100%}
+#mapbox{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--map)}
+svg{display:block;width:100%;height:auto;touch-action:manipulation}
+.tip{position:absolute;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:.8rem;box-shadow:0 2px 8px #0004;display:none;max-width:230px}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--muted);font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:1.05rem}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.85rem;color:var(--muted);margin-top:6px}
+button{font:inherit;padding:.45rem .8rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+button.on{background:var(--r10);color:#fff;border-color:transparent}
+.gap{fill:var(--virt);fill-opacity:.0}
+</style>
+</head>
+<body>
+<main>
+<h1>Copertura dei nodi VoLoRa V3</h1>
+<p class="sub">Mockup: come si leggerebbe la copertura di un nodo con i segnali di posizione e la qualità della ricezione.</p>
+<div class="banner"><b>Dati di esempio inventati.</b> Non sono misure e non viene da nessuna scheda. Serve solo a far vedere l'idea dei tre strati.</div>
+
+<div class="card">
+  <div class="row">
+    <div id="nodes"></div>
+    <div id="win"></div>
+  </div>
+  <div class="layers">
+    <div class="lay"><input type="checkbox" id="l10" checked><div><b><span class="sw" style="background:var(--r10)"></span>Copertura a R10 (misurata)</b></div>
+      <span class="d">Dove il nodo ha sentito la mobile a R10 (il BEACON di posizione automatico). Il punto è colorato dal margine sul limite di −137 dBm.</span></div>
+    <div class="lay"><input type="checkbox" id="l5" checked><div><b><span class="sw" style="background:var(--r5)"></span>Copertura a R5 (misurata)</b></div>
+      <span class="d">Dove il nodo ha sentito la voce a R5: il pacchetto 0 di ogni PTT porta la posizione, il rapporto di qualità porta RSSI e SNR.</span></div>
+    <div class="lay"><input type="checkbox" id="lv" checked><div><b><span class="sw" style="background:var(--virt)"></span>Copertura virtuale (calcolata)</b></div>
+      <span class="d">La copertura a R5 misurata, portata fuori della differenza di sensibilità teorica fra R5 e R10 (15,5 dB). È una previsione, non una misura.</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <label class="s">Esponente di perdita n: <b class="num" id="nval">3,0</b>
+      <input type="range" id="n" min="2" max="4" step="0.1" value="3">
+      <span class="sub" style="margin:0">2,0 = spazio libero; in città o con ostacoli sale. Quello vero si ricava dai punti misurati.</span></label>
+    <label class="s">Opacità degli strati: <b class="num" id="oval">45%</b>
+      <input type="range" id="o" min="15" max="80" step="5" value="45"></label>
+  </div>
+  <div id="mapbox">
+    <svg id="map" viewBox="-300 -230 600 460" role="img" aria-label="Mappa della copertura">
+      <defs><pattern id="g" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="var(--grid)" stroke-width="1"/></pattern></defs>
+      <rect x="-300" y="-230" width="600" height="460" fill="url(#g)"/>
+      <g id="rings"></g>
+      <path id="pv" /><path id="p10" /><path id="p5" />
+      <g id="gaps"></g>
+      <g id="pts"></g>
+      <g id="nodeg"></g>
+    </svg>
+    <div class="tip" id="tip"></div>
+  </div>
+  <div class="legend">
+    <span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="var(--r10)"/></svg> punto sentito a R10</span>
+    <span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="var(--r5)"/></svg> punto sentito a R5</span>
+    <span>punto chiaro = margine piccolo, scuro = margine grande</span>
+    <span><svg width="26" height="10"><path d="M0 5H26" stroke="var(--virt)" stroke-width="2" stroke-dasharray="4 3"/></svg> bordo della copertura virtuale</span>
+    <span>cerchi grigi: 5, 10, 20 km (scala del mockup)</span>
+  </div>
+</div>
+
+<div class="card">
+  <b>Numeri del nodo selezionato</b>
+  <table>
+    <tr><th></th><th>Sensibilità teorica</th><th>Raggio medio misurato</th><th>Punti</th></tr>
+    <tr><td><span class="sw" style="background:var(--r5)"></span>R5 (SF7, BW250)</td><td class="num">−121,5 dBm</td><td class="num" id="m5">–</td><td class="num" id="c5">–</td></tr>
+    <tr><td><span class="sw" style="background:var(--r10)"></span>R10 (SF12, BW125)</td><td class="num">−137 dBm</td><td class="num" id="m10">–</td><td class="num" id="c10">–</td></tr>
+    <tr><td><span class="sw" style="background:var(--virt)"></span>Virtuale (da R5)</td><td class="num">Δ = 15,5 dB</td><td class="num" id="mv">–</td><td class="num">fattore <span id="fv">–</span></td></tr>
+  </table>
+  <p class="sub" id="read" style="margin:.6em 0 0"></p>
+</div>
+
+<div class="card">
+  <b>Come si legge</b>
+  <ul style="margin:.4em 0 0 1.1em;padding:0">
+    <li><b>Viola oltre l'azzurro:</b> la previsione dice che R10 dovrebbe arrivare lì, ma <b>nessuna mobile ci è mai passata</b>: zona da esplorare.</li>
+    <li><b>Azzurro oltre il viola:</b> il collegamento è migliore della previsione (antenna alta, linea di vista).</li>
+    <li><b>Il bordo si muove</b> con l'esponente n: la previsione vale solo quanto la stima di n.</li>
+  </ul>
+</div>
+</main>
+<script>
+// ---- dati di esempio (inventati) ------------------------------------------------------------------
+const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
+const SENS5=-121.5, SENS10=-137, DS=SENS5-SENS10;                  // 15,5 dB
+const KM=12;                                                        // 1 unita' del disegno = 12/100 km: il cerchio da 100 = 12 km (solo per il mockup)
+function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function terrain(seed){const r=rng(seed),A=[...Array(5)].map(()=>[r()*0.55,r()*6.28,1+Math.floor(r()*3)]);return th=>0.8+A.reduce((a,[k,p,m])=>a+k*Math.sin(m*th+p),0)*0.5}
+const NODES=[
+ {id:'IU5HJU/N',x:-30,y:10,seed:7,base5:62,nTrue:3.2,color:'Firenze, esempio'},
+ {id:'IK5XYZ/N',x:120,y:-40,seed:21,base5:45,nTrue:3.6,color:'Costa, esempio'}];
+const WIN={'24h':0.35,'7g':1,'30g':1.6};
+let sel=0,win='7g';
+function build(node){
+  const f=terrain(node.seed),r=rng(node.seed*13+5),pts=[];
+  const R5=th=>node.base5*f(th), k=Math.pow(10,DS/(10*node.nTrue)), R10=th=>R5(th)*k*(0.9+0.15*Math.sin(3*th+node.seed));
+  const nTracks=8,per=Math.round(26*WIN[win]);
+  for(let t=0;t<nTracks;t++){
+    let th=r()*6.28, d=20+r()*130; const sp=0.12;
+    for(let i=0;i<per;i++){
+      th+= (r()-.5)*0.35; d+=(r()-.5)*22; d=Math.max(8,Math.min(R10(th)*1.12,d));
+      const x=node.x+d*Math.cos(th), y=node.y+d*Math.sin(th);
+      const inside5=d<=R5(th), inside10=d<=R10(th);
+      if(inside10){
+        const rung=inside5&&r()<0.7?5:10;
+        const lim=rung===5?R5(th):R10(th), margin=Math.max(0.5,(1-d/lim)*24+r()*3);
+        const rssi=(rung===5?SENS5:SENS10)+margin;
+        pts.push({x,y,rung,margin,rssi,snr:(margin-7+r()*2).toFixed(1),th,d,t:Math.round(r()*(win==='24h'?23:win==='7g'?167:719)),call:['IZ5FSN','IK5ABC','IU5HJU','IW5DEF','IZ5QRS','IK5MNO','IU5XYZ','IZ5LMN'][t]});
+      }
+      th+=sp*0.2;
+    }
+  }
+  return {node,R5,R10,pts};
+}
+function poly(fn,scale,cx,cy){let p='';for(let i=0;i<=120;i++){const th=i/120*6.2832,d=fn(th)*scale;p+=(i?'L':'M')+(cx+d*Math.cos(th)).toFixed(1)+' '+(cy+d*Math.sin(th)).toFixed(1)}return p+'Z'}
+function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(p||$('map')).appendChild(e);return e}
+let M=null;
+function draw(){
+  const n=parseFloat($('n').value), op=$('o').value/100;
+  $('nval').textContent=n.toFixed(1).replace('.',','); $('oval').textContent=Math.round(op*100)+'%';
+  M=build(NODES[sel]); const nd=M.node, k=Math.pow(10,DS/(10*n));
+  const css=getComputedStyle(document.documentElement);
+  $('rings').innerHTML=''; for(const rr of [42,83,167]){el('circle',{cx:nd.x,cy:nd.y,r:rr,fill:'none',stroke:'var(--grid)','stroke-width':1.5,'stroke-dasharray':'3 4'},$('rings'))}
+  const dv=poly(M.R5,k,nd.x,nd.y), d10=poly(M.R10,1,nd.x,nd.y), d5=poly(M.R5,1,nd.x,nd.y);
+  const pvE=$('pv'),p10E=$('p10'),p5E=$('p5');
+  pvE.setAttribute('d',dv);pvE.setAttribute('fill','var(--virt)');pvE.setAttribute('fill-opacity',op*0.7);pvE.setAttribute('stroke','var(--virt)');pvE.setAttribute('stroke-width',2);pvE.setAttribute('stroke-dasharray','6 4');pvE.style.display=$('lv').checked?'':'none';
+  p10E.setAttribute('d',d10);p10E.setAttribute('fill','var(--r10)');p10E.setAttribute('fill-opacity',op);p10E.setAttribute('stroke','var(--r10)');p10E.setAttribute('stroke-width',1.5);p10E.style.display=$('l10').checked?'':'none';
+  p5E.setAttribute('d',d5);p5E.setAttribute('fill','var(--r5)');p5E.setAttribute('fill-opacity',op);p5E.setAttribute('stroke','var(--r5)');p5E.setAttribute('stroke-width',1.5);p5E.style.display=$('l5').checked?'':'none';
+  // punti
+  $('pts').innerHTML=''; const show=p=>p.rung===5?$('l5').checked:$('l10').checked;
+  for(const p of M.pts){ if(!show(p)) continue;
+    const c=el('circle',{cx:p.x.toFixed(1),cy:p.y.toFixed(1),r:4.2,fill:p.rung===5?'var(--r5)':'var(--r10)','fill-opacity':(0.45+Math.min(0.55,p.margin/30)).toFixed(2),stroke:'var(--card)','stroke-width':1},$('pts'));
+    c.addEventListener('pointerenter',ev=>tip(ev,p)); c.addEventListener('pointermove',ev=>tip(ev,p)); c.addEventListener('pointerleave',()=>{$('tip').style.display='none'});
+    c.addEventListener('click',ev=>tip(ev,p));
+  }
+  // nodo
+  $('nodeg').innerHTML=''; el('circle',{cx:nd.x,cy:nd.y,r:7,fill:'var(--node)'},$('nodeg')); el('circle',{cx:nd.x,cy:nd.y,r:11,fill:'none',stroke:'var(--node)','stroke-width':2},$('nodeg'));
+  const t=el('text',{x:nd.x+14,y:nd.y-12,fill:'var(--fg)','font-size':13,'font-weight':700},$('nodeg')); t.textContent=nd.id;
+  // numeri
+  const p5=M.pts.filter(p=>p.rung===5), p10=M.pts.filter(p=>p.rung===10);
+  const mean=a=>a.length?a.reduce((s,p)=>s+p.d,0)/a.length:0, kmOf=u=>(u*KM/100).toFixed(1).replace('.',',')+' km';
+  const avgR5=mean(M.pts.filter(p=>p.rung===5)), avgEdge5=Array.from({length:72},(_,i)=>M.R5(i/72*6.2832)).reduce((a,b)=>a+b,0)/72;
+  const avgEdge10=Array.from({length:72},(_,i)=>M.R10(i/72*6.2832)).reduce((a,b)=>a+b,0)/72;
+  $('m5').textContent=kmOf(avgEdge5); $('m10').textContent=kmOf(avgEdge10); $('mv').textContent=kmOf(avgEdge5*k);
+  $('c5').textContent=p5.length; $('c10').textContent=p10.length; $('fv').textContent=k.toFixed(2).replace('.',',')+'×';
+  const dif=((avgEdge5*k)/avgEdge10-1)*100;
+  $('read').textContent=dif>5?`Con n = ${n.toFixed(1).replace('.',',')} la previsione supera la copertura R10 misurata del ${dif.toFixed(0)}%: il viola fuori dall'azzurro è da esplorare.`:dif<-5?`Con n = ${n.toFixed(1).replace('.',',')} la copertura R10 misurata supera la previsione del ${(-dif).toFixed(0)}%: il collegamento è migliore del modello.`:`Con n = ${n.toFixed(1).replace('.',',')} previsione e misura coincidono (entro il 5%): il modello descrive bene questo nodo.`;
+}
+function tip(ev,p){const t=$('tip'),box=$('mapbox').getBoundingClientRect();t.style.display='block';
+  t.innerHTML=`<b>${p.call}</b> a R${p.rung}<br>RSSI ${p.rssi.toFixed(0)} dBm, SNR ${p.snr} dB<br>margine ${p.margin.toFixed(1)} dB sul limite<br>distanza ${(p.d*KM/100).toFixed(1).replace('.',',')} km<br>${p.t} ore fa`;
+  let x=ev.clientX-box.left+12,y=ev.clientY-box.top+12; if(x>box.width-240)x-=250; t.style.left=x+'px';t.style.top=y+'px'}
+function buttons(){
+  $('nodes').innerHTML=''; NODES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n.id;b.className=i===sel?'on':'';b.onclick=()=>{sel=i;buttons();draw()};$('nodes').appendChild(b);$('nodes').appendChild(document.createTextNode(' '))});
+  $('win').innerHTML=''; for(const w of Object.keys(WIN)){const b=document.createElement('button');b.textContent='ultime '+w.replace('g',' giorni').replace('h',' ore');if(w==='7g')b.textContent='ultimi 7 giorni';if(w==='24h')b.textContent='ultime 24 ore';if(w==='30g')b.textContent='ultimi 30 giorni';b.className=w===win?'on':'';b.onclick=()=>{win=w;buttons();draw()};$('win').appendChild(b);$('win').appendChild(document.createTextNode(' '))}
+}
+for(const id of ['l10','l5','lv','n','o'])$(id).addEventListener('input',draw);
+buttons();draw();
+</script>
+</body>
+</html>
