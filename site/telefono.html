@@ -150,6 +150,11 @@
     <label for="loc">oppure locatore (6 caratteri, per esempio AA00aa)</label>
     <input id="loc" type="text" maxlength="6" placeholder="AA00aa" autocomplete="off" spellcheck="false">
     <button type="button" class="sec" id="usaloc">Usa il locatore</button>
+    <details id="pdiario"><summary>Diario della posizione (per capire dove si ferma a schermo spento)</summary>
+      <p id="pdsum" class="muted">Nessun dato.</p>
+      <button type="button" class="sec" id="pdcopia">Copia il diario</button> <button type="button" class="sec" id="pdpulisci">Svuota il diario</button>
+      <pre id="pdtxt" style="white-space:pre-wrap;font-size:.8rem;max-height:18em;overflow:auto"></pre>
+    </details>
   </section>
 
   <section id="impost" hidden>
@@ -273,7 +278,7 @@
       <select id="syscmd">
         <option value="1">STATO</option><option value="2">SPEGNI</option><option value="4">SPEGNI A TEMPO (minuti)</option><option value="3">RIACCENDI</option>
         <option value="5">RIAVVIA</option><option value="6">IDENTIFICA</option><option value="7">POTENZA (dBm)</option>
-        <optgroup label="Solo nodo V3"><option value="8">AGGIORNA (versione)</option><option value="9">RUOLO (0 pappagallo, 1 gateway)</option><option value="10">APRS (minuti, 0 = spento)</option><option value="11">STATO DELLA SD</option></optgroup>
+        <option value="8">AGGIORNA (versione)</option><option value="9">RUOLO (0 pappagallo, 1 gateway)</option><option value="10">APRS (minuti, 0 = spento)</option><option value="11">STATO DELLA SD</option>
       </select>
       <input id="sysparam" type="number" min="0" max="1440" value="15" style="width:5em" hidden>
       <button type="button" id="syssend">Invia comando</button></div>
@@ -641,7 +646,7 @@ async function connetti() {
       if (S.dev.mtu && S.dev.mtu > 23) { S.chunk = Math.min(240, S.dev.mtu - 3); log('MTU ' + S.dev.mtu + ': pacchetti da ' + S.chunk + ' byte'); }   // oltre MTU-3 la scheda scarta il pacchetto
       await attach(server);
       await new Promise(r => setTimeout(r, 300));   // la scheda finisce l'accoppiamento prima del primo comando
-      S.connected = true; S.wanted = true;
+      S.connected = true; S.wanted = true; pdLog('Bluetooth: collegato');
       wakeLock(true);                                 // lo schermo resta acceso finche' la scheda e' collegata (prima solo durante un invio: il telefono andava in blocco a meta' di una negoziazione)
       setStato('Collegato a ' + (S.dev.name || 'scheda') + '.', 'ok');
     }
@@ -658,7 +663,7 @@ async function connetti() {
 }
 function onDisconnect() {
   S.connected = false; S.lostAt = Date.now(); wakeLock(false); $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
-  log('collegamento caduto');
+  log('collegamento caduto'); pdLog('Bluetooth: collegamento CADUTO');
   if (!S.wanted) { setStato('Scollegato.'); return; }
   setStato('Collegamento caduto: mi ricollego…', 'err');
   riprova(0);
@@ -1100,7 +1105,42 @@ async function sysopEvent(ev) {
   }
 }
 const CLOCK_SRC = { 0: 'nessuna', 1: 'ora di sistema del telefono', 2: 'GPS del telefono', 3: 'GPS della scheda' };
-async function sendPos() { if (S.pos && S.connected) await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); }
+// ---- Diario della posizione (17/12/2026, docs/app-sfondo-gps-v3.md): a schermo spento non si vede dove si ferma la catena GPS del servizio -> pagina -> Bluetooth -> scheda. Ogni passo ha la sua ora e il diario
+// si legge dopo (resta anche se la pagina si ricarica). Il «battito» ogni 30 s mostra se la pagina gira (un intervallo molto piu' lungo = timer rallentati) e, nell'app, lo stato del servizio nativo.
+const PD = { righe: [], fix: 0, fixMs: 0, inv: 0, invOk: 0, invMs: 0, invEsito: '-', beatMs: Date.now() };
+try { PD.righe = JSON.parse(localStorage.getItem('pdiario') || '[]').slice(-300); } catch (e) { PD.righe = []; }
+function pdHM(d) { return d.toTimeString().slice(0, 8); }
+function pdRender() {
+  const sum = $('pdsum'), txt = $('pdtxt'); if (!sum || !txt) return;
+  const f = PD.fix ? `ultimo fix dal GPS: ${pdHM(new Date(PD.fixMs))} (${PD.fix} fix)` : 'nessun fix dal GPS';
+  const i = PD.inv ? `ultimo invio alla scheda: ${pdHM(new Date(PD.invMs))}, ${PD.invEsito} (${PD.invOk} riusciti su ${PD.inv})` : 'nessun invio alla scheda';
+  sum.textContent = `${f}; ${i}; scheda ${S.connected ? 'collegata' : 'NON collegata'}.`;
+  txt.textContent = PD.righe.slice().reverse().join('\n');
+}
+function pdLog(t) {
+  PD.righe.push(pdHM(new Date()) + ' ' + t); if (PD.righe.length > 300) PD.righe.shift();
+  try { localStorage.setItem('pdiario', JSON.stringify(PD.righe)); } catch (e) { /* senza memoria locale il diario resta in pagina */ }
+  pdRender();
+}
+async function pdBeat() {
+  const now = Date.now(), dt = Math.round((now - PD.beatMs) / 1000); PD.beatMs = now;
+  if (gpsWatch === null) return;                                                          // il battito si scrive solo mentre il GPS segue il movimento
+  let n = '';
+  if (window.__posDiagnosi) { try { const d = await window.__posDiagnosi(); n = `; servizio ${d.servizio ? 'attivo' : 'FERMO'}, fix nativi ${d.fix}, ultimo ${d.ultimoFa < 0 ? 'mai' : Math.round(d.ultimoFa / 1000) + ' s fa'}`; } catch (e) { n = '; diagnosi nativa non disponibile'; } }
+  pdLog(`battito: passati ${dt} s (attesi 30)${dt > 45 ? ' - TIMER RALLENTATO' : ''}; pagina ${document.visibilityState === 'hidden' ? 'nascosta' : 'visibile'}; scheda ${S.connected ? 'collegata' : 'NON collegata'}; fix della pagina ${PD.fix}, ultimo ${PD.fixMs ? Math.round((now - PD.fixMs) / 1000) + ' s fa' : 'mai'}${n}`);
+}
+setInterval(pdBeat, 30000);
+document.addEventListener('visibilitychange', () => pdLog('pagina ' + (document.visibilityState === 'hidden' ? 'NASCOSTA (schermo spento o app in secondo piano)' : 'visibile')));
+$('pdcopia').addEventListener('click', async () => { try { await navigator.clipboard.writeText(PD.righe.slice().reverse().join('\n')); $('pdsum').textContent = 'Diario copiato: incollalo dove serve.'; } catch (e) { $('pdsum').textContent = 'Non riesco a copiare: seleziona il testo a mano.'; } });
+$('pdpulisci').addEventListener('click', () => { PD.righe = []; try { localStorage.removeItem('pdiario'); } catch (e) { /* niente da togliere */ } pdLog('diario svuotato'); });
+pdRender();
+async function sendPos() {
+  if (!S.pos) return;
+  PD.inv++; PD.invMs = Date.now();
+  if (!S.connected) { PD.invEsito = 'saltato: scheda non collegata'; pdLog('invio posizione saltato: scheda non collegata'); return; }
+  try { await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); PD.invOk++; PD.invEsito = 'ok'; pdLog('posizione inviata alla scheda: ok'); }
+  catch (e) { PD.invEsito = 'ERRORE ' + (e && e.message || e); pdLog('invio posizione NON riuscito: ' + (e && e.message || e)); throw e; }
+}
 function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt; $('pos').className = 'ok'; sendPos().catch(e => log('posizione: ' + e)); }
 // Posizione continua dal GPS del telefono (12/12/2026): watchPosition, la scheda riceve un nuovo POSITION se ci si e' mossi di almeno POS_MOVE_M metri o sono passati POS_EVERY_MS dall'ultimo.
 // Un locatore scritto a mano resta fisso e ferma il GPS. Se il GPS manca, la scheda tiene l'ultimo punto (mai una posizione inventata) e la pagina lo dice.
@@ -1111,6 +1151,8 @@ function distM(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.la
 function oraTxt(d) { return d.toTimeString().slice(0, 8); }
 function onGpsFix(p) {
   const q = { lat: p.coords.latitude, lon: p.coords.longitude }, now = Date.now();
+  const pdGap = PD.fixMs ? now - PD.fixMs : 0; PD.fix++; PD.fixMs = now;
+  if (PD.fix === 1) pdLog('primo fix dal GPS'); else if (pdGap > 10000) pdLog(`fix dal GPS dopo ${Math.round(pdGap / 1000)} s di silenzio`);
   gpsFixMs = now; const wasStale = gpsStale; gpsStale = false;
   const first = !gpsLast, moved = gpsLast ? distM(gpsLast, q) : 0;
   if (!first && !wasStale && moved < POS_MOVE_M && now - gpsLastSentMs < POS_EVERY_MS) return;     // fermo: non si ripete il punto prima del tempo
@@ -1134,7 +1176,7 @@ let gpsNativeStop = null;
 function avviaGps() {
   if (gpsWatch !== null) return;
   if (!window.__posNativa) { avviaGpsWebView(); return; }
-  gpsWatch = 'nativo';
+  gpsWatch = 'nativo'; pdLog('GPS avviato (servizio nativo)');
   if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
   gpsAgeTimer = setInterval(controllaEta, 5000);
   window.__posNativa(ev => { if (gpsWatch === 'nativo' && ev && typeof ev.lat === 'number' && typeof ev.lon === 'number') onGpsFix({ coords: { latitude: ev.lat, longitude: ev.lon } }); }).then(stop => {
@@ -1147,11 +1189,13 @@ function avviaGpsWebView() {
   if (gpsWatch !== null) return;
   if (!navigator.geolocation) { $('pos').textContent = 'Il telefono non offre la posizione: scrivi il locatore.'; $('pos').className = 'err'; return; }
   if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
+  pdLog('GPS avviato (WebView)');
   gpsWatch = navigator.geolocation.watchPosition(onGpsFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   gpsAgeTimer = setInterval(controllaEta, 5000);
   if (window.__posServizio) window.__posServizio(true);                             // nell'app: servizio in primo piano, il GPS continua a schermo spento
 }
 function fermaGps() {
+  if (gpsWatch !== null) pdLog('GPS fermato');
   if (typeof gpsWatch === 'number' && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch);
   if (gpsAgeTimer) { clearInterval(gpsAgeTimer); gpsAgeTimer = null; }
   if (gpsNativeStop) { gpsNativeStop(); gpsNativeStop = null; }

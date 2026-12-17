@@ -471,6 +471,9 @@ const MOCK = require('./mock_board.js');
     await ctx3.setGeolocation({ latitude: 43.87600, longitude: 11.05226 });          // circa 123 m
     const okMove = await p3.waitForFunction(() => /43\.87600/.test(document.getElementById('pos').textContent) && /aggiornata alle \d\d:\d\d:\d\d/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false);
     check(okMove, 'spostamento oltre 25 m: la pagina aggiorna la posizione e mostra l\'ora dell\'aggiornamento');
+    check(await p3.evaluate(() => { const t = document.getElementById('pdtxt').textContent; return /primo fix dal GPS/.test(t) && /posizione inviata alla scheda: ok/.test(t) && /Bluetooth: collegato/.test(t) && /ultimo fix dal GPS: \d\d:\d\d:\d\d/.test(document.getElementById('pdsum').textContent) && /collegata/.test(document.getElementById('pdsum').textContent); }), 'diario della posizione: fix, invio alla scheda e collegamento Bluetooth hanno la loro riga con l\'ora');
+    await p3.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    check(await p3.evaluate(() => /NASCOSTA/.test(document.getElementById('pdtxt').textContent)), 'diario della posizione: lo schermo spento (pagina nascosta) e\' registrato');
     check(await p3.evaluate(() => { const b = window.__board.posBytes; return b && b.length === 7 && b[0] === 1; }), 'la scheda riceve la nuova posizione GPS di 7 byte');
     check(await p3.evaluate(() => window.__svc.length === 1 && window.__svc[0] === true), 'nell\'app il GPS continuo accende il servizio in primo piano (una volta)');
     // il GPS tace: dopo 30 s senza fix la pagina scrive l'ultimo punto con la sua eta'

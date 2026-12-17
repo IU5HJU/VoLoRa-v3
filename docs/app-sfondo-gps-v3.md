@@ -21,7 +21,10 @@ Ogni anello può fermarsi. **I punti in cui si può fermare sono quattro: il GPS
 2. **Il Bluetooth si disconnette** a schermo spento (e la riconnessione automatica non parte con la pagina nascosta): `S.connected` falso, nessun invio.
 3. **Timer della pagina rallentati**: la pausa del `writeCmd` o i controlli di età (`controllaEta`, 5 s) arrivano in ritardo; meno probabile come causa dello stop totale.
 
-## 4. Come si trova la causa (prima di correggere)
+## 4. Come si trova la causa (prima di correggere) — DIARIO SCRITTO il 17/12/2026
+**Fatto sul PC, non provato su un telefono.** La pagina ha il riquadro «Diario della posizione» (sotto «Usa il locatore»): riga di riepilogo, tasto «Copia il diario», diario con l'ora di ogni passo, che resta anche se la pagina si ricarica (300 righe). Registra: primo fix e pause del GPS oltre 10 s, ogni invio alla scheda (ok, errore o saltato perché la scheda non è collegata), collegamento e caduta del Bluetooth, pagina nascosta/visibile, avvio e stop del GPS e un **battito ogni 30 s** (se gli intervalli reali sono molto più lunghi, scrive «TIMER RALLENTATO»; nell'app aggiunge lo stato del servizio nativo: vivo o fermo, fix nativi, ultimo fix). Parte nativa: `PosizioneService` conta i fix, `GpsTimePlugin.diagnosi()` li dà alla pagina (compilata dalla CI, mai provata su un telefono).
+
+**Come si prova:** collega la scheda, lascia girare il GPS, spegni lo schermo 5-10 minuti (meglio in movimento), riaccendi e apri il diario: «Copia il diario» e incollalo qui. Come si legge: fix che si fermano = GPS o servizio; fix che arrivano ma «invio NON riuscito» o scheda «NON collegata» = Bluetooth; battiti rari = pagina rallentata; nessun battito per minuti = processo fermato.
 Aggiungere alla pagina un **diario della posizione che si legge dopo**, con l'ora di ogni passo:
 - ora dell'**ultimo fix ricevuto dal servizio** (se si ferma = problema del GPS o del servizio);
 - ora e **esito dell'ultimo invio alla scheda** (se i fix arrivano e l'invio no = Bluetooth o pagina);

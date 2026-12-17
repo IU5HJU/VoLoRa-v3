@@ -23,12 +23,18 @@ public class PosizioneService extends Service {
     private static final String CANALE = "volora_posizione";
     private static final int ID = 3201;
     private LocationManager lm = null;
+    // Diagnosi (17/12/2026, docs/app-sfondo-gps-v3.md): servizio vivo? quanti fix nativi, quando l'ultimo (tempo monotono di Android)
+    public static volatile boolean attivo = false;
+    public static volatile int nFix = 0;
+    public static volatile long ultimoFix = 0;
 
     // Il GPS lo legge il SERVIZIO, non la pagina (15/12/2026): con lo schermo spento il WebView considera la pagina nascosta e ferma navigator.geolocation (la posizione si fermava quando si spegneva il telefono).
     // Ogni fix va alla pagina con l'evento «posizione» del plugin GpsTime (la pagina continua a girare in secondo piano: KeepRunning).
     private final LocationListener ascolto = new LocationListener() {
         @Override
         public void onLocationChanged(Location l) {
+            nFix++;
+            ultimoFix = android.os.SystemClock.elapsedRealtime();
             GpsTimePlugin.fix(l.getLatitude(), l.getLongitude(), l.getAccuracy(), l.getTime());
         }
 
@@ -64,6 +70,7 @@ public class PosizioneService extends Service {
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         else startForeground(ID, n);
+        attivo = true;
         if (lm == null && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             try {
                 lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -81,6 +88,7 @@ public class PosizioneService extends Service {
 
     @Override
     public void onDestroy() {
+        attivo = false;
         if (lm != null) { try { lm.removeUpdates(ascolto); } catch (SecurityException e) { /* gia' tolto */ } lm = null; }
         stopForeground(true);
         super.onDestroy();

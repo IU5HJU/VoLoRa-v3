@@ -124,6 +124,17 @@ public class GpsTimePlugin extends Plugin {
         }
     }
 
+    // Diagnosi del servizio «posizione attiva»: vivo o fermo, quanti fix ha avuto, quanto tempo fa l'ultimo (-1 = mai).
+    @PluginMethod
+    public void diagnosi(final PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("servizio", PosizioneService.attivo);
+        o.put("fix", PosizioneService.nFix);
+        long u = PosizioneService.ultimoFix;
+        o.put("ultimoFa", u == 0 ? -1 : SystemClock.elapsedRealtime() - u);
+        call.resolve(o);
+    }
+
     @PluginMethod
     public void servizioFerma(final PluginCall call) {
         final Context ctx = getContext();

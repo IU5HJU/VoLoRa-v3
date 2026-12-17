@@ -23,6 +23,7 @@ window.__posNativa = async onFix => {
     return async () => { try { await h.remove(); } catch (e) { /* gia' tolto */ } try { await GpsTime.servizioFerma(); } catch (e) { /* gia' fermo */ } };
   } catch (e) { return null; }
 };
+window.__posDiagnosi = () => GpsTime.diagnosi();      // diario della posizione: servizio vivo, fix nativi, ultimo fix (android-src/GpsTimePlugin.java)
 window.__posServizio = async on => { try { if (on) await GpsTime.servizioAvvia(); else await GpsTime.servizioFerma(); } catch (e) { /* senza servizio la pagina funziona lo stesso, con lo schermo acceso */ } };
 // Notifica del sistema (android-src/GpsTimePlugin.java, notifica): l'avviso del nodo e l'arrivo di un'immagine, anche con l'app in secondo piano.
 window.__notifica = (titolo, testo) => { GpsTime.notifica({ titolo, testo }).catch(() => { /* senza permesso la pagina ha comunque riquadro, suono e vibrazione */ }); };
