@@ -53,17 +53,36 @@ Se è bloccato, **l'invio non si perde: resta in attesa** e parte appena le cond
 - Quante mobili in movimento regge un nodo a R10 senza perdere HELLO.
 - Perdita di una chiamata voce durante la breve uscita a R10.
 
-## 8. Uscita momentanea su LoRa APRS (rete di Guzman) ogni 10 min (idea dell'autore, 17/12/2026)
+## 8. Uscita momentanea su LoRa APRS (rete di Guzman) ogni 10 min (idea dell'autore, 17/12/2026; proposte approvate e parametri letti dal repository, 17/12/2026)
 
-**Stato:** idea da studiare. **Nessun codice, niente provato su schede.** Riguarda la **mobile**; lo stesso meccanismo per il nodo è già in `docs/roadmap-nodo-v3.md` (Road3).
+**Stato:** le proposte di §8.4 e §8.6 sono **approvate dall'autore (17/12/2026)**; i parametri (§8.2) sono **letti dai repository pubblici** di Guzman. **Nessun codice, niente provato su schede.** Riguarda la **mobile**; lo stesso meccanismo per il nodo è già in `docs/roadmap-nodo-v3.md` (Road3).
 
 ### 8.1 L'idea
 Ogni **10 minuti** la mobile cambia **modo e frequenza** per un momento, manda **una posizione** sulla rete LoRa APRS e torna a come era. Si abilita con una **spunta** (di partenza **spenta**). Nominativo e posizione vanno sempre (`docs/regole-radioamatoriali.md`).
 
-### 8.2 Parametri della rete: da verificare
-- Non sono scritti in questo repository: il solo riferimento è il formato della batteria «come il firmware LoRa APRS iGate di Guzman» (`battery_info.h`).
-- **[?]** I valori che conosco a memoria (frequenza europea 433,775 MHz; BW 125, SF 12, CR 4/5, preambolo 8; parola di sincronismo diversa dalla nostra; pacchetto = intestazione di 3 byte + testo APRS) **non sono verificati qui**. Prima di scrivere codice si leggono dal firmware di Guzman e dalla rete (o si chiedono all'autore). Frequenza e parametri restano **impostabili** (campo del chip da controllare; 433,775 cade nei canali digitali di `docs/band-plan.md`).
-- Riferimento tecnico: i parametri LoRa di R10 sono BW125 SF12 CR4/5 preambolo 8; se i valori APRS sono quelli sopra, **cambiano solo frequenza, sincronismo e frame**.
+### 8.2 Parametri della rete (letti dai repository pubblici, 17/12/2026)
+Fonti: `github.com/richonguzman/LoRa_APRS_iGate` (commit `6460b4b`), `.../LoRa_APRS_Tracker` (`971d5b4`), libreria RadioLib 7.6.0 (versione fissata in `common_settings.ini`). Sigla **[G]** = letto nel codice di Guzman; **[R]** = letto nella libreria; **[?]** = non verificato.
+
+| Dato | Valore | Dove |
+|---|---|---|
+| Frequenza di partenza | **433,775 MHz** (rx e tx) | [G] iGate `data/igate_conf.json`, `configuration.cpp`; Tracker `tracker_conf.json` (profilo 0) |
+| Altri profili del Tracker | 434,855 MHz (SF9 CR4/7), 439,9125 MHz (SF12 CR4/5), 915 MHz | [G] `tracker_conf.json` |
+| Spreading factor | **12** | [G] |
+| Banda | **125 kHz** | [G] |
+| Coding rate | **4/5** (`codingRate4 = 5`) | [G] |
+| CRC | **acceso** (`setCRC(true)`) | [G] `lora_utils.cpp` |
+| Parola di sincronismo | **0x12** (non impostata nel codice di Guzman: vale il valore predefinito della libreria, «privata») | [R] `SX1278.h`, `SX1262.h` (RadioLib 7.6.0) |
+| Preambolo | **8 simboli** (predefinito della libreria, non impostato da Guzman) | [R] |
+| Potenza | 20 dBm predefinita; limite di corrente SX127x 120 mA | [G] |
+| Pacchetto | 3 byte `3C FF 01` + testo APRS | [G] `lora_utils.cpp` (`radio.transmit("\x3c\xff\x01" + packet)`) |
+| Testo APRS | `NOMINATIVO>APLRT1,WIDE1-1:` + posizione in **Base91** compressa (+ commento); «APLRT1» è il campo di destinazione del Tracker, «WIDE1-1» il percorso di partenza | [G] Tracker `station_utils.cpp`, `tracker_conf.json` (`path`) |
+| Accesso al canale | CAD, poi attesa DIFS e ritardo casuale (BEB); pacchetto scartato se scade | [G] `sendNewPacket` |
+| Simbolo del Tracker | scelto per profilo (`[`, `>`, `b`…), tabella `/` | [G] `tracker_conf.json` |
+
+**Confronto con R10 (calcolato):** BW125, SF12, CR4/5 e preambolo 8 sono **uguali a R10**; **cambiano la frequenza** (433,775 contro il canale VoLoRa), **la parola di sincronismo** (0x12 contro la nostra 0x5D) **e il contenuto del pacchetto**. Il cambio è quindi solo frequenza + sincronismo + frame.
+
+**[?] Non verificato:** se tutti gli iGate europei usano questi valori (sono quelli predefiniti dei due progetti); la lunghezza esatta in byte del nostro pacchetto (dipende da nominativo, commento e percorso); se il SX1278/SX1262 delle nostre schede accetta il cambio a caldo di sincronismo e frequenza senza reinizializzare (la v2 l'ha provato per MeshCom, `docs/roadmap-nodo-v3.md`, ma non per questo caso); il tempo di cambio e ritorno.
+- 433,775 MHz cade nei canali digitali di `docs/band-plan.md` (433,625-433,775). Frequenza e sincronismo restano **impostabili** nella nostra mobile.
 
 ### 8.3 Costo in tempo d'aria (calcolo, formula verificata sul HELLO da 19 B = 1,319 s)
 | Pacchetto APRS | Aria a SF12 BW125 | Ogni 10 min |
@@ -84,15 +103,15 @@ Sotto l'1 % del chip anche a +20 dBm. In più c'è il tempo di **cambio dei para
 ### 8.5 Rapporto con il beacon a R10 (§1-§5)
 Sono due cose separate: il beacon a R10 va **al nodo VoLoRa** (traccia sul reflector); questa va **alla rete APRS**. Possono coesistere; la spunta decide solo la seconda.
 
-### 8.6 Decisioni aperte (all'autore)
-1. **Dove sta la spunta:** pagina di configurazione, comando seriale, app, o tutte?
-2. **Parametri APRS** (frequenza, sincronismo, formato): confermarli o darmi la fonte.
-3. **Simbolo e commento** del pacchetto (es. commento «VoLoRa V3 mobile»).
-4. **Sempre ogni 10 min** anche in movimento, o più spesso in movimento (la rete APRS è condivisa: più pacchetti = più aria per gli altri)?
-5. **Potenza** del pacchetto APRS: +17 dBm, o anche qui +20 (legato al beacon, §5 punto 6)?
-6. **Mobile in Voce:** l'uscita di 3-5 s è accettata solo a PTT fermo da un po' (come il punto 2 di §5)?
+### 8.6 Decisioni (17/12/2026: tutte le proposte approvate dall'autore)
+1. **Spunta:** su pagina di configurazione, comando seriale e app; di partenza **spenta**.
+2. **Parametri APRS:** quelli di §8.2, impostabili.
+3. **Simbolo e commento:** simbolo da scegliere fra quelli del Tracker; commento «VoLoRa V3 mobile» (da confermare nel testo).
+4. **Cadenza:** ogni **10 min** fissi, anche in movimento (la rete APRS è condivisa).
+5. **Potenza:** il pacchetto APRS è solo un'uscita del beacon: +17 dBm di base; il +20 vale solo con le regole di §5 punto 6 (con 10 min fra un invio e l'altro, 0,4-0,5 %, rientra nell'1 %), da legare al BOOST.
+6. **Mobile in Voce:** l'uscita (3-5 s) solo a PTT fermo da un po', come il punto 2 di §5.
 
 ### 8.7 Misure da fare prima del codice
-- Parametri veri della rete e un pacchetto reale ricevuto da un iGate (log).
+- Un pacchetto reale ricevuto da un iGate (log): conferma che i valori di §8.2 sono quelli della rete in zona.
 - Tempo vero di cambio parametri e ritorno sulla scheda.
 - Se un iGate vicino sente il pacchetto e lo porta su APRS-IS (dichiarazione dell'autore o log).
