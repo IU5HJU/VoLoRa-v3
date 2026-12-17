@@ -185,6 +185,16 @@ struct RepRig {
     mobA.pttEnd(vworld.now);
   }
 };
+// 17/12/2026: il nodo a RIPOSO (a R10, ciclo dei nodi fermo) manda il BEACON dell'ora a R10 da solo, senza uscire dal gradino
+static void restBeacon10() {
+  struct Clk : v3::vs::TimeSource { RepRig* r = nullptr; bool timeNow(uint64_t* u, uint16_t* sg, uint8_t* hp) override { *u = 1'800'000'000'000ull + static_cast<uint64_t>(r->vworld.now * 1000.0); *sg = 80; *hp = 0; return true; } };
+  RepRig r("IU5HJU/N"); Clk clk; clk.r = &r; r.rep.setTimeSource(&clk, 600.0);
+  r.nr->enableRest();
+  bool queued = false;
+  for (double t = 0; t < 650.0 && !queued; t += 0.005) { r.step(0.005); queued = r.nd.textBusy() && r.rep.timeBeacons10() >= 1; }
+  CHECK(queued && r.rep.timeBeacons10() == 1 && "a riposo il BEACON dell'ora a R10 esce dal nodo entro 10 minuti");
+  CHECK(!r.nr->inVoiceMode() && r.mode.voice == 3 && "la radio e' a R10; le sole uscite a R5 sono quelle gia' previste (due avvisi d'avvio e il BEACON dell'ora a R5), nessuna per il BEACON a R10");
+}
 static void repeater() {
   {
     RepRig r("IU5HJU/N");
@@ -378,7 +388,7 @@ static void restDataHello() {
 }
 
 int main() {
-  restDataHello();
+  restDataHello(); restBeacon10();
   restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

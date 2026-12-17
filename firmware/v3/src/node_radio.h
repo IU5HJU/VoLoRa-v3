@@ -228,6 +228,10 @@ class NodeRadio : public Ports {
     if (dataNow && !dataWas_) rest_->onDataHello(now);
     if (!dataNow && dataWas_) rest_->onDataDone(now);
     dataWas_ = dataNow;
+    if (rep_ && curMode_ == Mode::Data && rest_->state() == RestMachine::REST && !sending_ && !data_->receiving() && !data_->textBusy()) {      // il BEACON dell'ora a R10 esce dal nodo a riposo (gia' a R10, senza uscite)
+      uint8_t bf[24]; const size_t bn = rep_->timeBeacon10AtRest(now, false, bf, sizeof bf);
+      if (bn) data_->sendFrameOnce(bf, bn, now);
+    }
     if (rep_ && curMode_ == Mode::Data && rest_->state() == RestMachine::REST && rep_->timeBeaconDue(now)) rest_->timeBeaconDue(now);      // il BEACON dell'ora e' da mandare: breve uscita a R5
     if (rest_->inExcursion() && rep_ && rep_->timeBeacons() != timeSentSeen_) rest_->timeBeaconSent(now);
     timeSentSeen_ = rep_ ? rep_->timeBeacons() : 0;

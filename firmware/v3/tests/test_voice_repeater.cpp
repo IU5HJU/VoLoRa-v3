@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "../src/position.h"
@@ -324,6 +325,20 @@ int main() {
     vd::Session tx2, rx2; tx2.begin("IU5HJU", bin, true); rx2.begin("IZ5FSN", kPos, true); tx2.startOver(0.0, false);
     const size_t n2 = tx2.txPacket(audio, 192, false, f, sizeof f, 0.0); rx2.onFrame(f, n2, -90, 5, 5, 1.0);
     CHECK(rx2.startBad() == 1 && vd::startWhy(f, n2) == 2, "il blocco binario col tipo 0 e' proprio il caso che falliva (motivo 2)");
+  }
+  // 19b) il BEACON dell'ora a R10 del nodo A RIPOSO (17/12/2026): stessa regola di tempo, senza uscita di gradino
+  {
+    struct Clk2 : vs::TimeSource { uint64_t u = 1'800'000'000'000ull; bool timeNow(uint64_t* o, uint16_t* sg, uint8_t* hp) override { *o = u; *sg = 80; *hp = 0; return true; } };
+    auto count = [&](bool busy, bool on, bool* decodedOk) {
+      Rig r; vs::Repeater n; Clk2 c; node(n, r, "IU5HJU/N", 3); n.setTimeSource(&c, 600.0); n.setTime10(on);
+      int got = 0; uint8_t f[24]; const uint64_t base = c.u;
+      for (uint64_t t = 0; t < 1'300'000; t += 100) { c.u = base + t; const size_t k = n.timeBeacon10AtRest(0, busy, f, sizeof f);
+        if (k) { got++; mesh::BeaconTime bt; if (decodedOk) *decodedOk = mesh::decodeBeaconTime(f, k, &bt) && bt.hasTime && std::string(bt.call) == "IU5HJU/N" && bt.utcMs >= base; } }
+      return got; };
+    bool dec = false;
+    CHECK(count(false, true, &dec) == 2 && dec, "a riposo: un BEACON dell'ora a R10 ogni 10 minuti (due in 1300 s), con l'ora e il nominativo del nodo");
+    CHECK(count(true, true, nullptr) == 0, "canale occupato per tutta la finestra: niente (al massimo 4 tentativi)");
+    CHECK(count(false, false, nullptr) == 0, "con il flag time10 spento non esce");
   }
   // 19) il nodo come riferimento d'ora (11/12/2026): un BEACON con l'ora ogni minuto, a canale libero e senza voce in corso; senza ora niente
   {

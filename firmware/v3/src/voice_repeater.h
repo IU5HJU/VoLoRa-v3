@@ -285,6 +285,28 @@ class Repeater {
     radio_->leaveRung();
     t10Want_ = false;
   }
+  // Il BEACON con l'ora a R10 del nodo A RIPOSO (17/12/2026): il nodo e' gia' a R10 e il ciclo dei nodi (`loop`) non gira, quindi il BEACON non usciva e gli altri nodi a R10 (che segnalano la doppia copertura)
+  // e le mobili in Dati non lo sentivano. Stessa regola di tempo di sendTimeBeacon10 (ultimi 2 s di un ciclo da 10 s, nel ciclo del periodo scelto dall'hash del nominativo, istante dentro la finestra), ma SENZA
+  // uscita di gradino: se e' il momento ritorna il frame da trasmettere subito (0 = non ora). `channelBusy`: canale occupato (si riprova nella finestra del ciclo dopo, al massimo 4 volte).
+ public:
+  size_t timeBeacon10AtRest(double now, bool channelBusy, uint8_t* out, size_t cap) {
+    (void)now;
+    if (!time_ || !time10On_ || timeEveryS_ <= 0) return 0;
+    uint64_t u = 0; uint16_t sg = 0; uint8_t hp = 0;
+    if (!time_->timeNow(&u, &sg, &hp)) return 0;
+    const uint64_t cyc = u / 10000u; const double ph = static_cast<double>(u % 10000u) / 1000.0;
+    const uint32_t cycles = timeEveryS_ >= 10.0 ? static_cast<uint32_t>(timeEveryS_ / 10.0) : 1u;
+    const uint32_t h = nodeHash();
+    if (cyc % cycles == h % cycles && cyc != t10Armed_) { t10Armed_ = cyc; t10Want_ = true; t10Tries_ = 0; }
+    const double off = vd::kNodeWindowS + 0.1 + static_cast<double>((h >> 8) % 4u) * 0.1;
+    if (!t10Want_ || cyc == t10Last_ || ph < off || ph >= off + kTime10TxWindowS) return 0;
+    if (channelBusy) { time10Busy_++; if (++t10Tries_ >= 4) t10Want_ = false; return 0; }
+    t10Last_ = cyc; t10Want_ = false;
+    const size_t n = mesh::encBeaconTime(out, cap, call_, u, sg, hp);
+    if (n) time10Sent_++;
+    return n;
+  }
+ private:
   // l'hash del nominativo del NODO (con l'eventuale /N e un sale): non e' quello delle mobili (vd::Session::callHash)
   uint32_t nodeHash() const { uint32_t h = 2166136261u ^ 0x4E4F4445u; for (const char* c = call_; *c; c++) { char x = *c; if (x >= 'a' && x <= 'z') x = static_cast<char>(x - 32); h = (h ^ static_cast<uint8_t>(x)) * 16777619u; } return h ^ (h >> 15); }
   // identificazione col nominativo /N: a fine conversazione (30 s) e ogni 10 minuti di attivita', solo a canale libero
