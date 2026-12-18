@@ -1,5 +1,7 @@
 # Copertura dei nodi dai segnali di posizione e dalla qualità (STUDIO, 17-18/12/2026)
 
+**Prima prova reale (18/12/2026, 22:31, schermata dell'autore):** mobile IU5HJU in voce standard con locatore fisso → BEACON a R10 → nodo IU5HJU/N (T3, firmware 41b614d) → reflector di Prime con `--coverage-dir` → menu **Coperture** della mappa pubblica: «IU5HJU/N Nodo_V3: R10 4 punti, R5 0 punti, cerchio di partenza 0,1 km, 1 settore su 36 con dati R10». **Funziona tutta la catena per il layer R10.** Non ancora visto: i punti R5 (voce), il file scritto sul disco (la prima scrittura oraria è attesa dopo le 23:17), e il comportamento dopo giorni.
+
 **Stato:** studio aperto su richiesta dell'autore (IU5HJU), **riscritto il 18/12/2026** con le regole da lui dettate. **Nessun codice per questa parte, niente provato su schede.** Il disegno si vede nel mockup `docs/mockup-copertura-v3.html` (**dati di esempio inventati**, non misure; allineato il 18/12/2026: menu Coperture, sasso nello stagno, periodo dallo storico).
 
 ## 1. L'idea: il sasso nello stagno
@@ -108,3 +110,6 @@ storico-coperture/
 8. Dove si vede oltre alla mappa pubblica del reflector: pagina del nodo e app (dopo).
 
 **Chiusa:** il nodo **non** manda un BEACON «sono a R10»: basta il BEACON con l'ora che manda a R10 (nodo a riposo, `docs/posizione-r10-v3.md` §9; provato sul PC, non su schede).
+
+## 10. Da migliorare (annotato il 18/12/2026, non fatto)
+- **Mobile ferma:** con il locatore fisso la mobile manda lo stesso punto ogni 10 minuti e ogni volta, dopo 60 secondi, entra nello storico (144 righe al giorno uguali, il contatore «punti» sale senza dire niente di nuovo). Proposta: stesso punto (meno di 10 m) della stessa mobile e dello stesso gradino **al massimo una riga all'ora**. Meno scritture sul disco, meno spazio, la copertura non cambia. Da fare insieme al prossimo aggiornamento del reflector.
