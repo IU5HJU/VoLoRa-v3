@@ -270,6 +270,7 @@ struct MobTimeSink : v3::vdb::Board::TimeSink {
   bool onBeaconFrame(const uint8_t* f, size_t n, int rung) override {
     v3::mesh::BeaconTime bt;
     if (n < 1 || (f[0] >> 4) != v3::mesh::kVersion || (f[0] & 15) != v3::mesh::kTBeacon) return false;
+    if (v3::mesh::decodeBeaconTime(f, n, &bt)) { const size_t cl = strlen(bt.call); if (cl >= 2 && bt.call[cl - 2] == '/' && toupper(bt.call[cl - 1]) == 'N') nodeHeardAt = nowSec(); }      // BEACON di un NODO (/N) sentito in voce: vale come «nodo sentito» per la posizione automatica
     if (v3::mesh::decodeBeaconTime(f, n, &bt) && bt.hasTime) {
       const bool had = utcClock.valid();
       if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis()) && timeLogDue(had)) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
@@ -980,33 +981,50 @@ static void dialogLoop(double now) {
 
 // ---------------------------------------------------------------- posizione GPS automatica a R10 (17/12/2026, docs/posizione-r10-v3.md; decisione in pos_beacon.h)
 // Il BEACON di posizione (15 byte, nessun ACK) parte a R10 con le regole approvate: fermo ogni 10 minuti, in movimento 20 m e 60 s, solo se si e' sentito un nodo negli ultimi 15 minuti, la voce vince.
-// SOLO MODO DATI (la mobile sta gia' a R10): l'uscita a R10 del modo Voce non e' ancora collegata (pos_beacon.h la decide, la scheda non la fa). Il frame lo costruisce mesh::encBeaconPosition. STUDIO: mai su schede.
+// MODO DATI: la mobile sta gia' a R10. VOCE STANDARD (18/12/2026): breve uscita a R10 (Board::positionExcursion), poi di nuovo R5; voce diretta non collegata. Il frame lo costruisce mesh::encBeaconPosition. STUDIO: mai su schede.
 static v3::posb::PosBeacon posBeacon;
 static uint8_t posLastBlock[7] = {0, 0, 0, 0, 0, 0, 0};
 static double posNextCheckAt = 0;
-static void posBeaconTick(double now) {
+static void posBeaconTick(double now, bool voice = false) {
   uint8_t b[7]; v3::Position p;
   if (posBlock7(b) && memcmp(b, posLastBlock, 7) != 0) { memcpy(posLastBlock, b, 7); if (v3::positionFromBlock(b, p)) posBeacon.onPosition(p, now); }
   if (now < posNextCheckAt) return;
   posNextCheckAt = now + 2.0;                                                                // un controllo ogni 2 s
-  if (!station || !call[0]) return;
-  { static uint32_t seenNodeBeacons = 0; if (station->nodeBeacons() != seenNodeBeacons) { seenNodeBeacons = station->nodeBeacons(); nodeHeardAt = station->nodeBeaconAt(); } }      // il BEACON del nodo a R10 (finestra dei nodi) vale come «nodo sentito»
-  v3::posb::Inputs in; in.now = now; in.voiceMode = false;
-  in.dataSession = station->sending() || station->receiver().receiving() || dlg.active() || dlgGoAt > 0;
+  if (!call[0]) return;
+  v3::posb::Inputs in; in.now = now; in.voiceMode = voice;
+#if defined(VL3_VOICE_V2)
+  if (voice) {                                                                               // VOCE STANDARD (18/12/2026): breve uscita a R10; PTT, voce e «nodo sveglio» vengono dalla Board
+    if (!hub || !hub->ok() || curMode != kVoiceStd) return;
+    if (hub->nodeHeardAt() > nodeHeardAt) nodeHeardAt = hub->nodeHeardAt();
+    in.ptt = pttButton.pressed(); in.voiceRx = hub->busy(); in.nodeAwakeAgoS = hub->relayedAgoS(now); in.dataSession = false;
+  } else
+#endif
+  {
+    if (!station) return;
+    { static uint32_t seenNodeBeacons = 0; if (station->nodeBeacons() != seenNodeBeacons) { seenNodeBeacons = station->nodeBeacons(); nodeHeardAt = station->nodeBeaconAt(); } }      // il BEACON del nodo a R10 (finestra dei nodi) vale come «nodo sentito»
+    in.dataSession = station->sending() || station->receiver().receiving() || dlg.active() || dlgGoAt > 0;
+  }
   in.nodeHeardAgoS = nodeHeardAt < -1e8 ? -1.0 : now - nodeHeardAt;
   const v3::posb::Decision d = posBeacon.poll(in);
   static v3::posb::Why lastWhy = v3::posb::Why::Send; static double lastWhyLog = -1e9;
   if (!d.send) {
-    if ((d.why != lastWhy && d.why != v3::posb::Why::NotDue) || (d.why == v3::posb::Why::NoNode && now - lastWhyLog > 300.0)) { lastWhy = d.why; lastWhyLog = now; Serial.printf("[posizione] niente invio: %s\n", v3::posb::PosBeacon::text(d.why)); }
+    if ((d.why != lastWhy && d.why != v3::posb::Why::NotDue) || (d.why == v3::posb::Why::NoNode && now - lastWhyLog > 300.0)) { lastWhy = d.why; lastWhyLog = now; Serial.printf("[posizione] niente invio%s: %s\n", voice ? " (in voce)" : "", v3::posb::PosBeacon::text(d.why)); }
     return;
   }
-  if (radio.channelBusyV2()) return;                                                         // canale occupato: si riprova fra 2 s (gli intervalli non ripartono)
   uint8_t fr[24]; const size_t n = v3::mesh::encBeaconPosition(fr, sizeof fr, call, b);
   if (!n) return;
-  radio.benchSetRung(kRendezvous);                                                           // a R10, qualunque sia il gradino dei dati
-  const bool okTx = radio.benchSend(fr, n);
-  benchBack();
-  if (okTx) { posBeacon.sent(now); lastWhy = v3::posb::Why::Send; Serial.printf("[posizione] BEACON di posizione inviato a R10 (%u byte, %s%s)\n", static_cast<unsigned>(n), posBeacon.moving() ? "in movimento" : "fermo", d.boost ? ", intervallo da +20 dBm (la potenza resta quella normale)" : ""); tlog.addf(now, "posizione automatica inviata a R10"); }
+  bool okTx = false;
+#if defined(VL3_VOICE_V2)
+  if (voice) okTx = hub->positionExcursion(fr, n, pttButton.pressed(), now);                 // controlla il canale R10, trasmette, torna a R5 (la Board lo scrive nel log)
+  else
+#endif
+  {
+    if (radio.channelBusyV2()) return;                                                       // canale occupato: si riprova fra 2 s (gli intervalli non ripartono)
+    radio.benchSetRung(kRendezvous);                                                         // a R10, qualunque sia il gradino dei dati
+    okTx = radio.benchSend(fr, n);
+    benchBack();
+  }
+  if (okTx) { posBeacon.sent(now); lastWhy = v3::posb::Why::Send; Serial.printf("[posizione] BEACON di posizione inviato a R10 (%u byte, %s%s%s)\n", static_cast<unsigned>(n), posBeacon.moving() ? "in movimento" : "fermo", voice ? ", in voce standard" : "", d.boost ? ", intervallo da +20 dBm (la potenza resta quella normale)" : ""); tlog.addf(now, "posizione automatica inviata a R10%s", voice ? " (uscita dalla voce)" : ""); }
 }
 
 // ---------------------------------------------------------------- banco di prova della radio (FSKRX / FSKTX), senza protocollo
@@ -1593,6 +1611,7 @@ void loop() {
       { uint64_t cu = 0; uint16_t cs = 1; uint8_t ch = 0; const bool cok = v3::beaconTimeToSend(utcClock, millis(), &cu, &cs, &ch);       // l'ora per gli slot della ricerca e per il CQ: solo se abbastanza buona (<= 1000 ms, <= 4 salti)
         hub->setClock(cok, cok ? cu : 0, cs, ch); }
       hub->loop(millis(), nw, pttButton.pressed() && pttArmed && !menuSys.anyOpen());
+      posBeaconTick(nw, true);                                          // posizione automatica in voce standard: breve uscita a R10 a PTT fermo (18/12/2026)
       if (curMode == kVoiceDirect) {                                    // ricerca: si scrive nel registro quando l'elenco cambia
         static char lastSet[80] = ""; static uint32_t lastChk = 0;
         if (millis() - lastChk >= 1000) {

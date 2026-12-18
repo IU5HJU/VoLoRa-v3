@@ -54,6 +54,8 @@ int main() {
     CHECK(!w.awake(111.0) && w.onPtt(112.0).wake, "dopo il BEACON «torno a R10» il PTT successivo sveglia");
     CHECK(w.holdS() == 60.0, "la tenuta annunciata (60 s) vale per le prossime volte");
     w.onRelayed(200.0); CHECK(w.awake(230.0) && !w.awake(262.0), "con la tenuta di 60 s il RELAYED dura 60 s");
+    CHECK(w.relayedAgoS(230.0) > 29.9 && w.relayedAgoS(230.0) < 30.1, "secondi dall'ultimo RELAYED (posizione automatica in voce)");
+    { WakeTracker n0; CHECK(n0.relayedAgoS(50.0) < 0, "mai sentito un RELAYED: negativo"); }
   }
   {   // «Locale»: mai la sveglia
     WakeTracker w; w.setVia(VoiceVia::Local);

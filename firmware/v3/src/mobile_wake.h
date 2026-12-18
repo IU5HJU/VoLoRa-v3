@@ -61,6 +61,8 @@ class WakeTracker {
   }
   bool awake(double now) const { return awakeUntil_ - now >= kEnoughS; }
   uint32_t wakes() const { return wakes_; }
+  // Secondi dall'ultima copia RELAYED (o via libera) sentita; < 0 = mai. Serve alla posizione automatica in voce: con il nodo sveglio (a R5) non si esce a R10 (docs/posizione-r10-v3.md §4).
+  double relayedAgoS(double now) const { return confirmedAt_ < -1e8 ? -1.0 : now - confirmedAt_; }
 
  private:
   VoiceVia via_ = VoiceVia::Net; double hold_ = kHoldDefaultS, awakeUntil_ = 0.0, turnStart_ = 0.0, jitter_ = 0.0, absentUntil_ = 0.0, confirmedAt_ = -1e9;

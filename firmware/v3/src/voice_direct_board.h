@@ -142,6 +142,21 @@ class Board {
     memcpy(txtBuf_, f, n); txtLen_ = n; txtLeft_ = 2; txtDue_ = 0; return true;
   }
   bool textIdle() const { return txtLeft_ == 0; }
+  // Posizione automatica in VOCE STANDARD (18/12/2026, docs/posizione-r10-v3.md §4-§5): breve uscita a R10 per il BEACON di posizione, poi di nuovo il gradino della voce. Il frame lo costruisce chi chiama
+  // (mesh::encBeaconPosition), non la Board. Solo a PTT fermo, senza voce da sentire o da dire, senza START o parita' in attesa, con il canale R10 libero. Blocca per l'aria (1,2 s a 15 byte) e in quel
+  // tempo la mobile e' sorda. Ritorna true se il frame e' uscito. STUDIO: mai su schede.
+  bool positionExcursion(const uint8_t* f, size_t n, bool pttDown, double now) {
+    if (!ok_ || sub_ != kSubStd || !f || n == 0 || pttDown || busy() || pttPending_ || pttHeld_ || wakeMicOff_ || txtLeft_ > 0 || (parDue_ > 0 && now < parDue_ + 1.0)) return false;
+    const int back = sess_.rungNow();
+    radio_->benchSetRung(10);
+    if (radio_->channelBusyV2()) { radio_->benchSetRung(back); rung_ = back; return false; }       // R10 occupato: si riprova fra 2 s
+    const bool ok = radio_->benchSend(f, n);
+    radio_->benchSetRung(back); rung_ = back;
+    Serial.printf("[posizione] uscita a R10 per il BEACON di posizione: %s, ritorno a R%d\n", ok ? "trasmesso" : "NON PARTITO", back);
+    return ok;
+  }
+  double nodeHeardAt() const { return nodeHeardAt_; }                   // l'ultima volta che in voce si e' sentito un nodo (BEACON «torno a R10» o copia RELAYED); stessa origine di `now` di loop()
+  double relayedAgoS(double now) const { return wake_.relayedAgoS(now); }
   uint32_t announced() const { return announced_; }             // annunci di ricerca trasmessi
   uint32_t announceBusy() const { return announceBusy_; }       // annunci rimandati per canale occupato
   void setMicFloor(int db) { if (audio_) audio_->setMicFloor(db); }
@@ -165,8 +180,8 @@ class Board {
       rxPackets_++;
       {                                                                              // il nodo a due stati: il BEACON «torno a R10» (il nodo dorme) e i frame RELAYED (il nodo e' sveglio)
         char bc[9]; uint8_t bh = 0;
-        if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
-        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
+        if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { nodeHeardAt_ = now; wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
+        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { nodeHeardAt_ = now; if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
       }
       if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
       else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
@@ -397,7 +412,7 @@ class Board {
   bool pre_ = true;
   double preAt_ = 0;
   bool talking_ = false, pttHeld_ = false, playing_ = false, haveRx_ = false, lastPending_ = false;
-  double lastDue_ = 0;
+  double lastDue_ = 0, nodeHeardAt_ = -1e9;
   int nFrames_ = 0, idx_ = 0, lostFrames_ = 0;
   uint8_t frames_[vd::kFramesPerPacket * 16];       // 12 frame codificati (al massimo 16 byte l'uno)
   uint8_t rx_[vd::kFramesPerPacket * 16];
