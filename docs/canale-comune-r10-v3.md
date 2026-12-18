@@ -1,6 +1,6 @@
 # Studio: un canale comune a R10 per tutti i nodi, frequenze di lavoro diverse, voting e roaming (18/12/2026)
 
-**STATO: STUDIO, richiesta dell'autore (IU5HJU).** Nessun codice, niente provato su schede. I tempi sono un **modello**: la durata in aria dei frame è calcolata con la formula del progetto (coincide con i valori già misurati o usati: HELLO 1,32 s, BEACON di posizione 1,155 s); i tempi di **cambio frequenza della radio non sono misurati**.
+**STATO: STUDIO IN DECANTAZIONE (18/12/2026): l'autore (IU5HJU) lo ha chiesto e lo mette da parte per ora. Non si scrive codice e non si propongono modifiche su questa idea finché non la riprende.** Nessun codice, niente provato su schede. I tempi sono un **modello**: la durata in aria dei frame è calcolata con la formula del progetto (coincide con i valori già misurati o usati: HELLO 1,32 s, BEACON di posizione 1,155 s); i tempi di **cambio frequenza della radio non sono misurati**.
 
 ## 1. L'idea e la situazione di oggi
 - **Oggi** tutta la rete usa **433,475 MHz** (nodi e mobili: «impostala uguale su tutte le schede»). Il nodo a riposo sta a R10, la sveglia è un HELLO R10 «voce» (`kOptVoice`, senza ACK), il nodo passa a R5 sulla **stessa frequenza**, ripete, e dopo 40 s torna a R10 (`docs/hello-r10-nodo-v3.md`). Il frame NODO già porta la frequenza del nodo.

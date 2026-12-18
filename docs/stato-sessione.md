@@ -45,7 +45,7 @@
 - Cosa chiedere all'autore: il log dall'avvio con le righe `[web]`, `[RAM]`, `[wifi]`, `[misura] ciclo`.
 
 ## 4. Punti aperti
-- **Studio nuovo (18/12/2026): canale comune a R10, frequenze di lavoro diverse, voting e roaming** → `docs/canale-comune-r10-v3.md` (solo studio, nessun codice; decisioni aperte al §9).
+- **Studio «in decantazione» (18/12/2026): canale comune a R10, frequenze di lavoro diverse, voting e roaming** → `docs/canale-comune-r10-v3.md` (solo studio, nessun codice; decisioni aperte al §9). **L'autore lo ha messo da parte per ora: non riprenderlo senza che lo chieda.**
 - **Prove su schede** delle cose «da provare» della tabella; due foto di fila; diario della posizione a schermo spento (5-10 minuti).
 - **Gradini FSK:** negli invii lunghi i gradini R0-R2 si disallineavano; corretta la perdita del MODE-ACK, resta da vedere se basta.
 - **Studi senza codice:** LoRa APRS ogni 10 minuti con spunta (`posizione-r10-v3.md` §8), MeshCom nel V3 (`docs/meshcom-v3.md`), copertura dei nodi in tre strati (`docs/copertura-nodi-v3.md`, mockup `docs/mockup-copertura-v3.html`).

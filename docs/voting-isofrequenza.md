@@ -1,5 +1,7 @@
 # Voting e isofrequenza: chi ritrasmette quando due nodi sentono la stessa stazione
 
+> **Vedi anche (18/12/2026, studio in decantazione):** `docs/canale-comune-r10-v3.md`: canale comune a R10 e frequenze di lavoro diverse per nodo. Con frequenze diverse il voting resta solo fra nodi con la stessa frequenza; la scelta del nodo diventa un voto della mobile (elenco dei nodi, isteresi 3 dB) e il roaming.
+
 > **Stato (23/11/2026): requisito dell'autore, logica proposta e provata solo con un simulatore sul PC. Nessuna parte è provata su schede.** I numeri sono di un modello (collegamenti stimati, ombreggiamento casuale), non misure. Questa è una **bozza da discutere**, non una decisione.
 
 ## 1. Perché serve

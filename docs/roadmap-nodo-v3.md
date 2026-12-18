@@ -267,3 +267,7 @@ La riga `[nodo] DATI: radio a R10, ... frame sentiti dalla stazione ..., interru
 
 ## Reflector: tolleranza del 5% sulle perdite in radio (17/12/2026)
 Il giudizio di qualità diceva «radio» con **un solo** pacchetto mancante o un errore CRC: con il ripetitore isofrequenza era sempre «radio». Ora le perdite contano **solo oltre il 5%** dei pacchetti della trasmissione; le soglie sul segnale debole (margine SNR 4 dB medio, 1,5 dB minimo) non cambiano. Patch `reflector/qualita.patch` (la v2 non si tocca), 7 controlli nuovi in `reflector/tests/test_reflector_v3.cpp` (92 in tutto, passano sul PC). **Non provato col reflector in funzione:** serve `~/aggiorna-reflector-v3.sh`.
+
+
+## Idea in decantazione (18/12/2026)
+- **Canale comune a R10 e frequenze di lavoro diverse per nodo**, con voting della mobile e roaming: `docs/canale-comune-r10-v3.md` (studio, nessun codice). Messa da parte per volere dell'autore; ripartire dalle misure del §8 dello studio (cambio frequenza, occupazione del canale, rilevamento del preambolo) solo se la riprende.

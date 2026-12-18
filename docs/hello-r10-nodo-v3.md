@@ -1,5 +1,7 @@
 # Studio: nodo a riposo a R10 e chiamata di sveglia «HELLO a R10» (versione ordinata, 14/12/2026)
 
+> **Vedi anche (18/12/2026, studio in decantazione):** `docs/canale-comune-r10-v3.md`: la sveglia a R10 su un canale comune per tutti i nodi, con il passaggio alla frequenza di lavoro del nodo dopo il risveglio.
+
 **STATO: STUDIO.** Nessun codice scritto per questa idea, niente provato su schede. Le decisioni qui sotto sono **indicazioni dell'autore (IU5HJU)**, non ancora realizzate. I tempi sono un **modello** (commutazione 0,15 s = `kGuardS`, **non misurata**); le durate in aria sono calcolate con `frameAirtimeS` (`estimate.h`).
 Il diario cronologico con tutti i passaggi (e le idee scartate) è nella storia di git: `git log -- docs/hello-r10-nodo-v3.md`, versione `495400c`.
 
