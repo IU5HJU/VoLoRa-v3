@@ -14,6 +14,7 @@
 #include <ESPmDNS.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 
 // Il formato dei pacchetti V2 (codice della v2, NON modificato: third_party/VoLoRa-v2/lib/voicecore): bastano questi tre file per i testi V2, senza VoiceNode ne' audio (la voce completa costa circa 167 kB di heap).
 #include "../lib/voicecore/packet.cpp"
@@ -62,6 +63,33 @@ static bool autoRestart = true, restartWanted = false;                 // AUTORI
 static void restartNow() { restartAtMs = millis() + 800; if (!restartAtMs) restartAtMs = 1; }
 static void otaLoadUrl();                                                    // definita piu' sotto (l'indirizzo da cui il nodo preleva il firmware)
 static v3::otaesp::Ota otaMgr;                                               // aggiornamento OTA del nodo (ota_esp.h)
+// ---- guardiani del nodo (17/12/2026, il nodo si e' piantato e la rete e' restata giu': riavvio a mano) ----
+// 1) Watchdog sul ciclo principale: se un giro resta fermo per kLoopWdtS secondi il nodo si riavvia da solo con un PANICO (la seriale stampa dove era fermo). Le operazioni lunghe lo alimentano (wdtFeed).
+// 2) Wi-Fi: se per kWifiDeadS secondi non c'e' un Wi-Fi VERO (collegato e con un indirizzo IP valido) il nodo si riavvia da solo (prima riprovava per sempre senza mai arrendersi).
+// 3) Ogni riavvio voluto scrive il motivo e lo ricorda: al boot dopo si legge insieme alla causa dell'ESP32.
+static constexpr uint32_t kLoopWdtS = 60;
+static constexpr uint32_t kWifiDeadS = 600;
+static void wdtFeed() { esp_task_wdt_reset(); }
+[[noreturn]] static void rebootBecause(const char* why) {
+  Serial.printf("[riavvio] %s: il nodo si riavvia da solo (heap libero %u, minimo %u, blocco massimo %u)\n", why, static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  { Preferences pr; if (pr.begin("vl3nodo", false)) { pr.putString("rbwhy", why); pr.end(); } }
+  Serial.flush(); delay(200); ESP.restart();
+  for (;;) delay(1000);
+}
+static const char* resetReasonText(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "accensione";
+    case ESP_RST_EXT: return "tasto di reset";
+    case ESP_RST_SW: return "riavvio da programma";
+    case ESP_RST_PANIC: return "PANICO (errore o watchdog con traccia)";
+    case ESP_RST_INT_WDT: return "watchdog delle interruzioni";
+    case ESP_RST_TASK_WDT: return "watchdog di un task";
+    case ESP_RST_WDT: return "altro watchdog";
+    case ESP_RST_DEEPSLEEP: return "uscita dal sonno profondo";
+    case ESP_RST_BROWNOUT: return "calo dell'alimentazione (brownout)";
+    default: return "sconosciuta";
+  }
+}
 static void restartSoon() { restartWanted = true; if (autoRestart) restartNow(); else Serial.println("[nodo] riavvio in attesa: scrivi RIAVVIA per applicare le impostazioni"); }
 
 // OLED del nodo (node_display.h): schermate e regola che evita di disegnare nelle fasi critiche. `lastRadioMs` va aggiornato da chi riceve i frame radio (porte vere, ancora da scrivere): con 0 il nodo e' sempre «tranquillo».
@@ -136,7 +164,7 @@ static void otaPrepare() {
   static uint8_t z[4096];
   memset(z, 0xFF, sizeof(z));                                           // 0xFF come la flash cancellata
   uint64_t done = 0;
-  while (done < v3::sdl::kOtaReserveBytes) { if (f.write(z, sizeof(z)) != sizeof(z)) break; done += sizeof(z); }
+  while (done < v3::sdl::kOtaReserveBytes) { if (f.write(z, sizeof(z)) != sizeof(z)) break; done += sizeof(z); if ((done & 0xFFFFF) == 0) wdtFeed(); }
   f.close();
   Serial.printf("[ota] %s: %llu byte in %u ms%s\n", v3::sdl::kOtaFile, done, static_cast<unsigned>(millis() - t0), done >= v3::sdl::kOtaReserveBytes ? ", area pronta" : " (INCOMPLETA: SD piena o in errore)");
 }
@@ -761,7 +789,9 @@ void setup() {
   delay(300);
   Serial.printf("\nVoLoRa V3 NODO (scheletro e misure, STUDIO) %s, firmware %s\n", VL3_CHIP, LCR_VERSION);
   stage("avvio");
+  Serial.printf("[avvio] causa dell'ultimo riavvio: %s\n", resetReasonText(esp_reset_reason()));
   prefs.begin("vl3nodo", false);
+  { const String w = prefs.getString("rbwhy", ""); if (w.length()) { Serial.printf("[avvio] il riavvio precedente era voluto dal nodo: %s\n", w.c_str()); prefs.remove("rbwhy"); } }
   otaMgr.prefs = &prefs; otaMgr.boot(); otaLoadUrl();                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
   Serial.printf("[ota] versione in funzione %u (numero di compilazione); aggiornamento da indirizzo (solo Wi-Fi), non serve nessuna chiave; chiave del sysop (solo per i comandi via radio) %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "non impostata");
   { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
@@ -793,6 +823,9 @@ void setup() {
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
   else Serial.println("[nodo] ATTENZIONE: nominativo non impostato, la radio NON ascolta (il guscio parte solo con il nominativo): scrivi CALL <nominativo>, il nodo si riavvia da solo");
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO");
+  esp_task_wdt_init(kLoopWdtS, true);                                   // panico (con la traccia sulla seriale) se un giro del ciclo resta fermo per kLoopWdtS secondi
+  esp_task_wdt_add(nullptr);
+  Serial.printf("[avvio] watchdog del ciclo: %u s; Wi-Fi senza indirizzo valido per %u s = riavvio\n", static_cast<unsigned>(kLoopWdtS), static_cast<unsigned>(kWifiDeadS));
 }
 
 // Gli eventi della radio e il giro del nodo: in modo VOCE i frame sono testi V2, in modo DATI vanno alla Station (il guscio decide quando passare da uno all'altro).
@@ -827,7 +860,7 @@ static void radioLoop() {
 // ---------------------------------------------------------------------------------------------------------------- la pagina di configurazione sulla rete di casa (09/12/2026, come il VoLoRa v2)
 // Con il Wi-Fi collegato il nodo serve http://<indirizzo>/ (e http://vl3-<nominativo>.local/): utente «volora», password di 8 cifre casuali generate la prima volta e salvate (CFG SEGRETI, o la riga
 // «[web]» all'avvio). Stesse impostazioni della pagina USB, un solo riavvio. Il server gira nel task di rete (ESPAsyncWebServer, come la v2): qui si valida, e il salvataggio lo fa il ciclo principale.
-static void otaProgress(uint32_t done, uint32_t total) { otaMgr.applyPct = total ? static_cast<uint32_t>((static_cast<uint64_t>(done) * 100) / total) : 0; yield(); }
+static void otaProgress(uint32_t done, uint32_t total) { wdtFeed(); otaMgr.applyPct = total ? static_cast<uint32_t>((static_cast<uint64_t>(done) * 100) / total) : 0; yield(); }
 // Il lavoro lungo dell'OTA (verifica dell'appoggio, applicazione) si fa qui, nel ciclo principale, non nei gestori web: leggere oltre 1 MB dalla SD dura secondi e il gestore web ha un cane da guardia.
 // L'aggiornamento da indirizzo (docs/ota-nodo-v3.md §9): «Cerca aggiornamento» legge build.json, «Scarica e installa» porta nodo.vl3f sull'appoggio della SD a pezzi da 256 byte
 // (un po' per giro, mai con la voce in corso) e poi lo installa. Il certificato HTTPS non si verifica (decisione dell'autore): i controlli veri sono quelli sulla busta (otafetch).
@@ -895,6 +928,7 @@ static void otaModeRun(bool searchOnly) {
     if (!started && WiFi.status() == WL_CONNECTED) { started = true; if (searchOnly) otaSearchReq = true; else otaInstallReq = true; otaModeScreen(searchOnly ? "CERCO" : "AGGIORNO", -1, "cerco il firmware"); }
     if (!started && millis() - t0 > 40000) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Aggiornamento non riuscito: il Wi-Fi non si collega."); break; }
     if (millis() - t0 > 600000) { snprintf(otaMgr.msg, sizeof(otaMgr.msg), "Aggiornamento non riuscito: tempo scaduto (10 minuti)."); break; }
+    wdtFeed();
     otaTick();
     if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) { prefs.putString("otares", otaMgr.msg); Serial.flush(); ESP.restart(); }
     if (started && !otaSearchReq && !otaInstallReq && !otaFetching && !otaMgr.applyReq && !otaMgr.applying && !otaMgr.verifyReq && !restartAtMs) break;      // finito senza installare: l'esito e' in msg
@@ -980,7 +1014,11 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.riposo = prefs.getBool("riposo", true); c.tenuta = prefs.getUChar("tenuta", 40); c.skeySet = prefs.getString("skey", "").length() == 32; c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
-static bool webAuth(AsyncWebServerRequest* r) { if (r->authenticate("volora", webPass)) return true; r->requestAuthentication(); return false; }
+static bool webAuth(AsyncWebServerRequest* r) {
+  if (!r->authenticate("volora", webPass)) { r->requestAuthentication(); return false; }
+  Serial.printf("[web] %s %s (heap libero %u, blocco %u, minimo %u)\n", r->methodToString(), r->url().c_str(), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()));      // l'ultima richiesta prima di un blocco
+  return true;
+}
 static void webApply() {                                               // dal ciclo principale: salva quello che la pagina ha chiesto e riavvia una volta sola
   if (!webPendingFlag) return;
   const v3::nodoweb::Plan p = webPending; webPendingFlag = false;
@@ -1045,10 +1083,12 @@ static void sdMeta(unsigned long id, char* from, size_t fc, char* fin, size_t nc
   if (sscanf(line, "%15s %15s %u", a, b, &kd) == 3) { if (strcmp(a, "-")) snprintf(from, fc, "%s", a); if (strcmp(b, "-")) snprintf(fin, nc, "%s", b); *kind = static_cast<int>(kd); }
 }
 static void sdListJson(AsyncWebServerRequest* r) {
+  const uint32_t t0 = millis();
   AsyncResponseStream* o = r->beginResponseStream("application/json");
   o->addHeader("Cache-Control", "no-store");
   if (!sdOk) { o->print("{\"sd\":false,\"oggetti\":[],\"caricati\":[]}"); r->send(o); return; }
-  const uint64_t tot = SD.totalBytes(), used = SD.usedBytes();
+  const uint64_t tot = SD.totalBytes(); const uint32_t t1 = millis(); const uint64_t used = SD.usedBytes();
+  Serial.printf("[web] SD: totale %u ms, spazio usato %u ms (la lettura della tabella FAT)\n", static_cast<unsigned>(t1 - t0), static_cast<unsigned>(millis() - t1));
   o->printf("{\"sd\":true,\"totale\":%llu,\"usati\":%llu,\"oggetti\":[", static_cast<unsigned long long>(tot), static_cast<unsigned long long>(used));
   int n = 0; bool cut = false;
   { File dir = SD.open(v3::sdl::kObjectsDir);
@@ -1081,6 +1121,7 @@ static void sdListJson(AsyncWebServerRequest* r) {
     } }
   o->printf("],\"troncato\":%s}", cut ? "true" : "false");
   r->send(o);
+  Serial.printf("[web] elenco SD: %d oggetti, %d caricati, %u ms in tutto\n", n, m, static_cast<unsigned>(millis() - t0));
 }
 // un file dell'archivio (?o=<id>) o caricato (?c=<nome>), in linea o da scaricare (&scarica=1)
 static void sdServe(AsyncWebServerRequest* r) {
@@ -1306,7 +1347,18 @@ static void wifiWatch() {
   static bool wasUp = false, hooked = false;
   if (!hooked) { hooked = true; wifiWatchReasons(); WiFi.setSleep(true); WiFi.setAutoReconnect(true); }
   const bool up = WiFi.status() == WL_CONNECTED;
-  if (!up && !prefs.getString("wssid", "").length()) return;           // nessuna rete impostata: il Wi-Fi e' acceso solo per le misure
+  if (!up && !prefs.getString("wssid", "").length()) return;
+  {                                                                      // guardiano (17/12/2026): un Wi-Fi VERO e' collegato E ha un indirizzo IP; da kWifiDeadS secondi senza, il nodo si riavvia da solo
+    static uint32_t goodMs = 0; static bool inited = false; static bool warned = false;
+    const bool real = up && WiFi.localIP() != IPAddress(0, 0, 0, 0);
+    if (!inited) { inited = true; goodMs = millis(); }
+    if (real) { goodMs = millis(); warned = false; }
+    else {
+      const uint32_t dead = millis() - goodMs;
+      if (!warned && dead >= 120000) { warned = true; Serial.printf("[wifi] nessun Wi-Fi valido da %u s (%s): se dura fino a %u s il nodo si riavvia\n", static_cast<unsigned>(dead / 1000), up ? "collegato ma senza indirizzo IP" : "non collegato", static_cast<unsigned>(kWifiDeadS)); }
+      if (dead >= kWifiDeadS * 1000UL && !otaFetching) { char w[96]; snprintf(w, sizeof w, "nessun Wi-Fi valido da %u s (%s)", static_cast<unsigned>(dead / 1000), up ? "collegato senza indirizzo IP" : "non collegato"); rebootBecause(w); }
+    }
+  }           // nessuna rete impostata: il Wi-Fi e' acceso solo per le misure
   if (up && !wasUp) Serial.printf("[wifi] collegato a %s, IP %s, RSSI %d dBm\n", prefs.getString("wssid", "").c_str(), WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI()));
   if (!up && wasUp) Serial.printf("[wifi] PERSO (motivo %u): riprovo fra 20 s\n", static_cast<unsigned>(gWifiLastReason));
   wasUp = up;
@@ -1352,6 +1404,7 @@ static void loopStatPrint() {
 }
 void loop() {
   const uint32_t loopT0 = micros();
+  wdtFeed();
   static char line[256];
   static int n = 0;
   while (Serial.available()) {
@@ -1368,6 +1421,7 @@ void loop() {
   if (shell && call[0]) shell->step(nowS());                           // il guscio gira solo con il nominativo impostato
   updateOled();
   loopStat.add(micros() - loopT0);                                                  // durata del giro senza la pausa
+  { static uint32_t lastRamMs = 0; if (millis() - lastRamMs >= 10000) { lastRamMs = millis(); if (ESP.getMaxAllocHeap() < 16384 || ESP.getFreeHeap() < 30000) Serial.printf("[RAM] ATTENZIONE: heap libero %u, blocco massimo %u, minimo %u\n", static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<unsigned>(ESP.getMinFreeHeap())); } }
   { static uint32_t lastStatMs = 0; if (millis() - lastStatMs >= 60000) { lastStatMs = millis(); loopStatPrint(); } }
   delay(2);
 }

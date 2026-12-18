@@ -332,3 +332,12 @@ Perché la posizione non è un HELLO: a R10 il nodo a riposo è già in ascolto,
 
 ### 22.5 Misura del ciclo e della RAM (17/12/2026)
 Su richiesta dell'autore, nodo e mobile scrivono ogni 60 s (la mobile anche a ogni fine invio) una riga `[misura] ciclo: massimo X ms, medio Y us, giri oltre 50 ms N su M; heap libero A, minimo B, blocco massimo C`. «Ciclo» = durata di un giro del loop **senza la pausa finale**: serve a vedere se le righe del diario sulla seriale (bloccanti a 115200 baud, circa 13 ms per 150 caratteri) ritardano la radio. Nucleo `src/loop_stat.h`, `tests/test_loop_stat.cpp`. **Non ancora letto su schede.**
+
+### 22.6 Nodo piantato e fuori rete: guardiani e diagnosi (17/12/2026)
+**Fatto (17/12/2026), compilato dalla CI, mai provato su schede.** Il nodo si è piantato (non in mappa, non nel router, riavvio a mano dal tasto). La causa NON è ancora nota. Ora il nodo ha:
+- **Watchdog del ciclo** (`kLoopWdtS` = 60 s): se un giro del ciclo resta fermo per 60 s il nodo va in PANICO e si riavvia; **la seriale stampa dove era fermo**. Le operazioni lunghe (applicazione dell'OTA, creazione dell'area OTA sulla SD) alimentano il watchdog.
+- **Guardiano del Wi-Fi** (`kWifiDeadS` = 600 s): se per 10 minuti non c'è un Wi-Fi vero (collegato **e con indirizzo IP**) il nodo si riavvia da solo, con la riga `[riavvio] nessun Wi-Fi valido da N s (...)`. Dopo 120 s avvisa con `[wifi] nessun Wi-Fi valido da N s`. Prima i tentativi di `docs/` v2 (ogni 20 s) continuavano per sempre senza mai arrendersi.
+- **Causa dell'ultimo riavvio** a ogni avvio: `[avvio] causa dell'ultimo riavvio: ...` (tasto, panico, watchdog, brownout...) e, se era voluto dal nodo, `il riavvio precedente era voluto dal nodo: <motivo>`.
+- **Log per trovare il blocco:** ogni richiesta alla pagina scrive `[web] <metodo> <indirizzo> (heap libero, blocco, minimo)` (l'ultima prima di un blocco); l'elenco della SD scrive i tempi (`SD: totale X ms, spazio usato Y ms` e `elenco SD: N oggetti, ... ms in tutto`); `[RAM] ATTENZIONE` ogni 10 s se il blocco più grande scende sotto 16 kB o l'heap libero sotto 30 kB; `[misura] ciclo` ogni 60 s.
+- **Sospetti, non verificati:** `SD.usedBytes()` legge tutta la tabella FAT a ogni apertura della pagina (su una SD da 7,4 GB può durare secondi dentro il task della rete); le anteprime di molte foto; la RAM. I nuovi log dicono quale.
+- **Limite:** un nodo già piantato non si aggiorna da solo (l'OTA vuole la rete): serve un riavvio a mano la prima volta.
