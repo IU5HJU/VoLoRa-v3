@@ -1020,8 +1020,10 @@ static v3::nodoweb::Current webCurrent(String& locS, String& wsS) {
   c.rkeySet = strlen(reflKey) == 32; c.rep = prefs.getBool("rep", false); c.ora10 = prefs.getBool("tb10", true); c.ora10n = prefs.getUChar("tb10n", 3); c.riposo = prefs.getBool("riposo", true); c.tenuta = prefs.getUChar("tenuta", 40); c.skeySet = prefs.getString("skey", "").length() == 32; c.hasLoc = nodeHasPos; c.nssid = prefs.getUChar("nssid", 11);
   return c;
 }
+static char webLastUrl[56] = ""; static uint32_t webLastMs = 0;     // l'ultima richiesta web (per capire cosa ha mangiato la RAM)
 static bool webAuth(AsyncWebServerRequest* r) {
   if (!r->authenticate("volora", webPass)) { r->requestAuthentication(); return false; }
+  snprintf(webLastUrl, sizeof(webLastUrl), "%s %s", r->methodToString(), r->url().c_str()); webLastMs = millis();
   Serial.printf("[web] %s %s (heap libero %u, blocco %u, minimo %u)\n", r->methodToString(), r->url().c_str(), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()));      // l'ultima richiesta prima di un blocco
   return true;
 }
@@ -1367,10 +1369,41 @@ static void webStart() {
   if (MDNS.begin(host.c_str())) MDNS.addService("http", "tcp", 80);
   Serial.printf("[web] pagina di configurazione sulla rete di casa: http://%s/ (o http://%s.local/), utente volora, password %s\n", WiFi.localIP().toString().c_str(), host.c_str(), webPass);
 }
+// Autocontrollo del server web (18/12/2026: la pagina non rispondeva piu' mentre il Wi-Fi, il DNS e il ciclo andavano bene; la RAM era scesa a 9,8 kB di minimo). Ogni 60 s il nodo prova a collegarsi al proprio
+// indirizzo, porta 80. Se non lo accetta: al 2° tentativo di fila riavvia il server web; al 4° (circa 4 minuti) si riavvia da solo, con il motivo.
+static void webSelfCheck() {
+  static uint32_t lastMs = 0; static uint8_t fails = 0;
+  if (!webServer || WiFi.status() != WL_CONNECTED || WiFi.localIP() == IPAddress(0, 0, 0, 0)) { fails = 0; return; }
+  if (millis() - lastMs < 60000) return;
+  lastMs = millis();
+  WiFiClient c;
+  const bool ok = c.connect(WiFi.localIP(), 80, 2000);
+  c.stop();
+  if (ok) { if (fails) Serial.printf("[web] autocontrollo: il server accetta di nuovo le connessioni (dopo %u tentativi)\n", static_cast<unsigned>(fails)); fails = 0; return; }
+  fails++;
+  Serial.printf("[web] autocontrollo: il server NON accetta connessioni (%u di 4), heap libero %u, blocco %u, minimo %u; ultima richiesta: \"%s\" %u s fa\n", static_cast<unsigned>(fails), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), webLastUrl, static_cast<unsigned>((millis() - webLastMs) / 1000));
+  if (fails == 2) { webServer->end(); delay(50); webServer->begin(); Serial.println("[web] server web riavviato"); }
+  if (fails >= 4) rebootBecause("il server web non accetta connessioni da 4 minuti");
+}
+// Quando il minimo della RAM scende di almeno 2 kB si scrive cosa stava succedendo (ultima richiesta web, gradino radio, invio): trova chi mangia la memoria.
+static void ramWatch() {
+  static uint32_t lastMs = 0, lastMin = 0xFFFFFFFFu;
+  if (millis() - lastMs < 500) return;
+  lastMs = millis();
+  const uint32_t mn = ESP.getMinFreeHeap();
+  if (lastMin == 0xFFFFFFFFu) { lastMin = mn; return; }
+  if (mn + 2000 <= lastMin) {
+    Serial.printf("[RAM] il minimo e' sceso a %u byte (prima %u): heap libero %u, blocco %u; ultima richiesta web \"%s\" %u s fa; radio a R%d%s\n", static_cast<unsigned>(mn), static_cast<unsigned>(lastMin), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()),
+                  webLastUrl, static_cast<unsigned>((millis() - webLastMs) / 1000), radio.rung(), (station && station->sending()) ? ", in invio" : "");
+    lastMin = mn;
+  }
+}
 static void webTick() {
   static uint32_t last = 0;
   if (!webServer && WiFi.status() == WL_CONNECTED && millis() - last > 3000) { last = millis(); webStart(); }
   webApply();
+  webSelfCheck();
+  ramWatch();
   if (webDeliverReq) {
     webDeliverReq = false;
     const v3::node::Shell::DeliverStart d = shell ? shell->deliverNow(webDeliverId, nowS()) : v3::node::Shell::DeliverStart::Busy;
