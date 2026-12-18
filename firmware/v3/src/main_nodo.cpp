@@ -725,6 +725,7 @@ static void handleLine(char* line) {
     }
   } else if (!strcasecmp(line, "OTAPREPARA")) { otaPrepare();
   } else if (!strcasecmp(line, "STATO")) {
+    Serial.printf("[wifi] %s%s, pagina http://%s/ (o http://vl3-%s.local/)\n", WiFi.status() == WL_CONNECTED ? "collegato, IP " : "NON collegato", WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "", WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", call[0] ? call : "nodo");
     Serial.printf("nodo V3 (scheletro) %s, firmware %s, nominativo %s, radio %s, SD %s, %.3f MHz\n", VL3_CHIP, LCR_VERSION, call[0] ? call : "(non impostato)", radioOk ? "ok" : "ERRORE", sdOk ? "ok" : "no", radio.frequencyKhz() / 1000.0);
     if (sdOk) { const uint64_t ota = otaFileBytes(), total = SD.cardSize(), used = SD.usedBytes(); Serial.printf("[sd] area OTA %s (%llu di %llu byte), spazio per l'archivio degli oggetti %llu MB\n", ota >= v3::sdl::kOtaReserveBytes ? "PRONTA" : "da creare (OTAPREPARA)", ota, v3::sdl::kOtaReserveBytes, v3::sdl::archiveFree(total, used, ota) / (1024ULL * 1024ULL)); }
     stage("adesso");
@@ -1499,8 +1500,10 @@ static void nodeDataLog(double now) {
 
 static v3::LoopStat loopStat;                       // giri del loop: massimo, medio, lenti (stampato ogni 60 s)
 static void loopStatPrint() {
-  Serial.printf("[misura] ciclo: massimo %u ms, medio %u us, giri oltre 50 ms %u su %u; heap libero %u, minimo %u, blocco massimo %u\n", static_cast<unsigned>(loopStat.maxUs() / 1000), static_cast<unsigned>(loopStat.avgUs()),
-                static_cast<unsigned>(loopStat.slow()), static_cast<unsigned>(loopStat.count()), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  const bool wf = WiFi.status() == WL_CONNECTED;
+  Serial.printf("[misura] ciclo: massimo %u ms, medio %u us, giri oltre 50 ms %u su %u; heap libero %u, minimo %u, blocco massimo %u; Wi-Fi %s%s (RSSI %d dBm), pagina http://%s/\n", static_cast<unsigned>(loopStat.maxUs() / 1000), static_cast<unsigned>(loopStat.avgUs()),
+                static_cast<unsigned>(loopStat.slow()), static_cast<unsigned>(loopStat.count()), static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()),
+                wf ? "collegato, IP " : "NON collegato", wf ? WiFi.localIP().toString().c_str() : "", wf ? static_cast<int>(WiFi.RSSI()) : 0, wf ? WiFi.localIP().toString().c_str() : "-");
   loopStat.reset();
 }
 void loop() {
