@@ -18,7 +18,7 @@ def copia_plugin():
     dest = sys.argv[2]
     assert os.path.isdir(dest), "cartella dei sorgenti Java non trovata: " + dest
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "android-src")
-    for nome in ("GpsTimePlugin.java", "MainActivity.java", "PosizioneService.java"):
+    for nome in ("GpsTimePlugin.java", "MainActivity.java", "PosizioneService.java", "PosizioneBle.java"):
         shutil.copyfile(os.path.join(src, nome), os.path.join(dest, nome))
     print("plugin GpsTime copiato in " + dest)
 
@@ -81,6 +81,8 @@ add = """
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- CPU sveglia mentre il servizio 'posizione attiva' e' acceso (invio nativo della posizione alla scheda, 18/12/2026) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 """
 servizio = """    <service android:name=".PosizioneService" android:exported="false" android:foregroundServiceType="location" />
 """

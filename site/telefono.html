@@ -663,7 +663,7 @@ async function connetti() {
 }
 function onDisconnect() {
   S.connected = false; S.lostAt = Date.now(); wakeLock(false); $('radiostato').hidden = true; if (S.timeTimer) { clearInterval(S.timeTimer); S.timeTimer = null; } S.pulls.length = 0; refreshButtons();
-  log('collegamento caduto'); pdLog('Bluetooth: collegamento CADUTO');
+  log('collegamento caduto'); pdLog('Bluetooth: collegamento CADUTO'); posNativo();
   if (!S.wanted) { setStato('Scollegato.'); return; }
   setStato('Collegamento caduto: mi ricollego…', 'err');
   riprova(0);
@@ -684,7 +684,7 @@ async function riprova(n) {
   if (!S.connected && S.wanted) setStato('Non riesco a ricollegarmi: premi "Collega la scheda".', 'err');
   refreshButtons();
 }
-async function scollega() { S.wanted = false; fermaGps(); if (S.dev && S.dev.gatt && S.dev.gatt.connected) S.dev.gatt.disconnect(); S.connected = false; refreshButtons(); setStato('Scollegato.'); }
+async function scollega() { S.wanted = false; fermaGps(); if (S.dev && S.dev.gatt && S.dev.gatt.connected) S.dev.gatt.disconnect(); S.connected = false; posNativo(); refreshButtons(); setStato('Scollegato.'); }
 
 // ---------------------------------------------------------------- eventi dalla scheda
 function onEvt(b) {
@@ -1126,7 +1126,7 @@ async function pdBeat() {
   const now = Date.now(), dt = Math.round((now - PD.beatMs) / 1000); PD.beatMs = now;
   if (gpsWatch === null) return;                                                          // il battito si scrive solo mentre il GPS segue il movimento
   let n = '';
-  if (window.__posDiagnosi) { try { const d = await window.__posDiagnosi(); n = `; servizio ${d.servizio ? 'attivo' : 'FERMO'}, fix nativi ${d.fix}, ultimo ${d.ultimoFa < 0 ? 'mai' : Math.round(d.ultimoFa / 1000) + ' s fa'}`; } catch (e) { n = '; diagnosi nativa non disponibile'; } }
+  if (window.__posDiagnosi) { try { const d = await window.__posDiagnosi(); n = `; servizio ${d.servizio ? 'attivo' : 'FERMO'}, fix nativi ${d.fix}, ultimo ${d.ultimoFa < 0 ? 'mai' : Math.round(d.ultimoFa / 1000) + ' s fa'}; invio nativo ${d.nativoArmato ? 'armato' : 'spento'}: ${d.nativoRiusciti}/${d.nativoInviati} riusciti, ${d.nativoErrori} errori, ultimo esito \"${d.nativoEsito}\"${d.nativoEsitoFa < 0 ? '' : ' ' + Math.round(d.nativoEsitoFa / 1000) + ' s fa'}${PD.vecchi ? '; fix vecchi scartati ' + PD.vecchi : ''}`; } catch (e) { n = '; diagnosi nativa non disponibile'; } }
   pdLog(`battito: passati ${dt} s (attesi 30)${dt > 45 ? ' - TIMER RALLENTATO' : ''}; pagina ${document.visibilityState === 'hidden' ? 'nascosta' : 'visibile'}; scheda ${S.connected ? 'collegata' : 'NON collegata'}; fix della pagina ${PD.fix}, ultimo ${PD.fixMs ? Math.round((now - PD.fixMs) / 1000) + ' s fa' : 'mai'}${n}`);
 }
 setInterval(pdBeat, 30000);
@@ -1138,7 +1138,7 @@ async function sendPos() {
   if (!S.pos) return;
   PD.inv++; PD.invMs = Date.now();
   if (!S.connected) { PD.invEsito = 'saltato: scheda non collegata'; pdLog('invio posizione saltato: scheda non collegata'); return; }
-  try { await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); PD.invOk++; PD.invEsito = 'ok'; pdLog('posizione inviata alla scheda: ok'); }
+  try { await writeCmd(new Uint8Array([C.POSITION, ...packPos(S.pos)])); PD.invOk++; PD.invEsito = 'ok'; pdLog('posizione inviata alla scheda: ok'); if (window.__posInviata) window.__posInviata(); }
   catch (e) { PD.invEsito = 'ERRORE ' + (e && e.message || e); pdLog('invio posizione NON riuscito: ' + (e && e.message || e)); throw e; }
 }
 function setPos(p, txt) { S.pos = p; $('pos').textContent = 'Posizione: ' + txt; $('pos').className = 'ok'; sendPos().catch(e => log('posizione: ' + e)); }
@@ -1149,14 +1149,23 @@ let gpsWatch = null, gpsLast = null, gpsLastSentMs = 0, gpsFixMs = 0, gpsStale =
 const POS_STALE_MS = 30000;                                                           // senza un fix da 30 s la pagina lo dice, con l'eta' dell'ultimo punto (la scheda continua a trasmettere quello)
 function distM(a, b) { const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); }
 function oraTxt(d) { return d.toTimeString().slice(0, 8); }
+// Invio nativo (18/12/2026): il servizio manda lui la posizione quando la pagina e' ferma. Lo si arma quando la scheda e' collegata e il GPS guida la posizione, lo si spegne altrimenti.
+function posNativo() {
+  if (!window.__posNativo) return;
+  const id = S.connected && S.posGps && S.dev && S.dev.id ? String(S.dev.id) : '';
+  if (id === S.nativoId) return;
+  S.nativoId = id; window.__posNativo(id, !!id); pdLog(id ? 'invio nativo della posizione: armato' : 'invio nativo della posizione: disarmato');
+}
 function onGpsFix(p) {
   const q = { lat: p.coords.latitude, lon: p.coords.longitude }, now = Date.now();
   const pdGap = PD.fixMs ? now - PD.fixMs : 0; PD.fix++; PD.fixMs = now;
+  if (S.posGps) posNativo();                                                            // (ri)arma l'invio nativo anche se questo fix non verra' mandato (fermo)
   if (PD.fix === 1) pdLog('primo fix dal GPS'); else if (pdGap > 10000) pdLog(`fix dal GPS dopo ${Math.round(pdGap / 1000)} s di silenzio`);
   gpsFixMs = now; const wasStale = gpsStale; gpsStale = false;
   const first = !gpsLast, moved = gpsLast ? distM(gpsLast, q) : 0;
   if (!first && !wasStale && moved < POS_MOVE_M && now - gpsLastSentMs < POS_EVERY_MS) return;     // fermo: non si ripete il punto prima del tempo
   gpsLast = q; gpsLastSentMs = now; S.posGps = true;
+  posNativo();
   traccia('io', q);                                                                       // la mia traccia: i punti mandati alla scheda
   setPos(q, `${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} (GPS assoluta del telefono, aggiornata alle ${oraTxt(new Date())})`);
 }
@@ -1179,7 +1188,7 @@ function avviaGps() {
   gpsWatch = 'nativo'; pdLog('GPS avviato (servizio nativo)');
   if (!S.pos) { $('pos').textContent = 'Cerco la posizione dal GPS del telefono…'; $('pos').className = 'muted'; }
   gpsAgeTimer = setInterval(controllaEta, 5000);
-  window.__posNativa(ev => { if (gpsWatch === 'nativo' && ev && typeof ev.lat === 'number' && typeof ev.lon === 'number') onGpsFix({ coords: { latitude: ev.lat, longitude: ev.lon } }); }).then(stop => {
+  window.__posNativa(ev => { if (gpsWatch === 'nativo' && ev && typeof ev.lat === 'number' && typeof ev.lon === 'number') { if (typeof ev.em === 'number' && Date.now() - ev.em > 15000) { PD.vecchi = (PD.vecchi || 0) + 1; return; } onGpsFix({ coords: { latitude: ev.lat, longitude: ev.lon } }); } }).then(stop => {
     if (gpsWatch !== 'nativo') { if (stop) stop(); return; }                          // nel frattempo la pagina ha fermato il GPS
     if (stop) { gpsNativeStop = stop; log('posizione: GPS del servizio in primo piano (continua a schermo spento)'); return; }
     gpsWatch = null; if (gpsAgeTimer) { clearInterval(gpsAgeTimer); gpsAgeTimer = null; } avviaGpsWebView();     // plugin non disponibile: GPS del WebView come prima
@@ -1201,6 +1210,7 @@ function fermaGps() {
   if (gpsNativeStop) { gpsNativeStop(); gpsNativeStop = null; }
   else if (gpsWatch !== null && gpsWatch !== 'nativo' && window.__posServizio) window.__posServizio(false);
   gpsWatch = null; gpsLast = null; gpsStale = false;
+  if (S.nativoId) { S.nativoId = ''; if (window.__posNativo) window.__posNativo('', false); }              // il servizio si ferma con il GPS: niente invio nativo
 }
 function chiediGps() { fermaGps(); S.pos = null; S.posGps = false; avviaGps(); }                       // «Riprova»: riparte da zero, il primo fix e' sempre mandato
 $('gps').addEventListener('click', chiediGps);

@@ -422,7 +422,9 @@ const MOCK = require('./mock_board.js');
     const pN = await ctxN.newPage();
     await pN.addInitScript(MOCK);
     await pN.addInitScript(() => {
-      window.__nat = { avvii: 0, fermi: 0, cb: null };
+      window.__nat = { avvii: 0, fermi: 0, cb: null, arm: [], inviata: 0 };
+      window.__posNativo = (id, on) => window.__nat.arm.push([id, on]);                       // invio nativo della posizione (18/12/2026)
+      window.__posInviata = () => { window.__nat.inviata++; };
       window.__posNativa = async cb => { window.__nat.avvii++; window.__nat.cb = cb; return async () => { window.__nat.fermi++; window.__nat.cb = null; }; };
       navigator.geolocation.watchPosition = () => { window.__webviewGps = true; return 1; };            // se la pagina usa il GPS del WebView lo si vede
     });
@@ -435,10 +437,19 @@ const MOCK = require('./mock_board.js');
     await pN.evaluate(() => window.__nat.cb({ lat: 43.9, lon: 11.2000001, acc: 5, t: Date.now() }));
     await pN.evaluate(() => window.__nat.cb({ lat: 43.95, lon: 11.25, acc: 5, t: Date.now() }));
     check(await pN.waitForFunction(() => /43\.95000/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'GPS nativo: uno spostamento oltre 25 m aggiorna la posizione (fermi no, come prima)');
+    check(await pN.evaluate(() => window.__nat.arm.length >= 1 && window.__nat.arm[0][0] === 'AA:BB:CC:DD:EE:FF' && window.__nat.arm[0][1] === true), 'invio nativo: con la scheda collegata e il GPS che guida, la pagina arma il servizio con l\'indirizzo della scheda');
+    check(await pN.evaluate(() => window.__nat.inviata >= 1), 'invio nativo: a ogni posizione mandata la pagina dice al servizio che e\' viva');
+    {   // un fix consegnato dopo un congelamento (emesso piu' di 15 s fa) si scarta: la posizione non torna indietro
+      await pN.evaluate(() => window.__nat.cb({ lat: 44.5, lon: 12.5, acc: 5, t: Date.now() - 200000, em: Date.now() - 200000 }));
+      check(await pN.evaluate(() => /43\.95000/.test(document.getElementById('pos').textContent)), 'fix vecchio (emesso 200 s fa, consegnato in ritardo): scartato');
+      await pN.evaluate(() => window.__nat.cb({ lat: 44.0, lon: 12.0, acc: 5, t: Date.now(), em: Date.now() - 2000 }));
+      check(await pN.waitForFunction(() => /44\.00000/.test(document.getElementById('pos').textContent), null, { timeout: 4000 }).then(() => true, () => false), 'fix emesso 2 s fa: accettato');
+    }
     await pN.evaluate(() => window.__nat.cb({ lat: 'x', lon: null }));
-    check(await pN.evaluate(() => /43\.95000/.test(document.getElementById('pos').textContent)), 'GPS nativo: un evento senza coordinate si ignora');
+    check(await pN.evaluate(() => /44\.00000|43\.95000/.test(document.getElementById('pos').textContent)), 'GPS nativo: un evento senza coordinate si ignora');
     await pN.evaluate(() => fermaGps());
     check(await pN.evaluate(() => window.__nat.fermi === 1 && !window.__nat.cb), 'GPS nativo: fermando il GPS si ferma anche il servizio');
+    check(await pN.evaluate(() => { const a = window.__nat.arm; return a.length >= 2 && a[a.length - 1][0] === '' && a[a.length - 1][1] === false; }), 'invio nativo: fermando il GPS il servizio viene disarmato');
     await ctxN.close();
     const ctxM = await browser.newContext({ viewport: { width: 390, height: 900 }, permissions: ['geolocation'], geolocation: { latitude: 43.5, longitude: 11.5 } });
     const pM = await ctxM.newPage();

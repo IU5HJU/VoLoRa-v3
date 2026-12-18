@@ -60,6 +60,7 @@ public class GpsTimePlugin extends Plugin {
         o.put("lon", lon);
         o.put("acc", (double) acc);
         o.put("t", t);
+        o.put("em", System.currentTimeMillis());          // quando il servizio l'ha emesso (ora del telefono): la pagina scarta i fix consegnati dopo un congelamento
         p.notifyListeners("posizione", o);
     }
 
@@ -132,7 +133,27 @@ public class GpsTimePlugin extends Plugin {
         o.put("fix", PosizioneService.nFix);
         long u = PosizioneService.ultimoFix;
         o.put("ultimoFa", u == 0 ? -1 : SystemClock.elapsedRealtime() - u);
+        o.put("nativoArmato", PosizioneBle.armato);
+        o.put("nativoInviati", PosizioneBle.inviati);
+        o.put("nativoRiusciti", PosizioneBle.riusciti);
+        o.put("nativoErrori", PosizioneBle.errori);
+        o.put("nativoEsito", PosizioneBle.esito);
+        o.put("nativoEsitoFa", PosizioneBle.esitoMs == 0 ? -1 : SystemClock.elapsedRealtime() - PosizioneBle.esitoMs);
         call.resolve(o);
+    }
+
+    // La pagina dice al servizio a quale scheda e' collegata (indirizzo Bluetooth) e se il GPS guida la posizione: da qui, quando la pagina e' ferma (schermo spento), la posizione alla scheda la manda il servizio (PosizioneBle).
+    @PluginMethod
+    public void posizioneNativa(final PluginCall call) {
+        PosizioneBle.arma(getContext(), call.getString("indirizzo", ""), Boolean.TRUE.equals(call.getBoolean("attivo", false)));
+        call.resolve();
+    }
+
+    // La pagina ha appena mandato una posizione alla scheda: e' viva, il servizio sta fermo.
+    @PluginMethod
+    public void posizioneInviata(final PluginCall call) {
+        PosizioneBle.paginaHaInviato();
+        call.resolve();
     }
 
     @PluginMethod

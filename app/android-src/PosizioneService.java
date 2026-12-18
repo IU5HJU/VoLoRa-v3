@@ -18,11 +18,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 
 public class PosizioneService extends Service {
     private static final String CANALE = "volora_posizione";
     private static final int ID = 3201;
     private LocationManager lm = null;
+    private PowerManager.WakeLock wl = null;       // CPU sveglia finche' il servizio e' acceso (18/12/2026): il GPS e l'invio nativo alla scheda non devono dormire a schermo spento
     // Diagnosi (17/12/2026, docs/app-sfondo-gps-v3.md): servizio vivo? quanti fix nativi, quando l'ultimo (tempo monotono di Android)
     public static volatile boolean attivo = false;
     public static volatile int nFix = 0;
@@ -35,6 +37,7 @@ public class PosizioneService extends Service {
         public void onLocationChanged(Location l) {
             nFix++;
             ultimoFix = android.os.SystemClock.elapsedRealtime();
+            PosizioneBle.onFix(l.getLatitude(), l.getLongitude());                      // a pagina ferma manda il servizio (PosizioneBle)
             GpsTimePlugin.fix(l.getLatitude(), l.getLongitude(), l.getAccuracy(), l.getTime());
         }
 
@@ -71,6 +74,14 @@ public class PosizioneService extends Service {
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         else startForeground(ID, n);
         attivo = true;
+        if (wl == null) {
+            try {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null) { wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "volora:posizione"); wl.setReferenceCounted(false); wl.acquire(); }
+            } catch (RuntimeException e) {
+                wl = null;
+            }
+        }
         if (lm == null && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             try {
                 lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -89,6 +100,8 @@ public class PosizioneService extends Service {
     @Override
     public void onDestroy() {
         attivo = false;
+        PosizioneBle.chiudi();
+        if (wl != null) { try { if (wl.isHeld()) wl.release(); } catch (RuntimeException e) { /* gia' rilasciato */ } wl = null; }
         if (lm != null) { try { lm.removeUpdates(ascolto); } catch (SecurityException e) { /* gia' tolto */ } lm = null; }
         stopForeground(true);
         super.onDestroy();

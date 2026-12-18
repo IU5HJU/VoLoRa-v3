@@ -120,7 +120,7 @@ module.exports = `
     if (part.length === ln) { s.cache.set(k, new Uint8Array(part)); s.partial.delete(k); }
   };
   const service = { getCharacteristic: async u => ({ [U('4')]: cmd, [U('5')]: dataIn, [U('6')]: evt, [U('7')]: dataOut })[u] };
-  const dev = { name: 'VoLoRa-T3', gatt: {}, addEventListener: (t, f) => (listeners[t] = listeners[t] || []).push(f) };
+  const dev = { id: 'AA:BB:CC:DD:EE:FF', name: 'VoLoRa-T3', gatt: {}, addEventListener: (t, f) => (listeners[t] = listeners[t] || []).push(f) };
   board.connected = false;
   dev.gatt.connect = async () => { board.connected = true; dev.gatt.connected = true; return { getPrimaryService: async u => { if (u !== SERVICE) throw new Error('servizio'); return service; } }; };
   dev.gatt.disconnect = () => { board.connected = false; dev.gatt.connected = false; };

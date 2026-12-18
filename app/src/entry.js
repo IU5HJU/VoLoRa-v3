@@ -27,3 +27,6 @@ window.__posDiagnosi = () => GpsTime.diagnosi();      // diario della posizione:
 window.__posServizio = async on => { try { if (on) await GpsTime.servizioAvvia(); else await GpsTime.servizioFerma(); } catch (e) { /* senza servizio la pagina funziona lo stesso, con lo schermo acceso */ } };
 // Notifica del sistema (android-src/GpsTimePlugin.java, notifica): l'avviso del nodo e l'arrivo di un'immagine, anche con l'app in secondo piano.
 window.__notifica = (titolo, testo) => { GpsTime.notifica({ titolo, testo }).catch(() => { /* senza permesso la pagina ha comunque riquadro, suono e vibrazione */ }); };
+// Invio nativo della posizione alla scheda (18/12/2026, android-src/PosizioneBle.java): la pagina dice a quale scheda e' collegata e che il GPS guida la posizione; a pagina ferma (schermo spento) manda il servizio.
+window.__posNativo = (indirizzo, attivo) => { GpsTime.posizioneNativa({ indirizzo: indirizzo || '', attivo: !!attivo }).catch(() => { /* senza plugin la pagina manda da sola, a schermo acceso */ }); };
+window.__posInviata = () => { GpsTime.posizioneInviata().catch(() => { /* idem */ }); };
