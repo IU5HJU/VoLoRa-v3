@@ -118,8 +118,8 @@
     <p id="n_web" class="hint" hidden>Pagina di configurazione sulla rete di casa: <a id="n_weblink" href="#" target="_blank" rel="noopener"></a> · utente <code>volora</code> · password <button type="button" class="sec" id="n_webpass" style="margin:0">Mostra</button></p>
     <label for="n_call">Nominativo del nodo (il /N si aggiunge da solo)</label>
     <input id="n_call" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="N0CALL">
-    <label for="n_loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label>
-    <input id="n_loc" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="AA00aa">
+    <label for="n_loc">Posizione del nodo (sempre trasmessa): locatore di 6 caratteri, oppure latitudine e longitudine in gradi decimali</label>
+    <input id="n_loc" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="JN53kt  oppure  43.7693, 11.2559">
     <h3>Radio</h3>
     <label for="n_freq">Frequenza di lavoro (MHz)</label>
     <input id="n_freq" type="text" inputmode="decimal" autocomplete="off" placeholder="433.475">
@@ -375,6 +375,15 @@ function fillNodo() {
 }
 function nmsg(t, cls) { $('n_msg').textContent = t; $('n_msg').className = cls || 'muted'; }
 // attende la riga di fine avvio del nodo («pronto: ...»)
+// Posizione del nodo: locatore di 6 caratteri oppure due numeri (latitudine, longitudine) in gradi decimali, con punto o virgola decimale; separati da spazio, «;» o virgola. Il nodo ricontrolla (position_text.h).
+function posNodoOk(t) {
+  if (/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(t)) return true;
+  const n = '[+-]?\\d+(?:[.,]\\d+)?', u = t.replace(/;/g, ' ');
+  const m = u.match(new RegExp('^(' + n + ')\\s*,?\\s+(' + n + ')$')) || t.match(/^([+-]?\d+\.\d+),([+-]?\d+\.\d+)$/);
+  if (!m) return false;
+  const la = parseFloat(m[1].replace(',', '.')), lo = parseFloat(m[2].replace(',', '.'));
+  return la >= -90 && la <= 90 && lo >= -180 && lo <= 180;
+}
 function waitReady(ms) { return new Promise(res => { const t = setTimeout(() => { S.boot = null; res(false); }, ms); S.boot = () => { clearTimeout(t); S.boot = null; res(true); }; }); }
 async function saveNodo() {
   const c = S.cfg || {}, cmds = [], bad = [];
@@ -387,7 +396,7 @@ async function saveNodo() {
   const call = $('n_call').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (call && call !== nv(c.call).replace(/\/N$/i, '')) { if (call.length < 3 || call.length > 6) bad.push('Il nominativo del nodo ha da 3 a 6 caratteri (il /N si aggiunge da solo).'); else cmds.push('CALL ' + call); }
   const loc = $('n_loc').value.trim();
-  if (loc && loc !== nv(c.loc)) { if (!/^[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}$/.test(loc)) bad.push('Il locatore ha 6 caratteri, per esempio AA00aa.'); else cmds.push('LOC ' + loc); }
+  if (loc && loc !== nv(c.loc)) { if (!posNodoOk(loc)) bad.push('La posizione è un locatore di 6 caratteri (per esempio JN53kt) oppure latitudine e longitudine in gradi decimali (per esempio 43.7693, 11.2559).'); else cmds.push('LOC ' + loc); }
   const ws = $('n_wssid').value.trim(), wp = $('n_wpass').value;
   if (ws && (ws !== nv(c.wssid) || wp)) { if (/\s/.test(ws) || /\s/.test(wp)) bad.push('Il nome e la password del Wi-Fi non possono avere spazi.'); else cmds.push('WIFI ' + ws + (wp ? ' ' + wp : '')); }
   const rh = $('n_rhost').value.trim(), rp = $('n_rport').value, ri = $('n_rid').value, rk = $('n_rkey').value.trim();

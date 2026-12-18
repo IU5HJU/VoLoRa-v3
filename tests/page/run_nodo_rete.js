@@ -109,6 +109,8 @@ const server = http.createServer((req, res) => {
   await page.fill('#call', 'iu5hju'); await page.fill('#loc', 'XX'); await page.click('#save');
   check(await wait(() => /locatore ha 6 caratteri/.test(document.getElementById('st').textContent)) && await page.getAttribute('#st', 'class') === 'err', 'errore del nodo (locatore): si mostra e non si riavvia');
   check(await wait(() => !document.getElementById('save').disabled), 'il pulsante torna attivo');
+  await page.fill('#loc', '43.7693, 11.2559');
+  check(await page.inputValue('#loc') === '43.7693, 11.2559' && /gradi decimali/.test(await page.textContent('label[for=loc]')), 'il campo posizione accetta anche le coordinate decimali (non solo 6 caratteri)');
   // tutto insieme
   await page.fill('#loc', 'JN53kt'); await page.fill('#wssid', 'IU5HJU_mobile'); await page.fill('#wpass', 'segreta123'); await page.fill('#rhost', 'iu5hju.ddns.net'); await page.fill('#rport', '5400'); await page.fill('#rid', '7'); await page.fill('#rkey', '000102030405060708090a0b0c0d0e0f'); await page.check('#rep'); await page.fill('#ntext', 'Nodo ARI Vinci'); await page.fill('#idint', '5'); await page.fill('#freq', '433,600'); await page.selectOption('#pow', '10');
   await page.click('#save');

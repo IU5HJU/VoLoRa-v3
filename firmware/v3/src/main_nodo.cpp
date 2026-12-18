@@ -43,6 +43,7 @@
 #include "archivio_page.h"                  // la pagina dell'archivio delle foto, a parte (17/12/2026)
 #include "photo_trim.h"                       // il nodo tiene solo le ultime 10 foto
 #include "nodo_web.h"
+#include "position_text.h"
 #include "position.h"
 #include "radio_board.h"
 #include "sd_layout.h"
@@ -384,6 +385,13 @@ static v3::node::FsStore* nodeFsStore = nullptr;
 static v3::node::NodeData* nodeData = nullptr;
 static uint8_t nodePos[7] = {0};
 static bool nodeHasPos = false;
+// La posizione del nodo: testo salvato (locatore «JN53kt» o coordinate «43.76930,11.25590», position_text.h) -> blocco da 7 byte usato da tutto il resto. false se il testo non e' valido.
+static bool applyNodePos(const char* text) {
+  v3::postext::Result r; const char* e = nullptr;
+  if (!v3::postext::parse(text, &r, &e)) return false;
+  memcpy(nodePos, r.block, sizeof(nodePos)); nodeHasPos = true;
+  return true;
+}
 // Identificativo a mano: ritorna il messaggio per chi l'ha chiesto (la pagina web e la seriale dicono la stessa cosa)
 static const char* identifyNow(bool* ok) {
   *ok = false;
@@ -506,15 +514,14 @@ static bool nodeCommand(char* line) {
     restartSoon();
     return true;
   }
-  if (!strncasecmp(line, "LOC ", 4)) {                                    // la posizione del nodo (regola fissa del progetto: va in ogni OFFER): locatore a 6 caratteri, per esempio JN53ab
-    const char* l = line + 4; char loc[7] = "";
-    if (strlen(l) == 6 && toupper(l[0]) >= 'A' && toupper(l[0]) <= 'R' && toupper(l[1]) >= 'A' && toupper(l[1]) <= 'R' && isdigit(l[2]) && isdigit(l[3]) && toupper(l[4]) >= 'A' && toupper(l[4]) <= 'X' && toupper(l[5]) >= 'A' && toupper(l[5]) <= 'X') {
-      loc[0] = static_cast<char>(toupper(l[0])); loc[1] = static_cast<char>(toupper(l[1])); loc[2] = l[2]; loc[3] = l[3]; loc[4] = static_cast<char>(tolower(l[4])); loc[5] = static_cast<char>(tolower(l[5]));
-      nodePos[0] = 0; memcpy(nodePos + 1, loc, 6); nodeHasPos = true; prefs.putString("loc", loc);
+  if (!strncasecmp(line, "LOC ", 4)) {                                    // la posizione del nodo (regola fissa del progetto: va in ogni OFFER): locatore a 6 caratteri (JN53ab) OPPURE latitudine e longitudine in gradi decimali (LOC 43.7693 11.2559)
+    v3::postext::Result pr; const char* pe = nullptr;
+    if (v3::postext::parse(line + 4, &pr, &pe)) {
+      applyNodePos(pr.canon); prefs.putString("loc", pr.canon);
       if (nodeData) nodeData->setPosition(nodePos);
       pushNodeInfo();
-      Serial.printf("OK posizione del nodo %s (salvata)\n", loc);
-    } else Serial.println("ERR LOC <locatore a 6 caratteri>, per esempio LOC AA00aa");
+      Serial.printf("OK posizione del nodo %s (%s, salvata)\n", pr.canon, pr.kind == v3::postext::Kind::Gps ? "coordinate" : "locatore");
+    } else Serial.printf("ERR LOC: %s Esempi: LOC JN53kt  oppure  LOC 43.7693 11.2559\n", pe ? pe : "posizione non valida");
     return true;
   }
   if (!strncasecmp(line, "OTA ", 4) || !strcasecmp(line, "OTA")) {            // OTA: lo stato dell'aggiornamento del firmware; OTA ANNULLA svuota l'appoggio (docs/ota-nodo-v3.md)
@@ -551,7 +558,7 @@ static bool nodeCommand(char* line) {
     }
     const bool on = !strcasecmp(a, "ON");
     if (!on && strcasecmp(a, "OFF")) { Serial.println("ERR RIPETITORE ON | OFF | STATO"); return true; }
-    if (on && (!call[0] || !nodeHasPos)) { Serial.println("ERR il ripetitore isofrequenza trasmette nominativo e posizione (sempre): imposta prima CALL <nominativo> e LOC <locatore>"); return true; }
+    if (on && (!call[0] || !nodeHasPos)) { Serial.println("ERR il ripetitore isofrequenza trasmette nominativo e posizione (sempre): imposta prima CALL <nominativo> e LOC <locatore o coordinate>"); return true; }
     prefs.putBool("rep", on);
     Serial.printf("OK ripetitore isofrequenza %s (salvato): riavvio per applicarlo; la voce V3 resta sempre in ascolto\n", on ? "ACCESO" : "SPENTO");
     restartSoon();
@@ -823,10 +830,10 @@ void setup() {
   autoPrepareSd();
   { const String h = prefs.getString("rhost", ""); snprintf(reflHost, sizeof(reflHost), "%s", h.c_str()); reflPort = static_cast<uint16_t>(prefs.getUInt("rport", 0)); reflNodeId = prefs.getUInt("rnid", 0); const String k = prefs.getString("rkey", ""); snprintf(reflKey, sizeof(reflKey), "%s", k.c_str()); }
   { const String ss = prefs.getString("wssid", ""); if (ss.length()) { WiFi.mode(WIFI_STA); wifiOn = true; WiFi.begin(ss.c_str(), prefs.getString("wpass", "").c_str()); Serial.printf("[rete] mi collego al Wi-Fi %s\n", ss.c_str()); } }
-  { const String l = prefs.getString("loc", ""); if (l.length() == 6) { nodePos[0] = 0; memcpy(nodePos + 1, l.c_str(), 6); nodeHasPos = true; } }
+  { const String l = prefs.getString("loc", ""); if (l.length()) applyNodePos(l.c_str()); }
   repMode = call[0] != 0;
   isoMode = prefs.getBool("rep", false) && call[0] && nodeHasPos;
-  if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC <locatore> (va in ogni offerta di dati)");
+  if (!nodeHasPos) Serial.println("[nodo] posizione non impostata: LOC <locatore> oppure LOC <latitudine> <longitudine> (va in ogni offerta di dati)");
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
   else Serial.println("[nodo] ATTENZIONE: nominativo non impostato, la radio NON ascolta (il guscio parte solo con il nominativo): scrivi CALL <nominativo>, il nodo si riavvia da solo");
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO");
@@ -1037,7 +1044,7 @@ static void webApply() {                                               // dal ci
   if (p.freq) { prefs.putUInt("khz", p.khz); Serial.printf("[web] frequenza %.3f MHz\n", p.khz / 1000.0); }
   if (p.pow) { prefs.putInt("pwr", p.powOut); Serial.printf("[web] potenza %d dBm\n", p.powOut); }
   if (p.call) { prefs.putString("call", p.callOut); Serial.printf("[web] nominativo %s\n", p.callOut); }
-  if (p.loc) { prefs.putString("loc", p.locOut); nodePos[0] = 0; memcpy(nodePos + 1, p.locOut, 6); nodeHasPos = true; Serial.printf("[web] locatore %s\n", p.locOut); }
+  if (p.loc) { prefs.putString("loc", p.locOut); applyNodePos(p.locOut); Serial.printf("[web] posizione %s\n", p.locOut); }
   if (p.wifi) { prefs.putString("wssid", p.wssid); if (p.wpass[0]) prefs.putString("wpass", p.wpass); Serial.printf("[web] Wi-Fi %s\n", p.wssid); }
   if (p.refl) { prefs.putString("rhost", p.rhost); prefs.putUInt("rport", p.rport); prefs.putUInt("rnid", p.rid); if (p.rkey[0]) prefs.putString("rkey", p.rkey); Serial.printf("[web] reflector %s:%u id %u\n", p.rhost, p.rport, p.rid); }
   if (p.rep) { prefs.putBool("rep", p.repOn); Serial.printf("[web] ripetitore %s\n", p.repOn ? "ACCESO" : "SPENTO"); }

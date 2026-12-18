@@ -23,7 +23,8 @@ button.locked{background:#b26a00;color:#fff;opacity:.85;cursor:not-allowed}
 <p id="stato">Leggo le impostazioni…</p>
 <form id="f" autocomplete="off">
 <label for="call">Nominativo del nodo (il /N si aggiunge da solo)</label><input id="call" maxlength="12" spellcheck="false" placeholder="N0CALL">
-<label for="loc">Locatore del nodo (6 caratteri: la sua posizione, sempre trasmessa)</label><input id="loc" maxlength="6" spellcheck="false" placeholder="AA00aa">
+<label for="loc">Posizione del nodo (sempre trasmessa): locatore di 6 caratteri, oppure latitudine e longitudine in gradi decimali</label><input id="loc" maxlength="40" spellcheck="false" autocomplete="off" placeholder="JN53kt  oppure  43.7693, 11.2559">
+<p class="hint" style="margin:.2rem 0 0">Il locatore da' il centro di un quadrato di circa 7 x 4,6 km: la posizione vera puo' stare a 2-4 km. Con le coordinate (per esempio da una mappa o dal GPS) distanze e coperture sono precise.</p>
 <h2>Radio</h2>
 <label for="freq">Frequenza di lavoro (MHz)</label><input id="freq" inputmode="decimal" maxlength="10" spellcheck="false" placeholder="433.475">
 <p class="hint">Impostala uguale su tutte le schede della rete. Si controlla solo il campo di sintonia del chip.</p>
@@ -68,7 +69,7 @@ button.locked{background:#b26a00;color:#fff;opacity:.85;cursor:not-allowed}
 <li>Con il <strong>reflector</strong> collegato, il nodo porta la stessa voce anche in rete.</li>
 <li>Ogni tanto il nodo dice il suo nominativo, con il <code>/N</code> in fondo.</li>
 <li>Due nodi che si sentono fra loro vanno messi su <strong>frequenze diverse</strong>.</li>
-<li>Per accenderlo servono il nominativo e il locatore del nodo.</li>
+<li>Per accenderlo servono il nominativo e la posizione del nodo (locatore o coordinate).</li>
 </ul>
 <label for="nssid">SSID APRS (1-15) con cui il reflector pubblica il nodo</label><input id="nssid" type="number" min="1" max="15" value="11">
 <button type="submit" id="save">Salva e riavvia il nodo</button>

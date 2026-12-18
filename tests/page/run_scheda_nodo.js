@@ -101,7 +101,10 @@ const FAKE = () => {
   // errori di compilazione: non parte nessun comando
   const n0 = (await page.evaluate(() => window.__board.cmds)).length;
   await page.fill('#n_loc', 'XX'); await page.click('#n_save');
-  check(await wait(() => /locatore ha 6 caratteri/.test(document.getElementById('n_msg').textContent)) && (await page.evaluate(() => window.__board.cmds)).length === n0, 'locatore sbagliato: si dice e non si manda niente');
+  check(await wait(() => /locatore di 6 caratteri.*gradi decimali/.test(document.getElementById('n_msg').textContent)) && (await page.evaluate(() => window.__board.cmds)).length === n0, 'posizione sbagliata: si dice (locatore o coordinate) e non si manda niente');
+  await page.fill('#n_loc', '95, 11'); await page.click('#n_save');
+  check(await wait(() => /locatore di 6 caratteri/.test(document.getElementById('n_msg').textContent)) && (await page.evaluate(() => window.__board.cmds)).length === n0, 'latitudine fuori campo: non si manda niente');
+  check(await page.evaluate(() => ['JN53kt', '43.7693, 11.2559', '43.7693 11.2559', '43,7693 11,2559', '43.7693;11.2559', '43.7693,11.2559', '-33.8688, 151.2093'].every(posNodoOk) && ['43.7693', '43,7693,11,2559', 'abc, def', '91, 11', '43.7 181', 'XX53kt'].every(t => !posNodoOk(t))), 'la pagina riconosce locatore e coordinate come il nodo');
   await page.fill('#n_loc', 'JN53kt');
   // salvataggio su file e ripristino
   const dl = page.waitForEvent('download');

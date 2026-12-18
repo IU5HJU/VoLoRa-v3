@@ -3,6 +3,7 @@
 // dal modulo della pagina e il JSON delle impostazioni, provate sul PC (tests/test_nodo_web.cpp). Il server (ESPAsyncWebServer, come la v2) e' in main_nodo.cpp.
 // Regole: campo vuoto = impostazione invariata; password del Wi-Fi e chiave del reflector non escono mai dal nodo (la pagina vede solo «impostata»); un solo riavvio per tutto.
 #pragma once
+#include "position_text.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -16,7 +17,7 @@ namespace v3 {
 namespace nodoweb {
 
 struct Form {                      // i campi del modulo cosi' come arrivano (testo)
-  bool ntextSet = false; char ntext[48] = "", idint[8] = "", freq[16] = "", pow[8] = "", call[24] = "", loc[16] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rport[12] = "", rid[16] = "", rkey[48] = "", rep[8] = "", nssid[8] = "", ora10[8] = "", ora10n[8] = "", skey[48] = "", riposo[8] = "", tenuta[8] = "";
+  bool ntextSet = false; char ntext[48] = "", idint[8] = "", freq[16] = "", pow[8] = "", call[24] = "", loc[48] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rport[12] = "", rid[16] = "", rkey[48] = "", rep[8] = "", nssid[8] = "", ora10[8] = "", ora10n[8] = "", skey[48] = "", riposo[8] = "", tenuta[8] = "";
 };
 struct Current {                   // quello che il nodo ha adesso
   const char* call = "";           // «IU5HJU/N» o vuoto
@@ -36,7 +37,7 @@ struct Plan {                      // quello che va applicato (solo i campi camb
   bool ntext = false, idint = false, freq = false, pow = false, call = false, loc = false, wifi = false, refl = false, rep = false, nssid = false, ora10 = false, ora10n = false, skey = false, riposo = false, tenuta = false;
   unsigned khz = 0, idintOut = 10, ora10nOut = 3, tenutaOut = 40; bool riposoOn = true; int powOut = 17; char ntextOut[48] = "";
   char skeyOut[40] = "";
-  char callOut[16] = "", locOut[8] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rkey[40] = "";
+  char callOut[16] = "", locOut[32] = "", wssid[48] = "", wpass[80] = "", rhost[56] = "", rkey[40] = "";
   unsigned rport = 0, rid = 0, nssidOut = 11;
   bool repOn = false, ora10On = true;
   bool any() const { return ntext || idint || freq || pow || call || loc || wifi || refl || rep || nssid || ora10 || ora10n || skey || riposo || tenuta; }
@@ -88,11 +89,12 @@ inline bool plan(Form f, const Current& cur, Plan* p, char* err, size_t cap) {
     if (!node::makeNodeCall(f.call, nc, sizeof(nc))) return fail("Il nominativo del nodo ha da 3 a 6 lettere o cifre (il /N si aggiunge da solo).");
     if (std::strcmp(nc, cur.call) != 0) { p->call = true; std::snprintf(p->callOut, sizeof(p->callOut), "%s", nc); }
   }
-  if (f.loc[0]) {
-    if (!validLocator(f.loc)) return fail("Il locatore ha 6 caratteri, per esempio AA00aa.");
-    char l[8]; for (int i = 0; i < 6; i++) l[i] = static_cast<char>(i < 2 ? (f.loc[i] >= 'a' ? f.loc[i] - 32 : f.loc[i]) : i >= 4 ? (f.loc[i] <= 'Z' ? f.loc[i] + 32 : f.loc[i]) : f.loc[i]); l[6] = 0;
-    if (std::strcmp(l, cur.loc) != 0) { p->loc = true; std::snprintf(p->locOut, sizeof(p->locOut), "%s", l); }
+  if (f.loc[0]) {                                                  // posizione del nodo: locatore di 6 caratteri OPPURE latitudine e longitudine in gradi decimali (position_text.h)
+    postext::Result pr; const char* pe = nullptr;
+    if (!postext::parse(f.loc, &pr, &pe)) return fail(pe);
+    if (std::strcmp(pr.canon, cur.loc) != 0) { p->loc = true; std::snprintf(p->locOut, sizeof(p->locOut), "%s", pr.canon); }
   }
+
   if (f.wssid[0] || f.wpass[0]) {
     const char* ss = f.wssid[0] ? f.wssid : cur.wssid;
     if (!ss[0]) return fail("Wi-Fi: scrivi il nome della rete.");

@@ -32,6 +32,13 @@ int main() {
   CHECK(plan(F("call", "iu5hju", "loc", "jn53KT"), nuovo, &p, err, sizeof err) && p.call && std::string(p.callOut) == "IU5HJU/N" && p.loc && std::string(p.locOut) == "JN53kt" && "nominativo con /N e locatore normalizzato");
   CHECK(!plan(F("call", "IU"), nuovo, &p, err, sizeof err) && std::string(err).find("3 a 6") != std::string::npos && "nominativo troppo corto");
   CHECK(!plan(F("loc", "XX53kt"), nuovo, &p, err, sizeof err) && std::string(err).find("locatore") != std::string::npos && "locatore sbagliato");
+  CHECK(plan(F("loc", "43.7693, 11.2559"), nuovo, &p, err, sizeof err) && p.loc && std::string(p.locOut) == "43.76930,11.25590" && "posizione in coordinate decimali: salvata in forma canonica");
+  CHECK(plan(F("loc", "43,7693 11,2559"), nuovo, &p, err, sizeof err) && p.loc && std::string(p.locOut) == "43.76930,11.25590" && "con la virgola decimale all'italiana");
+  CHECK(!plan(F("loc", "95, 11"), nuovo, &p, err, sizeof err) && std::string(err).find("Latitudine") != std::string::npos && "latitudine fuori campo: errore");
+  CHECK(!plan(F("loc", "43.7693"), nuovo, &p, err, sizeof err) && std::string(err).find("locatore") != std::string::npos && std::string(err).find("coordinate") == std::string::npos && std::string(err).find("gradi decimali") != std::string::npos && "un numero solo: errore che spiega i due modi");
+  { Current cg; cg.call = "IU5HJU/N"; cg.loc = "43.76930,11.25590"; cg.hasLoc = true; cg.nssid = 11;
+    CHECK(plan(F("loc", "43.7693, 11.2559"), cg, &p, err, sizeof err) && !p.loc && "le stesse coordinate scritte in un altro modo: niente da salvare");
+    CHECK(plan(F("loc", "JN53kt"), cg, &p, err, sizeof err) && p.loc && std::string(p.locOut) == "JN53kt" && "dal GPS si puo' tornare al locatore"); }
   CHECK(!plan(F("wssid", "Casa mia"), nuovo, &p, err, sizeof err) && std::string(err).find("spazi") != std::string::npos && "Wi-Fi con spazi");
   CHECK(plan(F("wssid", "IU5HJU_mobile", "wpass", "segreta"), nuovo, &p, err, sizeof err) && p.wifi && std::string(p.wssid) == "IU5HJU_mobile" && std::string(p.wpass) == "segreta" && "Wi-Fi nuovo");
   // reflector

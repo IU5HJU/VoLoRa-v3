@@ -1,6 +1,6 @@
 # Prove del nucleo del firmware V3 sul PC (serve solo g++ con C++17). I vettori vengono dal riferimento Python (tools/gen_vettori_firmware.py).
 CXX ?= g++
-test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_pingpong_setup build/test_voice_msg build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_send_phase build/test_menu build/test_menu_v3 build/test_voice_direct build/test_voice_std build/test_voice_repeater build/test_node_window build/test_voce_r10 build/test_node_rest build/test_rest_sim build/test_mobile_wake build/test_pos_beacon build/test_pos_uplink build/test_loop_stat build/test_photo_trim build/test_abort_mittente build/test_node_responder build/test_node_store build/test_node_shell build/test_node_selftest build/test_node_v2text build/test_node_data build/test_node_radio build/test_node_display build/test_node_sysop build/test_data_request build/test_nodo_web build/test_wifi_retry build/test_rx_quality build/test_ota build/test_ota_fetch build/test_data_dialog build/test_ack_perso
+test: build/test_conformance build/test_frames build/test_limits build/test_protocol build/test_medium build/test_live build/test_boost build/test_clock build/test_pps build/test_mesh build/test_rxgruppo build/test_slot build/test_pingpong_setup build/test_voice_msg build/test_testo_station build/test_testo build/test_pingpong_station build/test_beacon_time build/test_pingpong_clock build/test_pingpong_world build/test_pingpong build/test_gruppo build/test_gruppotx build/test_freq build/test_display build/test_position build/test_nmea build/test_geo build/test_testlog build/test_send_phase build/test_menu build/test_menu_v3 build/test_voice_direct build/test_voice_std build/test_voice_repeater build/test_node_window build/test_voce_r10 build/test_node_rest build/test_rest_sim build/test_mobile_wake build/test_pos_beacon build/test_pos_uplink build/test_position_text build/test_loop_stat build/test_photo_trim build/test_abort_mittente build/test_node_responder build/test_node_store build/test_node_shell build/test_node_selftest build/test_node_v2text build/test_node_data build/test_node_radio build/test_node_display build/test_node_sysop build/test_data_request build/test_nodo_web build/test_wifi_retry build/test_rx_quality build/test_ota build/test_ota_fetch build/test_data_dialog build/test_ack_perso
 	./build/test_conformance tests/vettori
 	./build/test_frames tests/vettori
 	./build/test_limits tests/vettori
@@ -45,6 +45,7 @@ test: build/test_conformance build/test_frames build/test_limits build/test_prot
 	./build/test_mobile_wake
 	./build/test_pos_beacon
 	./build/test_pos_uplink
+	./build/test_position_text
 	./build/test_loop_stat
 	./build/test_photo_trim
 	./build/test_abort_mittente
@@ -180,6 +181,9 @@ build/test_pos_beacon: tests/test_pos_beacon.cpp src/pos_beacon.h src/position.h
 build/test_pos_uplink: tests/test_pos_uplink.cpp src/pos_uplink.h src/refl_client.h src/mesh_group.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -I src -o $@ tests/test_pos_uplink.cpp
+build/test_position_text: tests/test_position_text.cpp src/position_text.h src/position.h
+	@mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -I src -o $@ tests/test_position_text.cpp
 
 build/test_loop_stat: tests/test_loop_stat.cpp src/loop_stat.h
 	@mkdir -p build
@@ -231,7 +235,7 @@ build/test_node_display: tests/test_node_display.cpp src/node_display.h src/disp
 build/test_node_sysop: tests/test_node_sysop.cpp src/node_sysop.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_node_sysop.cpp
-build/test_nodo_web: tests/test_nodo_web.cpp src/nodo_web.h src/node_shell.h tests/testing.h
+build/test_nodo_web: tests/test_nodo_web.cpp src/nodo_web.h src/position_text.h src/node_shell.h tests/testing.h
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I tests -o $@ tests/test_nodo_web.cpp
 build/test_wifi_retry: tests/test_wifi_retry.cpp src/wifi_retry.h tests/testing.h
