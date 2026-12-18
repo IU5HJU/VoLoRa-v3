@@ -64,3 +64,13 @@ Mappa corrente (`correnti/`): 36 settori per 3 layer, circa **2 kB per nodo**: t
 1. Rotazione di **6 mesi**.
 2. **Riassunto mensile** salvato prima di cancellare.
 3. **Nessuna copia di sicurezza** su un altro disco: i file vecchi si cancellano e basta (resta il riassunto).
+
+## 8. Disco meccanico: scritture raggruppate (decisione dell'autore, 18/12/2026)
+Il disco USB di Prime è **meccanico**: va gestito con attenzione e **non tenuto in rotazione inutilmente**. Il reflector delle coperture è fatto di conseguenza (`tools/coverage_store.h`, `reflector/copertura.patch`):
+- **I punti si raccolgono in memoria** e si scrivono **tutti insieme una volta ogni ora** (opzione `--coverage-flush-min`, di base 60), a fine programma, o se si accumulano 2000 righe (circa 200 kB). Con 20 mobili che mandano un BEACON ogni 10 minuti sarebbe stata una scrittura ogni mezzo minuto: il disco non sarebbe mai andato a riposo.
+- **La mappa corrente e gli elenchi dei mesi stanno in memoria**: aprire la mappa, o il menu Coperture ogni minuto, **non tocca il disco**. Il disco lavora solo se si chiede un mese passato o lo scarico di un file.
+- **La rotazione di 6 mesi si fa all'avvio e una volta sola al cambio di mese**, non ogni ora (ogni ora si guarda solo la data, in memoria).
+- **Costo dichiarato:** se il reflector muore di colpo (luce, blocco) si perdono al massimo i punti dell'**ultima ora**. La mappa corrente si ricostruisce da quelli già scritti. Con un arresto normale (`systemctl stop`) tutto si scrive.
+- Il mese in corso e la mappa corrente mostrano anche le righe ancora in memoria; il file del mese per lo scarico no (arriva col prossimo flush).
+**Fuori dal reflector (da vedere su Prime, non toccato):** se il disco ha un timer di riposo (`hdparm -S`), come è montato (`noatime` evita scritture per i soli accessi) e se il backup notturno lo sveglia già: sono impostazioni di Prime, da guardare insieme.
+**Non provato su Prime né con il disco vero.**

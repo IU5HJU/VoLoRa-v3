@@ -65,10 +65,21 @@ int main() {
     CHECK(!cs.add(N, CoverageStore::Pos(), "IU5HJU", la, lo, 5, 0, 0.0, t0 + 500) && "senza posizione del nodo: scartato");
     CHECK(!cs.add(N, node, "IU5HJU", 95.0, lo, 5, 0, 0.0, t0 + 500) && !cs.add(N, node, "IU5HJU", 10.0, 10.9, 10, 0, 0.0, t0 + 600) && "posizione impossibile o oltre 3000 km: scartata");
   }
-  {   // i file: solo aggiunta, un file per mese
+  {   // DISCO MECCANICO: i punti stanno in memoria, sul disco non e' ancora scritto niente
     const std::string f = dir + "/storico/" + D + "/2026-12.jsonl";
+    CHECK(cs.pendingLines() == 3 && !exists(f) && !exists(dir + "/correnti/" + D + ".json") && "3 righe in attesa: nessun file e nessuna cartella del nodo ancora");
+    CHECK(cs.coverageJson(D, "2026-12", t0 + 1000).find("\"punti10\":2") != std::string::npos && cs.coverageJson(D, "corrente", t0 + 1000).find("\"punti10\":2") != std::string::npos && "il mese in corso e la mappa corrente vedono anche le righe in attesa");
+    CHECK(cs.flush() == 3 && cs.pendingLines() == 0 && "una sola scrittura per tutte");
     std::ifstream in(f); int lines = 0; std::string l; while (std::getline(in, l)) lines++;
     CHECK(lines == 3 && exists(dir + "/correnti/" + D + ".json"));
+    CHECK(cs.flush() == 0 && "niente da scrivere: il disco non si tocca");
+    CHECK(cs.nodesJson().find("\"mesi\":[\"2026-12\"]") != std::string::npos);
+  }
+  {   // l'elenco dei nodi e dei mesi sta in memoria: niente scansioni del disco (provato togliendo la cartella)
+    const std::string bak = dir + "/bak"; CHECK(std::rename((dir + "/storico").c_str(), bak.c_str()) == 0);
+    CHECK(cs.nodesJson().find("2026-12") != std::string::npos && cs.coverageJson(D, "corrente", t0 + 1000).find("\"punti10\":2") != std::string::npos && "elenco e mappa corrente senza toccare il disco");
+    CHECK(cs.monthFilePath(D, "2026-12").empty() && "solo il file vero si cerca sul disco");
+    CHECK(std::rename(bak.c_str(), (dir + "/storico").c_str()) == 0);
   }
   {   // ricostruzione all'avvio: stessa mappa dai file
     CoverageStore b; b.setDir(dir); b.load(t0 + 1000);
@@ -94,15 +105,32 @@ int main() {
     CHECK(cs.add(N, node, "IU5HJU", la, lo, 10, -90, 1.0, T(2026, 9, 10)));       // 3 mesi prima
     CHECK(cs.add(N, node, "IU5HJU", la, lo, 5, 0, 0.0, T(2026, 11, 10)));         // 1 mese prima
     const int64_t now = T(2026, 12, 20);
+    CHECK(cs.rotateDue(now) && "mai fatta: serve");
     CHECK(cs.rotate(now) == 1 && "cancellato un solo file: quello di aprile (oltre i 6 mesi)");
     CHECK(!exists(dir + "/storico/" + D + "/2026-04.jsonl") && exists(dir + "/storico/" + D + "/2026-09.jsonl") && exists(dir + "/storico/" + D + "/2026-11.jsonl") && exists(dir + "/storico/" + D + "/2026-12.jsonl"));
     std::ifstream sm(cs.summaryPath(D)); int lines = 0; std::string l, all; while (std::getline(sm, l)) { lines++; all += l; }
     CHECK(lines == 3 && all.find("\"mese\":\"2026-04\"") != std::string::npos && all.find("\"mese\":\"2026-09\"") != std::string::npos && all.find("\"mese\":\"2026-11\"") != std::string::npos && all.find("2026-12") == std::string::npos && "riassunto per ogni mese chiuso, mai per quello in corso");
     CHECK(cs.rotate(now) == 0);
+    CHECK(!cs.rotateDue(now) && !cs.rotateDue(T(2026, 12, 31)) && cs.rotateDue(T(2027, 1, 1)) && "una volta al mese: serve solo al cambio di mese, senza guardare il disco");
     std::ifstream sm2(cs.summaryPath(D)); lines = 0; while (std::getline(sm2, l)) lines++; CHECK(lines == 3 && "idempotente: nessun riassunto doppio");
     const std::string j = cs.coverageJson(D, "2026-04", now);          // il file non c'e' piu': dal riassunto
     CHECK(j.find("\"riassunto\":true") != std::string::npos && j.find("\"punti10\":1") != std::string::npos && j.find("\"r10\":[0.000,0.000,0.000,0.000,3.000") != std::string::npos && "il riassunto riporta il raggio del settore 4 (45 gradi)");
     CHECK(cs.nodesJson().find("\"riassunti\":[\"2026-04\"") != std::string::npos);
+  }
+  {   // se si muore di colpo: si perdono solo le righe non ancora scritte
+    CoverageStore c2; c2.setDir(dir); c2.load(t0 + 500);
+    double la, lo; dest(43.9, 10.9, 2.0, 300.0, &la, &lo);
+    CHECK(c2.add(N, node, "IW5DEF", la, lo, 10, -90, 2.0, t0 + 600) && c2.pendingLines() == 1);
+    CoverageStore c3; c3.setDir(dir); c3.load(t0 + 700);                   // il programma e' morto prima del flush
+    CHECK(c3.points10(D) == 2 && "la riga non scritta e' persa, quelle scritte restano");
+    CHECK(c2.flush() == 1);
+    CoverageStore c4; c4.setDir(dir); c4.load(t0 + 800);
+    CHECK(c4.points10(D) == 3 && "dopo il flush c'e'");
+    // il tetto: oltre 2000 righe in attesa si scrive da soli
+    CoverageStore c5; const std::string d5 = dir + "-tetto"; c5.setDir(d5); c5.load(t0);
+    int fatte = 0; for (int i = 0; i < 2100; i++) { double a, b; dest(43.9, 10.9, 1.0 + (i % 50) * 0.1, (i * 7) % 360, &a, &b); if (c5.add("TETTO/N", node, "M" + std::to_string(i % 40), a, b, 10, -80, 1.0, t0 + 100 + i * 61)) fatte++; }
+    CHECK(fatte > 2000 && c5.pendingLines() < 2000 && exists(d5 + "/storico/TETTO-N") && "oltre 2000 righe in attesa si scrive da soli");
+    CHECK(std::system(("rm -rf " + d5).c_str()) == 0);
   }
   {   // n regolabile
     cs.setN(2.0); CHECK(std::fabs(cs.k() - 5.96) < 0.01); cs.setN(9.0); CHECK(cs.n() == 4.5); cs.setN(3.0);

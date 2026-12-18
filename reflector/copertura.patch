@@ -1,12 +1,15 @@
 --- a/tools/coverage_store.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/tools/coverage_store.h	2026-12-18 18:12:09.472354496 +0000
-@@ -0,0 +1,276 @@
++++ b/tools/coverage_store.h	2026-12-18 20:17:24.034299575 +0000
+@@ -0,0 +1,318 @@
 +// Mappe di COPERTURA dei nodi (18/12/2026, docs/copertura-nodi-v3.md): dai punti in cui un nodo ha sentito una mobile (distanza e direzione dal nodo, gradino, RSSI, SNR) il reflector costruisce, per ogni
 +// nodo, la copertura MISURATA a R10 e a R5 in 36 settori da 10 gradi (il punto piu' lontano di ogni settore) e la copertura PREVISTA: il cerchio di partenza (raggio = distanza del primo punto) che i punti
 +// deformano fino a diventare la copertura reale; il R5 previsto e' il R10 diviso k = 10^(15,5 / (10 n)) (differenza di sensibilita' R5 -> R10, esponente di perdita n = 3,0 di partenza).
 +// PERMANENZA: ogni punto si aggiunge (solo aggiunta) a <cartella>/storico/<NODO>/<AAAA-MM>.jsonl; la mappa CORRENTE e' il massimo di ogni settore sugli ultimi 30 giorni e si ricostruisce dai file all'avvio.
 +// ROTAZIONE: i file piu' vecchi di 6 mesi si cancellano; prima di cancellare un mese chiuso se ne scrive il RIASSUNTO (i 36 raggi, circa 1 kB) in <cartella>/riassunto/<NODO>.jsonl, che resta per sempre.
 +// <cartella>/correnti/<NODO>.json tiene la posizione del nodo e il raggio del cerchio di partenza. Senza cartella (setDir mai chiamata) il servizio e' spento.
++// DISCO MECCANICO (18/12/2026, decisione dell'autore: il disco USB di Prime e' meccanico e non va tenuto in rotazione inutilmente): i punti si RACCOLGONO IN MEMORIA e si scrivono tutti insieme ogni ora (flush(): di base 60 minuti,
++// --coverage-flush-min), a fine programma o a 2000 righe accumulate; la mappa corrente e gli elenchi dei mesi stanno in memoria (nessuna scansione delle cartelle e nessuna lettura di file se non su richiesta di un periodo passato); la
++// rotazione si fa all'avvio e una volta al cambio di mese, non ogni ora. Se il programma muore di colpo si perdono al massimo i punti dell'ultima ora (la mappa corrente si ricostruisce da quelli scritti).
 +// STUDIO: provato sul PC (reflector/tests/test_coverage_store.cpp); mai con dati veri.
 +#pragma once
 +#include <dirent.h>
@@ -22,6 +25,7 @@
 +#include <ctime>
 +#include <fstream>
 +#include <map>
++#include <set>
 +#include <sstream>
 +#include <string>
 +#include <vector>
@@ -87,11 +91,35 @@
 +    if (nd.r0 <= 0) { nd.r0 = rung == 10 ? d : d * k(); nd.first = rung; metaChanged = true; if (nd.r0 < 0.05) nd.r0 = 0.05; }       // il cerchio di partenza: il primo punto (sempre in equivalente R10)
 +    char line[320];
 +    std::snprintf(line, sizeof line, "{\"t\":%lld,\"m\":\"%s\",\"la\":%.5f,\"lo\":%.5f,\"r\":%d,\"rssi\":%d,\"snr\":%.1f,\"d\":%.3f,\"b\":%.1f}\n", static_cast<long long>(epochS), clean(mobile).c_str(), lat, lon, rung, rssi, snr, d, b);
-+    if (!appendFile(dir_ + "/storico/" + dn + "/" + monthOf(epochS) + ".jsonl", line)) return false;
++    nd.pend[monthOf(epochS)] += line; pending_++;          // in memoria: sul disco si scrive con flush()
 +    apply(nd, rung, d, b, epochS);
-+    if (metaChanged) writeMeta(dn, nd);
++    if (metaChanged) nd.metaDirty = true;
++    if (pending_ >= kMaxPending) flush();                  // un tetto alla memoria: mai piu' di 2000 righe (circa 200 kB) in attesa
 +    return true;
 +  }
++
++  // ---- scrittura raggruppata: tutte le righe accumulate, una volta (il disco si sveglia una volta sola) ----
++  // Ritorna le righe scritte. Se una scrittura non riesce le righe restano in memoria e si riprova al prossimo flush.
++  int flush() {
++    if (!enabled() || (pending_ == 0 && !anyMetaDirty())) return 0;
++    int written = 0;
++    for (auto& kv : nodes_) {
++      Node& nd = kv.second;
++      for (auto it = nd.pend.begin(); it != nd.pend.end();) {
++        mkdirs(dir_ + "/storico/" + kv.first);
++        if (appendFile(dir_ + "/storico/" + kv.first + "/" + it->first + ".jsonl", it->second.c_str())) {
++          for (char c : it->second) if (c == '\n') { written++; pending_--; }
++          nd.monthSet.insert(it->first); it = nd.pend.erase(it);
++        } else { writeErrors_++; ++it; }
++      }
++      if (nd.metaDirty && nd.pos.valid) { if (writeMeta(kv.first, nd)) nd.metaDirty = false; else writeErrors_++; }
++    }
++    return written;
++  }
++  int pendingLines() const { return pending_; }
++  int writeErrors() const { return writeErrors_; }
++  // La rotazione serve una volta al mese (e all'avvio): si controlla solo la data, senza toccare il disco.
++  bool rotateDue(int64_t nowS) const { return monthIndex(monthOf(nowS)) != lastRotateMonth_; }
 +
 +  // ---- all'avvio: ricostruisce i nodi e la mappa corrente dai file ----
 +  void load(int64_t nowS) {
@@ -104,7 +132,9 @@
 +    for (const auto& dn : names) {
 +      if (nodes_.size() >= kMaxNodes) break;
 +      Node& nd = nodes_[dn]; nd.name = dn; readMeta(dn, nd);
-+      for (const auto& m : months(dn)) {
++      for (const auto& m : scanMonths(dn)) nd.monthSet.insert(m);
++      for (const auto& m : scanSummaryMonths(dn)) nd.summarySet.insert(m);
++      for (const auto& m : nd.monthSet) {
 +        if (monthIndex(m) + 1 < monthIndex(monthOf(nowS - 30LL * 86400)) ) continue;       // piu' vecchio della finestra
 +        std::ifstream f(dir_ + "/storico/" + dn + "/" + m + ".jsonl");
 +        std::string l;
@@ -117,18 +147,17 @@
 +  // I mesi chiusi senza riassunto lo ricevono; quelli oltre i 6 mesi si cancellano (solo i file AAAA-MM.jsonl di questa cartella). Ritorna quanti file sono stati cancellati.
 +  int rotate(int64_t nowS) {
 +    if (!enabled()) return 0;
++    flush();                                                                         // prima si scrive quello che c'e' in memoria
 +    const int cur = monthIndex(monthOf(nowS)); int removed = 0;
-+    DIR* d = opendir((dir_ + "/storico").c_str());
-+    if (!d) return 0;
-+    std::vector<std::string> names;
-+    while (dirent* e = readdir(d)) { const std::string n = e->d_name; if (validDir(n)) names.push_back(n); }
-+    closedir(d);
-+    for (const auto& dn : names) {
-+      for (const auto& m : months(dn)) {
++    lastRotateMonth_ = cur;
++    for (auto& kv : nodes_) {
++      Node& nd = kv.second;
++      const std::set<std::string> mesi = nd.monthSet;                                // copia: si cancella mentre si scorre
++      for (const auto& m : mesi) {
 +        const int mi = monthIndex(m);
 +        if (mi >= cur) continue;                                                    // il mese in corso non si tocca
-+        if (!hasSummary(dn, m)) { Radii a10, a5; int n10, n5; if (replayMonth(dn, m, &a10, &a5, &n10, &n5)) writeSummary(dn, m, a10, a5, n10, n5); else continue; }
-+        if (mi < cur - kKeepMonths) { if (std::remove((dir_ + "/storico/" + dn + "/" + m + ".jsonl").c_str()) == 0) removed++; }
++        if (!nd.summarySet.count(m)) { Radii a10, a5; int n10, n5; if (replayMonth(kv.first, m, &a10, &a5, &n10, &n5)) { writeSummary(kv.first, m, a10, a5, n10, n5); nd.summarySet.insert(m); } else continue; }
++        if (mi < cur - kKeepMonths) { if (std::remove((dir_ + "/storico/" + kv.first + "/" + m + ".jsonl").c_str()) == 0) { removed++; nd.monthSet.erase(m); } }
 +      }
 +    }
 +    return removed;
@@ -144,10 +173,10 @@
 +      if (nd.pos.valid) o << ",\"lat\":" << fmt(nd.pos.lat, 5) << ",\"lon\":" << fmt(nd.pos.lon, 5);
 +      o << ",\"mesi\":[";
 +      bool f2 = true;
-+      for (const auto& m : months(kv.first)) { o << (f2 ? "" : ",") << "\"" << m << "\""; f2 = false; }
++      for (const auto& m : nd.monthSet) { o << (f2 ? "" : ",") << "\"" << m << "\""; f2 = false; }
 +      o << "],\"riassunti\":[";
 +      f2 = true;
-+      for (const auto& m : summaryMonths(kv.first)) { o << (f2 ? "" : ",") << "\"" << m << "\""; f2 = false; }
++      for (const auto& m : nd.summarySet) { o << (f2 ? "" : ",") << "\"" << m << "\""; f2 = false; }
 +      o << "]}";
 +      first = false;
 +    }
@@ -162,7 +191,9 @@
 +    Radii r10{}, r5{}; int n10 = 0, n5 = 0; bool summary = false; int64_t from = 0, to = nowS;
 +    if (period == "corrente") { windowRadii(nd, nowS, &r10, &r5); n10 = nd.n10; n5 = nd.n5; from = nowS - kWindowDays * 86400LL; }
 +    else if (validMonth(period)) {
-+      if (!replayMonth(dn, period, &r10, &r5, &n10, &n5)) { if (!readSummary(dn, period, &r10, &r5, &n10, &n5)) return ""; summary = true; }
++      const bool hasFile = nd.monthSet.count(period) > 0, hasPend = nd.pend.count(period) > 0;
++      if (hasFile || hasPend) replayMonth(dn, period, &r10, &r5, &n10, &n5);
++      else { if (!readSummary(dn, period, &r10, &r5, &n10, &n5)) return ""; summary = true; }
 +      struct tm tm; std::memset(&tm, 0, sizeof tm); tm.tm_year = atoi(period.c_str()) - 1900; tm.tm_mon = atoi(period.c_str() + 5) - 1; tm.tm_mday = 1;
 +      from = timegm(&tm); tm.tm_mon++; to = timegm(&tm);
 +    } else return "";
@@ -179,7 +210,8 @@
 +  }
 +  // Il file del mese per lo scarico (solo se esiste; il nome e' controllato). Vuoto se non c'e'.
 +  std::string monthFilePath(const std::string& dn, const std::string& month) const {
-+    if (!enabled() || !validDir(dn) || !validMonth(month) || nodes_.find(dn) == nodes_.end()) return "";
++    if (!enabled() || !validDir(dn) || !validMonth(month)) return "";
++    auto it = nodes_.find(dn); if (it == nodes_.end() || !it->second.monthSet.count(month)) return "";      // l'elenco sta in memoria: il disco si tocca solo per leggere davvero il file
 +    const std::string p = dir_ + "/storico/" + dn + "/" + month + ".jsonl";
 +    struct stat st; return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) ? p : "";
 +  }
@@ -196,8 +228,13 @@
 +    std::string name; Pos pos; double r0 = 0; int first = 0; int n10 = 0, n5 = 0;
 +    std::map<int64_t, Radii> d10, d5;            // massimo di ogni settore per giorno (giorno = secondi / 86400), solo gli ultimi kWindowDays
 +    std::map<std::string, Last> last;
++    std::map<std::string, std::string> pend;     // righe in attesa di essere scritte, per mese (AAAA-MM)
++    std::set<std::string> monthSet, summarySet; // i mesi che hanno il file e quelli che hanno il riassunto (in memoria: niente scansioni del disco)
++    bool metaDirty = false;
 +  };
-+  std::string dir_; double n_ = kDefaultN;
++  bool anyMetaDirty() const { for (const auto& kv : nodes_) if (kv.second.metaDirty) return true; return false; }
++  static constexpr int kMaxPending = 2000;
++  std::string dir_; double n_ = kDefaultN; int pending_ = 0, writeErrors_ = 0, lastRotateMonth_ = -1;
 +  std::map<std::string, Node> nodes_;
 +
 +  static std::string clean(const std::string& s) { std::string o; for (char c : s) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '-') o += c; return o.substr(0, 12); }
@@ -206,7 +243,7 @@
 +  static std::string arr(const Radii& a) { std::string o = "["; for (int i = 0; i < kSectors; i++) { o += (i ? "," : ""); o += fmt(a[i], 3); } return o + "]"; }
 +  static void mkdirs(const std::string& p) { ::mkdir(p.c_str(), 0775); }
 +  static bool appendFile(const std::string& p, const char* text) { FILE* f = std::fopen(p.c_str(), "a"); if (!f) return false; const bool ok = std::fputs(text, f) >= 0; return std::fclose(f) == 0 && ok; }
-+  static std::string monthOf(int64_t t) { time_t tt = static_cast<time_t>(t); struct tm tm; gmtime_r(&tt, &tm); char b[32]; std::snprintf(b, sizeof b, "%04d-%02d", tm.tm_year + 1900, tm.tm_mon + 1); return b; }
++  static std::string monthOf(int64_t t) { time_t tt = static_cast<time_t>(t); struct tm tm; gmtime_r(&tt, &tm); char b[40]; std::snprintf(b, sizeof b, "%04d-%02d", tm.tm_year + 1900, tm.tm_mon + 1); return b; }
 +  static int monthIndex(const std::string& m) { return atoi(m.c_str()) * 12 + atoi(m.c_str() + 5) - 1; }
 +  static bool num(const std::string& l, const char* key, double* out) { const size_t p = l.find(key); if (p == std::string::npos) return false; char* e = nullptr; const double v = std::strtod(l.c_str() + p + std::strlen(key), &e); if (e == l.c_str() + p + std::strlen(key)) return false; *out = v; return true; }
 +  static bool parseLine(const std::string& l, int64_t* t, int* r, double* d, double* b) {
@@ -229,19 +266,21 @@
 +    for (int pass = 0; pass < 2; pass++) { Radii& o = pass == 0 ? *r10 : *r5; const auto& m = pass == 0 ? nd.d10 : nd.d5;
 +      for (const auto& kv : m) if (kv.first >= oldest) for (int s = 0; s < kSectors; s++) o[static_cast<size_t>(s)] = std::max(o[static_cast<size_t>(s)], kv.second[static_cast<size_t>(s)]); }
 +  }
-+  std::vector<std::string> months(const std::string& dn) const {
++  std::vector<std::string> scanMonths(const std::string& dn) const {
 +    std::vector<std::string> v; DIR* d = opendir((dir_ + "/storico/" + dn).c_str()); if (!d) return v;
 +    while (dirent* e = readdir(d)) { std::string n = e->d_name; if (n.size() == 13 && n.compare(7, 6, ".jsonl") == 0 && validMonth(n.substr(0, 7))) v.push_back(n.substr(0, 7)); }
 +    closedir(d); std::sort(v.begin(), v.end()); return v;
 +  }
 +  bool replayMonth(const std::string& dn, const std::string& m, Radii* r10, Radii* r5, int* n10, int* n5) const {
-+    std::ifstream f(dir_ + "/storico/" + dn + "/" + m + ".jsonl"); if (!f) return false;
-+    r10->fill(0); r5->fill(0); *n10 = *n5 = 0; std::string l;
-+    while (std::getline(f, l)) { int64_t t; int r; double d, b; if (!parseLine(l, &t, &r, &d, &b)) continue; Radii& o = r == 10 ? *r10 : *r5; double& v = o[static_cast<size_t>(sectorOf(b))]; if (d > v) v = d; (r == 10 ? *n10 : *n5)++; }
-+    return true;
++    r10->fill(0); r5->fill(0); *n10 = *n5 = 0;
++    bool any = false;
++    auto leggi = [&](std::istream& f) { std::string l; while (std::getline(f, l)) { int64_t t; int r; double d, b; if (!parseLine(l, &t, &r, &d, &b)) continue; any = true; Radii& o = r == 10 ? *r10 : *r5; double& v = o[static_cast<size_t>(sectorOf(b))]; if (d > v) v = d; (r == 10 ? *n10 : *n5)++; } };
++    auto nd = nodes_.find(dn);
++    if (nd != nodes_.end() && nd->second.monthSet.count(m)) { std::ifstream f(dir_ + "/storico/" + dn + "/" + m + ".jsonl"); if (f) leggi(f); }       // il file: solo se si sa che c'e'
++    if (nd != nodes_.end()) { auto p = nd->second.pend.find(m); if (p != nd->second.pend.end()) { std::istringstream is(p->second); leggi(is); } }      // piu' le righe ancora in memoria
++    return any || (nd != nodes_.end() && nd->second.monthSet.count(m));
 +  }
-+  bool hasSummary(const std::string& dn, const std::string& m) const { for (const auto& s : summaryMonths(dn)) if (s == m) return true; return false; }
-+  std::vector<std::string> summaryMonths(const std::string& dn) const {
++  std::vector<std::string> scanSummaryMonths(const std::string& dn) const {
 +    std::vector<std::string> v; std::ifstream f(dir_ + "/riassunto/" + dn + ".jsonl"); std::string l;
 +    while (std::getline(f, l)) { const size_t p = l.find("\"mese\":\""); if (p != std::string::npos && l.size() >= p + 15 && validMonth(l.substr(p + 8, 7))) v.push_back(l.substr(p + 8, 7)); }
 +    std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); return v;
@@ -265,20 +304,23 @@
 +    }
 +    return false;
 +  }
-+  void writeMeta(const std::string& dn, const Node& nd) const {
++  bool writeMeta(const std::string& dn, const Node& nd) const {
 +    char b[320]; std::snprintf(b, sizeof b, "{\"nodo\":\"%s\",\"lat\":%.5f,\"lon\":%.5f,\"r0\":%.3f,\"primo\":%d}\n", esc(nd.name).c_str(), nd.pos.lat, nd.pos.lon, nd.r0, nd.first);
 +    const std::string p = dir_ + "/correnti/" + dn + ".json", tmp = p + ".tmp";
-+    FILE* f = std::fopen(tmp.c_str(), "w"); if (!f) return; const bool ok = std::fputs(b, f) >= 0; if (std::fclose(f) == 0 && ok) std::rename(tmp.c_str(), p.c_str()); else std::remove(tmp.c_str());
++    FILE* f = std::fopen(tmp.c_str(), "w"); if (!f) return false; const bool ok = std::fputs(b, f) >= 0;
++    if (std::fclose(f) == 0 && ok && std::rename(tmp.c_str(), p.c_str()) == 0) return true;
++    std::remove(tmp.c_str()); return false;
 +  }
 +  void readMeta(const std::string& dn, Node& nd) const {
 +    std::ifstream f(dir_ + "/correnti/" + dn + ".json"); std::string l; if (!std::getline(f, l)) return;
 +    double la, lo, r0, pr; const size_t p = l.find("\"nodo\":\""); if (p != std::string::npos) { const size_t e = l.find('"', p + 8); if (e != std::string::npos) nd.name = l.substr(p + 8, e - p - 8); }
 +    if (num(l, "\"lat\":", &la) && num(l, "\"lon\":", &lo)) { nd.pos.lat = la; nd.pos.lon = lo; nd.pos.valid = true; }
-+    if (num(l, "\"r0\":", &r0)) nd.r0 = r0; if (num(l, "\"primo\":", &pr)) nd.first = static_cast<int>(pr);
++    if (num(l, "\"r0\":", &r0)) nd.r0 = r0;
++    if (num(l, "\"primo\":", &pr)) nd.first = static_cast<int>(pr);
 +  }
 +};
 --- a/tools/vlreflector.cpp	2026-12-18 18:11:48.349183076 +0000
-+++ b/tools/vlreflector.cpp	2026-12-18 18:12:09.491048377 +0000
++++ b/tools/vlreflector.cpp	2026-12-18 20:15:21.871224266 +0000
 @@ -41,6 +41,7 @@
  #include <vector>
  
@@ -334,15 +376,25 @@
  static std::string g_zoneDir;               // --zone-dir: cartella dei pacchetti di zona (vuota = servizio spento)
  static std::atomic<int> g_zoneBusy{0};      // scaricamenti in corso (ognuno ha il suo thread: il ciclo principale non aspetta mai)
  static const int kZoneMax = 2;
-@@ -867,6 +894,7 @@
+@@ -838,7 +865,7 @@
+ int main(int argc, char** argv) {
+   Admin adm;
+   std::string tokenFile;
+-  int duration = 0, statusEvery = 300, webPort = 0, pubPort = 0;
++  int duration = 0, statusEvery = 300, webPort = 0, pubPort = 0, coverFlushMin = 60;
+   std::string webBind = "127.0.0.1", pubBind = "0.0.0.0", tlsCert, tlsKey;
+   bool setPassword = false, voiceBridge = true;     // --no-voice-bridge: spegne il ponte della voce v2 <-> V3 (docs/reflector-v3.md punto 12)
+   int listenCooldownS = 60;
+@@ -867,6 +894,8 @@
      else if (a == "--set-password") setPassword = true;
      else if (a == "--public-name") adm.publicName = next();
      else if (a == "--public-apk") adm.apkUrl = next();
-+    else if (a == "--coverage-dir") g_coverageDir = next();   // cartella delle coperture dei nodi (storico dei punti, riassunti, mappe correnti); vuota = servizio spento
++    else if (a == "--coverage-dir") g_coverageDir = next();
++    else if (a == "--coverage-flush-min") coverFlushMin = std::max(1, atoi(next()));   // ogni quanti minuti i punti accumulati si scrivono sul disco (di base 60: il disco e' meccanico e non va tenuto in rotazione inutilmente)   // cartella delle coperture dei nodi (storico dei punti, riassunti, mappe correnti); vuota = servizio spento
      else if (a == "--zone-dir") g_zoneDir = next();   // /zone/indice.json e /zone/NOME.mbtiles sulla porta pubblica, per l'app
      else if (a == "--aprs-file") adm.aprsPath = next();
      else if (a == "--listen-file") adm.listenPath = next();
-@@ -915,12 +943,32 @@
+@@ -915,12 +944,32 @@
      if (ei < 0) return;
      aprsGate.onNodeInfo(adm.entries[static_cast<size_t>(ei)].name, info, adm.publicName, now);
    });
@@ -350,8 +402,8 @@
 +  if (!g_coverageDir.empty()) {
 +    adm.cover.setDir(g_coverageDir);
 +    adm.cover.load(static_cast<int64_t>(time(nullptr)));
-+    const int removed = adm.cover.rotate(static_cast<int64_t>(time(nullptr)));
-+    logLine("[copertura] cartella " + g_coverageDir + ": " + std::to_string(adm.cover.nodeCount()) + " nodi, rotazione di 6 mesi" + (removed ? " (cancellati " + std::to_string(removed) + " file vecchi)" : ""));
++    const int removed = adm.cover.rotateDue(static_cast<int64_t>(time(nullptr))) ? adm.cover.rotate(static_cast<int64_t>(time(nullptr))) : 0;
++    logLine("[copertura] cartella " + g_coverageDir + ": " + std::to_string(adm.cover.nodeCount()) + " nodi, rotazione di 6 mesi, scrittura raggruppata ogni " + std::to_string(coverFlushMin) + " minuti (disco meccanico)" + (removed ? " (cancellati " + std::to_string(removed) + " file vecchi)" : ""));
 +  }
 +  // Il nodo che ha sentito una mobile: nome (con «/N» come sulla mappa; con l'etichetta se c'e') e posizione dalla sua presentazione. Senza posizione del nodo non si puo' calcolare la copertura.
 +  auto coverNode = [&adm, &nodeCache](uint32_t clientId, std::string* name, CoverageStore::Pos* pos) {
@@ -377,24 +429,41 @@
      const auto f = nodeFreqKhz.find(clientId);
      aprsGate.onPosition(callsign, pos, now, aprsStationComment(f == nodeFreqKhz.end() ? 0 : f->second, mode));
    });
-@@ -1054,7 +1102,7 @@
+@@ -1054,7 +1103,7 @@
    std::vector<Listener> listeners;
    if (webListen >= 0) listeners.push_back({webListen, false, {}});
    if (pubListen >= 0) listeners.push_back({pubListen, true, {}});
 -  uint32_t lastStatus = adm.startMs, lastListenExpire = adm.startMs;
-+  uint32_t lastStatus = adm.startMs, lastListenExpire = adm.startMs, lastCoverRotate = adm.startMs;
++  uint32_t lastStatus = adm.startMs, lastListenExpire = adm.startMs, lastCoverRotate = adm.startMs, lastCoverFlush = adm.startMs;
    aprsClient.start();
    if (aprsGate.config().enabled) logLine("[aprs] invio delle posizioni acceso verso " + aprsGate.config().host + ":" + std::to_string(aprsGate.config().port));
    while (!g_stop) {
-@@ -1220,6 +1268,11 @@
+@@ -1220,6 +1269,20 @@
        lastListenExpire = t;
        listenRegistry.expire(t);
      }
-+    if (adm.cover.enabled() && t - lastCoverRotate >= 3600u * 1000u) {         // ogni ora: riassunti dei mesi chiusi e cancellazione di quelli oltre i 6 mesi
++    if (adm.cover.enabled() && t - lastCoverFlush >= static_cast<uint32_t>(coverFlushMin) * 60000u) {      // disco meccanico: i punti si scrivono tutti insieme, di base ogni ora
++      lastCoverFlush = t;
++      const int w = adm.cover.flush();
++      if (w) logLine("[copertura] scritte " + std::to_string(w) + " righe sul disco");
++      if (adm.cover.writeErrors()) logLine("[copertura] ATTENZIONE: scritture non riuscite (" + std::to_string(adm.cover.writeErrors()) + "): le righe restano in memoria e si riprova");
++    }
++    if (adm.cover.enabled() && t - lastCoverRotate >= 3600u * 1000u) {         // ogni ora si guarda solo la data (in memoria): la rotazione vera e' una volta al mese
 +      lastCoverRotate = t;
-+      const int removed = adm.cover.rotate(static_cast<int64_t>(time(nullptr)));
-+      if (removed) logLine("[copertura] rotazione: cancellati " + std::to_string(removed) + " file oltre i 6 mesi (riassunto salvato)");
++      const int64_t wall = static_cast<int64_t>(time(nullptr));
++      if (adm.cover.rotateDue(wall)) {
++        const int removed = adm.cover.rotate(wall);
++        logLine("[copertura] rotazione mensile" + std::string(removed ? ": cancellati " + std::to_string(removed) + " file oltre i 6 mesi (riassunto salvato)" : ""));
++      }
 +    }
      if (statusEvery > 0 && t - lastStatus >= static_cast<uint32_t>(statusEvery) * 1000u) {
        lastStatus = t;
        std::string s = "stato:";
+@@ -1228,6 +1291,7 @@
+     }
+   }
+   aprsClient.stop();
++  if (adm.cover.enabled()) { const int w = adm.cover.flush(); logLine("[copertura] fine: scritte " + std::to_string(w) + " righe"); }
+   const ReflectorCore::Stats& s = core.stats();
+   snprintf(b, sizeof(b), "fine: datagrammi %u, sconosciuti %u, firme errate %u, ripetuti %u, voce inoltrata %u, testi %u, voce bloccata %u, trasmissioni %u, V3: annunci %u, buste %u, rifiutati %u, limitati %u, troppo grandi %u", s.datagrams,
+            s.unknownClient, s.badSignature, s.replays, s.voiceForwarded, s.textForwarded, s.voiceBlocked, s.talks, s.v3Announces, s.v3Forwarded, s.v3Refused, s.v3RateLimited, s.v3TooBig);
