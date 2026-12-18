@@ -22,6 +22,7 @@
   .chips button:hover, .chips a.chipb:hover { background:var(--sc); }
   .chip { border:0; cursor:default; background:var(--sc); } .chip.ok { background:var(--gc); color:var(--ongc); } .chip.live { background:var(--rc); color:var(--onrc); }
   .chip.ok::before, .chip.live::before { content:""; width:8px; height:8px; border-radius:4px; background:currentColor; }
+  .chips [hidden] { display:none !important; }   /* un pulsante nascosto (Coperture, APK, Schermo acceso) deve sparire anche se la regola sopra gli da' display */
   .chips select { border:0; background:transparent; color:inherit; font:inherit; padding:0 2px; cursor:pointer; }
   .chips label { padding-right:4px; }
   #wl { border-color:transparent; background:var(--pc); color:var(--onpc); } #wl[aria-pressed="false"] { background:transparent; border-color:var(--ol); color:var(--onv); }
@@ -50,6 +51,16 @@
   #legenda .ln { flex:none; width:2.6rem; height:0; border-top:4px solid #c83c4d; }
   #legenda .ln.net { border-top:4px dashed #7b3fc4; }
   #legenda .x { float:right; height:32px; padding:0 12px; border:0; border-radius:16px; background:transparent; color:var(--pr); font:500 14px Roboto, system-ui, sans-serif; cursor:pointer; }
+  #covpanel { position:absolute; z-index:1000; right:10px; top:10px; width:min(330px, calc(100% - 20px)); max-height:calc(100% - 20px); overflow:auto; padding:12px 16px; background:var(--scl); color:var(--on); border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
+  #covpanel[hidden] { display:none; }
+  #covpanel h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:.1rem 0 .4rem; }
+  #covpanel .x { float:right; height:32px; padding:0 12px; border:0; border-radius:16px; background:transparent; color:var(--pr); font:500 14px Roboto, system-ui, sans-serif; cursor:pointer; }
+  #covpanel .cr { display:flex; align-items:center; gap:.6rem; margin:.35rem 0; }
+  #covpanel .cr select { flex:1; min-width:0; height:36px; border:1px solid var(--ol); border-radius:8px; background:transparent; color:inherit; font:inherit; padding:0 6px; }
+  #covpanel .cr input[type=checkbox] { width:20px; height:20px; flex:none; }
+  #covpanel .sw { flex:none; width:2rem; height:15px; border-radius:8px; border:1.5px solid #fff; box-shadow:0 0 0 1px var(--ol); }
+  #covpanel a { color:var(--pr); } #covpanel a[hidden] { display:none; }
+  #covpanel p { margin:.5rem 0 0; font-size:12px; line-height:16px; }
   #info { padding:0 16px 8px; background:var(--scl); border-radius:28px 28px 0 0; box-shadow:0 -2px 8px rgba(0,0,0,.18); max-height:36vh; overflow:auto; }
   #info::before { content:""; display:block; width:32px; height:4px; border-radius:2px; background:var(--olv); margin:10px auto 6px; }
   #info h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:4px 4px 6px; }
@@ -71,6 +82,7 @@
 <div class="chips">
   <span class="chip" id="stato">in attesa</span>
   <label for="tracce">Tracce <select id="tracce"><option value="900000">15 min</option><option value="3600000" selected>1 ora</option><option value="21600000">6 ore</option><option value="0">sempre</option></select></label>
+  <button type="button" id="covbtn" aria-expanded="false" aria-controls="covpanel" hidden>Coperture ▾</button>
   <button type="button" id="legbtn" aria-expanded="true" aria-controls="legenda">Legenda</button>
   <button type="button" id="centra">Ricentra</button>
   <button type="button" id="tracceno">Cancella</button>
@@ -80,6 +92,17 @@
 <div id="mapwrap">
 <div id="map"></div>
 <div id="follow" hidden role="status"><div class="tx"><b id="followcall">-</b><small id="followinfo">la mappa resta sulla sua ultima posizione</small></div><button type="button" class="fill" id="smetti">Smetti di seguire</button></div>
+<aside id="covpanel" aria-label="Coperture dei nodi" hidden>
+  <button type="button" class="x" id="covchiudi" aria-label="Chiudi le coperture">Chiudi</button>
+  <h2>Coperture dei nodi</h2>
+  <label class="cr">Nodo <select id="covnodo"></select></label>
+  <label class="cr"><input type="checkbox" id="cov10" checked><span class="sw" style="background:#1f7ae0"></span>Misurata R10</label>
+  <label class="cr"><input type="checkbox" id="cov5" checked><span class="sw" style="background:#e8590c"></span>Misurata R5</label>
+  <label class="cr"><input type="checkbox" id="covv" checked><span class="sw" style="background:#7a3fd0"></span>Prevista (con R5 previsto tratteggiato)</label>
+  <label class="cr">Periodo <select id="covper"></select></label>
+  <p><a id="covdl" href="#" hidden download>Scarica il file del mese</a></p>
+  <p id="covinfo" class="muted"></p>
+</aside>
 <aside id="legenda" aria-label="Legenda della mappa">
   <button type="button" class="x" id="legchiudi" aria-label="Chiudi la legenda">Chiudi</button>
   <h2>Nodi (sempre sulla mappa)</h2>
@@ -90,6 +113,10 @@
   <div class="r"><span class="sw" style="background:#16865a"></span><span>il nodo che riceve in radio</span></div>
   <div class="r"><span class="sw" style="background:#c83c4d"></span><span>i nodi che trasmettono</span></div>
   <div class="r"><span class="sw" style="background:#1B5FBF"></span><span>la stazione che parla</span></div>
+  <h2>Coperture dei nodi (pulsante Coperture)</h2>
+  <div class="r"><span class="sw" style="background:#1f7ae0"></span><span>misurata a R10: dove il nodo ha sentito una mobile</span></div>
+  <div class="r"><span class="sw" style="background:#e8590c"></span><span>misurata a R5 (voce)</span></div>
+  <div class="r"><span class="sw" style="background:#7a3fd0"></span><span><b>prevista</b>: un cerchio che i punti misurati deformano fino alla copertura reale</span></div>
   <h2>Tracce (come aprs.fi)</h2>
   <div class="r"><span class="sw" style="background:#3B4CC8;min-width:auto;padding:0 6px;color:#fff;font-size:10px;line-height:14px">●—●—●</span><span>percorso di una stazione che parla: una linea con un pallino rosso per punto e l'icona all'ultimo. Toccando la stazione la mappa la segue.</span></div>
   <div class="r"><span class="ln"></span><span>collegamento radio</span></div>
@@ -210,7 +237,7 @@ function render(st) {
   drawTracks();
   const byCall = {}; nodes.forEach(n => { byCall[n.call] = n; });
   let rxNode = null;
-  nodes.forEach(n => { mk(n, nn(n.call) + (n.freqKhz ? ' · ' + (n.freqKhz / 1000).toFixed(3) + ' MHz' : ''), (n.rx ? 'rx' : n.tx ? 'tx' : '') + (n.v3 ? ' v3' : '')).addTo(layer); if (n.rx) rxNode = n; });
+  nodes.forEach(n => { mk(n, nn(n.call) + (n.freqKhz ? ' · ' + (n.freqKhz / 1000).toFixed(3) + ' MHz' : ''), (n.rx ? 'rx' : n.tx ? 'tx' : '') + (n.v3 ? ' v3' : '')).on('click', () => covPick(n)).addTo(layer); if (n.rx) rxNode = n; });
   const chip = document.getElementById('stato');
   if (talk) {
     chip.textContent = 'IN TRASMISSIONE'; chip.className = 'chip live';
@@ -247,6 +274,86 @@ function render(st) {
   }
 }
 async function refresh() { try { const r = await fetch('/status.json', { cache: 'no-store' }); render(await r.json()); } catch (e) { document.getElementById('stato').textContent = 'senza collegamento'; document.getElementById('stato').className = 'chip'; } }
+// ---- Coperture dei nodi (18/12/2026, docs/copertura-nodi-v3.md): le mappe stanno sul reflector (/copertura/...), qui si disegnano come layer. Misurata R10 (azzurro) e R5 (arancio): spicchi da 10 gradi con il punto
+// piu' lontano sentito; Prevista (viola): un cerchio di partenza che i punti deformano fino alla copertura reale, con il R5 previsto (R10 diviso k) tratteggiato. Si apre dal pulsante Coperture o cliccando un nodo.
+const COV = { nodi: [], sel: '', per: 'corrente', r10: true, r5: true, prev: true, layer: L.layerGroup().addTo(map), seq: 0, open: false };
+const COV_KEY = 'vl.mappa.cop';
+try { const v = JSON.parse(localStorage.getItem(COV_KEY) || 'null'); if (v) { COV.r10 = v.r10 !== false; COV.r5 = v.r5 !== false; COV.prev = v.prev !== false; if (typeof v.per === 'string' && /^(corrente|\d{4}-\d{2})$/.test(v.per)) COV.per = v.per; if (typeof v.sel === 'string' && /^[A-Z0-9-]{0,24}$/.test(v.sel)) COV.sel = v.sel; } } catch (e) { /* valori di partenza */ }
+function covSave() { try { localStorage.setItem(COV_KEY, JSON.stringify({ r10: COV.r10, r5: COV.r5, prev: COV.prev, per: COV.per, sel: COV.sel })); } catch (e) { /* solo per questa sessione */ } }
+function covDir(s) { return String(s || '').toUpperCase().replace(/\//g, '-').replace(/[^A-Z0-9-]/g, ''); }
+function covDest(la, lo, km, brg) {                                                  // il punto a `km` chilometri da (la, lo) in direzione `brg` (gradi, 0 = nord)
+  const R = 6371.0088, d = km / R, b = brg * Math.PI / 180, p1 = la * Math.PI / 180, l1 = lo * Math.PI / 180;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [p2 * 180 / Math.PI, l2 * 180 / Math.PI];
+}
+function covWedge(c, r, i) { const pts = [[c.lat, c.lon]]; for (let b = i * 10; b <= i * 10 + 10; b += 2.5) pts.push(covDest(c.lat, c.lon, r, b)); return pts; }
+function covRing(c, radii) { const pts = []; radii.forEach((r, i) => pts.push(covDest(c.lat, c.lon, r, i * 10 + 5))); return pts; }
+const covKm = v => v.toLocaleString('it', { maximumFractionDigits: 1 }) + ' km';
+function covFill() {
+  const sn = document.getElementById('covnodo'), sp = document.getElementById('covper');
+  sn.textContent = ''; const all = document.createElement('option'); all.value = ''; all.textContent = 'Tutti i nodi'; sn.append(all);
+  COV.nodi.forEach(n => { const o = document.createElement('option'); o.value = n.dir; o.textContent = n.nodo; sn.append(o); });
+  if (COV.sel && !COV.nodi.some(n => n.dir === COV.sel)) COV.sel = '';
+  sn.value = COV.sel;
+  const ns = COV.sel ? COV.nodi.filter(n => n.dir === COV.sel) : COV.nodi, mesi = new Set(), riass = new Set();
+  ns.forEach(n => { (n.mesi || []).forEach(m => mesi.add(m)); (n.riassunti || []).forEach(m => riass.add(m)); });
+  const tutti = [...new Set([...mesi, ...riass])].sort().reverse();
+  sp.textContent = ''; const cur = document.createElement('option'); cur.value = 'corrente'; cur.textContent = 'Corrente (ultimi 30 giorni)'; sp.append(cur);
+  tutti.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m + (mesi.has(m) ? ' (storico)' : ' (riassunto)'); sp.append(o); });
+  if (COV.per !== 'corrente' && !tutti.includes(COV.per)) COV.per = 'corrente';
+  sp.value = COV.per;
+  document.getElementById('cov10').checked = COV.r10; document.getElementById('cov5').checked = COV.r5; document.getElementById('covv').checked = COV.prev;
+  const dl = document.getElementById('covdl'), n1 = COV.sel ? COV.nodi.find(n => n.dir === COV.sel) : null;
+  if (n1 && COV.per !== 'corrente' && (n1.mesi || []).includes(COV.per)) { dl.href = '/copertura/' + n1.dir + '/' + COV.per + '.jsonl'; dl.hidden = false; } else dl.hidden = true;
+}
+async function covNodes() {
+  try {
+    const r = await fetch('/copertura/nodi.json', { cache: 'no-store' }); if (!r.ok) return;
+    const j = await r.json(); if (!j || !j.ok || !Array.isArray(j.nodi)) return;
+    COV.nodi = j.nodi.filter(n => n && /^[A-Z0-9-]{1,24}$/.test(n.dir) && typeof n.nodo === 'string');
+    document.getElementById('covbtn').hidden = !COV.nodi.length;
+    if (COV.open) covFill();
+  } catch (e) { /* coperture non attive su questo reflector: il pulsante resta nascosto */ }
+}
+async function covDraw(fit) {
+  const mio = ++COV.seq; COV.layer.clearLayers();
+  const info = document.getElementById('covinfo'); info.textContent = '';
+  if (!COV.open || !COV.nodi.length || !(COV.r10 || COV.r5 || COV.prev)) return;
+  const ns = COV.sel ? COV.nodi.filter(n => n.dir === COV.sel) : COV.nodi;
+  const res = await Promise.all(ns.map(async n => { try { const r = await fetch('/copertura/' + n.dir + '/' + COV.per + '.json', { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; } }));
+  if (mio !== COV.seq) return;                                                       // nel frattempo l'utente ha cambiato scelta
+  let bounds = null; const righe = [];
+  res.forEach((d, k) => {
+    if (!d || !d.ok || typeof d.lat !== 'number' || typeof d.lon !== 'number' || !Array.isArray(d.r10) || d.r10.length !== 36) { if (ns.length === 1) righe.push(ns[k].nodo + ': nessun dato per questo periodo.'); return; }
+    const c = { lat: d.lat, lon: d.lon }, add = pts => { const b = L.latLngBounds(pts); bounds = bounds ? bounds.extend(b) : b; };
+    if (COV.prev && d.r0 > 0 && Array.isArray(d.p10)) {
+      const ring = covRing(c, d.p10); L.polygon(ring, { color: '#7a3fd0', weight: 2, dashArray: '6 4', fillColor: '#7a3fd0', fillOpacity: 0.14, interactive: false }).addTo(COV.layer); add(ring);
+      L.polygon(covRing(c, d.p5), { color: '#7a3fd0', weight: 1.5, dashArray: '2 4', fill: false, interactive: false }).addTo(COV.layer);
+    }
+    const spicchi = (arr, col, op) => arr.forEach((r, i) => { if (r > 0) { const w = covWedge(c, r, i); L.polygon(w, { color: col, weight: 1, fillColor: col, fillOpacity: op, interactive: false }).addTo(COV.layer); add(w); } });
+    if (COV.r10) spicchi(d.r10, '#1f7ae0', 0.38);
+    if (COV.r5 && Array.isArray(d.r5)) spicchi(d.r5, '#e8590c', 0.45);
+    const reali = d.r10.filter(v => v > 0).length;
+    righe.push(d.nodo + ': R10 ' + d.punti10 + ' punti, R5 ' + d.punti5 + ' punti' + (d.r0 > 0 ? ', cerchio di partenza ' + covKm(d.r0) : '') + (d.riassunto ? ' (solo riassunto del mese)' : '') + '; ' + reali + ' settori su 36 con dati R10.');
+  });
+  if (righe.length) righe.push(COV.prev ? 'Prevista = previsione (n = ' + (res.find(d => d && d.ok) || {}).n + ', k = ' + (res.find(d => d && d.ok) || {}).k + '): non e\' una misura.' : '');
+  info.textContent = righe.filter(Boolean).join(' ');
+  if (fit && bounds) { moved = true; map.fitBounds(bounds, { animate: false, padding: [30, 30], maxZoom: 14 }); }
+}
+function covOpen(on) { COV.open = on; document.getElementById('covpanel').hidden = !on; document.getElementById('covbtn').setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { covFill(); covDraw(true); } else { COV.layer.clearLayers(); ++COV.seq; } }
+function covPick(n) {                                                                  // clic su un nodo della mappa: la sua copertura
+  if (!COV.nodi.length) return;
+  const d = covDir(nn(n.call) + (n.label ? ' ' + n.label : '')), m = COV.nodi.find(x => x.dir === d);
+  if (!m) return;
+  COV.sel = d; covSave(); COV.open = true; document.getElementById('covpanel').hidden = false; document.getElementById('covbtn').setAttribute('aria-expanded', 'true'); covFill(); covDraw(true);
+}
+document.getElementById('covbtn').addEventListener('click', () => covOpen(!COV.open));
+document.getElementById('covchiudi').addEventListener('click', () => covOpen(false));
+document.getElementById('covnodo').addEventListener('change', e => { COV.sel = e.target.value; covSave(); covFill(); covDraw(true); });
+document.getElementById('covper').addEventListener('change', e => { COV.per = e.target.value; covSave(); covFill(); covDraw(true); });
+[['cov10', 'r10'], ['cov5', 'r5'], ['covv', 'prev']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', e => { COV[k] = e.target.checked; covSave(); covDraw(false); }));
+covNodes(); setInterval(covNodes, 60000); setInterval(() => { if (COV.open && COV.per === 'corrente') covDraw(false); }, 60000);
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>
