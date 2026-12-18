@@ -85,6 +85,18 @@ class NodeRadio : public Ports {
   void service(double now) {
     lastNow_ = now;
     if (rest_) serviceRest(now);
+    {   // BEACON di posizione di una mobile sentito a R10 (18/12/2026): va al guscio che lo tiene; riga di diario con chi, dove, come
+      img::PosHeard ph;
+      while (data_->takePosition(&ph)) {
+        if (shell_) shell_->onMobilePosition(ph.call, ph.pos, ph.rssi, ph.snr, ph.rung, now);
+        if (onRestLog) {
+          Position ps; char l[120];
+          if (positionFromBlock(ph.pos, ps) && ps.valid) std::snprintf(l, sizeof l, "[posizione] %s %.5f,%.5f R%d RSSI %.0f dBm SNR %.1f dB", ph.call, ps.latE7 / 1e7, ps.lonE7 / 1e7, ph.rung, static_cast<double>(ph.rssi), static_cast<double>(ph.snr));
+          else std::snprintf(l, sizeof l, "[posizione] %s senza posizione valida R%d RSSI %.0f dBm", ph.call, ph.rung, static_cast<double>(ph.rssi));
+          onRestLog(l);
+        }
+      }
+    }
     if (rep_ && curMode_ == Mode::Voice) rep_->loop(now);                                       // la stazione legge la radio (porta) e ripete; con i dati la radio e' sorda
     if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice && !repActive(now)) {      // la seconda copia aspetta che il ripetitore sia libero
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }

@@ -13,6 +13,7 @@
 #include "data_request.h"
 #include "node_responder.h"
 #include "node_store.h"
+#include "position.h"
 
 namespace v3 {
 namespace node {
@@ -94,6 +95,18 @@ class Shell {
     store_.event(nodestore::Ev::HeardRecipient, call, now);
     store_.event(nodestore::Ev::HeardSender, call, now);
   }
+  // BEACON di posizione di una mobile sentito a R10 (18/12/2026, docs/copertura-nodi-v3.md §7 punto 1): il nodo tiene chi, dove, RSSI, SNR, gradino e ora. Per ora SOLO raccolti (nessun invio al reflector, nessuna
+  // voce nei «sentiti»): il prossimo passo li legge con takeMobilePos().
+  struct MobilePos { char call[9]; bool valid; bool fromGps; int32_t latE7, lonE7; float rssi, snr; int rung; double at; };
+  void onMobilePosition(const char* call, const uint8_t* pos7, float rssi, float snr, int rung, double now) {
+    MobilePos m; std::snprintf(m.call, sizeof(m.call), "%.8s", call);
+    Position ps; m.valid = positionFromBlock(pos7, ps) && ps.valid; m.fromGps = ps.fromGps; m.latE7 = ps.latE7; m.lonE7 = ps.lonE7;
+    m.rssi = rssi; m.snr = snr; m.rung = rung; m.at = now;
+    if (posHead_ - posTail_ >= kPosQ) posTail_++;                         // piena: si perde la piu' vecchia
+    posQ_[posHead_ % kPosQ] = m; posHead_++; posCount_++;
+  }
+  uint32_t mobilePosCount() const { return posCount_; }
+  bool takeMobilePos(MobilePos* out) { if (posTail_ == posHead_) return false; *out = posQ_[posTail_ % kPosQ]; posTail_++; return true; }
   void onNetBack(double now) { store_.event(nodestore::Ev::NetBack, "", now); }
   // La destinataria chiede al nodo cio' che ha per lei.
   void onRecipientAsks(const char* call, double now) { store_.event(nodestore::Ev::RecipientAsks, call, now); }
@@ -317,6 +330,8 @@ class Shell {
   bool manual_ = false, r10_ = false, coldCall_ = false, callR10_ = true;      // coldCall_: la chiamata da sola la accende il firmware (setColdCall)
   Manual manualState_ = Manual::None; Stage manualStage_ = Stage::R5; char manualFin_[13] = "";
   Heard heard_[kHeardN];
+  static constexpr uint32_t kPosQ = 16;
+  MobilePos posQ_[kPosQ]; uint32_t posHead_ = 0, posTail_ = 0, posCount_ = 0;
 };
 
 }  // namespace node

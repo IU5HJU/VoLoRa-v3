@@ -71,12 +71,12 @@ storico-coperture/
 ## 6. Da dove vengono i dati
 | Strato | Posizione | Qualità | Stato |
 |---|---|---|---|
-| R10 | BEACON di posizione automatico della mobile (15 byte, `docs/posizione-r10-v3.md`) | RSSI e SNR misurati dal nodo | **la mobile lo manda** (scritto il 17/12/2026, solo modo Dati, mai su schede); **il nodo non lo raccoglie ancora** |
+| R10 | BEACON di posizione automatico della mobile (15 byte, `docs/posizione-r10-v3.md`) | RSSI e SNR misurati dal nodo | **la mobile lo manda** (scritto il 17/12/2026, solo modo Dati, mai su schede); **il nodo lo raccoglie (18/12/2026, solo sul PC)**, ma non lo manda ancora al reflector |
 | R5 | pacchetto 0 (START) di ogni PTT: porta la posizione (`docs/voce-standard-v3.md`) | rapporto di ricezione del nodo (RSSI, SNR; v2 `quality_report.h`, `kNodeQuality`) | il reflector oggi registra le posizioni (tracce) ma **non** RSSI/SNR per punto |
 | Prevista | calcolata | nessuna | da scrivere |
 
 ## 7. Che cosa serve per farlo davvero (nessuno è fatto)
-1. **Il nodo raccoglie** il BEACON di posizione a R10 con RSSI e SNR (oggi non lo decodifica). Lezione del 17/12/2026: la prova parte da un `Station` appena creato, senza invii, e il log su scheda si chiede subito.
+1. **Il nodo raccoglie** il BEACON di posizione a R10 con RSSI e SNR. **Scritto il 18/12/2026, provato SOLO sul PC** (`tests/test_node_radio.cpp`, `restPositionBeacon`): `Station::onBeaconPosition` → coda `takePosition` → `NodeRadio::service` → `Shell::onMobilePosition` (coda di 16, `takeMobilePos`), con la riga di diario `[posizione] CALL lat,lon R10 RSSI x dBm SNR y dB` sulla seriale. Il nodo **non lo manda ancora al reflector** e non lo conta fra i «sentiti». **Mai provato su schede: serve il log.** Lezione del 17/12/2026: la prova parte da un `Station` appena creato, senza invii, e il log su scheda si chiede subito.
 2. **Il nodo li manda al reflector** in un messaggio nuovo (oggi i messaggi del nodo non portano posizione di una mobile con qualità).
 3. **Il reflector registra** nella mappa corrente e nello storico, per nodo, gradino, RSSI e SNR (patch in `reflector/`: la v2 non si tocca).
 4. **Il reflector serve** mappa corrente, storico per periodo e download dei file.

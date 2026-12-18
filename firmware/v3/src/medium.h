@@ -33,6 +33,9 @@ struct Radio {
 
 constexpr double kPendingRetryS = 0.02;
 
+// BEACON di POSIZIONE sentito a R10 (18/12/2026, docs/copertura-nodi-v3.md §7 punto 1): chi, dove (blocco da 7 byte), come (RSSI, SNR), a quale gradino e quando.
+struct PosHeard { char call[9]; uint8_t pos[7]; float rssi, snr; int rung; double at; };
+
 class Station {
  public:
   // `unsupported`: gradini che la radio non sa fare (per esempio R3 sull'SX1278): non si annunciano, quindi non si usano
@@ -74,6 +77,9 @@ class Station {
   uint32_t beaconsAdopted() const { return beaconsAdopted_; }
   uint32_t nodeBeacons() const { return nodeBeacons_; }          // BEACON di nodi sentiti (e quando l'ultimo: nodeBeaconAt, sull'orologio di poll(now))
   double nodeBeaconAt() const { return nodeBeaconAt_; }
+  // Coda dei BEACON di posizione sentiti (la costruisce la Station, non un Sender: lezione del 17/12/2026). Piena (8): si perde il piu' vecchio.
+  uint32_t positionBeacons() const { return posCount_; }
+  bool takePosition(PosHeard* out) { if (posTail_ == posHead_) return false; *out = posQ_[posTail_ % kPosQ]; posTail_++; return true; }
 
   // ----- avvio del ping-pong: OFFER con ruoli, GRUPPO, sessioni dei ripetitori con D (02/12/2026) -----
   // S: manda l'OFFER (destinatario, elenco dei ripetitori con il ruolo), ascolta gli ACCEPT a slot, manda il GRUPPO due volte con start_utc = fine stimata dell'apertura, poi parte il motore.
@@ -217,7 +223,7 @@ class Station {
     if (su_ != Su::None && suOnRx(f, n, now)) return;
     if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
       if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubTesto) { onText(f, n, now, rssi, snr); return; }
-      if ((f[0] & 15) == mesh::kTBeacon) { onBeacon(f, n, now); return; }
+      if ((f[0] & 15) == mesh::kTBeacon) { if (n == 15) onBeaconPosition(f, n, now, rssi, snr); else onBeacon(f, n, now); return; }
     }
     Msg m;
     if (!decode(f, n, &m)) { link_.onHeard(now, -1, false); return; }
@@ -328,6 +334,13 @@ class Station {
     mesh::Testo t;
     if (!mesh::decodeTesto(f, n, &t) || textDedupe_.isCopy(t.call, t.ident, now)) return;
     lastText_ = t; lastTextRssi_ = rssi; lastTextSnr_ = snr; textCount_++;
+  }
+  void onBeaconPosition(const uint8_t* f, size_t n, double now, double rssi, double snr) {
+    PosHeard h;
+    if (!mesh::decodeBeaconPosition(f, n, h.call, h.pos)) return;
+    h.rssi = static_cast<float>(rssi); h.snr = static_cast<float>(snr); h.rung = link_.rung; h.at = now;
+    if (posHead_ - posTail_ >= kPosQ) posTail_++;
+    posQ_[posHead_ % kPosQ] = h; posHead_++; posCount_++;
   }
   void onBeacon(const uint8_t* f, size_t n, double now) {
     mesh::BeaconTime b;
@@ -679,6 +692,8 @@ class Station {
   uint32_t windowHurry_ = 0;
   uint32_t textCount_ = 0, beaconsSent_ = 0, beaconsAdopted_ = 0, nodeBeacons_ = 0;
   double nodeBeaconAt_ = -1e9;
+  static constexpr uint32_t kPosQ = 8;
+  PosHeard posQ_[kPosQ]; uint32_t posHead_ = 0, posTail_ = 0, posCount_ = 0;
   bool beaconOn_ = false;
   char beaconCall_[9] = {0};
   uint8_t beaconBuf_[16];

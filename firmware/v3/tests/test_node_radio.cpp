@@ -403,8 +403,42 @@ static void restDataHello() {
   }
 }
 
+static std::string g_restLog;
+static void restPositionBeacon() {
+  // 18/12/2026 (docs/copertura-nodi-v3.md §7 punto 1): il nodo a riposo a R10 raccoglie il BEACON di posizione di una mobile con RSSI e SNR.
+  // La prova parte da una Station NUOVA, senza nessun invio (lezione del 17/12/2026).
+  Rig r(61, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+  g_restLog.clear(); r.nr->onRestLog = [](const char* l) { g_restLog += l; g_restLog += '\n'; };
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); };
+  r.w.run(9.5, never);
+  CHECK(!r.mob.sending() && r.shell->mobilePosCount() == 0 && "all'inizio nessuna posizione raccolta");
+  v3::Position p; p.valid = true; p.fromGps = true; p.latE7 = 437693000; p.lonE7 = 112559000;     // 43,7693 N 11,2559 E
+  uint8_t pos[7]; CHECK(v3::encodePosition(p, pos) && "blocco di posizione");
+  uint8_t f[24]; const size_t n = v3::mesh::encBeaconPosition(f, sizeof f, "IU5HJU", pos);
+  CHECK(n == 15 && r.mob.sendFrameOnce(f, n, r.w.t) && "la mobile manda il BEACON di posizione");
+  r.w.run(r.w.t + 5.0, never);
+  CHECK(r.nr->inDataMode() && "il nodo e' rimasto a R10");
+  CHECK(r.shell->mobilePosCount() == 1 && "il nodo ha raccolto il BEACON di posizione");
+  v3::node::Shell::MobilePos m;
+  CHECK(r.shell->takeMobilePos(&m) && std::strcmp(m.call, "IU5HJU") == 0 && m.valid && m.fromGps && std::abs(m.latE7 - 437693000) < 200 && std::abs(m.lonE7 - 112559000) < 200 && "nominativo e posizione (GPS, entro la risoluzione di 24 bit, circa 1 m) giusti");
+  CHECK(m.rung == 10 && m.rssi < -50.0f && m.rssi > -150.0f && m.at > 9.0 && "gradino R10, RSSI del canale simulato e ora");
+  CHECK(!r.shell->takeMobilePos(&m) && "la coda e' vuota dopo averla letta");
+  CHECK(g_restLog.find("[posizione] IU5HJU 43.769") != std::string::npos && g_restLog.find(",11.2559") != std::string::npos && g_restLog.find(" R10 RSSI") != std::string::npos && "riga di diario con chi, dove e a quale gradino");
+  CHECK(r.node.nodeBeacons() == 0 && "non e' un BEACON di nodo");
+  // un BEACON di posizione con un sottotipo sbagliato, o troppo corto, non conta
+  uint8_t g[24]; memcpy(g, f, n); g[7] = 1;
+  r.node.onRx(g, n, -80.0, 3.0, r.w.t); r.node.onRx(f, 14, -80.0, 3.0, r.w.t);
+  r.w.run(r.w.t + 1.0, never);
+  CHECK(r.shell->mobilePosCount() == 1 && "sottotipo sbagliato o frame corto: scartati");
+  // locatore fisso al posto delle coordinate
+  uint8_t loc[7]; CHECK(v3::locatorBlock("JN53ml", loc) && "blocco da locatore");
+  const size_t n2 = v3::mesh::encBeaconPosition(f, sizeof f, "IK5ABC", loc);
+  r.node.onRx(f, n2, -90.0, -4.0, r.w.t); r.w.run(r.w.t + 1.0, never);
+  CHECK(r.shell->takeMobilePos(&m) && std::strcmp(m.call, "IK5ABC") == 0 && m.valid && !m.fromGps && std::fabs(m.snr + 4.0f) < 0.01f && "posizione da locatore: valida, non GPS, SNR conservato");
+}
+
 int main() {
-  restDataHello(); restBeacon10(); restNoExcursionDuringData();
+  restDataHello(); restPositionBeacon(); restBeacon10(); restNoExcursionDuringData();
   restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }
