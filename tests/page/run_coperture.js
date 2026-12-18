@@ -11,7 +11,7 @@ const zeros = () => Array(36).fill(0);
 const arr = (m) => { const a = zeros(); Object.keys(m).forEach(k => { a[+k] = m[k]; }); return a; };
 const cur = { ok: true, nodo: 'IU5HJU/N', periodo: 'corrente', riassunto: false, settori: 36, lat: 43.9, lon: 10.9, n: 3.0, k: 3.29, r0: 4.5, da: 1, a: 2, punti10: 5, punti5: 2,
   r10: arr({ 9: 4.5, 20: 7.0, 21: 6.0 }), r5: arr({ 1: 1.2 }), p10: arr({}).map((v, i) => ({ 9: 4.5, 20: 7.0, 21: 6.0 })[i] || 4.5), p5: Array(36).fill(1.37) };
-const nodi = { ok: true, nodi: [{ nodo: 'IU5HJU/N', dir: 'IU5HJU-N', lat: 43.9, lon: 10.9, mesi: ['2026-11', '2026-12'], riassunti: ['2026-04', '2026-11'] },
+const nodi = { ok: true, spazio: { usatoKB: 100, tettoKB: 40960, pieno: false, scartati: 0 }, nodi: [{ nodo: 'IU5HJU/N', dir: 'IU5HJU-N', lat: 43.9, lon: 10.9, mesi: ['2026-11', '2026-12'], riassunti: ['2026-04', '2026-11'] },
   { nodo: 'IK5XYZ/N<img src=x onerror=alert(1)>', dir: 'IK5XYZ-N', lat: 44.2, lon: 11.2, mesi: ['2026-12'], riassunti: [] }] };
 (async () => {
   let attive = true; const richieste = [];
@@ -73,6 +73,10 @@ const nodi = { ok: true, nodi: [{ nodo: 'IU5HJU/N', dir: 'IU5HJU-N', lat: 43.9, 
   await page.waitForTimeout(500);
   check((await page.textContent('#covinfo')).includes('nessun dato'), 'un periodo senza dati: lo dice');
   check(richieste.some(u => u === '/copertura/IU5HJU-N/2026-04.json'), 'la mappa chiede al reflector il periodo scelto');
+  check(!(await page.textContent('#covinfo')).includes('Storico pieno'), 'spazio non esaurito: nessun avviso');
+  nodi.spazio.pieno = true; await page.evaluate(() => covNodes()); await page.selectOption('#covper', 'corrente'); await page.waitForTimeout(600);
+  check((await page.textContent('#covinfo')).includes('Storico pieno'), 'tetto di spazio raggiunto: la mappa lo dice');
+  nodi.spazio.pieno = false;
   // clic su un nodo
   await page.selectOption('#covper', 'corrente'); await page.selectOption('#covnodo', '');
   await page.evaluate(() => { document.getElementById('covchiudi').click(); });

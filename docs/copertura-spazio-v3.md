@@ -74,3 +74,10 @@ Il disco USB di Prime è **meccanico**: va gestito con attenzione e **non tenuto
 - Il mese in corso e la mappa corrente mostrano anche le righe ancora in memoria; il file del mese per lo scarico no (arriva col prossimo flush).
 **Fuori dal reflector (da vedere su Prime, non toccato):** se il disco ha un timer di riposo (`hdparm -S`), come è montato (`noatime` evita scritture per i soli accessi) e se il backup notturno lo sveglia già: sono impostazioni di Prime, da guardare insieme.
 **Non provato su Prime né con il disco vero.**
+
+## 9. Dove sta l'archivio su Prime e il tetto di spazio (decisione dell'autore, 18/12/2026)
+**Quadro letto da Prime (output dell'autore):** il disco USB meccanico **non resta montato**: lo script `/usr/local/bin/praim-backup.sh` lo monta su `/mnt/backup`, scrive il backup, lo smonta e lo ferma (`sdparm --command=stop`). Il disco di sistema `/` è da 1,9 GB, **91% pieno, 179 MB liberi**. Il servizio `vlreflector` gira come utente `vlreflector` con `StateDirectory=vlreflector` e `ProtectSystem=strict` (scrive solo in `/var/lib/vlreflector`). `/var/lib/vlreflector` è nell'elenco del backup notturno.
+**Decisione (soluzione 1):** l'archivio sta nel disco di sistema, in **`/var/lib/vlreflector/coperture`** (scrivibile dal servizio, dentro il backup notturno, il disco USB non si sveglia mai per lui). **Mai sotto `/mnt/backup`**: con il disco smontato la cartella si creerebbe sul disco di sistema e lo riempirebbe.
+**Tetto di spazio** (`--coverage-max-mb`, di base **40 MB**): oltre il tetto i nuovi punti entrano nella mappa corrente (memoria) ma **non nello storico su disco**; si contano (`scartati`), il log scrive ogni ora «tetto raggiunto» e la mappa lo dice («Storico pieno»). La rotazione mensile cancella i mesi oltre i 6 e libera spazio: lo storico riprende da solo. Lo spazio usato si ricalcola dai file all'avvio.
+**Da guardare dopo qualche settimana:** lo spazio reale usato (`du -sh /var/lib/vlreflector/coperture`) e quello libero di `/`. Se il disco di sistema si stringe troppo: abbassare il tetto o passare alla soluzione 2 (mesi vecchi sul disco USB durante il backup notturno).
+**Non provato su Prime.**

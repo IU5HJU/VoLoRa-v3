@@ -311,6 +311,7 @@ async function covNodes() {
   try {
     const r = await fetch('/copertura/nodi.json', { cache: 'no-store' }); if (!r.ok) return;
     const j = await r.json(); if (!j || !j.ok || !Array.isArray(j.nodi)) return;
+    COV.spazio = j.spazio && typeof j.spazio === 'object' ? j.spazio : null;
     COV.nodi = j.nodi.filter(n => n && /^[A-Z0-9-]{1,24}$/.test(n.dir) && typeof n.nodo === 'string');
     document.getElementById('covbtn').hidden = !COV.nodi.length;
     if (COV.open) covFill();
@@ -338,6 +339,7 @@ async function covDraw(fit) {
     righe.push(d.nodo + ': R10 ' + d.punti10 + ' punti, R5 ' + d.punti5 + ' punti' + (d.r0 > 0 ? ', cerchio di partenza ' + covKm(d.r0) : '') + (d.riassunto ? ' (solo riassunto del mese)' : '') + '; ' + reali + ' settori su 36 con dati R10.');
   });
   if (righe.length) righe.push(COV.prev ? 'Prevista = previsione (n = ' + (res.find(d => d && d.ok) || {}).n + ', k = ' + (res.find(d => d && d.ok) || {}).k + '): non e\' una misura.' : '');
+  if (COV.spazio && COV.spazio.pieno) righe.push('Storico pieno (tetto di spazio raggiunto): i nuovi punti entrano nella mappa corrente ma non nello storico.');
   info.textContent = righe.filter(Boolean).join(' ');
   if (fit && bounds) { moved = true; map.fitBounds(bounds, { animate: false, padding: [30, 30], maxZoom: 14 }); }
 }

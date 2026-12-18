@@ -3,7 +3,7 @@
 **A che cosa serve:** la sessione di lavoro del 16-18/12/2026 è diventata enorme. Questo file dice dove siamo, che cosa è deciso, che cosa è provato su schede e cosa no. Si legge dopo `CLAUDE.md`. Aggiornarlo a fine sessione.
 
 ## 1. Regole di lavoro con l'autore (IU5HJU)
-- **Prime (server di casa):** PC di recupero con disco di sistema piccolo; ci girano il reflector VoLoRa e Flightradar24/dump1090. Per spazio e backup c'è un **disco USB meccanico**: **non va tenuto in rotazione inutilmente** (scritture raggruppate, niente scansioni periodiche). Non conosco il percorso di montaggio: va letto da Prime con l'autore.
+- **Prime (server di casa):** PC di recupero con disco di sistema piccolo; ci girano il reflector VoLoRa e Flightradar24/dump1090. Per spazio e backup c'è un **disco USB meccanico**: **non va tenuto in rotazione inutilmente** (scritture raggruppate, niente scansioni periodiche). Il disco USB **non resta montato**: lo script `praim-backup.sh` lo monta su `/mnt/backup`, fa il backup, lo smonta e lo ferma; il disco di sistema è da 1,9 GB e **91% pieno** (179 MB liberi). **Mai scrivere sotto `/mnt/backup`.** Le coperture stanno in `/var/lib/vlreflector/coperture` con tetto di 40 MB (`docs/copertura-spazio-v3.md` §9).
 - È **dislessico**: risposte **brevi**, frasi corte, elenchi. Italiano. Niente giri di parole.
 - **Non prendere decisioni di progetto da soli:** si propone e si chiede. Errori già fatti: OTA via browser (respinto), correzione del protocollo su main senza chiedere.
 - **Dire sempre cosa è provato su schede e cosa no.** «Provato» solo per ciò che l'autore conferma o sta nei log.

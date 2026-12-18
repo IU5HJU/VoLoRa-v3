@@ -1,6 +1,6 @@
 --- a/tools/coverage_store.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/tools/coverage_store.h	2026-12-18 20:17:24.034299575 +0000
-@@ -0,0 +1,318 @@
++++ b/tools/coverage_store.h	2026-12-18 20:50:11.091849690 +0000
+@@ -0,0 +1,336 @@
 +// Mappe di COPERTURA dei nodi (18/12/2026, docs/copertura-nodi-v3.md): dai punti in cui un nodo ha sentito una mobile (distanza e direzione dal nodo, gradino, RSSI, SNR) il reflector costruisce, per ogni
 +// nodo, la copertura MISURATA a R10 e a R5 in 36 settori da 10 gradi (il punto piu' lontano di ogni settore) e la copertura PREVISTA: il cerchio di partenza (raggio = distanza del primo punto) che i punti
 +// deformano fino a diventare la copertura reale; il R5 previsto e' il R10 diviso k = 10^(15,5 / (10 n)) (differenza di sensibilita' R5 -> R10, esponente di perdita n = 3,0 di partenza).
@@ -9,7 +9,9 @@
 +// <cartella>/correnti/<NODO>.json tiene la posizione del nodo e il raggio del cerchio di partenza. Senza cartella (setDir mai chiamata) il servizio e' spento.
 +// DISCO MECCANICO (18/12/2026, decisione dell'autore: il disco USB di Prime e' meccanico e non va tenuto in rotazione inutilmente): i punti si RACCOLGONO IN MEMORIA e si scrivono tutti insieme ogni ora (flush(): di base 60 minuti,
 +// --coverage-flush-min), a fine programma o a 2000 righe accumulate; la mappa corrente e gli elenchi dei mesi stanno in memoria (nessuna scansione delle cartelle e nessuna lettura di file se non su richiesta di un periodo passato); la
-+// rotazione si fa all'avvio e una volta al cambio di mese, non ogni ora. Se il programma muore di colpo si perdono al massimo i punti dell'ultima ora (la mappa corrente si ricostruisce da quelli scritti).
++// rotazione si fa all'avvio e una volta al cambio di mese, non ogni ora.
++// TETTO DI SPAZIO (18/12/2026): Prime ha il disco di sistema quasi pieno (179 MB liberi) e l'archivio sta li' (/var/lib/vlreflector/coperture, dentro il backup notturno). setMaxBytes() fissa il tetto: oltre, i nuovi punti
++// entrano nella mappa corrente (memoria) ma NON nello storico su disco, si contano e si dice nel log; la rotazione libera spazio e lo storico riprende. Se il programma muore di colpo si perdono al massimo i punti dell'ultima ora (la mappa corrente si ricostruisce da quelli scritti).
 +// STUDIO: provato sul PC (reflector/tests/test_coverage_store.cpp); mai con dati veri.
 +#pragma once
 +#include <dirent.h>
@@ -91,7 +93,8 @@
 +    if (nd.r0 <= 0) { nd.r0 = rung == 10 ? d : d * k(); nd.first = rung; metaChanged = true; if (nd.r0 < 0.05) nd.r0 = 0.05; }       // il cerchio di partenza: il primo punto (sempre in equivalente R10)
 +    char line[320];
 +    std::snprintf(line, sizeof line, "{\"t\":%lld,\"m\":\"%s\",\"la\":%.5f,\"lo\":%.5f,\"r\":%d,\"rssi\":%d,\"snr\":%.1f,\"d\":%.3f,\"b\":%.1f}\n", static_cast<long long>(epochS), clean(mobile).c_str(), lat, lon, rung, rssi, snr, d, b);
-+    nd.pend[monthOf(epochS)] += line; pending_++;          // in memoria: sul disco si scrive con flush()
++    if (maxBytes_ && bytes_ + pendBytes_ + std::strlen(line) > maxBytes_) { dropped_++; capHit_ = true; }       // tetto raggiunto: il punto conta per la mappa, non per lo storico
++    else { nd.pend[monthOf(epochS)] += line; pending_++; pendBytes_ += std::strlen(line); }          // in memoria: sul disco si scrive con flush()
 +    apply(nd, rung, d, b, epochS);
 +    if (metaChanged) nd.metaDirty = true;
 +    if (pending_ >= kMaxPending) flush();                  // un tetto alla memoria: mai piu' di 2000 righe (circa 200 kB) in attesa
@@ -107,8 +110,14 @@
 +      Node& nd = kv.second;
 +      for (auto it = nd.pend.begin(); it != nd.pend.end();) {
 +        mkdirs(dir_ + "/storico/" + kv.first);
++        const uint64_t sz = it->second.size();
++        if (maxBytes_ && bytes_ + sz > maxBytes_) {                                  // non c'e' piu' posto: queste righe non si scrivono (restano nella mappa corrente)
++          for (char c : it->second) if (c == '\n') { dropped_++; pending_--; }
++          capHit_ = true; pendBytes_ -= sz; it = nd.pend.erase(it); continue;
++        }
 +        if (appendFile(dir_ + "/storico/" + kv.first + "/" + it->first + ".jsonl", it->second.c_str())) {
 +          for (char c : it->second) if (c == '\n') { written++; pending_--; }
++          bytes_ += sz; pendBytes_ -= sz;
 +          nd.monthSet.insert(it->first); it = nd.pend.erase(it);
 +        } else { writeErrors_++; ++it; }
 +      }
@@ -116,6 +125,12 @@
 +    }
 +    return written;
 +  }
++  // Tetto di spazio dell'archivio (byte; 0 = nessun tetto). bytesUsed() = quanto occupa sul disco (calcolato all'avvio e aggiornato a ogni scrittura e cancellazione).
++  void setMaxBytes(uint64_t b) { maxBytes_ = b; }
++  uint64_t maxBytes() const { return maxBytes_; }
++  uint64_t bytesUsed() const { return bytes_; }
++  int dropped() const { return dropped_; }          // punti che non sono entrati nello storico per il tetto
++  bool full() const { return maxBytes_ && bytes_ + pendBytes_ + 120 > maxBytes_; }      // non entra un altro punto (una riga e' di circa 110 byte)
 +  int pendingLines() const { return pending_; }
 +  int writeErrors() const { return writeErrors_; }
 +  // La rotazione serve una volta al mese (e all'avvio): si controlla solo la data, senza toccare il disco.
@@ -134,6 +149,8 @@
 +      Node& nd = nodes_[dn]; nd.name = dn; readMeta(dn, nd);
 +      for (const auto& m : scanMonths(dn)) nd.monthSet.insert(m);
 +      for (const auto& m : scanSummaryMonths(dn)) nd.summarySet.insert(m);
++      for (const auto& m : nd.monthSet) bytes_ += fileSize(dir_ + "/storico/" + dn + "/" + m + ".jsonl");
++      bytes_ += fileSize(dir_ + "/riassunto/" + dn + ".jsonl") + fileSize(dir_ + "/correnti/" + dn + ".json");
 +      for (const auto& m : nd.monthSet) {
 +        if (monthIndex(m) + 1 < monthIndex(monthOf(nowS - 30LL * 86400)) ) continue;       // piu' vecchio della finestra
 +        std::ifstream f(dir_ + "/storico/" + dn + "/" + m + ".jsonl");
@@ -156,8 +173,8 @@
 +      for (const auto& m : mesi) {
 +        const int mi = monthIndex(m);
 +        if (mi >= cur) continue;                                                    // il mese in corso non si tocca
-+        if (!nd.summarySet.count(m)) { Radii a10, a5; int n10, n5; if (replayMonth(kv.first, m, &a10, &a5, &n10, &n5)) { writeSummary(kv.first, m, a10, a5, n10, n5); nd.summarySet.insert(m); } else continue; }
-+        if (mi < cur - kKeepMonths) { if (std::remove((dir_ + "/storico/" + kv.first + "/" + m + ".jsonl").c_str()) == 0) { removed++; nd.monthSet.erase(m); } }
++        if (!nd.summarySet.count(m)) { Radii a10, a5; int n10, n5; if (replayMonth(kv.first, m, &a10, &a5, &n10, &n5)) { writeSummary(kv.first, m, a10, a5, n10, n5); nd.summarySet.insert(m); bytes_ += 1200; } else continue; }
++        if (mi < cur - kKeepMonths) { const uint64_t sz = fileSize(dir_ + "/storico/" + kv.first + "/" + m + ".jsonl"); if (std::remove((dir_ + "/storico/" + kv.first + "/" + m + ".jsonl").c_str()) == 0) { removed++; nd.monthSet.erase(m); bytes_ = bytes_ >= sz ? bytes_ - sz : 0; } }
 +      }
 +    }
 +    return removed;
@@ -165,7 +182,7 @@
 +
 +  // ---- risposte ----
 +  std::string nodesJson() const {
-+    std::ostringstream o; o << "{\"ok\":true,\"nodi\":[";
++    std::ostringstream o; o << "{\"ok\":true,\"spazio\":{\"usatoKB\":" << bytes_ / 1024 << ",\"tettoKB\":" << maxBytes_ / 1024 << ",\"pieno\":" << (full() ? "true" : "false") << ",\"scartati\":" << dropped_ << "},\"nodi\":[";
 +    bool first = true;
 +    for (const auto& kv : nodes_) {
 +      const Node& nd = kv.second;
@@ -234,9 +251,10 @@
 +  };
 +  bool anyMetaDirty() const { for (const auto& kv : nodes_) if (kv.second.metaDirty) return true; return false; }
 +  static constexpr int kMaxPending = 2000;
-+  std::string dir_; double n_ = kDefaultN; int pending_ = 0, writeErrors_ = 0, lastRotateMonth_ = -1;
++  std::string dir_; double n_ = kDefaultN; int pending_ = 0, writeErrors_ = 0, lastRotateMonth_ = -1, dropped_ = 0; bool capHit_ = false; uint64_t bytes_ = 0, pendBytes_ = 0, maxBytes_ = 0;
 +  std::map<std::string, Node> nodes_;
 +
++  static uint64_t fileSize(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) ? static_cast<uint64_t>(st.st_size) : 0; }
 +  static std::string clean(const std::string& s) { std::string o; for (char c : s) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '-') o += c; return o.substr(0, 12); }
 +  static std::string esc(const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if (static_cast<unsigned char>(c) >= 0x20) o += c; } return o; }
 +  static std::string fmt(double v, int p) { char b[40]; std::snprintf(b, sizeof b, "%.*f", p, v); return b; }
@@ -320,7 +338,7 @@
 +  }
 +};
 --- a/tools/vlreflector.cpp	2026-12-18 18:11:48.349183076 +0000
-+++ b/tools/vlreflector.cpp	2026-12-18 20:15:21.871224266 +0000
++++ b/tools/vlreflector.cpp	2026-12-18 20:50:11.107274960 +0000
 @@ -41,6 +41,7 @@
  #include <vector>
  
@@ -381,29 +399,31 @@
    Admin adm;
    std::string tokenFile;
 -  int duration = 0, statusEvery = 300, webPort = 0, pubPort = 0;
-+  int duration = 0, statusEvery = 300, webPort = 0, pubPort = 0, coverFlushMin = 60;
++  int duration = 0, statusEvery = 300, webPort = 0, pubPort = 0, coverFlushMin = 60, coverMaxMb = 40;
    std::string webBind = "127.0.0.1", pubBind = "0.0.0.0", tlsCert, tlsKey;
    bool setPassword = false, voiceBridge = true;     // --no-voice-bridge: spegne il ponte della voce v2 <-> V3 (docs/reflector-v3.md punto 12)
    int listenCooldownS = 60;
-@@ -867,6 +894,8 @@
+@@ -867,6 +894,9 @@
      else if (a == "--set-password") setPassword = true;
      else if (a == "--public-name") adm.publicName = next();
      else if (a == "--public-apk") adm.apkUrl = next();
 +    else if (a == "--coverage-dir") g_coverageDir = next();
++    else if (a == "--coverage-max-mb") coverMaxMb = std::max(1, atoi(next()));   // tetto di spazio dell'archivio delle coperture (di base 40 MB: il disco di sistema di Prime e' quasi pieno); oltre, lo storico si ferma
 +    else if (a == "--coverage-flush-min") coverFlushMin = std::max(1, atoi(next()));   // ogni quanti minuti i punti accumulati si scrivono sul disco (di base 60: il disco e' meccanico e non va tenuto in rotazione inutilmente)   // cartella delle coperture dei nodi (storico dei punti, riassunti, mappe correnti); vuota = servizio spento
      else if (a == "--zone-dir") g_zoneDir = next();   // /zone/indice.json e /zone/NOME.mbtiles sulla porta pubblica, per l'app
      else if (a == "--aprs-file") adm.aprsPath = next();
      else if (a == "--listen-file") adm.listenPath = next();
-@@ -915,12 +944,32 @@
+@@ -915,12 +945,33 @@
      if (ei < 0) return;
      aprsGate.onNodeInfo(adm.entries[static_cast<size_t>(ei)].name, info, adm.publicName, now);
    });
 -  core.setHeardHandler([&adm](const std::string& mobile, const Position& pos, uint8_t, int, double, uint32_t ageS, uint32_t now, uint32_t) {      // una mobile sentita da un nodo V3 (REFL_POSIZIONE): un punto nella traccia della mappa
 +  if (!g_coverageDir.empty()) {
 +    adm.cover.setDir(g_coverageDir);
++    adm.cover.setMaxBytes(static_cast<uint64_t>(coverMaxMb) * 1024u * 1024u);
 +    adm.cover.load(static_cast<int64_t>(time(nullptr)));
 +    const int removed = adm.cover.rotateDue(static_cast<int64_t>(time(nullptr))) ? adm.cover.rotate(static_cast<int64_t>(time(nullptr))) : 0;
-+    logLine("[copertura] cartella " + g_coverageDir + ": " + std::to_string(adm.cover.nodeCount()) + " nodi, rotazione di 6 mesi, scrittura raggruppata ogni " + std::to_string(coverFlushMin) + " minuti (disco meccanico)" + (removed ? " (cancellati " + std::to_string(removed) + " file vecchi)" : ""));
++    logLine("[copertura] cartella " + g_coverageDir + ": " + std::to_string(adm.cover.nodeCount()) + " nodi, rotazione di 6 mesi, scrittura raggruppata ogni " + std::to_string(coverFlushMin) + " minuti (disco meccanico), tetto " + std::to_string(coverMaxMb) + " MB, usati " + std::to_string(adm.cover.bytesUsed() / 1024) + " KB" + (removed ? " (cancellati " + std::to_string(removed) + " file vecchi)" : ""));
 +  }
 +  // Il nodo che ha sentito una mobile: nome (con «/N» come sulla mappa; con l'etichetta se c'e') e posizione dalla sua presentazione. Senza posizione del nodo non si puo' calcolare la copertura.
 +  auto coverNode = [&adm, &nodeCache](uint32_t clientId, std::string* name, CoverageStore::Pos* pos) {
@@ -429,7 +449,7 @@
      const auto f = nodeFreqKhz.find(clientId);
      aprsGate.onPosition(callsign, pos, now, aprsStationComment(f == nodeFreqKhz.end() ? 0 : f->second, mode));
    });
-@@ -1054,7 +1103,7 @@
+@@ -1054,7 +1105,7 @@
    std::vector<Listener> listeners;
    if (webListen >= 0) listeners.push_back({webListen, false, {}});
    if (pubListen >= 0) listeners.push_back({pubListen, true, {}});
@@ -438,7 +458,7 @@
    aprsClient.start();
    if (aprsGate.config().enabled) logLine("[aprs] invio delle posizioni acceso verso " + aprsGate.config().host + ":" + std::to_string(aprsGate.config().port));
    while (!g_stop) {
-@@ -1220,6 +1269,20 @@
+@@ -1220,6 +1271,21 @@
        lastListenExpire = t;
        listenRegistry.expire(t);
      }
@@ -446,6 +466,7 @@
 +      lastCoverFlush = t;
 +      const int w = adm.cover.flush();
 +      if (w) logLine("[copertura] scritte " + std::to_string(w) + " righe sul disco");
++      if (adm.cover.full()) logLine("[copertura] ATTENZIONE: tetto di spazio raggiunto (" + std::to_string(adm.cover.bytesUsed() / 1024) + " KB su " + std::to_string(coverMaxMb * 1024) + " KB): i nuovi punti entrano nella mappa ma non nello storico (" + std::to_string(adm.cover.dropped()) + " scartati); la rotazione mensile libera spazio");
 +      if (adm.cover.writeErrors()) logLine("[copertura] ATTENZIONE: scritture non riuscite (" + std::to_string(adm.cover.writeErrors()) + "): le righe restano in memoria e si riprova");
 +    }
 +    if (adm.cover.enabled() && t - lastCoverRotate >= 3600u * 1000u) {         // ogni ora si guarda solo la data (in memoria): la rotazione vera e' una volta al mese
@@ -459,7 +480,7 @@
      if (statusEvery > 0 && t - lastStatus >= static_cast<uint32_t>(statusEvery) * 1000u) {
        lastStatus = t;
        std::string s = "stato:";
-@@ -1228,6 +1291,7 @@
+@@ -1228,6 +1294,7 @@
      }
    }
    aprsClient.stop();

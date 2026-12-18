@@ -132,6 +132,19 @@ int main() {
     CHECK(fatte > 2000 && c5.pendingLines() < 2000 && exists(d5 + "/storico/TETTO-N") && "oltre 2000 righe in attesa si scrive da soli");
     CHECK(std::system(("rm -rf " + d5).c_str()) == 0);
   }
+  {   // TETTO DI SPAZIO: oltre il tetto i punti non entrano nello storico ma la mappa corrente continua
+    CoverageStore c6; const std::string d6 = dir + "-cap"; c6.setDir(d6); c6.load(t0); c6.setMaxBytes(6000);
+    int ok = 0; for (int i = 0; i < 200; i++) { double a, b; dest(43.9, 10.9, 1.0 + (i % 40) * 0.1, (i * 11) % 360, &a, &b); if (c6.add("CAP/N", node, "M" + std::to_string(i % 20), a, b, 10, -80, 1.0, t0 + 100 + i * 61)) ok++; }
+    c6.flush();
+    CHECK(ok == 200 && c6.bytesUsed() <= 6000 && c6.dropped() > 0 && c6.full() && "oltre il tetto: lo storico si ferma, i punti scartati sono contati");
+    CHECK(c6.points10("CAP-N") == 200 && "ma la mappa corrente li ha tutti");
+    CHECK(c6.nodesJson().find("\"pieno\":true") != std::string::npos && c6.nodesJson().find("\"tettoKB\":5") != std::string::npos && "lo stato dello spazio e' nell'elenco dei nodi");
+    uint64_t reale = 0; { std::ifstream f(d6 + "/storico/CAP-N/2026-12.jsonl", std::ios::binary | std::ios::ate); reale = f ? static_cast<uint64_t>(f.tellg()) : 0; }
+    CHECK(reale > 0 && reale <= 6000 && std::llabs(static_cast<long long>(reale) - static_cast<long long>(c6.bytesUsed())) < 400 && "lo spazio contato e' quello vero (meta' e riassunti esclusi)");
+    CoverageStore c7; c7.setDir(d6); c7.setMaxBytes(6000); c7.load(t0 + 99999);
+    CHECK(c7.bytesUsed() >= reale && c7.bytesUsed() <= 6000 + 400 && "all'avvio lo spazio usato si ricalcola dai file");
+    CHECK(std::system(("rm -rf " + d6).c_str()) == 0);
+  }
   {   // n regolabile
     cs.setN(2.0); CHECK(std::fabs(cs.k() - 5.96) < 0.01); cs.setN(9.0); CHECK(cs.n() == 4.5); cs.setN(3.0);
   }
