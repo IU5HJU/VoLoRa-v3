@@ -65,7 +65,7 @@ storico-coperture/
 ```
 - **Solo aggiunta** nel file del mese in corso; mai riscrittura. I mesi chiusi si comprimono (proposta).
 - **Chiunque può cercare una copertura passata:** nella mappa, scelto un nodo, un selettore di **data o periodo** ricostruisce i layer di quel periodo dallo storico, e c'è il **download del file** del mese. Stessa logica dei layer della mappa corrente.
-- **Rotazione di 6 mesi (richiesta dell'autore, 18/12/2026):** i file più vecchi di 6 mesi si cancellano, così il disco non si affolla. Prima si può salvare un riassunto mensile (i 36 raggi, circa 1 kB). Studio dello spazio, con i megabyte: `docs/copertura-spazio-v3.md` (stima: da 4 MB per un nodo piccolo a circa 74 MB per un nodo grande, **stime su ipotesi, non misure**).
+- **Rotazione di 6 mesi con riassunto mensile (decisa dall'autore, 18/12/2026):** i file più vecchi di 6 mesi si cancellano, così il disco non si affolla; prima si salva il riassunto del mese (i 36 raggi, circa 1 kB, per sempre). Studio dello spazio, con i megabyte: `docs/copertura-spazio-v3.md` (stima: da 4 MB per un nodo piccolo a circa 74 MB per un nodo grande, **stime su ipotesi, non misure**).
 - **Salvataggio:** una copia di sicurezza della cartella (altro disco o altra macchina) è consigliata. **Da decidere.**
 
 ## 6. Da dove vengono i dati
@@ -95,12 +95,14 @@ storico-coperture/
 - Layer dal tasto **Coperture**: R10, R5 e una terza (previsione).
 - **Storico** in una cartella sul disco USB di Prime, consultabile da chiunque; la copertura di ogni nodo si apre cliccando il nodo.
 
+**Decisi dall'autore il 18/12/2026:** rotazione di 6 mesi con riassunto mensile.
+
 **Proposte, da confermare:**
 1. Nome del terzo layer: **«Prevista»**.
 2. Finestra della mappa corrente: **30 giorni**, con rientro lento dei settori senza punti nuovi.
 3. Valore di partenza di *n*: **3,0**.
 4. **36 settori** da 10° per il bordo.
-5. File dello storico: un `.jsonl` per nodo e per mese, mesi chiusi compressi.
+5. File dello storico: un `.jsonl` per nodo e per mese, mesi chiusi compressi (rotazione di 6 mesi: **deciso**).
 6. **Percorso** della cartella sul disco di Prime e **copia di sicurezza**: da indicare.
 7. Potenza della mobile: si dà per nota a +17 dBm (nel frame, 1 byte, solo se il +20 dBm diventa un uso normale).
 8. Dove si vede oltre alla mappa pubblica del reflector: pagina del nodo e app (dopo).
