@@ -12,8 +12,25 @@ name: Build
 on:
   push:
     branches: ["**"]
+    paths:                         # 18/12/2026: i commit che toccano solo documenti non hanno niente da compilare ne' da provare (vale l'ultimo schema che corrisponde: restano dentro i documenti generati e il PDF dei modi)
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "docs/pdf/**"
+      - "docs/modi-radio-v3.md"
   pull_request:
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "docs/pdf/**"
+      - "docs/modi-radio-v3.md"
   workflow_dispatch:
+
+# 18/12/2026: per ogni ramo conta solo l'ultimo push; le esecuzioni vecchie ancora in corso si annullano (prima ne partivano tre insieme, ognuna di 25-30 minuti).
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -174,7 +191,6 @@ jobs:
   firmware-v3:
     name: Firmware V3 ${{ matrix.board }} (compila)
     runs-on: ubuntu-latest
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -274,7 +290,6 @@ jobs:
   firmware:
     name: Firmware ${{ matrix.board }}
     runs-on: ubuntu-latest
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -330,7 +345,6 @@ jobs:
   app-android:
     name: App Android (APK, Bluetooth LE)
     runs-on: ubuntu-latest
-    needs: test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -384,7 +398,7 @@ jobs:
   pages:
     name: Pubblica su GitHub Pages
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [firmware, firmware-v3, app-android, reflector-debian12]
+    needs: [test, firmware, firmware-v3, app-android, reflector-debian12]      # la pubblicazione aspetta anche le prove sul PC (i firmware ora si compilano in parallelo)
     runs-on: ubuntu-latest
     permissions:
       contents: read

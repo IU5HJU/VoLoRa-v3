@@ -1,0 +1,59 @@
+# Stato del progetto per ripartire con una sessione nuova (18/12/2026)
+
+**A che cosa serve:** la sessione di lavoro del 16-18/12/2026 è diventata enorme. Questo file dice dove siamo, che cosa è deciso, che cosa è provato su schede e cosa no. Si legge dopo `CLAUDE.md`. Aggiornarlo a fine sessione.
+
+## 1. Regole di lavoro con l'autore (IU5HJU)
+- È **dislessico**: risposte **brevi**, frasi corte, elenchi. Italiano. Niente giri di parole.
+- **Non prendere decisioni di progetto da soli:** si propone e si chiede. Errori già fatti: OTA via browser (respinto), correzione del protocollo su main senza chiedere.
+- **Dire sempre cosa è provato su schede e cosa no.** «Provato» solo per ciò che l'autore conferma o sta nei log.
+- Non rispondere alle notifiche automatiche dei task con messaggi inutili.
+- «Controlla le CI» = `gh run list` + job non verdi. Errore Maven 429 dell'app Android: vedi `CLAUDE.md`.
+- Dopo ogni modifica al firmware il codice delle schede **si compila solo in CI** (qui manca PlatformIO): scrivere con cura, controllare l'ordine delle dichiarazioni.
+- Commit con le righe `Co-Authored-By` e `Claude-Session` dell'attribuzione; niente PR se non chieste.
+
+## 2. Che cosa è fatto e come si prova
+| Area | Stato | Dove |
+|---|---|---|
+| Nodo a riposo a R10, sveglia per la voce, tenuta, BEACON | **Provato su schede** (17/12) | `docs/hello-r10-nodo-v3.md` |
+| Via libera (talk permit) O2, bip | Provato su schede | `docs/talk-permit-dmr-v3.md` |
+| Invio via nodo con HELLO dati a R10 (opzione 13), ripiego a R5 | **Provato su schede** (6 foto, 17/12) | `hello-r10-nodo-v3.md` §22 |
+| Fine sessione: nodo e mobile tornano a R10 subito | Su main, **da provare su schede** | §22.4 |
+| MODE-SET: quarta ripetizione al gradino nuovo (ACK perso senza ricerca) | Su main, **da provare su schede** | §22.4 |
+| Posizione automatica a R10 (modo Dati) | Su main, **mai provata su schede** (comando `POSAUTO`) | `docs/posizione-r10-v3.md` §9 |
+| BEACON dell'ora a R10 dal nodo a riposo | Su main, da provare | §9 posizione |
+| OTA autonoma del nodo (modalità aggiornamento, riavvio) | **Provata su scheda** (551→552, 562) | `docs/ota-nodo-v3.md` §12 |
+| Tasti OTA bloccati durante la prova | Su main | `ota-nodo-v3.md` §12 |
+| Reflector: tolleranza 5 % sulle perdite in radio | CI verde; **non ancora attivato** sul server (`~/aggiorna-reflector-v3.sh`) | `reflector/qualita.patch` |
+| Misura del ciclo e della RAM (`[misura] ciclo`) | **Letta su scheda** (ciclo sano) | §22.5 |
+| Watchdog del ciclo (60 s), riavvio se 10 minuti senza Wi-Fi valido | Su main, **mai scattato** | §22.6 |
+| Autocontrollo del server web, riga `[RAM]` | Su main, non provato | §22.7 |
+| Archivio delle foto in `/archivio`, «Elimina», solo le ultime 10 foto | Su main, **mai provato su scheda** | `docs/guida-nodo-v3.md` (fondo) |
+| Indirizzo della pagina sull'OLED del nodo | Su main, non provato | `node_display.h` |
+| Diario della posizione dell'app (GPS a schermo spento) | Su main, **mai provato su telefono** | `docs/app-sfondo-gps-v3.md` |
+
+## 3. Il blocco del nodo (aperto)
+- Il nodo si è piantato fuori rete (router non lo vedeva) e ha richiesto il reset a mano: **causa non trovata**. Un'altra volta la «pagina irraggiungibile» era solo l'indirizzo cambiato (DHCP: da .168 a .167).
+- Dato misurato: **minimo della RAM sceso a 9.788 byte** (a regime: 48,5 kB liberi, blocco 34,8 kB). Qualcosa lo ha fatto scendere: ora c'è la riga `[RAM] il minimo è sceso…` con l'ultima richiesta web.
+- Il router assegna l'indirizzo a ogni avvio: **consigliata la prenotazione nel router**.
+- Password della pagina: utente `volora`, password generata la prima volta (compare nel log dell'avvio).
+- Cosa chiedere all'autore: il log dall'avvio con le righe `[web]`, `[RAM]`, `[wifi]`, `[misura] ciclo`.
+
+## 4. Punti aperti
+- **Prove su schede** delle cose «da provare» della tabella; due foto di fila; diario della posizione a schermo spento (5-10 minuti).
+- **Gradini FSK:** negli invii lunghi i gradini R0-R2 si disallineavano; corretta la perdita del MODE-ACK, resta da vedere se basta.
+- **Studi senza codice:** LoRa APRS ogni 10 minuti con spunta (`posizione-r10-v3.md` §8), MeshCom nel V3 (`docs/meshcom-v3.md`), copertura dei nodi in tre strati (`docs/copertura-nodi-v3.md`, mockup `docs/mockup-copertura-v3.html`).
+- **Posizione automatica:** manca l'uscita a R10 in modo Voce, il raccoglimento sul nodo e l'invio al reflector con RSSI e SNR.
+- **OTA:** feedback alla mobile per il comando radio AGGIORNA (§13), ripresa del download, avviso OLED.
+- **Pulizia:** ridurre le righe `[nodo] DATI` a fine sperimentazione; commenti con «voce V2»; pagina «Installa e configura» da semplificare.
+- **App:** correggere la causa del GPS a schermo spento dopo aver letto il diario (wake lock, batteria, tipo `connectedDevice`, invio dal lato nativo).
+
+## 5. CI
+- Dal 18/12/2026: **solo l'ultimo push per ramo** (le esecuzioni vecchie si annullano), **i firmware si compilano subito** senza aspettare le prove, la pubblicazione aspetta anche le prove, **i commit di soli documenti non fanno partire niente** (restano dentro `docs/pdf/**` e `docs/modi-radio-v3.md`).
+- Le prove sul PC durano circa 22 minuti (un job solo): dividerle in più job è il prossimo passo (non fatto).
+- Le prove che leggono i documenti girano solo con un push che tocca codice.
+
+## 6. Comandi utili
+- Prove sul PC del firmware V3: `make -C firmware/v3 test` (circa 4 minuti; lanciare in background e leggere solo gli errori: `| grep -E " error |[1-9][0-9]* falliti|FALLIT"`).
+- Pagina del nodo: `python3 tools/gen_nodo_page.py` (rigenera `nodo_page.h` e `archivio_page.h`), poi `node tests/page/run_nodo_rete.js`.
+- Riferimento Python del protocollo: `tools/img_proto.py`; conformità C++ con `firmware/v3/build/tracce` (la rigenera il Makefile); golden del simulatore con `python3 tools/golden_sim_immagini.py scrivi` solo per cambi voluti.
+- Seriale del nodo/mobile: l'autore la legge da un PC con AnyDesk; chiedere sempre le righe che contano, non il log intero.
