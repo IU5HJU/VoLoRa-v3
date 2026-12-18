@@ -144,6 +144,20 @@ class Shell {
   // comincia la negoziazione a R10 e manda l'immagine. Parte da sola a ogni tentativo dell'archivio (startCall(..., false)) e a mano dalla pagina di rete (deliverNow).
   enum class Manual : uint8_t { None, Working, Delivered, NoAnswer, Denied, Failed };
   enum class Stage : uint8_t { R5, R10, Sending };
+  // Toglie un oggetto dall'archivio su richiesta della pagina web (17/12/2026, «Elimina» accanto a ogni foto): SD, voce dell'archivio e quota del mittente. Un oggetto che il nodo sta consegnando o inoltrando
+  // adesso non si tocca (Busy). Un file che sulla SD c'e' ma l'archivio non ricorda (dopo un riavvio) si cancella lo stesso (NoObject = l'archivio non lo conosceva, il file e' stato tolto).
+  enum class DropResult : uint8_t { Dropped, Orphan, Busy };
+  DropResult dropObject(uint16_t id) {
+    for (int i = 0; i < nodestore::Store::kN; i++) {
+      const nodestore::Entry& e = store_.entry(i);
+      if (e.st == nodestore::St::Free || e.id != id) continue;
+      if (act_ != Act::Idle && idx_ == i) return DropResult::Busy;
+      release(i, false);
+      return DropResult::Dropped;
+    }
+    p_->removeObject(id);
+    return DropResult::Orphan;
+  }
   enum class DeliverStart : uint8_t { Started, NoObject, Busy, NoRecipient };
   DeliverStart deliverNow(uint16_t id, double now) {
     if (act_ != Act::Idle || resp_.phase() != nodedlg::Phase::Voice || resp_.hasReply()) return DeliverStart::Busy;

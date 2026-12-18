@@ -305,11 +305,24 @@ static void callRecipient() {
   CHECK(s.onObjectReceived("IK5ABC", "CQ", 500, 2, 8, 210.0) && s.deliverNow(8, 211.0) == Shell::DeliverStart::NoObject && "un CQ non si consegna a mano");
 }
 
+// 17/12/2026: «Elimina» della pagina dell'archivio: l'oggetto sparisce dall'archivio del nodo, dalla SD e dalla quota del mittente; un oggetto in uso non si tocca; un file che l'archivio non ricorda si cancella lo stesso
+static void dropByHand() {
+  FakePorts p; Shell n("IU5HJU/N", &p);
+  n.onObjectReceived("IK5XYZ", "IZ5FSN", 3000, 2, 21, 0.0);
+  CHECK(n.store().count() == 1 && "l'oggetto e' nell'archivio");
+  CHECK(n.dropObject(21) == Shell::DropResult::Dropped && n.store().count() == 0 && p.removed.size() == 1 && p.removed[0] == 21 && "eliminato: via dall'archivio e dalla SD");
+  CHECK(n.dropObject(999) == Shell::DropResult::Orphan && p.removed.size() == 2 && p.removed[1] == 999 && "un file che l'archivio non ricorda (dopo un riavvio) si cancella lo stesso");
+  n.onObjectReceived("IK5XYZ", "IZ5FSN", 3000, 2, 22, 1.0);
+  n.step(2.0); n.step(3.0);
+  if (n.act() != Shell::Act::Idle) CHECK(n.dropObject(22) == Shell::DropResult::Busy && n.store().count() == 1 && "un oggetto che il nodo sta consegnando adesso non si elimina");
+}
+
 int main() {
   nodeCallsign();
   netFlag();
   timeouts();
   objectInfoSaved(); callRecipient();
   fullPath(); recipientNo(); offline(); cqOnce(); cqRetryAuto(); busy(); expiry(); space();
+  dropByHand();
   TEST_MAIN_END();
 }

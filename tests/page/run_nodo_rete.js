@@ -12,10 +12,14 @@ const ota = { build: 120, tag: 'b7ff633', sd: true, area: true, url: 'https://iu
 const otaJson = () => JSON.stringify({ build: ota.build, tag: ota.tag, sd: ota.sd, area: ota.area, url: ota.url, disponibile: ota.disponibile, ricevuti: ota.scarico > 0 ? 40 - 10 * ota.scarico : 0, pezzi: ota.scarico > 0 ? 40 : 0, valida: ota.valida, versione: ota.versione, cerco: ota.cerco > 0, scarico: ota.scarico > 0, applico: ota.applico, pct: ota.pct, prova: ota.prova, avvii: 1, nuova: ota.versione, cattiva: 0, msg: ota.msg });
 const sdPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), sdTxt = Buffer.from('Sono arrivato in vetta, qui IZ5FSN');
 const deliv = { req: [], state: 'nessuna', polls: 0, mode: 'ok' };
-const sdUp = [], sdLog = { file: [], up: [], togli: [] }; let sdFull = false;
+const sdUp = [], sdLog = { file: [], up: [], togli: [], any: 0, elimina: [], elenco: 0 }; let sdFull = false;
+const sdObjs = [{ id: 1, dim: sdPng.length, mime: 'image/png', ext: 'png', da: 'IZ5FSN', a: 'IK5XYZ', tipo: 2 }, { id: 2, dim: sdTxt.length, mime: 'text/plain; charset=utf-8', ext: 'txt', da: 'IZ5FSN', a: 'IU5HJU/N', tipo: 0 }, { id: 3, dim: 40, mime: 'application/octet-stream', ext: 'bin', da: '', a: '', tipo: -1 }];
+let dropBusyOnce = true, dropPending = 0;
 let downUntil = 0;
 const server = http.createServer((req, res) => {
   if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, 'firmware/v3/web/nodo.html'))); return; }
+  if (req.url === '/archivio') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, 'firmware/v3/web/archivio.html'))); return; }
+  if (req.url.startsWith('/api/sd')) sdLog.any++;
   if (Date.now() < downUntil) { req.socket.destroy(); return; }                       // il nodo si sta riavviando
   if (req.url === '/api/cfg') { log.cfg++; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo)); return; }
   if (req.url === '/api/identifica' && req.method === 'POST') { log.idnow = (log.idnow || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(nodo.loc ? { ok: true, msg: 'Identificativo in coda: parte appena il canale e\' libero.' } : { ok: false, msg: 'L\'identificativo dice anche la posizione: imposta prima il locatore del nodo.' })); return; }
@@ -36,9 +40,14 @@ const server = http.createServer((req, res) => {
   // la SD finta (archivio del nodo): una foto, un testo, un file qualunque e i file caricati dalla pagina
   // il server vero (ESPAsyncWebServer) fa rispondere /api/sd anche a /api/sd/file: l'elenco sta su /api/sd/elenco e un /api/sd senza altro non esiste
   if (req.url === '/api/sd' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"sbagliato":true}'); return; }
-  if (req.url === '/api/sd/elenco' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ sd: true, totale: 7766000000, usati: 4200000, troncato: false,
-    oggetti: [{ id: 1, dim: sdPng.length, mime: 'image/png', ext: 'png', da: 'IZ5FSN', a: 'IK5XYZ', tipo: 2 }, { id: 2, dim: sdTxt.length, mime: 'text/plain; charset=utf-8', ext: 'txt', da: 'IZ5FSN', a: 'IU5HJU/N', tipo: 0 }, { id: 3, dim: 40, mime: 'application/octet-stream', ext: 'bin', da: '', a: '', tipo: -1 }],
-    caricati: sdUp.map(f => ({ nome: f.nome, dim: f.dati.length, mime: f.mime, ext: f.nome.split('.').pop() })) })); return; }
+  if (req.url === '/api/sd/elenco' && req.method === 'GET') { sdLog.elenco++; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ sd: true, nodo: 'IU5HJU/N', totale: 7766000000, troncato: false,
+    oggetti: sdObjs, caricati: sdUp.map(f => ({ nome: f.nome, dim: f.dati.length, mime: f.mime, ext: f.nome.split('.').pop() })),
+    usati: sdObjs.reduce((n, o) => n + o.dim, 0) + sdUp.reduce((n, f) => n + f.dati.length, 0) })); return; }
+  if (req.url.startsWith('/api/sd/elimina') && req.method === 'POST') { const id = +new URL(req.url, 'http://x').searchParams.get('o'); sdLog.elimina.push(id); dropPending = 2; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, msg: 'In coda.' })); return; }
+  if (req.url === '/api/sd/elimina' && req.method === 'GET') {
+    const wait = dropPending > 0 ? (--dropPending, true) : false; let esito = 0;
+    if (!wait && sdLog.elimina.length) { const id = sdLog.elimina[sdLog.elimina.length - 1]; if (id === 2 && dropBusyOnce) { dropBusyOnce = false; esito = 2; } else { const i = sdObjs.findIndex(o => o.id === id); if (i >= 0) sdObjs.splice(i, 1); esito = 1; } }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ attesa: wait, esito })); return; }
   if (req.url.startsWith('/api/sd/file') && req.method === 'GET') {
     const u = new URL(req.url, 'http://x'); sdLog.file.push(req.url);
     let body, mime; if (u.searchParams.get('o') === '1') { body = sdPng; mime = 'image/png'; } else if (u.searchParams.get('o') === '2') { body = sdTxt; mime = 'text/plain; charset=utf-8'; } else if (u.searchParams.get('o') === '3') { body = Buffer.alloc(40, 7); mime = 'application/octet-stream'; }
@@ -154,14 +163,25 @@ const server = http.createServer((req, res) => {
   check(await page.$eval('#otasave', e => !e.disabled), 'in prova «Salva l\'indirizzo» resta attivo');
   await page.click('#otaclear');
   check(await wait(() => /Annullato/.test(document.getElementById('otamsg').textContent)), '«Annulla»');
-  // ---- archivio della SD: elenco, anteprime, scarico, caricamento con trascina e rilascia, cancellazione (13/12/2026)
+  // ---- dal 17/12/2026 l'archivio e' una pagina a parte: la pagina di configurazione non lo contiene e non legge la SD
+  check(await page.$('#sdobj') === null && await page.$('#drop') === null && sdLog.any === 0, 'la pagina di configurazione non ha piu\' l\'archivio e non ha fatto nessuna richiesta alla SD (' + sdLog.any + ')');
+  check(await page.$eval('a[href="/archivio"]', a => /archivio/i.test(a.textContent)), 'la pagina di configurazione ha il collegamento all\'archivio');
+  await page.goto(`http://127.0.0.1:${server.address().port}/archivio`);
+  await page.waitForTimeout(500);
+  check(sdLog.any === 0 && sdLog.elenco === 0 && await page.$$eval('#sdobj .sdc', e => e.length) === 0, 'archivio: all\'apertura non legge niente dalla SD (nessuna richiesta, nessuna voce)');
+  await page.click('#sdrefresh');
+  // ---- archivio della SD: elenco a richiesta, anteprime a richiesta, scarico, caricamento con trascina e rilascia, eliminazione (13-17/12/2026)
   check(await wait(() => document.querySelectorAll('#sdobj .sdc').length === 3), 'SD: l\'elenco mostra i tre oggetti arrivati dalla radio');
-  check(/SD: .* usati su /.test(await page.textContent('#sdst')), 'SD: spazio usato e totale');
+  check(/Oggetti elencati: 3, .* in tutto \(SD da /.test(await page.textContent('#sdst')), 'SD: oggetti elencati, spazio e totale');
   const cards = await page.$$eval('#sdobj .sdc .info > div:first-child', e => e.map(x => x.textContent));
   check(cards[0].includes('#3') && cards[1].includes('#2 da IZ5FSN') && cards[2].includes('#1 da IZ5FSN per IK5XYZ') && cards[2].includes('immagine'), 'SD: mittente, destinatario e tipo di ogni oggetto, i piu\' recenti per primi: ' + cards.join(' | '));
-  check(await wait(() => { const i = document.querySelector('#sdobj img'); return i && i.complete && i.naturalWidth === 1; }), 'SD: la foto ha l\'anteprima (immagine vera dal nodo)');
+  check(sdLog.file.length === 0 && await page.$('#sdobj img') === null, 'SD: l\'elenco NON ha letto nessuna foto (nessuna richiesta di file)');
+  await page.click('#sdobj .sdc:nth-child(3) button.lnk');                                         // «Anteprima» della foto
+  check(await wait(() => { const i = document.querySelector('#sdobj img'); return i && i.complete && i.naturalWidth === 1; }) && sdLog.file.length === 1, 'SD: la foto si legge solo quando si preme «Anteprima» (una richiesta)');
   check(await page.evaluate(() => document.querySelectorAll('#sdobj .th img').length) === 1 && (await page.evaluate(() => document.querySelector('#sdobj img').src)).startsWith('blob:'), 'SD: l\'anteprima arriva con una richiesta, non con un caricamento diretto dell\'immagine');
-  check(await wait(() => /Sono arrivato in vetta/.test(document.querySelector('#sdobj pre').textContent)), 'SD: il testo ha l\'anteprima');
+  check(await page.$eval('#sdobj pre', e => e.hidden), 'SD: il testo non si legge da solo');
+  await page.click('#sdobj .sdc:nth-child(2) button.lnk');                                         // «Leggi il testo»
+  check(await wait(() => /Sono arrivato in vetta/.test(document.querySelector('#sdobj pre').textContent)), 'SD: il testo si legge con «Leggi il testo»');
   const links = await page.$$eval('#sdobj .sdc:nth-child(3) a', a => a.map(x => [x.textContent, x.getAttribute('href'), x.getAttribute('download')]));
   check(links[0][1] === '/api/sd/file?o=1' && links[1][1] === '/api/sd/file?o=1&scarica=1' && links[1][2] === 'IZ5FSN_1.png', 'SD: «Apri» e «Scarica» (nome IZ5FSN_1.png): ' + JSON.stringify(links));
   check(await page.$eval('#sdobj .sdc', e => e.draggable), 'SD: le voci si possono trascinare fuori dalla pagina');
@@ -204,25 +224,35 @@ const server = http.createServer((req, res) => {
   check(await page.evaluate(() => localStorage.getItem('vl_sdresize') === '1' && localStorage.getItem('vl_sdmax') === '6'), 'SD: la scelta della casella e dei kB si ricorda');
   await page.uncheck('#sdresize');
   // consegna a mano: il pulsante c'e' solo sugli oggetti con una destinataria; si conferma, si segue lo stato, esito positivo e negativo
-  const goBtns = await page.$$eval('#sdobj .sdc button.lnk', b => b.map(x => x.textContent));
+  const goBtns = await page.$$eval('#sdobj .sdc button.lnk', b => b.map(x => x.textContent).filter(t => /^Invia a/.test(t)));
   check(goBtns.length === 1 && goBtns[0] === 'Invia a IK5XYZ', 'SD: «Invia a IK5XYZ» solo sull\'oggetto che ha una destinataria: ' + JSON.stringify(goBtns));
   let dlgText = ''; page.once('dialog', d => { dlgText = d.message(); d.accept(); });
-  await page.click('#sdobj .sdc button.lnk');
+  await page.click('#sdobj .sdc button.lnk:text("Invia a")');
   check(await wait(() => /Avviso in voce \(R5\) a IK5XYZ/.test(document.getElementById('sdmsg').textContent), 6000) && /R5/.test(dlgText) && /R10/.test(dlgText) && deliv.req[0] === '1', 'SD: l\'invio chiede conferma (spiega R5, R10 e dati) e parte per l\'oggetto 1, con la fase R5 sulla pagina');
   check(await wait(() => /avviso a R10 \(dati\) a IK5XYZ/.test(document.getElementById('sdmsg').textContent), 8000), 'SD: la pagina segue la fase: dopo R5 senza risposta, avviso a R10');
   check(await wait(() => /Consegnato a IK5XYZ\./.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint ok', 'SD: a consegna finita la pagina lo dice');
   deliv.mode = 'no'; page.once('dialog', d => d.accept());
-  await page.click('#sdobj .sdc button.lnk');
+  await page.click('#sdobj .sdc button.lnk:text("Invia a")');
   check(await wait(() => /IK5XYZ non ha risposto né a R5 né a R10/.test(document.getElementById('sdmsg').textContent), 10000) && await page.getAttribute('#sdmsg', 'class') === 'hint err', 'SD: se la destinataria non risponde la pagina lo dice');
   page.once('dialog', d => d.dismiss()); const nreq = deliv.req.length;
-  await page.click('#sdobj .sdc button.lnk'); await page.waitForTimeout(300);
+  await page.click('#sdobj .sdc button.lnk:text("Invia a")'); await page.waitForTimeout(300);
   check(deliv.req.length === nreq, 'SD: rispondendo No alla conferma non parte niente');
   // togliere un file caricato
   page.once('dialog', d => d.accept());
   const nUp = await page.locator('#sdup .sdc').count();
-  await page.click('#sdup .sdc:first-child button.lnk');
+  await page.click('#sdup .sdc:first-child button.lnk:text("Togli dalla SD")');
   check(await waitN(() => sdLog.togli.length === 1) && await wait(() => true) && (await page.waitForFunction(n => document.querySelectorAll('#sdup .sdc').length === n - 1, nUp, { timeout: 8000 }).then(() => true, () => false)), 'SD: «Togli dalla SD» toglie il file caricato (con conferma)');
-  check(await page.$$eval('#sdobj .sdc button.lnk', b => b.filter(x => /Togli/.test(x.textContent)).length) === 0, 'SD: gli oggetti dell\'archivio non hanno il pulsante per toglierli');
+  check(await page.$$eval('#sdobj .sdc button.lnk', b => b.filter(x => /Togli/.test(x.textContent)).length) === 0 && await page.$$eval('#sdobj .sdc button.lnk', b => b.filter(x => x.textContent === 'Elimina').length) === 3, 'SD: ogni oggetto dell\'archivio ha «Elimina» e non «Togli dalla SD»');
+  // eliminare le foto mandate per prova: conferma, il nodo lavora, l'elenco si rilegge senza l'oggetto; un oggetto in uso non si tocca
+  page.once('dialog', d => d.dismiss()); const nel = sdLog.elimina.length;
+  await page.click('#sdobj .sdc:nth-child(3) button.lnk:text("Elimina")'); await page.waitForTimeout(300);
+  check(sdLog.elimina.length === nel, 'SD: rispondendo No alla conferma non si elimina niente');
+  let delText = ''; page.once('dialog', d => { delText = d.message(); d.accept(); });
+  await page.click('#sdobj .sdc:nth-child(2) button.lnk:text("Elimina")');                        // l'oggetto 2: la prima volta il nodo lo sta usando
+  check(await wait(() => /Non si puo': il nodo sta usando/.test(document.getElementById('sdmsg').textContent), 8000) && sdLog.elimina[sdLog.elimina.length - 1] === 2 && /#2/.test(delText) && /Non si recupera/.test(delText), 'SD: un oggetto in uso non si elimina e la pagina lo dice (la conferma avvisa che non si recupera)');
+  page.once('dialog', d => d.accept());
+  await page.click('#sdobj .sdc:nth-child(3) button.lnk:text("Elimina")');                        // la foto #1
+  check(await wait(() => /#1 eliminato\./.test(document.getElementById('sdmsg').textContent), 8000) && await page.waitForFunction(() => document.querySelectorAll('#sdobj .sdc').length === 2, null, { timeout: 8000 }).then(() => true, () => false) && sdLog.elimina[sdLog.elimina.length - 1] === 1, 'SD: «Elimina» toglie la foto dalla SD e l\'elenco si rilegge senza');
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di rete del nodo: tutte le prove passate');

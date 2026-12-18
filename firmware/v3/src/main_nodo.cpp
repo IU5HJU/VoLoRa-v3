@@ -40,6 +40,8 @@
 #include "clock.h"
 #include <sys/time.h>
 #include "nodo_page.h"
+#include "archivio_page.h"                  // la pagina dell'archivio delle foto, a parte (17/12/2026)
+#include "photo_trim.h"                       // il nodo tiene solo le ultime 10 foto
 #include "nodo_web.h"
 #include "position.h"
 #include "radio_board.h"
@@ -258,6 +260,7 @@ struct SdFs : v3::node::Fs {
   bool exists(uint16_t id) override { if (!sdOk) return false; char f[32]; path(f, sizeof(f), id); return SD.exists(f); }
 };
 static SdFs sdFs;
+static volatile bool photoTrimDue = false;                 // c'e' una foto nuova (o e' l'avvio): il ciclo controlla che non ce ne siano piu' di 10
 struct SdEnv : v3::node::NodeEnv {
   uint64_t sdFree() override { return sdArchiveFree(); }
   uint64_t archiveTotal() override { return sdOk ? SD.cardSize() - v3::sdl::kOtaReserveBytes : 0; }
@@ -268,7 +271,9 @@ struct SdEnv : v3::node::NodeEnv {
     char f[40]; snprintf(f, sizeof(f), "%s/%u.txt", v3::sdl::kObjectsDir, static_cast<unsigned>(id));
     SD.remove(f);
     File fl = SD.open(f, FILE_WRITE); if (!fl) return;
-    fl.printf("%s %s %u %u %d %d\n", from[0] ? from : "-", fin[0] ? fin : "-", static_cast<unsigned>(kind), static_cast<unsigned>(size), inbound ? 1 : 0, radioOnly ? 1 : 0);
+    uint32_t seq = 0;                                                            // numero di arrivo delle foto: serve a tenere solo le ultime 10 (photo_trim.h), si ricorda fra i riavvii
+    if (kind == 2) { seq = prefs.getUInt("fseq", 0) + 1; prefs.putUInt("fseq", seq); photoTrimDue = true; }
+    fl.printf("%s %s %u %u %d %d %u\n", from[0] ? from : "-", fin[0] ? fin : "-", static_cast<unsigned>(kind), static_cast<unsigned>(size), inbound ? 1 : 0, radioOnly ? 1 : 0, static_cast<unsigned>(seq));
     fl.close();
   }
 };
@@ -823,6 +828,7 @@ void setup() {
   if (call[0]) { ensureShell(); stage("dopo il guscio e la radio in voce"); }
   else Serial.println("[nodo] ATTENZIONE: nominativo non impostato, la radio NON ascolta (il guscio parte solo con il nominativo): scrivi CALL <nominativo>, il nodo si riavvia da solo");
   Serial.println("pronto: scrivi MISURA, SDTEST, WIFI <ssid> <password>, STATO, RIPETITORE ON|OFF|STATO");
+  photoTrimDue = true;                                                    // all'avvio si controlla che non ci siano piu' di 10 foto (anche quelle di prima del riavvio)
   esp_task_wdt_init(kLoopWdtS, true);                                   // panico (con la traccia sulla seriale) se un giro del ciclo resta fermo per kLoopWdtS secondi
   esp_task_wdt_add(nullptr);
   Serial.printf("[avvio] watchdog del ciclo: %u s; Wi-Fi senza indirizzo valido per %u s = riavvio\n", static_cast<unsigned>(kLoopWdtS), static_cast<unsigned>(kWifiDeadS));
@@ -1082,15 +1088,53 @@ static void sdMeta(unsigned long id, char* from, size_t fc, char* fin, size_t nc
   char a[16], b[16]; unsigned kd = 0;
   if (sscanf(line, "%15s %15s %u", a, b, &kd) == 3) { if (strcmp(a, "-")) snprintf(from, fc, "%s", a); if (strcmp(b, "-")) snprintf(fin, nc, "%s", b); *kind = static_cast<int>(kd); }
 }
+static uint32_t sdSeq(unsigned long id) {
+  char mf[40]; snprintf(mf, sizeof(mf), "%s/%lu.txt", v3::sdl::kObjectsDir, id);
+  File f = SD.open(mf, FILE_READ); if (!f) return 0;
+  char line[96]; const size_t k = f.readBytes(line, sizeof(line) - 1); line[k] = 0; f.close();
+  char x[16], y[16]; unsigned a = 0, b = 0, c = 0, d = 0, q = 0;
+  return sscanf(line, "%15s %15s %u %u %u %u %u", x, y, &a, &b, &c, &d, &q) == 7 ? q : 0;
+}
+static uint32_t photoTrimRetryAt = 0;
+// Il nodo tiene soltanto le ultime kKeep foto (17/12/2026): le altre si cancellano (SD, archivio e quota). Un oggetto che il nodo sta consegnando adesso non si tocca: si riprova fra 30 s.
+static void trimPhotos() {
+  if (!sdOk || !shell) return;
+  v3::photo::Item items[128]; size_t n = 0;
+  {
+    File dir = SD.open(v3::sdl::kObjectsDir);
+    if (dir && dir.isDirectory()) {
+      for (File f = dir.openNextFile(); f && n < 128; f = dir.openNextFile()) {
+        if (f.isDirectory()) continue;
+        const char* nm = f.name(); char* end = nullptr; const unsigned long id = strtoul(nm, &end, 10);
+        if (end == nm || strcmp(end, ".bin") != 0 || id == 0 || id > 65535) continue;
+        char from[16] = "", fin[16] = ""; int kind = -1;
+        sdMeta(id, from, sizeof(from), fin, sizeof(fin), &kind);
+        bool photo = kind == 2;
+        if (kind < 0) { uint8_t h[32]; const size_t k = f.read(h, sizeof(h)); const char* ext; const char* mime = sdSniff(h, k, &ext); photo = strncmp(mime, "image/", 6) == 0; }
+        if (photo) { items[n].id = static_cast<uint16_t>(id); items[n].seq = sdSeq(id); n++; }
+      }
+    }
+  }
+  uint16_t del[32]; const size_t k = v3::photo::pickToDelete(items, n, v3::photo::kKeep, del, 32);
+  if (!k) return;
+  size_t done = 0; bool busy = false;
+  for (size_t i = 0; i < k; i++) {
+    const v3::node::Shell::DropResult r = shell->dropObject(del[i]);
+    if (r == v3::node::Shell::DropResult::Busy) busy = true; else done++;
+  }
+  Serial.printf("[archivio] tengo le ultime %u foto: ne avevo %u, eliminate %u%s\n", static_cast<unsigned>(v3::photo::kKeep), static_cast<unsigned>(n), static_cast<unsigned>(done), busy ? " (una e' in uso, riprovo fra 30 s)" : "");
+  if (busy) photoTrimRetryAt = millis() + 30000;
+}
+// «Elimina» dalla pagina dell'archivio: il lavoro lo fa il ciclo (l'archivio del nodo non e' fatto per due task). Esito: 0 nessuno, 1 eliminato, 2 in uso, 3 il file non era nell'archivio (tolto lo stesso)
+static volatile bool webDropReq = false; static volatile uint16_t webDropId = 0; static volatile int webDropRes = 0;
 static void sdListJson(AsyncWebServerRequest* r) {
   const uint32_t t0 = millis();
   AsyncResponseStream* o = r->beginResponseStream("application/json");
   o->addHeader("Cache-Control", "no-store");
   if (!sdOk) { o->print("{\"sd\":false,\"oggetti\":[],\"caricati\":[]}"); r->send(o); return; }
-  const uint64_t tot = SD.totalBytes(); const uint32_t t1 = millis(); const uint64_t used = SD.usedBytes();
-  Serial.printf("[web] SD: totale %u ms, spazio usato %u ms (la lettura della tabella FAT)\n", static_cast<unsigned>(t1 - t0), static_cast<unsigned>(millis() - t1));
-  o->printf("{\"sd\":true,\"totale\":%llu,\"usati\":%llu,\"oggetti\":[", static_cast<unsigned long long>(tot), static_cast<unsigned long long>(used));
-  int n = 0; bool cut = false;
+  const uint64_t tot = SD.cardSize();                                    // niente SD.usedBytes() (17/12/2026): legge tutta la tabella FAT dentro il task della rete; 'usati' e' la somma degli oggetti elencati
+  o->printf("{\"sd\":true,\"nodo\":\"%s\",\"totale\":%llu,\"oggetti\":[", call, static_cast<unsigned long long>(tot));
+  int n = 0; bool cut = false; uint64_t sumB = 0;
   { File dir = SD.open(v3::sdl::kObjectsDir);
     if (dir && dir.isDirectory()) {
       for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
@@ -1102,6 +1146,7 @@ static void sdListJson(AsyncWebServerRequest* r) {
         const char* ext; const char* mime = sdSniff(h, k, &ext);
         char from[16] = "", fin[16] = ""; int kind = -1;
         sdMeta(id, from, sizeof(from), fin, sizeof(fin), &kind);
+        sumB += sz;
         o->printf("%s{\"id\":%lu,\"dim\":%lu,\"mime\":\"%s\",\"ext\":\"%s\",\"da\":\"%s\",\"a\":\"%s\",\"tipo\":%d}", n ? "," : "", id, static_cast<unsigned long>(sz), mime, ext, from, fin, kind);
         n++;
       }
@@ -1115,11 +1160,12 @@ static void sdListJson(AsyncWebServerRequest* r) {
         if (m >= kSdListMax) { cut = true; break; }
         uint8_t h[32]; const size_t k = f.read(h, sizeof(h)); const uint32_t sz = static_cast<uint32_t>(f.size());
         const char* ext; const char* mime = sdSniff(h, k, &ext);
+        sumB += sz;
         o->printf("%s{\"nome\":\"%s\",\"dim\":%lu,\"mime\":\"%s\",\"ext\":\"%s\"}", m ? "," : "", f.name(), static_cast<unsigned long>(sz), mime, ext);
         m++;
       }
     } }
-  o->printf("],\"troncato\":%s}", cut ? "true" : "false");
+  o->printf("],\"usati\":%llu,\"troncato\":%s}", static_cast<unsigned long long>(sumB), cut ? "true" : "false");
   r->send(o);
   Serial.printf("[web] elenco SD: %d oggetti, %d caricati, %u ms in tutto\n", n, m, static_cast<unsigned>(millis() - t0));
 }
@@ -1190,6 +1236,21 @@ static void webStart() {
   });
   // ---- archivio della SD (13/12/2026): elenco, lettura, caricamento (trascina e rilascia) e cancellazione dei soli file caricati
   // ATTENZIONE: ESPAsyncWebServer fa rispondere un percorso anche a tutto cio' che comincia con «percorso/»: l'elenco NON puo' stare su /api/sd (prenderebbe /api/sd/file). Per questo e' /api/sd/elenco.
+  webServer->on("/archivio", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; r->send(r->beginResponse(200, "text/html", reinterpret_cast<const uint8_t*>(kArchivioPage), sizeof(kArchivioPage) - 1)); });
+  webServer->on("/api/sd/elimina", HTTP_POST, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    if (!r->hasParam("o")) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Manca l'oggetto.\"}"); return; }
+    const unsigned long id = strtoul(r->getParam("o")->value().c_str(), nullptr, 10);
+    if (id == 0 || id > 65535) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Oggetto non valido.\"}"); return; }
+    if (webDropReq) { r->send(200, "application/json", "{\"ok\":false,\"msg\":\"Una eliminazione e' gia' in corso: riprova fra poco.\"}"); return; }
+    webDropRes = 0; webDropId = static_cast<uint16_t>(id); webDropReq = true;
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"In coda.\"}");
+  });
+  webServer->on("/api/sd/elimina", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!webAuth(r)) return;
+    char j[64]; snprintf(j, sizeof(j), "{\"attesa\":%s,\"esito\":%d}", webDropReq ? "true" : "false", static_cast<int>(webDropRes));
+    r->send(200, "application/json", j);
+  });
   webServer->on("/api/sd/elenco", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdListJson(r); });
   webServer->on("/api/sd/file", HTTP_GET, [](AsyncWebServerRequest* r) { if (!webAuth(r)) return; sdServe(r); });
   webServer->on("/api/sd/carica", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -1316,6 +1377,13 @@ static void webTick() {
     if (d == v3::node::Shell::DeliverStart::Started) { webDeliverMsg[0] = 0; Serial.printf("[web] invio a mano dell'oggetto %u a %s: avviso a R5, poi a R10\n", static_cast<unsigned>(webDeliverId), shell->manualFin()); }
     else { snprintf(webDeliverMsg, sizeof(webDeliverMsg), "%s", d == v3::node::Shell::DeliverStart::NoObject ? "L'oggetto non e' nell'archivio del nodo (dopo un riavvio il nodo non sa piu' a chi era destinato)." : d == v3::node::Shell::DeliverStart::NoRecipient ? "L'oggetto non ha una destinataria." : "Il nodo sta facendo altro (voce, ricezione o un'altra consegna): riprova fra poco."); Serial.printf("[web] consegna a mano rifiutata: %s\n", webDeliverMsg); }
   }
+  if (webDropReq) {
+    const v3::node::Shell::DropResult d = shell ? shell->dropObject(webDropId) : v3::node::Shell::DropResult::Busy;
+    webDropRes = d == v3::node::Shell::DropResult::Dropped ? 1 : d == v3::node::Shell::DropResult::Busy ? 2 : 3;
+    Serial.printf("[archivio] eliminazione a mano dell'oggetto %u: %s\n", static_cast<unsigned>(webDropId), webDropRes == 1 ? "fatta" : webDropRes == 2 ? "in uso, non toccato" : "non era nell'archivio, file tolto");
+    webDropReq = false;
+  }
+  if ((photoTrimDue || (photoTrimRetryAt && static_cast<int32_t>(millis() - photoTrimRetryAt) >= 0)) && shell) { photoTrimDue = false; photoTrimRetryAt = 0; trimPhotos(); }
   if (idNowFlag) { idNowFlag = false; bool ok; Serial.printf("[web] identificativo a mano: %s\n", identifyNow(&ok)); }
 }
 
