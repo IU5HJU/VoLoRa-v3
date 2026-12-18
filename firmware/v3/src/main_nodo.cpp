@@ -780,6 +780,7 @@ static void updateOled() {
   const bool crit = v3::nodeui::critical(in);
   if (!crit && sdOk && (!sdMbOk || ms - lastSdMs > 10000)) { sdMb = static_cast<uint32_t>(sdArchiveFree() / (1024ULL * 1024ULL)); sdMbOk = true; lastSdMs = ms; }     // mai I/O sulla SD nelle fasi critiche
   in.sdFreeMb = sdMb;
+  if (WiFi.status() == WL_CONNECTED) snprintf(in.ip, sizeof(in.ip), "%s", WiFi.localIP().toString().c_str());      // l'indirizzo della pagina sull'OLED (18/12/2026)
   snprintf(in.lastEvent, sizeof(in.lastEvent), "%s", lastEventText);
   in.lastEventAgoMs = lastEventText[0] ? ms - lastEventMs : (1u << 30);
   v3::disp::Screen sc; v3::nodeui::build(in, &sc);

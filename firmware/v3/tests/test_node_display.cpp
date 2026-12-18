@@ -40,6 +40,14 @@ static void screens() {
   build(i, &s);
   CHECK(std::string(s.head) == "IU5HJU/N 433.475" && s.badge == 'N' && std::string(s.big) == "ASCOLTO" && "a riposo: nominativo, frequenza, lettera N e ASCOLTO");
   CHECK(std::string(s.l47) == "Archivio: 2 oggetti" && std::string(s.left) == "SD 7399MB" && std::string(s.batt) == "rete giu" && "archivio, SD e rete");
+  {   // 18/12/2026: con il Wi-Fi collegato in basso a destra c'e' l'indirizzo della pagina (il router lo cambia a ogni avvio); senza Wi-Fi resta «rete su/giu»
+    Info j = i; std::snprintf(j.ip, sizeof(j.ip), "192.168.1.167"); build(j, &s);
+    CHECK(std::string(s.batt) == "192.168.1.167" && std::string(s.left) == "SD 7.4G" && fits(s) && "l'indirizzo sta in basso a destra e la SD diventa «SD 7.4G»");
+    std::snprintf(j.ip, sizeof(j.ip), "192.168.100.254"); build(j, &s);
+    CHECK(std::string(s.batt) == "192.168.100.254" && std::string(s.left) == "SD" && fits(s) && "indirizzo lungo: la SD si accorcia e tutto sta in 21 colonne");
+    j.ip[0] = 0; build(j, &s);
+    CHECK(std::string(s.batt) == "rete giu" && "senza indirizzo torna «rete giu»");
+  }
   i.lastEventAgoMs = 5000; std::snprintf(i.lastEvent, sizeof(i.lastEvent), "Consegnato a IK5PWR"); build(i, &s);
   CHECK(std::string(s.l38) == "Consegnato a IK5PWR" && "l'ultimo evento resta sulla riga per 20 s");
   i.lastEventAgoMs = 25000; build(i, &s);

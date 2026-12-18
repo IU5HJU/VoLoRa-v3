@@ -28,6 +28,7 @@ struct Info {
   char fin[13] = "";                  // destinatario dell'oggetto in consegna o inoltro
   int objects = 0;                    // oggetti in archivio
   bool radioOk = true, sdOk = true, net = false;
+  char ip[16] = "";                  // indirizzo del Wi-Fi di casa («192.168.1.167»), vuoto = Wi-Fi non collegato: in basso a destra al posto di «rete su/giu» (18/12/2026: il router lo cambia a ogni avvio)
   uint32_t sdFreeMb = 0;
   char lastEvent[22] = "";            // «Consegnato a IK5PWR» ...
   uint32_t lastEventAgoMs = 1u << 30;
@@ -56,6 +57,13 @@ inline void build(const Info& i, disp::Screen* s) {
   s->badge = 'N';
   std::snprintf(s->left, sizeof(s->left), i.sdOk ? "SD %uMB" : "NO SD", static_cast<unsigned>(i.sdFreeMb > 99999 ? 99999 : i.sdFreeMb));
   std::snprintf(s->batt, sizeof(s->batt), "rete %s", i.net ? "su" : "giu");
+  if (i.ip[0]) {                                                                                  // con il Wi-Fi collegato in basso a destra c'e' l'indirizzo della pagina; la SD si accorcia se serve (21 colonne in tutto)
+    std::snprintf(s->batt, sizeof(s->batt), "%.15s", i.ip);
+    char sd[16];
+    if (i.sdFreeMb >= 1000) { const unsigned g10 = static_cast<unsigned>((i.sdFreeMb > 99999 ? 99999 : i.sdFreeMb) + 50) / 100; std::snprintf(sd, sizeof(sd), "SD %u.%uG", g10 / 10, g10 % 10); }      // «SD 7.4G»: a 21 colonne con l'indirizzo non starebbe «SD 7399MB»
+    else std::snprintf(sd, sizeof(sd), "SD %uM", static_cast<unsigned>(i.sdFreeMb));
+    if (i.sdOk) std::snprintf(s->left, sizeof(s->left), "%s", std::strlen(sd) + std::strlen(s->batt) <= 21 ? sd : "SD");
+  }
   if (!i.radioOk) { std::snprintf(s->big, sizeof(s->big), "ERRORE"); disp::put(s->l38, sizeof(s->l38), "radio"); }
   else if (!i.call[0]) { std::snprintf(s->big, sizeof(s->big), "SOLO RX"); disp::put(s->l38, sizeof(s->l38), "Imposta il nominativo"); disp::put(s->l47, sizeof(s->l47), "dalla pagina web USB"); }
   else if (i.repState == 2 && (i.radioTurn || i.netTurn) && i.phase == nodedlg::Phase::Voice) {      // voce in corso: da dove viene (RX = radio, NET = Internet) e che cosa ripete il nodo (TX)
