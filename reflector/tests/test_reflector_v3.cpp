@@ -619,7 +619,55 @@ static void testAprsNodoV3() {
   CHECK(g.pending() == 0 && g.stats().invalid == 1);
 }
 
+// REFL_POSIZIONE (83, 18/12/2026): il nodo dice dove ha sentito una mobile e con che qualita'. Va al gestore «sentito» (tracce, copertura), NON a quello delle posizioni dello START (gateway APRS).
+static Bytes posizione(const char* mobile, const Position& pos, uint8_t rung, int16_t rssi, int8_t snr2, uint16_t age) {
+  uint8_t c6[6] = {0}, p7[7] = {0};
+  bridge::packCall(mobile, c6);
+  encodePosition(pos, p7);
+  Bytes f = {kV3FrameByte0, kV3SubPosizione};
+  f.insert(f.end(), c6, c6 + 6);
+  f.insert(f.end(), p7, p7 + 7);
+  f.push_back(rung);
+  f.push_back(static_cast<uint8_t>(static_cast<uint16_t>(rssi) >> 8));
+  f.push_back(static_cast<uint8_t>(rssi));
+  f.push_back(static_cast<uint8_t>(snr2));
+  f.push_back(static_cast<uint8_t>(age >> 8));
+  f.push_back(static_cast<uint8_t>(age));
+  return f;
+}
+static void testPosizione() {
+  Rig r;
+  Client& v2 = r.add(2, false);
+  Client& n = r.add(3, true);
+  struct Got { std::string mobile; int32_t lat, lon; uint8_t rung; int rssi; double snr; uint32_t age, now, id; };
+  std::vector<Got> got; int startPos = 0;
+  r.core.setHeardHandler([&got](const std::string& m, const Position& p, uint8_t rung, int rssi, double snr, uint32_t age, uint32_t now, uint32_t id) { got.push_back({m, p.latE7, p.lonE7, rung, rssi, snr, age, now, id}); });
+  r.core.setPositionHandler([&startPos](const std::string&, const Position&, uint32_t, uint32_t, uint8_t) { startPos++; });
+  r.run(8000);
+  Position pos; pos.valid = true; pos.fromGps = true; pos.latE7 = 437693000; pos.lonE7 = 112559000;
+  r.send(n, posizione("IU5HJU", pos, 10, -137, -15, 90));
+  CHECK(r.core.stats().v3Positions == 1 && got.size() == 1);
+  if (!got.empty()) {
+    CHECK(got[0].mobile == "IU5HJU" && std::abs(got[0].lat - 437693000) < 200 && std::abs(got[0].lon - 112559000) < 200);
+    CHECK(got[0].rung == 10 && got[0].rssi == -137 && got[0].snr == -7.5 && got[0].age == 90 && got[0].id == 3);   // RSSI oltre i 128 di un byte, SNR in mezzi dB
+  }
+  CHECK(startPos == 0);                                                   // non e' uno START: il gateway APRS non lo vede
+  r.send(v2, posizione("IU5HJU", pos, 10, -80, 8, 0));                    // un client v2 non puo' inserire frame V3
+  CHECK(r.core.stats().v3Positions == 1 && got.size() == 1 && r.core.stats().v3Refused >= 1);
+  Bytes corta = posizione("IU5HJU", pos, 10, -80, 8, 0); corta.pop_back();
+  const uint32_t refused = r.core.stats().v3Refused;
+  r.send(n, corta);
+  CHECK(r.core.stats().v3Refused == refused + 1 && got.size() == 1);      // 20 byte: scartato
+  Bytes cattivo = posizione("IU5HJU", pos, 10, -80, 8, 0); for (int i = 2; i < 8; i++) cattivo[i] = 0xFF;
+  r.send(n, cattivo);
+  CHECK(r.core.stats().v3Refused == refused + 2 && got.size() == 1);      // nominativo non valido
+  Position nessuna; r.send(n, posizione("IK5ABC", nessuna, 10, -80, 8, 0));   // posizione non valida: accettato ma non va al gestore
+  CHECK(got.size() == 1);
+  CHECK(r.core.stats().badPacket == 0);
+}
+
 int main() {
+  testPosizione();
   testAprsNodoV3();
   testBridgeStartPersoNominativoDopo();
   testBridgeV2StartPersoNominativoDopo();

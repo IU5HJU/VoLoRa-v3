@@ -22,6 +22,7 @@
 | Posizione automatica a R10 (modo Dati) | Su main, **mai provata su schede** (comando `POSAUTO`) | `docs/posizione-r10-v3.md` §9 |
 | Posizione automatica in **voce standard** (uscita a R10 di 1,2 s) | Su main (18/12), **mai provata su schede**; la mobile è sorda durante l'uscita | `posizione-r10-v3.md` §9 |
 | Il nodo raccoglie il BEACON di posizione (riga `[posizione]` sulla seriale) | Su main (18/12), provato solo sul PC | `docs/copertura-nodi-v3.md` §7 |
+| Il nodo manda la posizione al reflector (REFL_POSIZIONE) e il reflector la mette nella traccia della mappa | Scritto il 18/12, **provato solo sul PC**; serve un nuovo firmware del nodo e `~/aggiorna-reflector-v3.sh` | `copertura-nodi-v3.md` §7, `reflector/posizioni.patch` |
 | BEACON dell'ora a R10 dal nodo a riposo | Su main, da provare | §9 posizione |
 | OTA autonoma del nodo (modalità aggiornamento, riavvio) | **Provata su scheda** (551→552, 562) | `docs/ota-nodo-v3.md` §12 |
 | Tasti OTA bloccati durante la prova | Su main | `ota-nodo-v3.md` §12 |

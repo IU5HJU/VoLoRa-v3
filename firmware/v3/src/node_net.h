@@ -16,6 +16,7 @@
 #include "img_proto.h"
 #include "node_data.h"
 #include "node_radio.h"
+#include "pos_uplink.h"
 #include "refl_client.h"
 #include "voice_repeater.h"
 
@@ -63,6 +64,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     int n;
     while ((n = udp_->recv(buf, sizeof(buf))) > 0) onDatagram(buf, static_cast<size_t>(n), now);
     announce(now);
+    if (shell_) { PosAdapter pa(this); const int k = pumpPositions(*shell_, pa, now); if (k > 0) note("posizione di %d mobile al reflector", k); }      // i BEACON di posizione sentiti a R10 (18/12/2026)
     infoPump();
     txPump(now);
     rxTimeout(now);
@@ -94,6 +96,12 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
       return;
     }
   }
+  struct PosAdapter : PosSink {
+    NodeNet* n;
+    explicit PosAdapter(NodeNet* nn) : n(nn) {}
+    bool online() override { return n->client_.linkUp(n->ms_); }
+    bool sendPosition(const refl::Posizione& p) override { return n->client_.sendPosizione(p); }
+  };
   bool reflectorV3() const { return client_.reflectorIsV3(); }
   const refl::ReflClient& client() const { return client_; }
 

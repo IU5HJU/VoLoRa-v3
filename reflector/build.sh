@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch, zone.patch e tracce.patch (+ zone_files.h) ai file della v2 del submodule, in una
+# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch, zone.patch, tracce.patch, qualita.patch e posizioni.patch (+ zone_files.h) ai file della v2 del submodule, in una
 # cartella di compilazione: il submodule non si tocca.
 #   reflector/build.sh <cartella-di-compilazione> [cartella-della-v2]
 # Produce <cartella>/build/vlreflector (il reflector V3, stesse opzioni della v2, in piu' --public-apk URL e la pagina <porta pubblica>/mappa) e
@@ -21,6 +21,7 @@ cp "$here/zone_files.h" "$out/tools/zone_files.h"   # pacchetti di zona dalla po
 patch -p1 -d "$out" < "$here/zone.patch" > /dev/null
 patch -p1 -d "$out" < "$here/tracce.patch" > /dev/null   # registro delle posizioni (tracce della mappa pubblica, 15/12/2026)
 patch -p1 -d "$out" < "$here/qualita.patch" > /dev/null   # tolleranza del 5% sulle perdite in radio nel giudizio di qualita (17/12/2026)
+patch -p1 -d "$out" < "$here/posizioni.patch" > /dev/null   # REFL_POSIZIONE (83): mobili sentite da un nodo, nella traccia della mappa (18/12/2026)
 python3 "$here/gen_map_header.py" "$out/tools/vlreflector_map.h"   # pagina /mappa (sola visualizzazione): pagina e Leaflet diventano stringhe C++
 cd "$out"
 make build/vlreflector > /dev/null

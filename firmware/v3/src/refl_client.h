@@ -16,13 +16,35 @@ namespace v3 {
 namespace refl {
 
 constexpr uint8_t kSubVoceFrame = 13;                    // VOCE 14/13
-constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82;
+constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82, kSubPosizione = 83;      // 83 (18/12/2026): il nodo dice al reflector dove ha sentito una mobile e con che qualita'
 constexpr uint8_t kEsitoConsegnato = 0, kEsitoNonTrovato = 1, kEsitoRifiutato = 2;
 constexpr uint8_t kRevision = 1, kCapFrames = 1, kCapDirectory = 2, kCapVoice = 4;     // kCapVoice (09/12/2026): il nodo scambia la VOCE col ponte del reflector (reflector-v3.md punto 12)
 constexpr size_t kMaxInner = 235;                     // un frame V3 dentro la busta (un datagramma)
 constexpr int kMaxAnnounce = 20;                      // voci di un annuncio
 
 struct AnnEntry { char call[9]; uint16_t ageS; };     // una stazione sentita e da quanti secondi
+
+// REFL_POSIZIONE (83, nodo -> reflector, 18/12/2026, docs/copertura-nodi-v3.md §7): una mobile sentita dal nodo. 21 byte:
+//   [0] 0x3E  [1] 83  [2-7] nominativo compatto della mobile  [8-14] blocco di posizione (7 byte, come nel BEACON: GPS binario o locatore)  [15] gradino (10 = R10, 5 = R5)
+//   [16-17] RSSI in dBm (int16, big endian)  [18] SNR in mezzi dB (int8: -7,5 dB = -15)  [19-20] secondi trascorsi da quando il nodo l'ha sentita (uint16, 0 = ora)
+// Il reflector riconosce il nodo dal collegamento (non c'e' il nominativo del nodo nel frame).
+constexpr size_t kPosizioneBytes = 21;
+struct Posizione { char mobile[9]; uint8_t pos[7]; uint8_t rung; int16_t rssi; int8_t snr2; uint16_t ageS; };
+inline size_t encPosizione(uint8_t* out, size_t cap, const Posizione& p) {
+  if (cap < kPosizioneBytes) return 0;
+  out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubPosizione;
+  if (!mesh::packCall(p.mobile, out + 2)) return 0;
+  std::memcpy(out + 8, p.pos, 7); out[15] = p.rung;
+  out[16] = static_cast<uint8_t>(static_cast<uint16_t>(p.rssi) >> 8); out[17] = static_cast<uint8_t>(p.rssi);
+  out[18] = static_cast<uint8_t>(p.snr2); out[19] = static_cast<uint8_t>(p.ageS >> 8); out[20] = static_cast<uint8_t>(p.ageS);
+  return kPosizioneBytes;
+}
+inline bool decPosizione(const uint8_t* f, size_t n, Posizione* p) {
+  if (n != kPosizioneBytes || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubPosizione || !mesh::unpackCall(f + 2, p->mobile)) return false;
+  std::memcpy(p->pos, f + 8, 7); p->rung = f[15];
+  p->rssi = static_cast<int16_t>((f[16] << 8) | f[17]); p->snr2 = static_cast<int8_t>(f[18]); p->ageS = static_cast<uint16_t>((f[19] << 8) | f[20]);
+  return true;
+}
 
 // ---- frame (stesso formato di tools/frame_mesh.py: byte 0 = versione 3 e tipo 14, byte 1 = sottotipo) ----
 inline size_t encAnnuncio(uint8_t* out, size_t cap, const AnnEntry* e, int n) {
@@ -115,6 +137,12 @@ class ReflClient {
   // Il rapporto di ricezione di un turno (rx_quality.h, 19 byte): datagramma firmato kNodeQuality, come il nodo v2.
   bool sendQuality(const uint8_t* r, size_t n) { uint8_t d[lcr::kNodeMaxDatagram]; const size_t k = voice_ && link_.linkUp(lastMs_) ? link_.makeQuality(r, n, d, sizeof(d)) : 0; return k && queue(d, k); }
   void setVoice(bool on) { voice_ = on; }                                                      // dichiara la capacita' VOCE (solo i nodi con la stazione ripetitore)
+  // Una mobile sentita (REFL_POSIZIONE). Solo a collegamento su, e lascia sempre posto nella coda agli inoltri degli oggetti (gli ultimi 3 posti non sono per le posizioni).
+  bool sendPosizione(const Posizione& p) {
+    if (!link_.linkUp(lastMs_) || qn_ > kQ - 4) return false;
+    uint8_t f[kPosizioneBytes]; const size_t k = encPosizione(f, sizeof f, p);
+    return k && queuePacket(f, k);
+  }
   bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }
   bool sendInoltro(const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t len) { uint8_t f[15 + kMaxInner]; const size_t k = encInoltro(f, sizeof(f), dest, src, ttl, inner, len); return k && queuePacket(f, k); }
 
