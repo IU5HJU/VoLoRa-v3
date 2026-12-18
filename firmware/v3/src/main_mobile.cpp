@@ -173,7 +173,6 @@ static OledDisplay oled;
 static BatteryReader battery;
 static GpsBoard gps;
 //                  // i cinque testi predeterminati (TEXT1...TEXT5): si impostano dalla seriale e dalle pagine, si salvano
-static double nodeHeardAt = -1e9;                       // l'ultima volta che si e' sentito un nodo (ACK della sonda a R10, SI o NO del dialogo): serve alla posizione automatica
 static char fixedLoc[7] = {0};                        // locatore fisso del dispositivo (LOC JN53ml): posizione dei testi inviati senza telefono ne' GPS
 // Gruppo di ripetitori e ping-pong (docs/allineamento-mesh.md): S manda l'oggetto con PPGROUP, i ripetitori si armano con PPRELAY, D con PPD. L'oggetto di prova e' generato qui (schema fisso);
 // l'oggetto vero dal telefono non e' ancora collegato al ping-pong. Serve un orologio UTC valido su S e sui ripetitori (GPS, telefono o beacon).
@@ -270,7 +269,6 @@ struct MobTimeSink : v3::vdb::Board::TimeSink {
   bool onBeaconFrame(const uint8_t* f, size_t n, int rung) override {
     v3::mesh::BeaconTime bt;
     if (n < 1 || (f[0] >> 4) != v3::mesh::kVersion || (f[0] & 15) != v3::mesh::kTBeacon) return false;
-    if (v3::mesh::decodeBeaconTime(f, n, &bt)) { const size_t cl = strlen(bt.call); if (cl >= 2 && bt.call[cl - 2] == '/' && toupper(bt.call[cl - 1]) == 'N') nodeHeardAt = nowSec(); }      // BEACON di un NODO (/N) sentito in voce: vale come «nodo sentito» per la posizione automatica
     if (v3::mesh::decodeBeaconTime(f, n, &bt) && bt.hasTime) {
       const bool had = utcClock.valid();
       if (v3::onBeaconTime(utcClock, bt, v3::frameAirtimeS(rung, static_cast<int>(n)) * 1000.0, millis()) && timeLogDue(had)) { Serial.printf("[ora] BEACON di %s: ora adottata, %u salti, incertezza %u ms%s\n", bt.call, static_cast<unsigned>(utcClock.hops()), static_cast<unsigned>(utcClock.sigmaMs(millis())), had ? "" : " (prima non avevo l'ora)"); }
@@ -925,7 +923,6 @@ struct DlgCarrier : v3::dd::Carrier {
     if (!n) return false;
     v3::img::Msg m;
     if (!v3::img::decode(b, n, &m) || m.type != v3::img::HELLO || !m.reply || m.sess != probeSess || strncasecmp(reinterpret_cast<const char*>(m.call), node, m.callLen) != 0) return false;
-    nodeHeardAt = nowSec();
     Serial.printf("[dialogo] ACK dal nodo %s (RSSI %.0f, SNR %.1f): i dati si aprono senza testo\n", node, rssi, snr);
     return true;
   }
@@ -973,14 +970,14 @@ static void dialogLoop(double now) {
     dlgGoAt = now + (r == v3::dd::Result::Go ? kGoDelayS : 0.0) + 0.001;
   }
   else if (r == v3::dd::Result::Go && dlg.probed()) { Serial.println("[dialogo] il nodo ha risposto all'HELLO dati a R10: invio subito"); tlog.addf(now, "dialogo: ACK all'HELLO dati a R10, niente testo"); dlgGoAt = now + 0.3; }
-  else if (r == v3::dd::Result::Go) { nodeHeardAt = now; Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
-  else if (r == v3::dd::Result::Denied) { nodeHeardAt = now; Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
+  else if (r == v3::dd::Result::Go) { Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
+  else if (r == v3::dd::Result::Denied) { Serial.printf("[dialogo] il nodo ha detto NO (%s)\n", dlg.reason()); tlog.addf(now, "dialogo: il nodo ha detto NO (%s)", dlg.reason()); bridge->askResult(v3::ble::ERR_ASK_NO); }
   else if (r == v3::dd::Result::NoAnswer) { Serial.println("[dialogo] il nodo non ha risposto"); tlog.addf(now, "dialogo: nessuna risposta del nodo"); bridge->askResult(v3::ble::ERR_ASK_TIMEOUT); }
 }
 
 
 // ---------------------------------------------------------------- posizione GPS automatica a R10 (17/12/2026, docs/posizione-r10-v3.md; decisione in pos_beacon.h)
-// Il BEACON di posizione (15 byte, nessun ACK) parte a R10 con le regole approvate: fermo ogni 10 minuti, in movimento 20 m e 60 s, solo se si e' sentito un nodo negli ultimi 15 minuti, la voce vince.
+// Il BEACON di posizione (15 byte, nessun ACK) parte a R10 con le regole approvate: fermo ogni 10 minuti, in movimento 20 m e 60 s, SEMPRE (anche senza aver sentito un nodo: R10 e' piu' sensibile di R5, 18/12/2026), la voce vince.
 // MODO DATI: la mobile sta gia' a R10. VOCE STANDARD (18/12/2026): breve uscita a R10 (Board::positionExcursion), poi di nuovo R5; voce diretta non collegata. Il frame lo costruisce mesh::encBeaconPosition. STUDIO: mai su schede.
 static v3::posb::PosBeacon posBeacon;
 static uint8_t posLastBlock[7] = {0, 0, 0, 0, 0, 0, 0};
@@ -995,20 +992,17 @@ static void posBeaconTick(double now, bool voice = false) {
 #if defined(VL3_VOICE_V2)
   if (voice) {                                                                               // VOCE STANDARD (18/12/2026): breve uscita a R10; PTT, voce e «nodo sveglio» vengono dalla Board
     if (!hub || !hub->ok() || curMode != kVoiceStd) return;
-    if (hub->nodeHeardAt() > nodeHeardAt) nodeHeardAt = hub->nodeHeardAt();
     in.ptt = pttButton.pressed(); in.voiceRx = hub->busy(); in.nodeAwakeAgoS = hub->relayedAgoS(now); in.dataSession = false;
   } else
 #endif
   {
     if (!station) return;
-    { static uint32_t seenNodeBeacons = 0; if (station->nodeBeacons() != seenNodeBeacons) { seenNodeBeacons = station->nodeBeacons(); nodeHeardAt = station->nodeBeaconAt(); } }      // il BEACON del nodo a R10 (finestra dei nodi) vale come «nodo sentito»
     in.dataSession = station->sending() || station->receiver().receiving() || dlg.active() || dlgGoAt > 0;
   }
-  in.nodeHeardAgoS = nodeHeardAt < -1e8 ? -1.0 : now - nodeHeardAt;
   const v3::posb::Decision d = posBeacon.poll(in);
-  static v3::posb::Why lastWhy = v3::posb::Why::Send; static double lastWhyLog = -1e9;
+  static v3::posb::Why lastWhy = v3::posb::Why::Send;
   if (!d.send) {
-    if ((d.why != lastWhy && d.why != v3::posb::Why::NotDue) || (d.why == v3::posb::Why::NoNode && now - lastWhyLog > 300.0)) { lastWhy = d.why; lastWhyLog = now; Serial.printf("[posizione] niente invio%s: %s\n", voice ? " (in voce)" : "", v3::posb::PosBeacon::text(d.why)); }
+    if (d.why != lastWhy && d.why != v3::posb::Why::NotDue) { lastWhy = d.why; Serial.printf("[posizione] niente invio%s: %s\n", voice ? " (in voce)" : "", v3::posb::PosBeacon::text(d.why)); }
     return;
   }
   uint8_t fr[24]; const size_t n = v3::mesh::encBeaconPosition(fr, sizeof fr, call, b);
@@ -1194,8 +1188,8 @@ static void handleLine(char* line) {
   } else if (!strncasecmp(line, "POSAUTO", 7)) {                          // POSAUTO ON|OFF|STATO|MOVE <secondi>: posizione automatica a R10 (modo Dati; docs/posizione-r10-v3.md)
     const char* a = line + 7; while (*a == ' ') a++;
     if (!*a || !strcasecmp(a, "STATO")) {
-      Serial.printf("POSAUTO: %s, in movimento ogni >= %.0f s e 20 m, fermo ogni 10 min; inviati %u; %s; nodo sentito %s\n", posBeacon.enabled() ? "ON" : "OFF", posBeacon.movingMinS(), static_cast<unsigned>(posBeacon.sentCount()),
-                    posBeacon.moving() ? "in movimento" : "fermo", nodeHeardAt < -1e8 ? "mai" : "si'");
+      Serial.printf("POSAUTO: %s, in movimento ogni >= %.0f s e 20 m, fermo ogni 10 min; inviati %u; %s\n", posBeacon.enabled() ? "ON" : "OFF", posBeacon.movingMinS(), static_cast<unsigned>(posBeacon.sentCount()),
+                    posBeacon.moving() ? "in movimento" : "fermo");
     } else if (!strcasecmp(a, "ON") || !strcasecmp(a, "OFF")) { posBeacon.setEnabled(!strcasecmp(a, "ON")); prefs.putBool("posauto", posBeacon.enabled()); Serial.printf("OK posizione automatica: %s (salvato)\n", posBeacon.enabled() ? "ON" : "OFF"); }
     else if (!strncasecmp(a, "MOVE ", 5)) { const double v = atof(a + 5); posBeacon.setMovingMinS(v); prefs.putUInt("posmove", static_cast<uint32_t>(posBeacon.movingMinS())); Serial.printf("OK in movimento ogni almeno %.0f s (salvato, minimo 30)\n", posBeacon.movingMinS()); }
     else Serial.println("ERR POSAUTO ON|OFF|STATO|MOVE <secondi>");

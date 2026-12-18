@@ -23,11 +23,10 @@ constexpr double kStillEveryS = 600.0;     // fermo: un invio ogni 10 minuti
 constexpr double kMoveM = 20.0;            // spostamento minimo, e soglia del «fermo»
 constexpr double kMovingMinS = 60.0;       // in movimento: almeno cosi' tanto dall'ultimo invio (regolabile)
 constexpr double kStillWindowS = 60.0;     // finestra in cui si misura lo spostamento per dire «fermo»
-constexpr double kNodeHeardS = 900.0;      // un nodo sentito negli ultimi 15 minuti
 constexpr double kNodeAwakeS = 40.0;       // tenuta del nodo: RELAYED visto da meno di cosi' = nodo sveglio a R5
 constexpr double kBoostMinS = 116.0;       // intervallo minimo per restare sotto l'1% di tempo d'aria a +20 dBm (15 B a R10 = 1,155 s)
 
-enum class Why : uint8_t { Send, NoPosition, NotDue, NoNode, Ptt, VoiceRx, NodeAwake, DataSession, Off };
+enum class Why : uint8_t { Send, NoPosition, NotDue, Ptt, VoiceRx, NodeAwake, DataSession, Off };
 
 struct Inputs {
   double now = 0;               // secondi (qualunque origine monotona)
@@ -35,7 +34,6 @@ struct Inputs {
   bool ptt = false;             // PTT premuto
   bool voiceRx = false;         // sta ricevendo voce
   bool dataSession = false;     // sessione dati o dialogo con il nodo in corso
-  double nodeHeardAgoS = -1;    // secondi dall'ultimo nodo sentito; < 0 = mai
   double nodeAwakeAgoS = -1;    // secondi dall'ultima copia RELAYED; < 0 = mai
 };
 
@@ -74,7 +72,6 @@ class PosBeacon {
     if (!enabled_) { d.why = Why::Off; return d; }
     if (!haveCur_) { d.why = Why::NoPosition; return d; }
     if (!due(in.now)) { d.why = Why::NotDue; return d; }
-    if (in.nodeHeardAgoS < 0 || in.nodeHeardAgoS > kNodeHeardS) { d.why = Why::NoNode; return d; }
     if (in.ptt) { d.why = Why::Ptt; return d; }
     if (in.voiceRx) { d.why = Why::VoiceRx; return d; }
     if (in.nodeAwakeAgoS >= 0 && in.nodeAwakeAgoS < kNodeAwakeS) { d.why = Why::NodeAwake; return d; }
@@ -88,7 +85,6 @@ class PosBeacon {
       case Why::Send: return "invio";
       case Why::NoPosition: return "nessuna posizione";
       case Why::NotDue: return "non e' ancora ora";
-      case Why::NoNode: return "nessun nodo sentito negli ultimi 15 minuti";
       case Why::Ptt: return "PTT premuto";
       case Why::VoiceRx: return "sto ricevendo voce";
       case Why::NodeAwake: return "il nodo e' sveglio (voce in corso)";

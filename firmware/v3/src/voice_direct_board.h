@@ -155,7 +155,6 @@ class Board {
     Serial.printf("[posizione] uscita a R10 per il BEACON di posizione: %s, ritorno a R%d\n", ok ? "trasmesso" : "NON PARTITO", back);
     return ok;
   }
-  double nodeHeardAt() const { return nodeHeardAt_; }                   // l'ultima volta che in voce si e' sentito un nodo (BEACON «torno a R10» o copia RELAYED); stessa origine di `now` di loop()
   double relayedAgoS(double now) const { return wake_.relayedAgoS(now); }
   uint32_t announced() const { return announced_; }             // annunci di ricerca trasmessi
   uint32_t announceBusy() const { return announceBusy_; }       // annunci rimandati per canale occupato
@@ -180,8 +179,8 @@ class Board {
       rxPackets_++;
       {                                                                              // il nodo a due stati: il BEACON «torno a R10» (il nodo dorme) e i frame RELAYED (il nodo e' sveglio)
         char bc[9]; uint8_t bh = 0;
-        if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { nodeHeardAt_ = now; wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
-        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { nodeHeardAt_ = now; if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
+        if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
+        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
       }
       if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
       else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
@@ -412,7 +411,7 @@ class Board {
   bool pre_ = true;
   double preAt_ = 0;
   bool talking_ = false, pttHeld_ = false, playing_ = false, haveRx_ = false, lastPending_ = false;
-  double lastDue_ = 0, nodeHeardAt_ = -1e9;
+  double lastDue_ = 0;
   int nFrames_ = 0, idx_ = 0, lostFrames_ = 0;
   uint8_t frames_[vd::kFramesPerPacket * 16];       // 12 frame codificati (al massimo 16 byte l'uno)
   uint8_t rx_[vd::kFramesPerPacket * 16];

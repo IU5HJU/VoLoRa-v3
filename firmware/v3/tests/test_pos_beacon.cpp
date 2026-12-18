@@ -1,4 +1,4 @@
-// Posizione automatica a R10 (src/pos_beacon.h): intervalli, fermo e movimento, blocchi, nodo sentito, uscita in voce, +20 dBm.
+// Posizione automatica a R10 (src/pos_beacon.h): intervalli, fermo e movimento, blocchi, nessuna condizione sul nodo sentito (18/12/2026), uscita in voce, +20 dBm.
 #include "../src/pos_beacon.h"
 #include "testing.h"
 
@@ -6,7 +6,7 @@ using namespace v3;
 using namespace v3::posb;
 
 static Position at(double lat, double lon) { Position p; p.valid = true; p.fromGps = true; p.latE7 = static_cast<int32_t>(lat * 1e7); p.lonE7 = static_cast<int32_t>(lon * 1e7); return p; }
-static Inputs ok(double now) { Inputs i; i.now = now; i.nodeHeardAgoS = 30; return i; }
+static Inputs ok(double now) { Inputs i; i.now = now; return i; }
 
 int main() {
   const double kDeg20m = 20.0 / 111195.0;          // 20 m in gradi di latitudine
@@ -36,11 +36,9 @@ int main() {
   {   // 60 s regolabile, ma mai sotto 30 s
     PosBeacon b; b.setMovingMinS(10); CHECK(b.movingMinS() == 30.0 && "sotto 30 s non si va");
     b.setMovingMinS(120); CHECK(b.movingMinS() == 120.0 && "regolabile"); }
-  {   // nodo sentito entro 15 minuti
+  {   // 18/12/2026: nessuna condizione sul nodo sentito
     PosBeacon b; b.onPosition(at(43.8, 11.0), 0);
-    Inputs i = ok(1); i.nodeHeardAgoS = -1; CHECK(!b.poll(i).send && b.poll(i).why == Why::NoNode && "mai sentito un nodo: niente");
-    i.nodeHeardAgoS = 901; CHECK(!b.poll(i).send && "nodo sentito 901 s fa: troppo vecchio");
-    i.nodeHeardAgoS = 899; CHECK(b.poll(i).send && "899 s: si manda"); }
+    Inputs i = ok(1); CHECK(b.poll(i).send && b.poll(i).why == Why::Send && "18/12/2026: la posizione a R10 si manda SEMPRE, anche senza aver sentito un nodo (R10 e' piu' sensibile di R5)"); }
   {   // i blocchi: la voce vince; resta in attesa e parte appena si libera, con la posizione di ADESSO
     PosBeacon b; b.onPosition(at(43.8, 11.0), 0);
     Inputs i = ok(5); i.ptt = true; CHECK(b.poll(i).why == Why::Ptt && !b.poll(i).send && "PTT premuto: bloccato");
