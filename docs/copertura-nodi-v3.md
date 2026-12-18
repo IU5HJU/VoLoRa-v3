@@ -113,3 +113,8 @@ storico-coperture/
 
 ## 10. Da migliorare (annotato il 18/12/2026, non fatto)
 - **Mobile ferma:** con il locatore fisso la mobile manda lo stesso punto ogni 10 minuti e ogni volta, dopo 60 secondi, entra nello storico (144 righe al giorno uguali, il contatore «punti» sale senza dire niente di nuovo). Proposta: stesso punto (meno di 10 m) della stessa mobile e dello stesso gradino **al massimo una riga all'ora**. Meno scritture sul disco, meno spazio, la copertura non cambia. Da fare insieme al prossimo aggiornamento del reflector.
+
+## 11. Mappa pubblica: pannello compatto e tutto schermo (18/12/2026, su richiesta dell'autore)
+- Il pannello Coperture è una **striscia bassa** (sul telefono parte a destra del pulsante del tutto schermo, e non supera un terzo della mappa); sul PC lascia liberi i **tasti dello zoom**. Etichette corte (R10, R5, Prevista). **Chiudere il pannello non toglie le coperture dalla mappa**: si tolgono con «Togli dalla mappa». Singolare/plurale corretti («1 settore», «1 punto»).
+- **Pulsante «Mappa a tutto schermo»** in alto a sinistra della mappa, sul PC e sul telefono: usa la Fullscreen API dove c'è e **sempre** la pagina ridotta alla sola mappa (funziona anche dove la API manca, come su iPhone); restano i pulsanti Coperture e Legenda; Esc o il pulsante di nuovo per uscire. Provato con la pagina in un browser vero e un reflector finto (`tests/page/run_coperture.js`); la Fullscreen API vera non è provata in CI.
+- La **legenda** non copre più il pulsante del tutto schermo.

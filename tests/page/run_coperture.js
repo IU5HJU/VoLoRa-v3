@@ -53,7 +53,7 @@ const nodi = { ok: true, spazio: { usatoKB: 100, tettoKB: 40960, pieno: false, s
   check(await page.waitForFunction(() => document.querySelectorAll('#map path[stroke="#1f7ae0"]').length === 3, null, { timeout: 4000 }).then(() => true, () => false), 'misurata R10: tre spicchi (3 settori con dati)');
   check(await page.locator('#map path[stroke="#e8590c"]').count() === 1, 'misurata R5: uno spicchio');
   check(await page.locator('#map path[stroke="#7a3fd0"]').count() === 2, 'prevista: il cerchio deformato e il R5 previsto tratteggiato');
-  check((await page.textContent('#covinfo')).includes('R10 5 punti') && (await page.textContent('#covinfo')).includes('cerchio di partenza 4,5 km') && (await page.textContent('#covinfo')).includes('non e\' una misura'), 'riga di numeri e avviso «previsione»');
+  check((await page.textContent('#covinfo')).includes('R10 5 punti') && (await page.textContent('#covinfo')).includes('R5 2 punti') && (await page.textContent('#covinfo')).includes('3 settori su 36') && (await page.textContent('#covinfo')).includes('cerchio di partenza 4,5 km') && (await page.textContent('#covinfo')).includes('non e\' una misura'), 'riga di numeri e avviso «previsione»');
   check(await page.evaluate(() => { const [la, lo] = covDest(43.9, 10.9, 4.5, 90); return Math.abs(distKm(43.9, 10.9, la, lo) - 4.5) < 0.02 && Math.abs(la - 43.9) < 0.01 && lo > 10.9; function distKm(a, b, c, d) { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); } }), 'geometria: 4,5 km verso est');
   await page.uncheck('#cov10');
   check(await page.waitForFunction(() => document.querySelectorAll('#map path[stroke="#1f7ae0"]').length === 0 && document.querySelectorAll('#map path[stroke="#e8590c"]').length === 1, null, { timeout: 3000 }).then(() => true, () => false), 'spenta la misurata R10: sparisce lei, restano gli altri layer');
@@ -77,10 +77,46 @@ const nodi = { ok: true, spazio: { usatoKB: 100, tettoKB: 40960, pieno: false, s
   nodi.spazio.pieno = true; await page.evaluate(() => covNodes()); await page.selectOption('#covper', 'corrente'); await page.waitForTimeout(600);
   check((await page.textContent('#covinfo')).includes('Storico pieno'), 'tetto di spazio raggiunto: la mappa lo dice');
   nodi.spazio.pieno = false;
+  {   // telefono (390 px): il pannello e' una striscia bassa
+    const ph = await mk(); await ph.goto(`http://127.0.0.1:${port}/mappa`); await ph.waitForSelector('#covbtn:not([hidden])', { timeout: 5000 }); await ph.click('#covbtn'); await ph.waitForTimeout(400);
+    const r = await ph.evaluate(() => { const e = document.getElementById('covpanel'), p = e.getBoundingClientRect(), m = document.getElementById('mapwrap').getBoundingClientRect(); return { h: p.height, mh: m.height, vis: !e.hidden }; });
+    check(r.vis && r.h > 40 && r.h <= r.mh * 0.4, 'sul telefono il pannello e\' una striscia bassa (' + Math.round(r.h) + ' px su ' + Math.round(r.mh) + ' di mappa)');
+    await ph.close();
+  }
+  {   // PC: il pannello non copre i tasti dello zoom (in basso a destra)
+    const pc = await browser.newPage({ viewport: { width: 1366, height: 700 } }); await pc.route('https://tile.openstreetmap.org/**', r => r.abort());
+    await pc.goto(`http://127.0.0.1:${port}/mappa`); await pc.waitForSelector('#covbtn:not([hidden])', { timeout: 5000 }); await pc.click('#covbtn'); await pc.waitForTimeout(400);
+    const q = await pc.evaluate(() => { const a = document.getElementById('covpanel').getBoundingClientRect(), z = document.querySelector('.leaflet-control-zoom').getBoundingClientRect(); return { sotto: a.bottom, h: a.height, zoomTop: z.top, copre: a.bottom > z.top && a.right > z.left && a.left < z.right }; });
+    check(q.h > 40 && !q.copre, 'sul PC il pannello Coperture lascia liberi i tasti dello zoom (pannello fino a ' + Math.round(q.sotto) + ' px, zoom da ' + Math.round(q.zoomTop) + ' px)');
+    await pc.close();
+  }
+  {   // mappa a tutto schermo, sul PC e sul telefono
+    for (const [nome, vp] of [['PC', { width: 1366, height: 700 }], ['telefono', { width: 390, height: 800 }]]) {
+      const fp = await browser.newPage({ viewport: vp }); await fp.route('https://tile.openstreetmap.org/**', r => r.abort());
+      await fp.goto(`http://127.0.0.1:${port}/mappa`); await fp.waitForSelector('#fsbtn', { timeout: 5000 });
+      check(await fp.isVisible('header.bar') && await fp.isVisible('#info') && (await fp.getAttribute('#fsbtn', 'aria-label')) === 'Mappa a tutto schermo', nome + ': il pulsante «Mappa a tutto schermo» c\'e\' e la pagina e\' normale');
+      await fp.click('#fsbtn'); await fp.waitForTimeout(300);
+      const m = await fp.evaluate(() => { const w = document.getElementById('mapwrap').getBoundingClientRect(), c = document.querySelector('.chips').getBoundingClientRect(); return { w: w.width, h: w.height, top: w.top, chips: c.height, iw: innerWidth, ih: innerHeight }; });
+      check(!(await fp.isVisible('header.bar')) && !(await fp.isVisible('#info')) && Math.abs(m.w - m.iw) < 2 && Math.abs(m.h - m.ih) < 2 && m.top === 0, nome + ': a tutto schermo la mappa riempie la finestra (' + Math.round(m.w) + 'x' + Math.round(m.h) + ') e titolo ed elenco spariscono');
+      check(await fp.isVisible('#covbtn') && await fp.isVisible('#legbtn') && (await fp.getAttribute('#fsbtn', 'aria-label')) === 'Esci dal tutto schermo', nome + ': restano i pulsanti Coperture e Legenda e il pulsante diventa «Esci»');
+      await fp.click('#covbtn'); await fp.waitForTimeout(300);
+      const o = await fp.evaluate(() => { const p = document.getElementById('covpanel').getBoundingClientRect(), c = document.querySelector('.chips').getBoundingClientRect(); return { sopra: p.top >= c.bottom - 1 }; });
+      check(o.sopra, nome + ': a tutto schermo il pannello Coperture sta sotto la barra dei pulsanti');
+      await fp.click('#covchiudi');
+      await fp.keyboard.press('Escape'); await fp.waitForTimeout(200);
+      check(await fp.isVisible('header.bar') && await fp.isVisible('#info') && !(await fp.evaluate(() => document.body.classList.contains('full'))), nome + ': Esc riporta la pagina normale');
+      await fp.click('#fsbtn'); await fp.waitForTimeout(150); await fp.click('#fsbtn'); await fp.waitForTimeout(150);
+      check(await fp.isVisible('header.bar') && (await fp.getAttribute('#fsbtn', 'aria-pressed')) === 'false', nome + ': il pulsante rifatto riporta la pagina normale');
+      await fp.close();
+    }
+  }
   // clic su un nodo
   await page.selectOption('#covper', 'corrente'); await page.selectOption('#covnodo', '');
   await page.evaluate(() => { document.getElementById('covchiudi').click(); });
-  check(!(await page.isVisible('#covpanel')) && await page.locator('#map path[stroke="#1f7ae0"]').count() === 0, 'Chiudi: il pannello si chiude e i layer spariscono');
+  check(!(await page.isVisible('#covpanel')) && await page.locator('#map path[stroke="#1f7ae0"]').count() > 0, 'Chiudi: il pannello si chiude e le coperture RESTANO sulla mappa');
+  await page.click('#covbtn'); await page.click('#covtogli');
+  check(await page.locator('#map path[stroke="#1f7ae0"]').count() === 0 && await page.locator('#map path[stroke="#7a3fd0"]').count() === 0, 'Togli dalla mappa: i layer spariscono');
+  await page.click('#covchiudi');
   await page.locator('#map .mk', { hasText: 'IU5HJU/N' }).click();
   check(await page.isVisible('#covpanel') && (await page.inputValue('#covnodo')) === 'IU5HJU-N', 'clic sul nodo: si apre la sua copertura');
   check(await page.waitForFunction(() => document.querySelectorAll('#map path[stroke="#1f7ae0"]').length === 3, null, { timeout: 4000 }).then(() => true, () => false), 'e i suoi spicchi compaiono');

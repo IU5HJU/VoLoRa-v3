@@ -42,7 +42,7 @@
   #follow[hidden] { display:none; } #follow .tx { flex:1; min-width:0; } #follow b { font-size:16px; line-height:24px; font-weight:500; display:block; } #follow small { font-size:12px; line-height:16px; display:block; }
   .fill { height:40px; padding:0 16px; border:0; border-radius:20px; background:var(--pr); color:var(--onpr); font:500 14px/20px Roboto, system-ui, sans-serif; cursor:pointer; flex:none; }
   .outl { height:48px; width:100%; border:1px solid var(--ol); border-radius:24px; background:transparent; color:var(--pr); font:500 14px/20px Roboto, system-ui, sans-serif; cursor:pointer; }
-  #legenda { position:absolute; z-index:1000; left:10px; bottom:26px; max-width:min(340px, calc(100% - 20px)); padding:12px 16px; background:var(--scl); color:var(--on); border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
+  #legenda { position:absolute; z-index:1000; left:10px; bottom:26px; max-height:calc(100% - 90px); overflow:auto; max-width:min(340px, calc(100% - 20px)); padding:12px 16px; background:var(--scl); color:var(--on); border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
   #legenda[hidden] { display:none; }
   #legenda h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:.1rem 0 .3rem; }
   #legenda h2:not(:first-child) { margin-top:.6rem; }
@@ -51,7 +51,7 @@
   #legenda .ln { flex:none; width:2.6rem; height:0; border-top:4px solid #c83c4d; }
   #legenda .ln.net { border-top:4px dashed #7b3fc4; }
   #legenda .x { float:right; height:32px; padding:0 12px; border:0; border-radius:16px; background:transparent; color:var(--pr); font:500 14px Roboto, system-ui, sans-serif; cursor:pointer; }
-  #covpanel { position:absolute; z-index:1000; right:10px; top:10px; width:min(330px, calc(100% - 20px)); max-height:calc(100% - 20px); overflow:auto; padding:12px 16px; background:var(--scl); color:var(--on); border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
+  #covpanel { position:absolute; z-index:1000; right:10px; top:10px; width:min(330px, calc(100% - 20px)); max-height:calc(100% - 120px); overflow:auto; padding:12px 16px; background:var(--scl); color:var(--on); border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
   #covpanel[hidden] { display:none; }
   #covpanel h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:.1rem 0 .4rem; }
   #covpanel .x { float:right; height:32px; padding:0 12px; border:0; border-radius:16px; background:transparent; color:var(--pr); font:500 14px Roboto, system-ui, sans-serif; cursor:pointer; }
@@ -61,6 +61,25 @@
   #covpanel .sw { flex:none; width:2rem; height:15px; border-radius:8px; border:1.5px solid #fff; box-shadow:0 0 0 1px var(--ol); }
   #covpanel a { color:var(--pr); } #covpanel a[hidden] { display:none; }
   #covpanel p { margin:.5rem 0 0; font-size:12px; line-height:16px; }
+  #covpanel .lg { display:none; }   /* etichette corte (R10, R5, Prevista) su tutti gli schermi: il pannello resta basso */
+  /* mappa a tutto schermo (pulsante in alto a sinistra della mappa): sparisce il titolo e l'elenco in basso; la barra dei pulsanti resta, leggera, sopra la mappa, cosi' Coperture e Legenda si usano anche li' */
+  body.full > header.bar, body.full #info { display:none; }
+  body.full #mapwrap { position:fixed; inset:0; z-index:900; min-height:0; }
+  body.full .chips { position:fixed; top:0; left:0; right:0; z-index:1100; padding:6px 10px; background:var(--s); background:color-mix(in srgb, var(--s) 92%, transparent); }
+  body.full #covpanel, body.full #follow { top:54px; } body.full .leaflet-top.leaflet-left { top:48px; }
+  body.full #covpanel { max-height:calc(100% - 174px); }
+  body.full #legenda { max-height:calc(100% - 150px); }
+  .fsb { display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--on); }
+  #covpanel .cl { display:flex; flex-wrap:wrap; gap:4px 14px; margin:.3rem 0; } #covpanel .cl label { display:flex; align-items:center; gap:6px; }
+  #covpanel .cl input { width:20px; height:20px; } #covpanel .cl .sw { width:1.4rem; }
+  #covpanel .bt { height:32px; padding:0 12px; border:1px solid var(--ol); border-radius:16px; background:transparent; color:var(--pr); font:500 13px Roboto, system-ui, sans-serif; cursor:pointer; }
+  #covbtn.on { background:var(--pc); color:var(--onpc); border-color:transparent; }
+  @media (max-width: 640px) {   /* telefono: il pannello e' una striscia in alto, bassa, e lascia vedere la mappa */
+    #covpanel { left:56px; right:6px; top:6px; width:auto; max-height:34%; padding:6px 10px; border-radius:12px; }
+    #covpanel h2 { display:none; } #covpanel .x { height:28px; padding:0 8px; }
+    #covpanel .cr { margin:.2rem 0; gap:.4rem; } #covpanel .cr select { height:32px; font-size:13px; }
+    #covpanel p { margin:.25rem 0 0; font-size:11px; line-height:14px; }
+  }
   #info { padding:0 16px 8px; background:var(--scl); border-radius:28px 28px 0 0; box-shadow:0 -2px 8px rgba(0,0,0,.18); max-height:36vh; overflow:auto; }
   #info::before { content:""; display:block; width:32px; height:4px; border-radius:2px; background:var(--olv); margin:10px auto 6px; }
   #info h2 { font:500 14px/20px Roboto, system-ui, sans-serif; color:var(--onv); margin:4px 4px 6px; }
@@ -93,14 +112,16 @@
 <div id="map"></div>
 <div id="follow" hidden role="status"><div class="tx"><b id="followcall">-</b><small id="followinfo">la mappa resta sulla sua ultima posizione</small></div><button type="button" class="fill" id="smetti">Smetti di seguire</button></div>
 <aside id="covpanel" aria-label="Coperture dei nodi" hidden>
-  <button type="button" class="x" id="covchiudi" aria-label="Chiudi le coperture">Chiudi</button>
+  <button type="button" class="x" id="covchiudi" aria-label="Chiudi il pannello (le coperture restano sulla mappa)">Chiudi</button>
   <h2>Coperture dei nodi</h2>
   <label class="cr">Nodo <select id="covnodo"></select></label>
-  <label class="cr"><input type="checkbox" id="cov10" checked><span class="sw" style="background:#1f7ae0"></span>Misurata R10</label>
-  <label class="cr"><input type="checkbox" id="cov5" checked><span class="sw" style="background:#e8590c"></span>Misurata R5</label>
-  <label class="cr"><input type="checkbox" id="covv" checked><span class="sw" style="background:#7a3fd0"></span>Prevista (con R5 previsto tratteggiato)</label>
+  <div class="cl">
+    <label title="Misurata a R10"><input type="checkbox" id="cov10" checked><span class="sw" style="background:#1f7ae0"></span><span><span class="lg">Misurata </span>R10</span></label>
+    <label title="Misurata a R5"><input type="checkbox" id="cov5" checked><span class="sw" style="background:#e8590c"></span><span><span class="lg">Misurata </span>R5</span></label>
+    <label title="Prevista, con il R5 previsto tratteggiato"><input type="checkbox" id="covv" checked><span class="sw" style="background:#7a3fd0"></span><span>Prevista<span class="lg"> (con R5 previsto tratteggiato)</span></span></label>
+  </div>
   <label class="cr">Periodo <select id="covper"></select></label>
-  <p><a id="covdl" href="#" hidden download>Scarica il file del mese</a></p>
+  <p><a id="covdl" href="#" hidden download>Scarica il file del mese</a> <button type="button" class="bt" id="covtogli">Togli dalla mappa</button></p>
   <p id="covinfo" class="muted"></p>
 </aside>
 <aside id="legenda" aria-label="Legenda della mappa">
@@ -130,6 +151,31 @@
 'use strict';
 const map = L.map('map', { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false, zoomControl: false }).setView([42.5, 12.5], 5);
 L.control.zoom({ position: 'bottomright', zoomInTitle: 'Ingrandisci', zoomOutTitle: 'Riduci' }).addTo(map);
+// Mappa a tutto schermo (18/12/2026): pulsante in alto a sinistra della mappa. Con la Fullscreen API del browser dove c'e' (PC, Android) e SEMPRE con la pagina ridotta alla sola mappa (body.full), cosi' funziona anche
+// dove la Fullscreen API manca (iPhone). Esc, o il pulsante di nuovo, per uscire.
+const FS_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const FS_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+let fsOn = false;
+function fsSet(on) {
+  fsOn = on; document.body.classList.toggle('full', on);
+  const a = document.getElementById('fsbtn');
+  if (a) { a.innerHTML = on ? FS_OFF : FS_ON; a.title = on ? 'Esci dal tutto schermo' : 'Mappa a tutto schermo'; a.setAttribute('aria-label', a.title); a.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  try {
+    if (on) { const e = document.documentElement, f = e.requestFullscreen || e.webkitRequestFullscreen; if (f) { const r = f.call(e); if (r && r.catch) r.catch(() => { /* resta la pagina ridotta alla mappa */ }); } }
+    else if (document.fullscreenElement || document.webkitFullscreenElement) { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) { const r = x.call(document); if (r && r.catch) r.catch(() => {}); } }
+  } catch (e) { /* senza Fullscreen API basta la pagina ridotta */ }
+  setTimeout(() => map.invalidateSize(), 60);
+}
+const FsControl = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
+  const d = L.DomUtil.create('div', 'leaflet-bar'), a = L.DomUtil.create('a', 'fsb', d);
+  a.id = 'fsbtn'; a.href = '#'; a.setAttribute('role', 'button'); a.innerHTML = FS_ON; a.title = 'Mappa a tutto schermo'; a.setAttribute('aria-label', a.title); a.setAttribute('aria-pressed', 'false');
+  L.DomEvent.disableClickPropagation(d); L.DomEvent.on(a, 'click', ev => { L.DomEvent.preventDefault(ev); fsSet(!fsOn); });
+  return d;
+} });
+new FsControl().addTo(map);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && fsOn) fsSet(false); });
+document.addEventListener('webkitfullscreenchange', () => { if (!document.webkitFullscreenElement && fsOn) fsSet(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && fsOn) fsSet(false); });
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
 const trkLayer = L.layerGroup().addTo(map), layer = L.layerGroup().addTo(map);
 // Tracce delle stazioni (site/mappa-tracce.js, inserito qui da reflector/gen_map_header.py), come aprs.fi (15/12/2026): una linea spessa fra i punti, un pallino rosso per ogni punto, l'icona e il nominativo
@@ -276,7 +322,7 @@ function render(st) {
 async function refresh() { try { const r = await fetch('/status.json', { cache: 'no-store' }); render(await r.json()); } catch (e) { document.getElementById('stato').textContent = 'senza collegamento'; document.getElementById('stato').className = 'chip'; } }
 // ---- Coperture dei nodi (18/12/2026, docs/copertura-nodi-v3.md): le mappe stanno sul reflector (/copertura/...), qui si disegnano come layer. Misurata R10 (azzurro) e R5 (arancio): spicchi da 10 gradi con il punto
 // piu' lontano sentito; Prevista (viola): un cerchio di partenza che i punti deformano fino alla copertura reale, con il R5 previsto (R10 diviso k) tratteggiato. Si apre dal pulsante Coperture o cliccando un nodo.
-const COV = { nodi: [], sel: '', per: 'corrente', r10: true, r5: true, prev: true, layer: L.layerGroup().addTo(map), seq: 0, open: false };
+const COV = { nodi: [], sel: '', per: 'corrente', r10: true, r5: true, prev: true, layer: L.layerGroup().addTo(map), seq: 0, open: false, shown: false };
 const COV_KEY = 'vl.mappa.cop';
 try { const v = JSON.parse(localStorage.getItem(COV_KEY) || 'null'); if (v) { COV.r10 = v.r10 !== false; COV.r5 = v.r5 !== false; COV.prev = v.prev !== false; if (typeof v.per === 'string' && /^(corrente|\d{4}-\d{2})$/.test(v.per)) COV.per = v.per; if (typeof v.sel === 'string' && /^[A-Z0-9-]{0,24}$/.test(v.sel)) COV.sel = v.sel; } } catch (e) { /* valori di partenza */ }
 function covSave() { try { localStorage.setItem(COV_KEY, JSON.stringify({ r10: COV.r10, r5: COV.r5, prev: COV.prev, per: COV.per, sel: COV.sel })); } catch (e) { /* solo per questa sessione */ } }
@@ -289,6 +335,7 @@ function covDest(la, lo, km, brg) {                                             
 }
 function covWedge(c, r, i) { const pts = [[c.lat, c.lon]]; for (let b = i * 10; b <= i * 10 + 10; b += 2.5) pts.push(covDest(c.lat, c.lon, r, b)); return pts; }
 function covRing(c, radii) { const pts = []; radii.forEach((r, i) => pts.push(covDest(c.lat, c.lon, r, i * 10 + 5))); return pts; }
+const covPl = (n, u, p) => n + ' ' + (n === 1 ? u : p);
 const covKm = v => v.toLocaleString('it', { maximumFractionDigits: 1 }) + ' km';
 function covFill() {
   const sn = document.getElementById('covnodo'), sp = document.getElementById('covper');
@@ -320,7 +367,7 @@ async function covNodes() {
 async function covDraw(fit) {
   const mio = ++COV.seq; COV.layer.clearLayers();
   const info = document.getElementById('covinfo'); info.textContent = '';
-  if (!COV.open || !COV.nodi.length || !(COV.r10 || COV.r5 || COV.prev)) return;
+  if (!COV.shown || !COV.nodi.length || !(COV.r10 || COV.r5 || COV.prev)) return;
   const ns = COV.sel ? COV.nodi.filter(n => n.dir === COV.sel) : COV.nodi;
   const res = await Promise.all(ns.map(async n => { try { const r = await fetch('/copertura/' + n.dir + '/' + COV.per + '.json', { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; } }));
   if (mio !== COV.seq) return;                                                       // nel frattempo l'utente ha cambiato scelta
@@ -336,26 +383,33 @@ async function covDraw(fit) {
     if (COV.r10) spicchi(d.r10, '#1f7ae0', 0.38);
     if (COV.r5 && Array.isArray(d.r5)) spicchi(d.r5, '#e8590c', 0.45);
     const reali = d.r10.filter(v => v > 0).length;
-    righe.push(d.nodo + ': R10 ' + d.punti10 + ' punti, R5 ' + d.punti5 + ' punti' + (d.r0 > 0 ? ', cerchio di partenza ' + covKm(d.r0) : '') + (d.riassunto ? ' (solo riassunto del mese)' : '') + '; ' + reali + ' settori su 36 con dati R10.');
+    righe.push(d.nodo + ': R10 ' + covPl(d.punti10, 'punto', 'punti') + ', R5 ' + covPl(d.punti5, 'punto', 'punti') + (d.r0 > 0 ? ', cerchio di partenza ' + covKm(d.r0) : '') + (d.riassunto ? ' (solo riassunto del mese)' : '') + '; ' + covPl(reali, 'settore', 'settori') + ' su 36 con dati R10.');
   });
   if (righe.length) righe.push(COV.prev ? 'Prevista = previsione (n = ' + (res.find(d => d && d.ok) || {}).n + ', k = ' + (res.find(d => d && d.ok) || {}).k + '): non e\' una misura.' : '');
   if (COV.spazio && COV.spazio.pieno) righe.push('Storico pieno (tetto di spazio raggiunto): i nuovi punti entrano nella mappa corrente ma non nello storico.');
   info.textContent = righe.filter(Boolean).join(' ');
   if (fit && bounds) { moved = true; map.fitBounds(bounds, { animate: false, padding: [30, 30], maxZoom: 14 }); }
 }
-function covOpen(on) { COV.open = on; document.getElementById('covpanel').hidden = !on; document.getElementById('covbtn').setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) { covFill(); covDraw(true); } else { COV.layer.clearLayers(); ++COV.seq; } }
+function covBtn() { const b = document.getElementById('covbtn'); b.classList.toggle('on', COV.shown); b.setAttribute('aria-expanded', COV.open ? 'true' : 'false'); }
+function covOpen(on) {                                                              // il pannello si apre e si chiude; le coperture restano sulla mappa finche' non si preme «Togli dalla mappa»
+  COV.open = on; document.getElementById('covpanel').hidden = !on;
+  if (on) { covFill(); if (!COV.shown) { COV.shown = true; covDraw(true); } }
+  covBtn();
+}
+function covTogli() { COV.shown = false; ++COV.seq; COV.layer.clearLayers(); document.getElementById('covinfo').textContent = ''; covBtn(); }
 function covPick(n) {                                                                  // clic su un nodo della mappa: la sua copertura
   if (!COV.nodi.length) return;
   const d = covDir(nn(n.call) + (n.label ? ' ' + n.label : '')), m = COV.nodi.find(x => x.dir === d);
   if (!m) return;
-  COV.sel = d; covSave(); COV.open = true; document.getElementById('covpanel').hidden = false; document.getElementById('covbtn').setAttribute('aria-expanded', 'true'); covFill(); covDraw(true);
+  COV.sel = d; covSave(); COV.open = true; COV.shown = true; document.getElementById('covpanel').hidden = false; covBtn(); covFill(); covDraw(true);
 }
 document.getElementById('covbtn').addEventListener('click', () => covOpen(!COV.open));
 document.getElementById('covchiudi').addEventListener('click', () => covOpen(false));
+document.getElementById('covtogli').addEventListener('click', () => { covTogli(); });
 document.getElementById('covnodo').addEventListener('change', e => { COV.sel = e.target.value; covSave(); covFill(); covDraw(true); });
 document.getElementById('covper').addEventListener('change', e => { COV.per = e.target.value; covSave(); covFill(); covDraw(true); });
 [['cov10', 'r10'], ['cov5', 'r5'], ['covv', 'prev']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', e => { COV[k] = e.target.checked; covSave(); covDraw(false); }));
-covNodes(); setInterval(covNodes, 60000); setInterval(() => { if (COV.open && COV.per === 'corrente') covDraw(false); }, 60000);
+covNodes(); setInterval(covNodes, 60000); setInterval(() => { if (COV.shown && COV.per === 'corrente') covDraw(false); }, 60000);
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>
