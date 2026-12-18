@@ -108,7 +108,7 @@ class Board {
   // I bip della sveglia (docs/tono-attesa-voce-v3.md, docs/talk-permit-dmr-v3.md O2): due bip crescenti riempiono l'attesa (HELLO in aria + assestamento del nodo, circa 1,5 s); poi lo START-only a R5 fa da
   // sonda: se il nodo ne ripete la copia suona il TERZO bip (il piu' acuto) = il nodo ti ha ricevuto, parla; se non risponde la sveglia si ripete una volta e poi suona un bip GRAVE (il nodo non ti ascolta).
   // Solo durante la sveglia, mai nelle trasmissioni normali a R5. Regolabili col comando VBIP (da banco, senza nodo).
-  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, guardMs = 100, settleMs = 200, lowHz = 200, lowMs = 400; };       // guardMs: quiete dopo l'ultimo bip prima di riaccendere il microfono; settleMs: dopo la fine dell'HELLO il nodo passa a R5
+  struct Tones { int hz[3] = {500, 700, 900}; int ms = 120, guardMs = 100, settleMs = 200, lowHz = 1000, lowMs = 400; };       // guardMs: quiete dopo l'ultimo bip prima di riaccendere il microfono; settleMs: dopo la fine dell'HELLO il nodo passa a R5
   Tones& tones() { return tones_; }
   // Prova da banco (VBIP): schermo e bip della sveglia come in aria, ma senza trasmettere niente. riceve = true: il nodo risponde (terzo bip); false: due sveglie senza risposta e bip grave.
   void wakeCue(bool riceve = true) {
@@ -269,7 +269,7 @@ class Board {
     delay(static_cast<uint32_t>(tones_.guardMs));
     if (wakeMicOff_) { audio_->mic().start(); wakeMicOff_ = false; }
   }
-  // Il nodo non ha risposto nemmeno alla sveglia ripetuta: bip GRAVE, schermo «nodo non risponde», e il turno prosegue in diretta (senza ripetizione). Per 30 s non si sveglia piu' a ogni PTT.
+  // Il nodo non ha risposto nemmeno alla sveglia ripetuta: bip di fallimento (1000 Hz, 400 ms: la stessa nota del «roger» di fine trasmissione, ma lungo; a 200 Hz non si sentiva in auto), schermo «nodo non risponde», e il turno prosegue in diretta (senza ripetizione). Per 30 s non si sveglia piu' a ogni PTT.
   void permitFailed(double now) {
     if (onWake) onWake(2);
     audio_->beep(tones_.lowHz, tones_.lowMs);
