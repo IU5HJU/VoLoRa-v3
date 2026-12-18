@@ -94,6 +94,9 @@ int main() {
     CHECK(!plan(F("skey", "000102030405060708090a0b0c0d0eZZ"), c, &p, err, sizeof err) && "cifre non esadecimali");
     CHECK(plan(F("skey", ""), c, &p, err, sizeof err) && !p.skey && !p.any() && "chiave vuota: resta quella salvata");
     { Current d; d.skeySet = true; char j2[1400]; Status st2; cfgJson(j2, sizeof j2, d, st2, false); CHECK(std::string(j2).find("\"skey\":true") != std::string::npos && std::string(j2).find("0001") == std::string::npos && "il JSON dice solo se la chiave c'e', mai la chiave"); }
+    { Current g; g.loc = "43.79944,10.88067"; g.hasLoc = true; char jg[1400]; Status sg; cfgJson(jg, sizeof jg, g, sg, false);
+      CHECK(std::string(jg).find("\"loc\":\"43.79944,10.88067\"") != std::string::npos && "le coordinate (17 caratteri) arrivano intere alla pagina, non tagliate a «43.79944,» (18/12/2026)");
+      Current g2; g2.loc = "JN53kt"; char jg2[1400]; cfgJson(jg2, sizeof jg2, g2, sg, false); CHECK(std::string(jg2).find("\"loc\":\"JN53kt\"") != std::string::npos && "il locatore resta com'era"); }
     char js[1200]; Status st; cfgJson(js, sizeof js, c, st, false); CHECK(std::string(js).find("\"ora10\":false") != std::string::npos && "il JSON dice com'e' il flag"); }
   CHECK(!plan(F("ntext", "Caff\xc3\xa8"), nuovo, &p, err, sizeof err) && std::string(err).find("ASCII") != std::string::npos && "accenti nel testo: errore");
   CHECK(!plan(F("idint", "11"), nuovo, &p, err, sizeof err) && std::string(err).find("1-10") != std::string::npos && "identificazione fuori campo");

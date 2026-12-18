@@ -162,7 +162,7 @@ inline size_t jsonEsc(char* out, size_t cap, const char* s) {
 struct Status { const char* chip = ""; const char* fw = ""; const char* ip = ""; bool wifi = false, link = false, v3 = false; };
 // Le impostazioni e lo stato in JSON: niente segreti (la pagina vede solo se la chiave e la password ci sono).
 inline size_t cfgJson(char* out, size_t cap, const Current& c, const Status& s, bool wpassSet) {
-  char nt[100], call[40], loc[16], ws[100], rh[120], chip[40], fw[48], ip[40];
+  char nt[100], call[40], loc[64], ws[100], rh[120], chip[40], fw[48], ip[40];
   jsonEsc(nt, sizeof nt, c.ntext); jsonEsc(call, sizeof call, c.call); jsonEsc(loc, sizeof loc, c.loc); jsonEsc(ws, sizeof ws, c.wssid); jsonEsc(rh, sizeof rh, c.rhost); jsonEsc(chip, sizeof chip, s.chip); jsonEsc(fw, sizeof fw, s.fw); jsonEsc(ip, sizeof ip, s.ip);
   return static_cast<size_t>(std::snprintf(out, cap, "{\"ntext\":\"%s\",\"idint\":%u,\"freq\":%.3f,\"power\":%d,\"pmin\":%d,\"pmax\":%d,\"call\":\"%s\",\"loc\":\"%s\",\"wssid\":\"%s\",\"wpass\":%s,\"rhost\":\"%s\",\"rport\":%u,\"rid\":%u,\"rkey\":%s,\"rep\":%s,\"ora10\":%s,\"ora10n\":%u,\"riposo\":%s,\"tenuta\":%u,\"skey\":%s,\"nssid\":%u,\"wifi\":%s,\"link\":%s,\"v3\":%s,\"chip\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\"}",
                                            nt, c.idint, c.freqMhz, c.power, c.pmin, c.pmax, call, loc, ws, wpassSet ? "true" : "false", rh, c.rport, c.rid, c.rkeySet ? "true" : "false", c.rep ? "true" : "false", c.ora10 ? "true" : "false", c.ora10n, c.riposo ? "true" : "false", c.tenuta, c.skeySet ? "true" : "false", c.nssid, s.wifi ? "true" : "false", s.link ? "true" : "false", s.v3 ? "true" : "false", chip, fw, ip));
