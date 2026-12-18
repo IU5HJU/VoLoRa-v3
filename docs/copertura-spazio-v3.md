@@ -1,6 +1,6 @@
 # Spazio dello storico delle coperture e rotazione di 6 mesi (STUDIO, 18/12/2026)
 
-**Stato:** **rotazione di 6 mesi con riassunto mensile decisa dall'autore il 18/12/2026**; copia di sicurezza ancora aperta. Studio su richiesta dell'autore (IU5HJU). **Tutti i numeri sono stime**: la dimensione di una riga è misurata su dati **inventati** con la forma vera; i punti al giorno vengono da **ipotesi dichiarate** sotto. Nessuna misura da schede o dal reflector. Il calcolo si rilancia con `python3 tools/stima_spazio_coperture.py`.
+**Stato:** **rotazione di 6 mesi con riassunto mensile decisa dall'autore il 18/12/2026**; nessuna copia di sicurezza su altro disco (deciso). Studio su richiesta dell'autore (IU5HJU). **Tutti i numeri sono stime**: la dimensione di una riga è misurata su dati **inventati** con la forma vera; i punti al giorno vengono da **ipotesi dichiarate** sotto. Nessuna misura da schede o dal reflector. Il calcolo si rilancia con `python3 tools/stima_spazio_coperture.py`.
 
 Contesto: lo storico sta sul disco USB di Prime (`docs/copertura-nodi-v3.md` §5). L'autore propone una **rotazione di 6 mesi** per non affollare il disco.
 
@@ -51,7 +51,7 @@ Mappa corrente (`correnti/`): 36 settori per 3 layer, circa **2 kB per nodo**: t
 
 - **Perdita:** dopo 6 mesi il punto singolo non c'è più. Con la rotazione, il periodo selezionabile nella mappa arriva fino a 6 mesi fa.
 - **Riassunto mensile (deciso):** prima di cancellare un mese si salva un **riassunto** per nodo e layer: i 36 raggi dei settori, il numero di punti e le date (circa 1 kB). Dodici mesi sono circa 12 kB per nodo: la **forma della copertura** di ogni mese resta per sempre, anche se i punti no. Così la storia lunga («com'era la copertura due anni fa») non si perde e il disco non cresce.
-- **Copia di sicurezza** (decisione aperta): se si cancella dopo 6 mesi, una copia dei file prima della cancellazione è l'unico modo di tenere i punti vecchi.
+- **Nessuna copia di sicurezza** (deciso 18/12/2026): dopo 6 mesi i punti singoli si perdono; resta il riassunto. Un guasto del disco USB fa perdere anche lo storico dei mesi in corso: è accettato.
 - **Sicurezza della cancellazione:** il reflector cancella **solo** i file con il nome `AAAA-MM.jsonl[.gz]` sotto la cartella dello storico, mai altro; e solo dopo aver scritto il riassunto del mese.
 
 ## 6. Che cosa non so
@@ -63,5 +63,4 @@ Mappa corrente (`correnti/`): 36 settori per 3 layer, circa **2 kB per nodo**: t
 **Prese dall'autore (18/12/2026):**
 1. Rotazione di **6 mesi**.
 2. **Riassunto mensile** salvato prima di cancellare.
-
-**Aperta:** **copia di sicurezza** dei file prima della cancellazione: sì o no, dove?
+3. **Nessuna copia di sicurezza** su un altro disco: i file vecchi si cancellano e basta (resta il riassunto).
