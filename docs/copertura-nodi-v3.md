@@ -1,6 +1,6 @@
 # Copertura dei nodi dai segnali di posizione e dalla qualità (STUDIO, 17-18/12/2026)
 
-**Stato:** studio aperto su richiesta dell'autore (IU5HJU), **riscritto il 18/12/2026** con le regole da lui dettate. **Nessun codice per questa parte, niente provato su schede.** Il disegno si vede nel mockup `docs/mockup-copertura-v3.html` (**dati di esempio inventati**, non misure; il mockup non è ancora allineato a questa versione).
+**Stato:** studio aperto su richiesta dell'autore (IU5HJU), **riscritto il 18/12/2026** con le regole da lui dettate. **Nessun codice per questa parte, niente provato su schede.** Il disegno si vede nel mockup `docs/mockup-copertura-v3.html` (**dati di esempio inventati**, non misure; allineato il 18/12/2026: menu Coperture, sasso nello stagno, periodo dallo storico).
 
 ## 1. L'idea: il sasso nello stagno
 Ogni volta che un nodo sente una mobile, conosce **dove** era (la posizione nel frame) e **come** l'ha sentita (RSSI e SNR). Con questi punti la mappa di copertura del nodo **si costruisce da sola e non si butta più**.
@@ -58,14 +58,14 @@ Ogni volta che un nodo sente una mobile, conosce **dove** era (la posizione nel 
 storico-coperture/
   IU5HJU-N/
     2026-12.jsonl      un punto per riga: ora, mobile, lat, lon, gradino, RSSI, SNR
-    2026-11.jsonl.gz   i mesi chiusi si comprimono
+    2026-11.jsonl.gz   i mesi chiusi si comprimono; oltre 6 mesi si cancellano
   <altro nodo>/ ...
   correnti/
     IU5HJU-N.json      la mappa corrente (ultimi 30 giorni)
 ```
 - **Solo aggiunta** nel file del mese in corso; mai riscrittura. I mesi chiusi si comprimono (proposta).
 - **Chiunque può cercare una copertura passata:** nella mappa, scelto un nodo, un selettore di **data o periodo** ricostruisce i layer di quel periodo dallo storico, e c'è il **download del file** del mese. Stessa logica dei layer della mappa corrente.
-- **Spazio (stima, da verificare con dati veri):** un punto in JSON è circa 100 byte. Con 20 mobili che mandano un BEACON ogni 10 minuti sono circa 2900 punti al giorno, cioè 0,3 MB al giorno e circa 9 MB al mese per un nodo che le sente tutte. Un disco USB li regge per anni. L'ordine di grandezza è una stima, non una misura.
+- **Rotazione di 6 mesi (richiesta dell'autore, 18/12/2026):** i file più vecchi di 6 mesi si cancellano, così il disco non si affolla. Prima si può salvare un riassunto mensile (i 36 raggi, circa 1 kB). Studio dello spazio, con i megabyte: `docs/copertura-spazio-v3.md` (stima: da 4 MB per un nodo piccolo a circa 74 MB per un nodo grande, **stime su ipotesi, non misure**).
 - **Salvataggio:** una copia di sicurezza della cartella (altro disco o altra macchina) è consigliata. **Da decidere.**
 
 ## 6. Da dove vengono i dati

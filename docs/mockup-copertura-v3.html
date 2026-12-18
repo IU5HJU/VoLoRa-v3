@@ -18,9 +18,6 @@ h1{font-size:1.35rem;margin:.4em 0 .1em}
 .banner{background:#fff3cd;color:#5c4400;border:1px solid #e6cf7a;border-radius:10px;padding:8px 12px;font-size:.9rem;margin:.6em 0}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .banner{background:#3a3000;color:#ffe9a3;border-color:#6b5a00}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
-.layers{display:grid;gap:8px}
-.lay{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;padding:8px;border:1px solid var(--line);border-radius:10px}
-.lay input{margin-top:5px;width:20px;height:20px}
 .sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
 .lay b{font-size:1rem}
 .lay span.d{grid-column:2;color:var(--muted);font-size:.88rem}
@@ -38,155 +35,188 @@ th{color:var(--muted);font-weight:600}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.85rem;color:var(--muted);margin-top:6px}
 button{font:inherit;padding:.45rem .8rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
 button.on{background:var(--r10);color:#fff;border-color:transparent}
-.gap{fill:var(--virt);fill-opacity:.0}
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;position:relative}
+.menu{position:relative}
+.menu summary{list-style:none;cursor:pointer;padding:.5rem .9rem;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600}
+.menu summary::-webkit-details-marker{display:none}
+.panel{position:absolute;right:0;top:calc(100% + 6px);z-index:5;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;box-shadow:0 6px 24px #0004;display:grid;gap:6px}
+.lay{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;padding:6px;border:1px solid var(--line);border-radius:10px}
+.lay input{margin-top:3px;width:20px;height:20px}
+.d{color:var(--muted);font-size:.85rem}
+.per{display:grid;gap:6px;padding-top:4px}
+select{font:inherit;padding:.35rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);width:100%}
+.bar2{height:14px;background:var(--grid);border-radius:7px;overflow:hidden;margin-top:6px}
+#realbar{height:100%;background:var(--r10);width:0}
 </style>
 </head>
 <body>
 <main>
-<h1>Copertura dei nodi VoLoRa V3</h1>
-<p class="sub">Mockup: come si leggerebbe la copertura di un nodo con i segnali di posizione e la qualità della ricezione.</p>
-<div class="banner"><b>Dati di esempio inventati.</b> Non sono misure e non viene da nessuna scheda. Serve solo a far vedere l'idea dei tre strati.</div>
-
-<div class="card">
-  <div class="row">
-    <div id="nodes"></div>
-    <div id="win"></div>
-  </div>
-  <div class="layers">
-    <div class="lay"><input type="checkbox" id="l10" checked><div><b><span class="sw" style="background:var(--r10)"></span>Copertura a R10 (misurata)</b></div>
-      <span class="d">Dove il nodo ha sentito la mobile a R10 (il BEACON di posizione automatico). Il punto è colorato dal margine sul limite di −137 dBm.</span></div>
-    <div class="lay"><input type="checkbox" id="l5" checked><div><b><span class="sw" style="background:var(--r5)"></span>Copertura a R5 (misurata)</b></div>
-      <span class="d">Dove il nodo ha sentito la voce a R5: il pacchetto 0 di ogni PTT porta la posizione, il rapporto di qualità porta RSSI e SNR.</span></div>
-    <div class="lay"><input type="checkbox" id="lv" checked><div><b><span class="sw" style="background:var(--virt)"></span>Copertura virtuale (calcolata)</b></div>
-      <span class="d">La copertura a R5 misurata, portata fuori della differenza di sensibilità teorica fra R5 e R10 (15,5 dB). È una previsione, non una misura.</span></div>
-  </div>
+<div class="bar">
+  <h1>Copertura dei nodi VoLoRa V3</h1>
+  <details class="menu" id="menu"><summary>Coperture ▾</summary>
+    <div class="panel">
+      <label class="lay"><input type="checkbox" id="l10" checked><span><b><span class="sw" style="background:var(--r10)"></span>Misurata R10</b><br><span class="d">Dove il nodo ha sentito la mobile a R10 (BEACON di posizione).</span></span></label>
+      <label class="lay"><input type="checkbox" id="l5" checked><span><b><span class="sw" style="background:var(--r5)"></span>Misurata R5</b><br><span class="d">Dove il nodo ha sentito la voce a R5 (pacchetto START del PTT).</span></span></label>
+      <label class="lay"><input type="checkbox" id="lv" checked><span><b><span class="sw" style="background:var(--virt)"></span>Prevista</b><br><span class="d">Cerchio di partenza che si deforma con i punti (R10) e, tratteggiato, il R5 previsto (R10 diviso k).</span></span></label>
+      <label class="lay"><input type="checkbox" id="lp"><span><b>Mostra i punti</b><br><span class="d">Un punto per ogni segnale sentito.</span></span></label>
+      <div class="per"><label>Periodo
+        <select id="per"></select></label>
+        <button id="dl" type="button">Scarica il file del mese</button>
+        <span class="d" id="perinfo"></span></div>
+    </div>
+  </details>
 </div>
+<p class="sub">Mockup: mappa di copertura permanente di un nodo; il cerchio di partenza diventa la copertura reale man mano che arrivano punti.</p>
+<div class="banner"><b>Dati di esempio inventati.</b> Non sono misure e non vengono da nessuna scheda. Serve solo a far vedere l'idea (studio <code>docs/copertura-nodi-v3.md</code>).</div>
 
 <div class="card">
+  <div class="row"><div id="nodes"></div><span class="d">Si può anche cliccare un nodo sulla mappa.</span></div>
   <div class="row">
-    <label class="s">Esponente di perdita n: <b class="num" id="nval">3,0</b>
-      <input type="range" id="n" min="2" max="4" step="0.1" value="3">
-      <span class="sub" style="margin:0">2,0 = spazio libero; in città o con ostacoli sale. Quello vero si ricava dai punti misurati.</span></label>
-    <label class="s">Opacità degli strati: <b class="num" id="oval">45%</b>
-      <input type="range" id="o" min="15" max="80" step="5" value="45"></label>
+    <label class="s"><span>Punti arrivati: <b class="num" id="mval">0</b> di <span class="num" id="mtot">0</span></span>
+      <input type="range" id="m" min="1" max="100" step="1" value="1"></label>
+    <button id="play" type="button">▶ Riproduci</button>
+    <label class="s"><span>Esponente di perdita n: <b class="num" id="nval">3,0</b></span>
+      <input type="range" id="n" min="2" max="4" step="0.1" value="3"></label>
   </div>
   <div id="mapbox">
     <svg id="map" viewBox="-300 -230 600 460" role="img" aria-label="Mappa della copertura">
       <defs><pattern id="g" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="var(--grid)" stroke-width="1"/></pattern></defs>
       <rect x="-300" y="-230" width="600" height="460" fill="url(#g)"/>
       <g id="rings"></g>
-      <path id="pv" /><path id="p10" /><path id="p5" />
-      <g id="gaps"></g>
+      <g id="gv"></g><g id="g10"></g><g id="g5"></g>
       <g id="pts"></g>
       <g id="nodeg"></g>
     </svg>
     <div class="tip" id="tip"></div>
   </div>
   <div class="legend">
-    <span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="var(--r10)"/></svg> punto sentito a R10</span>
-    <span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="var(--r5)"/></svg> punto sentito a R5</span>
-    <span>punto chiaro = margine piccolo, scuro = margine grande</span>
-    <span><svg width="26" height="10"><path d="M0 5H26" stroke="var(--virt)" stroke-width="2" stroke-dasharray="4 3"/></svg> bordo della copertura virtuale</span>
+    <span><span class="sw" style="background:var(--r10)"></span>misurata R10</span>
+    <span><span class="sw" style="background:var(--r5)"></span>misurata R5</span>
+    <span><span class="sw" style="background:var(--virt)"></span>prevista (tratteggio = R5 previsto)</span>
     <span>cerchi grigi: 5, 10, 20 km (scala del mockup)</span>
   </div>
 </div>
 
 <div class="card">
-  <b>Numeri del nodo selezionato</b>
-  <table>
+  <b>Quanto è reale la mappa</b>
+  <div class="bar2"><div id="realbar"></div></div>
+  <p class="sub" id="read" style="margin:.4em 0 0"></p>
+  <table style="margin-top:8px">
     <tr><th></th><th>Sensibilità teorica</th><th>Raggio medio misurato</th><th>Punti</th></tr>
     <tr><td><span class="sw" style="background:var(--r5)"></span>R5 (SF7, BW250)</td><td class="num">−121,5 dBm</td><td class="num" id="m5">–</td><td class="num" id="c5">–</td></tr>
     <tr><td><span class="sw" style="background:var(--r10)"></span>R10 (SF12, BW125)</td><td class="num">−137 dBm</td><td class="num" id="m10">–</td><td class="num" id="c10">–</td></tr>
-    <tr><td><span class="sw" style="background:var(--virt)"></span>Virtuale (da R5)</td><td class="num">Δ = 15,5 dB</td><td class="num" id="mv">–</td><td class="num">fattore <span id="fv">–</span></td></tr>
+    <tr><td><span class="sw" style="background:var(--virt)"></span>R5 previsto da R10</td><td class="num">Δ = 15,5 dB</td><td class="num" id="mv">–</td><td class="num">k = <span id="fv">–</span></td></tr>
   </table>
-  <p class="sub" id="read" style="margin:.6em 0 0"></p>
 </div>
 
 <div class="card">
   <b>Come si legge</b>
   <ul style="margin:.4em 0 0 1.1em;padding:0">
-    <li><b>Viola oltre l'azzurro:</b> la previsione dice che R10 dovrebbe arrivare lì, ma <b>nessuna mobile ci è mai passata</b>: zona da esplorare.</li>
-    <li><b>Azzurro oltre il viola:</b> il collegamento è migliore della previsione (antenna alta, linea di vista).</li>
-    <li><b>Il bordo si muove</b> con l'esponente n: la previsione vale solo quanto la stima di n.</li>
+    <li><b>Un punto solo:</b> cerchio attorno al nodo, raggio = distanza del punto. È una previsione.</li>
+    <li><b>Più punti:</b> i settori con punti prendono il punto più lontano; gli altri restano al cerchio. La forma perde la concentricità.</li>
+    <li><b>Un punto non toglie mai</b> copertura misurata. Si restringe solo per invecchiamento (30 giorni senza punti nuovi).</li>
+    <li><b>Periodo:</b> la mappa corrente copre gli ultimi 30 giorni; i mesi passati vengono dallo storico (rotazione di 6 mesi).</li>
   </ul>
 </div>
 </main>
 <script>
 // ---- dati di esempio (inventati) ------------------------------------------------------------------
 const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
-const SENS5=-121.5, SENS10=-137, DS=SENS5-SENS10;                  // 15,5 dB
-const KM=12;                                                        // 1 unita' del disegno = 12/100 km: il cerchio da 100 = 12 km (solo per il mockup)
+const SENS5=-121.5, SENS10=-137, DS=SENS5-SENS10, KM=12, NSEC=36;
 function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
 function terrain(seed){const r=rng(seed),A=[...Array(5)].map(()=>[r()*0.55,r()*6.28,1+Math.floor(r()*3)]);return th=>0.8+A.reduce((a,[k,p,m])=>a+k*Math.sin(m*th+p),0)*0.5}
 const NODES=[
- {id:'IU5HJU/N',x:-30,y:10,seed:7,base5:62,nTrue:3.2,color:'Firenze, esempio'},
- {id:'IK5XYZ/N',x:120,y:-40,seed:21,base5:45,nTrue:3.6,color:'Costa, esempio'}];
-const WIN={'24h':0.35,'7g':1,'30g':1.6};
-let sel=0,win='7g';
-function build(node){
-  const f=terrain(node.seed),r=rng(node.seed*13+5),pts=[];
+ {id:'IU5HJU/N',x:-30,y:10,seed:7,base5:62,nTrue:3.2},
+ {id:'IK5XYZ/N',x:150,y:-60,seed:21,base5:45,nTrue:3.6}];
+const PERIODS=[['cur','Corrente (ultimi 30 giorni)',0],['2026-11','Novembre 2026 (storico)',1],['2026-10','Ottobre 2026 (storico)',2],['2026-09','Settembre 2026 (storico)',3],['2026-08','Agosto 2026 (storico)',4],['2026-07','Luglio 2026 (storico)',5]];
+let sel=0,per=0,M=null,timer=null;
+function build(node,pi){
+  const f=terrain(node.seed+pi*3),r=rng(node.seed*13+5+pi*101),pts=[];
   const R5=th=>node.base5*f(th), k=Math.pow(10,DS/(10*node.nTrue)), R10=th=>R5(th)*k*(0.9+0.15*Math.sin(3*th+node.seed));
-  const nTracks=8,per=Math.round(26*WIN[win]);
-  for(let t=0;t<nTracks;t++){
-    let th=r()*6.28, d=20+r()*130; const sp=0.12;
-    for(let i=0;i<per;i++){
-      th+= (r()-.5)*0.35; d+=(r()-.5)*22; d=Math.max(8,Math.min(R10(th)*1.12,d));
-      const x=node.x+d*Math.cos(th), y=node.y+d*Math.sin(th);
-      const inside5=d<=R5(th), inside10=d<=R10(th);
-      if(inside10){
-        const rung=inside5&&r()<0.7?5:10;
-        const lim=rung===5?R5(th):R10(th), margin=Math.max(0.5,(1-d/lim)*24+r()*3);
-        const rssi=(rung===5?SENS5:SENS10)+margin;
-        pts.push({x,y,rung,margin,rssi,snr:(margin-7+r()*2).toFixed(1),th,d,t:Math.round(r()*(win==='24h'?23:win==='7g'?167:719)),call:['IZ5FSN','IK5ABC','IU5HJU','IW5DEF','IZ5QRS','IK5MNO','IU5XYZ','IZ5LMN'][t]});
+  const calls=['IZ5FSN','IK5ABC','IU5HJU','IW5DEF','IZ5QRS','IK5MNO','IU5XYZ','IZ5LMN'];
+  for(let t=0;t<8;t++){
+    let th=r()*6.28, d=20+r()*130;
+    for(let i=0;i<34;i++){
+      th+=(r()-.5)*0.35; d+=(r()-.5)*22; d=Math.max(8,Math.min(R10(th)*1.12,d));
+      const x=node.x+d*Math.cos(th), y=node.y+d*Math.sin(th), in5=d<=R5(th), in10=d<=R10(th);
+      if(in10){
+        const rung=in5&&r()<0.7?5:10, lim=rung===5?R5(th):R10(th), margin=Math.max(0.5,(1-d/lim)*24+r()*3);
+        pts.push({x,y,rung,margin,rssi:(rung===5?SENS5:SENS10)+margin,snr:(margin-7+r()*2).toFixed(1),th:((th%6.2832)+6.2832)%6.2832,d,call:calls[t],key:r()});
       }
-      th+=sp*0.2;
     }
   }
-  return {node,R5,R10,pts};
+  pts.sort((a,b)=>a.key-b.key); pts.forEach((p,i)=>p.t=Math.round((pts.length-i)/pts.length*(pi?720:700)));  // ordine di arrivo
+  return {node,pts};
 }
-function poly(fn,scale,cx,cy){let p='';for(let i=0;i<=120;i++){const th=i/120*6.2832,d=fn(th)*scale;p+=(i?'L':'M')+(cx+d*Math.cos(th)).toFixed(1)+' '+(cy+d*Math.sin(th)).toFixed(1)}return p+'Z'}
-function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(p||$('map')).appendChild(e);return e}
-let M=null;
+function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}
+const sec=th=>Math.min(NSEC-1,Math.floor(th/6.2832*NSEC));
+function wedgePath(nd,radii){ // spicchi dei soli settori con dati
+  let d='';for(let i=0;i<NSEC;i++){const r=radii[i];if(!r)continue;const a0=i/NSEC*6.2832,a1=(i+1)/NSEC*6.2832;
+    d+=`M${nd.x} ${nd.y}L${(nd.x+r*Math.cos(a0)).toFixed(1)} ${(nd.y+r*Math.sin(a0)).toFixed(1)}A${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${(nd.x+r*Math.cos(a1)).toFixed(1)} ${(nd.y+r*Math.sin(a1)).toFixed(1)}Z`}
+  return d}
+function ringPath(nd,radii,scale){let d='';for(let i=0;i<=NSEC;i++){const th=(i%NSEC+0.5)/NSEC*6.2832,r=radii[i%NSEC]*scale;d+=(i?'L':'M')+(nd.x+r*Math.cos(th)).toFixed(1)+' '+(nd.y+r*Math.sin(th)).toFixed(1)}return d+'Z'}
 function draw(){
-  const n=parseFloat($('n').value), op=$('o').value/100;
-  $('nval').textContent=n.toFixed(1).replace('.',','); $('oval').textContent=Math.round(op*100)+'%';
-  M=build(NODES[sel]); const nd=M.node, k=Math.pow(10,DS/(10*n));
-  const css=getComputedStyle(document.documentElement);
-  $('rings').innerHTML=''; for(const rr of [42,83,167]){el('circle',{cx:nd.x,cy:nd.y,r:rr,fill:'none',stroke:'var(--grid)','stroke-width':1.5,'stroke-dasharray':'3 4'},$('rings'))}
-  const dv=poly(M.R5,k,nd.x,nd.y), d10=poly(M.R10,1,nd.x,nd.y), d5=poly(M.R5,1,nd.x,nd.y);
-  const pvE=$('pv'),p10E=$('p10'),p5E=$('p5');
-  pvE.setAttribute('d',dv);pvE.setAttribute('fill','var(--virt)');pvE.setAttribute('fill-opacity',op*0.7);pvE.setAttribute('stroke','var(--virt)');pvE.setAttribute('stroke-width',2);pvE.setAttribute('stroke-dasharray','6 4');pvE.style.display=$('lv').checked?'':'none';
-  p10E.setAttribute('d',d10);p10E.setAttribute('fill','var(--r10)');p10E.setAttribute('fill-opacity',op);p10E.setAttribute('stroke','var(--r10)');p10E.setAttribute('stroke-width',1.5);p10E.style.display=$('l10').checked?'':'none';
-  p5E.setAttribute('d',d5);p5E.setAttribute('fill','var(--r5)');p5E.setAttribute('fill-opacity',op);p5E.setAttribute('stroke','var(--r5)');p5E.setAttribute('stroke-width',1.5);p5E.style.display=$('l5').checked?'':'none';
-  // punti
-  $('pts').innerHTML=''; const show=p=>p.rung===5?$('l5').checked:$('l10').checked;
-  for(const p of M.pts){ if(!show(p)) continue;
-    const c=el('circle',{cx:p.x.toFixed(1),cy:p.y.toFixed(1),r:4.2,fill:p.rung===5?'var(--r5)':'var(--r10)','fill-opacity':(0.45+Math.min(0.55,p.margin/30)).toFixed(2),stroke:'var(--card)','stroke-width':1},$('pts'));
-    c.addEventListener('pointerenter',ev=>tip(ev,p)); c.addEventListener('pointermove',ev=>tip(ev,p)); c.addEventListener('pointerleave',()=>{$('tip').style.display='none'});
-    c.addEventListener('click',ev=>tip(ev,p));
+  const n=parseFloat($('n').value), k=Math.pow(10,DS/(10*n)), nd=NODES[sel];
+  if(!M||M.node!==nd||M.pi!==per){M=build(nd,per);M.pi=per;$('m').max=M.pts.length;if(+$('m').value>M.pts.length)$('m').value=M.pts.length}
+  const m=+$('m').value, pts=M.pts.slice(0,m);
+  $('nval').textContent=n.toFixed(1).replace('.',','); $('mval').textContent=m; $('mtot').textContent=M.pts.length;
+  const km=u=>(u*KM/100).toFixed(1).replace('.',',')+' km';
+  // raggi per settore, solo dai punti arrivati
+  const r10=Array(NSEC).fill(0), r5=Array(NSEC).fill(0);
+  for(const p of pts){const a=p.rung===5?r5:r10, i=sec(p.th); a[i]=Math.max(a[i],p.d)}
+  // cerchio di partenza: primo punto arrivato (se e' R5 il R10 e' d*k)
+  const f0=pts[0], c0=f0.rung===10?f0.d:f0.d*k;
+  const prev=r10.map(v=>v||c0), prev5=prev.map(v=>v/k);
+  const nd10=r10.filter(Boolean).length, nd5=r5.filter(Boolean).length;
+  // reale = settori R10 con dati (o R5 convertito): unione
+  const real=Array.from({length:NSEC},(_,i)=>r10[i]||r5[i]?1:0).reduce((a,b)=>a+b,0);
+  // disegno
+  $('rings').innerHTML=''; for(const rr of [42,83,167])el('circle',{cx:nd.x,cy:nd.y,r:rr,fill:'none',stroke:'var(--grid)','stroke-width':1.5,'stroke-dasharray':'3 4'},$('rings'));
+  const op=0.4;
+  $('gv').innerHTML='';$('g10').innerHTML='';$('g5').innerHTML='';
+  if($('lv').checked){
+    el('path',{d:ringPath(nd,prev,1),fill:'var(--virt)','fill-opacity':0.18,stroke:'var(--virt)','stroke-width':2,'stroke-dasharray':'6 4'},$('gv'));
+    el('path',{d:ringPath(nd,prev5,1),fill:'none',stroke:'var(--virt)','stroke-width':1.5,'stroke-dasharray':'2 3'},$('gv'));
   }
-  // nodo
-  $('nodeg').innerHTML=''; el('circle',{cx:nd.x,cy:nd.y,r:7,fill:'var(--node)'},$('nodeg')); el('circle',{cx:nd.x,cy:nd.y,r:11,fill:'none',stroke:'var(--node)','stroke-width':2},$('nodeg'));
-  const t=el('text',{x:nd.x+14,y:nd.y-12,fill:'var(--fg)','font-size':13,'font-weight':700},$('nodeg')); t.textContent=nd.id;
+  if($('l10').checked) el('path',{d:wedgePath(nd,r10),fill:'var(--r10)','fill-opacity':op+0.1,stroke:'var(--r10)','stroke-width':1},$('g10'));
+  if($('l5').checked) el('path',{d:wedgePath(nd,r5),fill:'var(--r5)','fill-opacity':op+0.1,stroke:'var(--r5)','stroke-width':1},$('g5'));
+  $('pts').innerHTML='';
+  const show=p=>$('lp').checked&&(p.rung===5?$('l5').checked:$('l10').checked);
+  for(const p of pts){ if(!show(p))continue;
+    const c=el('circle',{cx:p.x.toFixed(1),cy:p.y.toFixed(1),r:3.8,fill:p.rung===5?'var(--r5)':'var(--r10)','fill-opacity':(0.45+Math.min(0.55,p.margin/30)).toFixed(2),stroke:'var(--card)','stroke-width':1},$('pts'));
+    for(const ev of ['pointerenter','pointermove','click'])c.addEventListener(ev,e=>tip(e,p)); c.addEventListener('pointerleave',()=>{$('tip').style.display='none'})}
+  // nodi (clic per scegliere)
+  $('nodeg').innerHTML='';
+  NODES.forEach((q,i)=>{const g=el('g',{style:'cursor:pointer'},$('nodeg'));
+    el('circle',{cx:q.x,cy:q.y,r:i===sel?7:5,fill:'var(--node)'},g);el('circle',{cx:q.x,cy:q.y,r:i===sel?11:8,fill:'none',stroke:'var(--node)','stroke-width':2},g);
+    el('circle',{cx:q.x,cy:q.y,r:18,fill:'transparent'},g);
+    const t=el('text',{x:q.x+14,y:q.y-12,fill:'var(--fg)','font-size':13,'font-weight':i===sel?700:400},g);t.textContent=q.id;
+    g.addEventListener('click',()=>{sel=i;M=null;buttons();draw()})});
   // numeri
-  const p5=M.pts.filter(p=>p.rung===5), p10=M.pts.filter(p=>p.rung===10);
-  const mean=a=>a.length?a.reduce((s,p)=>s+p.d,0)/a.length:0, kmOf=u=>(u*KM/100).toFixed(1).replace('.',',')+' km';
-  const avgR5=mean(M.pts.filter(p=>p.rung===5)), avgEdge5=Array.from({length:72},(_,i)=>M.R5(i/72*6.2832)).reduce((a,b)=>a+b,0)/72;
-  const avgEdge10=Array.from({length:72},(_,i)=>M.R10(i/72*6.2832)).reduce((a,b)=>a+b,0)/72;
-  $('m5').textContent=kmOf(avgEdge5); $('m10').textContent=kmOf(avgEdge10); $('mv').textContent=kmOf(avgEdge5*k);
-  $('c5').textContent=p5.length; $('c10').textContent=p10.length; $('fv').textContent=k.toFixed(2).replace('.',',')+'×';
-  const dif=((avgEdge5*k)/avgEdge10-1)*100;
-  $('read').textContent=dif>5?`Con n = ${n.toFixed(1).replace('.',',')} la previsione supera la copertura R10 misurata del ${dif.toFixed(0)}%: il viola fuori dall'azzurro è da esplorare.`:dif<-5?`Con n = ${n.toFixed(1).replace('.',',')} la copertura R10 misurata supera la previsione del ${(-dif).toFixed(0)}%: il collegamento è migliore del modello.`:`Con n = ${n.toFixed(1).replace('.',',')} previsione e misura coincidono (entro il 5%): il modello descrive bene questo nodo.`;
+  const avg=a=>{const v=a.filter(Boolean);return v.length?v.reduce((x,y)=>x+y,0)/v.length:0};
+  $('m5').textContent=nd5?km(avg(r5)):'–'; $('m10').textContent=nd10?km(avg(r10)):'–';
+  $('mv').textContent=km(avg(prev5)); $('fv').textContent=k.toFixed(2).replace('.',',')+'×';
+  $('c5').textContent=pts.filter(p=>p.rung===5).length; $('c10').textContent=pts.filter(p=>p.rung===10).length;
+  const pc=Math.round(real/NSEC*100);
+  $('realbar').style.width=pc+'%';
+  $('read').textContent=`Reale ${real} settori su ${NSEC} (${pc}%), previsione sul resto. ${m===1?'Con un punto solo la mappa è un cerchio: tutta previsione.':pc<50?'La forma è ancora in gran parte prevista.':pc<100?'La forma segue sempre più la copertura reale.':'Tutti i settori hanno dati: la mappa è reale.'}`;
+  const P=PERIODS[per]; $('perinfo').textContent=per?`Dallo storico: file ${P[0]}.jsonl.gz del nodo ${nd.id} (rotazione di 6 mesi).`:'Mappa corrente: ultimi 30 giorni, salvata sul reflector.';
 }
 function tip(ev,p){const t=$('tip'),box=$('mapbox').getBoundingClientRect();t.style.display='block';
-  t.innerHTML=`<b>${p.call}</b> a R${p.rung}<br>RSSI ${p.rssi.toFixed(0)} dBm, SNR ${p.snr} dB<br>margine ${p.margin.toFixed(1)} dB sul limite<br>distanza ${(p.d*KM/100).toFixed(1).replace('.',',')} km<br>${p.t} ore fa`;
+  t.innerHTML=`<b>${p.call}</b> a R${p.rung}<br>RSSI ${p.rssi.toFixed(0)} dBm, SNR ${p.snr} dB<br>margine ${p.margin.toFixed(1)} dB<br>distanza ${(p.d*KM/100).toFixed(1).replace('.',',')} km<br>${p.t} ore fa`;
   let x=ev.clientX-box.left+12,y=ev.clientY-box.top+12; if(x>box.width-240)x-=250; t.style.left=x+'px';t.style.top=y+'px'}
 function buttons(){
-  $('nodes').innerHTML=''; NODES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n.id;b.className=i===sel?'on':'';b.onclick=()=>{sel=i;buttons();draw()};$('nodes').appendChild(b);$('nodes').appendChild(document.createTextNode(' '))});
-  $('win').innerHTML=''; for(const w of Object.keys(WIN)){const b=document.createElement('button');b.textContent='ultime '+w.replace('g',' giorni').replace('h',' ore');if(w==='7g')b.textContent='ultimi 7 giorni';if(w==='24h')b.textContent='ultime 24 ore';if(w==='30g')b.textContent='ultimi 30 giorni';b.className=w===win?'on':'';b.onclick=()=>{win=w;buttons();draw()};$('win').appendChild(b);$('win').appendChild(document.createTextNode(' '))}
+  $('nodes').innerHTML=''; NODES.forEach((q,i)=>{const b=document.createElement('button');b.textContent=q.id;b.className=i===sel?'on':'';b.onclick=()=>{sel=i;M=null;buttons();draw()};$('nodes').appendChild(b);$('nodes').appendChild(document.createTextNode(' '))});
 }
-for(const id of ['l10','l5','lv','n','o'])$(id).addEventListener('input',draw);
-buttons();draw();
+$('per').innerHTML=PERIODS.map((p,i)=>`<option value="${i}">${p[1]}</option>`).join('');
+$('per').onchange=()=>{per=+$('per').value;M=null;draw()};
+$('dl').onclick=()=>alert('Mockup: qui si scaricherebbe il file del mese ('+PERIODS[per][0]+'). Niente di vero.');
+$('play').onclick=()=>{ if(timer){clearInterval(timer);timer=null;$('play').textContent='▶ Riproduci';return}
+  $('m').value=1;draw();$('play').textContent='❚❚ Ferma';
+  timer=setInterval(()=>{const v=+$('m').value;if(v>=+$('m').max){clearInterval(timer);timer=null;$('play').textContent='▶ Riproduci';return}$('m').value=v+1;draw()},90)};
+for(const id of ['l10','l5','lv','lp','n','m'])$(id).addEventListener('input',draw);
+buttons();draw();$('m').value=Math.round($('m').max*0.35);draw();
 </script>
+
 </body>
 </html>

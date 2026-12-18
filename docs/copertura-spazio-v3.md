@@ -1,0 +1,65 @@
+# Spazio dello storico delle coperture e rotazione di 6 mesi (STUDIO, 18/12/2026)
+
+**Stato:** studio su richiesta dell'autore (IU5HJU). **Tutti i numeri sono stime**: la dimensione di una riga è misurata su dati **inventati** con la forma vera; i punti al giorno vengono da **ipotesi dichiarate** sotto. Nessuna misura da schede o dal reflector. Il calcolo si rilancia con `python3 tools/stima_spazio_coperture.py`.
+
+Contesto: lo storico sta sul disco USB di Prime (`docs/copertura-nodi-v3.md` §5). L'autore propone una **rotazione di 6 mesi** per non affollare il disco.
+
+## 1. Quanto pesa un punto
+Un punto = una riga JSON: ora, nodo, mobile, latitudine, longitudine, gradino, RSSI, SNR.
+- **Riga grezza:** circa **102 byte** (misurata su 200 000 righe inventate della stessa forma).
+- **Riga compressa (gzip -9):** circa **15 byte** (rapporto 6,6 a 1 su quei dati).
+- **Cautela:** nei dati veri il rapporto può cambiare. Per prudenza, ragionando sul peggio, si può contare 4 a 1 (circa 25 byte per riga): i totali compressi qui sotto crescerebbero di circa il 60%.
+
+## 2. Ipotesi sui punti al giorno (per nodo)
+- **Fermo:** 1 BEACON ogni 10 minuti = 6 all'ora. **In movimento:** al massimo 1 al minuto = 60 all'ora (limite alto, `docs/posizione-r10-v3.md`).
+- Si contano **tutti** i BEACON mandati, come se il nodo li sentisse tutti: è un **massimo**. In pratica il nodo ne sente solo una parte.
+- Ai BEACON si aggiungono i punti R5 (uno per ogni PTT, ipotesi: 50, 200, 500, 1000 al giorno).
+
+| Scenario (per nodo) | mobili sentite | ore attive al giorno | in movimento | punti/giorno |
+|---|---|---|---|---|
+| piccolo | 5 | 8 | 20% | 722 |
+| medio | 20 | 8 | 20% | 2888 |
+| grande | 50 | 12 | 30% | 13 820 |
+| limite | 50 | 24 | 100% | 73 000 |
+
+## 3. Dimensione dei file
+Per nodo (1 mese = 30 giorni, 6 mesi = 183 giorni):
+
+| Scenario | MB al mese (grezzo) | MB al mese (gz) | 6 mesi (gz) |
+|---|---|---|---|
+| piccolo | 2,2 | 0,3 | 2 |
+| medio | 8,8 | 1,3 | 8 |
+| grande | 42,3 | 6,4 | 39 |
+| limite | 223,4 | 33,6 | 205 |
+
+## 4. Disco occupato con la rotazione di 6 mesi
+A regime: **5 mesi chiusi compressi + 1 mese in corso non compresso** (al massimo).
+
+| Scenario | 1 nodo | 10 nodi | 50 nodi |
+|---|---|---|---|
+| piccolo | 4 MB | 39 MB | 194 MB |
+| medio | 15 MB | 155 MB | 774 MB |
+| grande | 74 MB | 741 MB | 3,7 GB |
+| limite | 392 MB | 3,9 GB | 19,6 GB |
+
+**Lettura:** con pochi nodi e uso normale (piccolo e medio) lo storico sta sotto 1 GB anche con 50 nodi. Solo lo scenario «limite» (che non è realistico: tutte le mobili in movimento 24 ore su 24) arriva a gigabyte. Un disco USB di qualunque taglia lo regge.
+
+Mappa corrente (`correnti/`): 36 settori per 3 layer, circa **2 kB per nodo**: trascurabile.
+
+## 5. La rotazione
+**Regola proposta:** a ogni cambio di mese il reflector **cancella i file più vecchi di 6 mesi**. Restano al massimo 6 mesi chiusi più quello in corso.
+
+- **Perdita:** dopo 6 mesi il punto singolo non c'è più. Con la rotazione, il periodo selezionabile nella mappa arriva fino a 6 mesi fa.
+- **Riassunto mensile (proposta, da confermare):** prima di cancellare un mese si salva un **riassunto** per nodo e layer: i 36 raggi dei settori, il numero di punti e le date (circa 1 kB). Dodici mesi sono circa 12 kB per nodo: la **forma della copertura** di ogni mese resta per sempre, anche se i punti no. Così la storia lunga («com'era la copertura due anni fa») non si perde e il disco non cresce.
+- **Copia di sicurezza** (decisione aperta): se si cancella dopo 6 mesi, una copia dei file prima della cancellazione è l'unico modo di tenere i punti vecchi.
+- **Sicurezza della cancellazione:** il reflector cancella **solo** i file con il nome `AAAA-MM.jsonl[.gz]` sotto la cartella dello storico, mai altro; e solo dopo aver scritto il riassunto del mese.
+
+## 6. Che cosa non so
+- Quanti nodi, quante mobili e quanti BEACON arriveranno davvero: le ipotesi sono inventate, non misurate.
+- Il rapporto di compressione sui dati veri.
+- Quanto spazio c'è libero sul disco di Prime: **da dire all'autore**; se è grande, la rotazione si può allungare a 12 mesi senza problemi.
+
+## 7. Decisioni all'autore
+1. Rotazione di **6 mesi** confermata (come proposto da lui)?
+2. Si tiene il **riassunto mensile** (12 kB all'anno per nodo) prima di cancellare?
+3. **Copia di sicurezza** dei file prima della cancellazione: sì o no, dove?
