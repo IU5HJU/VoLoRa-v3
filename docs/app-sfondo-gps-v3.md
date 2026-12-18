@@ -37,3 +37,13 @@ Poi una prova a schermo spento di 5-10 minuti, in movimento, e si legge il diari
 - Richiesta dell'esclusione dalla batteria, con istruzioni sul telefono dell'autore.
 - Tipo `connectedDevice` del servizio.
 - Se la pagina resta il punto debole: **mandare la posizione alla scheda dal lato nativo** (il servizio scrive direttamente sul collegamento), senza passare dal WebView. È la soluzione più robusta ma la più grande.
+
+## 6. Diario letto il 18/12/2026 (prima prova a schermo spento, su telefono vero)
+**Cosa mostra il diario dell'autore (due episodi uguali):**
+- Con lo schermo spento la pagina continua a mandare la posizione alla scheda per circa **un minuto**, poi **tutto si ferma per circa 190-220 s**, fino alla riaccensione dello schermo.
+- Alla riaccensione: «fix dal GPS dopo 192 s di silenzio», battito «passati 204 s (attesi 30) - **TIMER RALLENTATO**» e subito dopo una **raffica di una settantina di invii** (i fix accumulati).
+- Il contatore dei **fix nativi** del servizio sale in ogni caso (198 → 266): **il GPS nativo non si ferma**. Si ferma la **pagina** (il WebView): niente timer, niente invii.
+- Nel secondo episodio, alla riaccensione, il Bluetooth era caduto: «invio posizione NON riuscito: Not connected to device», poi «collegamento CADUTO» e ricollegato dopo 2 s.
+**Conclusione (dal diario, non da ipotesi):** il servizio e il GPS funzionano; il punto debole è che **l'invio alla scheda passa dal WebView**, che a schermo spento viene congelato. Quindi i punti di §3 «GPS del servizio» e «arrivo dell'evento» sono esclusi; restano **la pagina che gira** (causa) e, in un caso, **il Bluetooth** caduto durante il congelamento.
+**Correzione che regge ai dati:** inviare la posizione alla scheda **dal lato nativo** (§5, ultimo punto). Un wake lock o l'esclusione dalla batteria possono ritardare il congelamento ma non lo eliminano (il WebView si ferma comunque). **Non fatta: da decidere con l'autore** (è la correzione più grande: il servizio deve avere il suo collegamento Bluetooth).
+**Lato scheda:** il log della mobile del 18/12 mostra i BEACON di posizione in voce standard ogni minuto, regolari anche nel periodo in cui la pagina era ferma: la mobile in modo fisso/GPS della scheda non dipende dall'app. (La mobile usava la posizione precedente del telefono.)

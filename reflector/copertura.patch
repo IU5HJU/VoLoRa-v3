@@ -1,0 +1,400 @@
+--- a/tools/coverage_store.h	1970-01-01 00:00:00.000000000 +0000
++++ b/tools/coverage_store.h	2026-12-18 18:12:09.472354496 +0000
+@@ -0,0 +1,276 @@
++// Mappe di COPERTURA dei nodi (18/12/2026, docs/copertura-nodi-v3.md): dai punti in cui un nodo ha sentito una mobile (distanza e direzione dal nodo, gradino, RSSI, SNR) il reflector costruisce, per ogni
++// nodo, la copertura MISURATA a R10 e a R5 in 36 settori da 10 gradi (il punto piu' lontano di ogni settore) e la copertura PREVISTA: il cerchio di partenza (raggio = distanza del primo punto) che i punti
++// deformano fino a diventare la copertura reale; il R5 previsto e' il R10 diviso k = 10^(15,5 / (10 n)) (differenza di sensibilita' R5 -> R10, esponente di perdita n = 3,0 di partenza).
++// PERMANENZA: ogni punto si aggiunge (solo aggiunta) a <cartella>/storico/<NODO>/<AAAA-MM>.jsonl; la mappa CORRENTE e' il massimo di ogni settore sugli ultimi 30 giorni e si ricostruisce dai file all'avvio.
++// ROTAZIONE: i file piu' vecchi di 6 mesi si cancellano; prima di cancellare un mese chiuso se ne scrive il RIASSUNTO (i 36 raggi, circa 1 kB) in <cartella>/riassunto/<NODO>.jsonl, che resta per sempre.
++// <cartella>/correnti/<NODO>.json tiene la posizione del nodo e il raggio del cerchio di partenza. Senza cartella (setDir mai chiamata) il servizio e' spento.
++// STUDIO: provato sul PC (reflector/tests/test_coverage_store.cpp); mai con dati veri.
++#pragma once
++#include <dirent.h>
++#include <sys/stat.h>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <fstream>
++#include <map>
++#include <sstream>
++#include <string>
++#include <vector>
++
++class CoverageStore {
++ public:
++  static constexpr int kSectors = 36;
++  static constexpr int kWindowDays = 30;          // la mappa corrente: ultimi 30 giorni
++  static constexpr int kKeepMonths = 6;           // rotazione: si tengono 6 mesi chiusi piu' quello in corso
++  static constexpr size_t kMaxNodes = 50;
++  static constexpr double kDefaultN = 3.0, kDeltaSensDb = 15.5;
++  static constexpr double kMaxKm = 3000.0;        // un punto piu' lontano di cosi' dal nodo e' un errore di posizione
++  using Radii = std::array<double, kSectors>;
++
++  struct Pos { double lat = 0, lon = 0; bool valid = false; };
++
++  void setDir(const std::string& d) { dir_ = d; if (!dir_.empty()) { mkdirs(dir_); mkdirs(dir_ + "/storico"); mkdirs(dir_ + "/riassunto"); mkdirs(dir_ + "/correnti"); } }
++  bool enabled() const { return !dir_.empty(); }
++  void setN(double n) { n_ = n < 2.0 ? 2.0 : n > 4.5 ? 4.5 : n; }
++  double n() const { return n_; }
++  double k() const { return std::pow(10.0, kDeltaSensDb / (10.0 * n_)); }
++
++  // ---- nome della cartella di un nodo: «IU5HJU/N» -> «IU5HJU-N»; solo lettere maiuscole, cifre, '-' ----
++  static std::string dirName(const std::string& node) {
++    std::string o;
++    for (char c : node) { if (c == '/') c = '-'; if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 32); if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') o += c; }
++    return o;
++  }
++  static bool validDir(const std::string& d) { if (d.empty() || d.size() > 24) return false; for (char c : d) if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) return false; return true; }
++  static bool validMonth(const std::string& m) { return m.size() == 7 && isdigit(m[0]) && isdigit(m[1]) && isdigit(m[2]) && isdigit(m[3]) && m[4] == '-' && isdigit(m[5]) && isdigit(m[6]) && atoi(m.c_str() + 5) >= 1 && atoi(m.c_str() + 5) <= 12; }
++
++  // ---- geometria ----
++  static double distanceKm(double la1, double lo1, double la2, double lo2) {
++    const double r = 6371.0088, d2r = M_PI / 180.0, dl = (la2 - la1) * d2r, dg = (lo2 - lo1) * d2r;
++    const double a = std::sin(dl / 2) * std::sin(dl / 2) + std::cos(la1 * d2r) * std::cos(la2 * d2r) * std::sin(dg / 2) * std::sin(dg / 2);
++    return 2 * r * std::asin(std::min(1.0, std::sqrt(a)));
++  }
++  static double bearingDeg(double la1, double lo1, double la2, double lo2) {      // 0 = nord, in senso orario
++    const double d2r = M_PI / 180.0, p1 = la1 * d2r, p2 = la2 * d2r, dg = (lo2 - lo1) * d2r;
++    const double y = std::sin(dg) * std::cos(p2), x = std::cos(p1) * std::sin(p2) - std::sin(p1) * std::cos(p2) * std::cos(dg);
++    double b = std::atan2(y, x) / d2r; if (b < 0) b += 360.0; return b >= 360.0 ? 0.0 : b;
++  }
++  static int sectorOf(double bearing) { int s = static_cast<int>(bearing / (360.0 / kSectors)); return s < 0 ? 0 : s >= kSectors ? kSectors - 1 : s; }
++
++  // ---- un punto: il nodo ha sentito `mobile` a (lat, lon) al gradino `rung` (5 o 10) ----
++  // rssi 0 = non nota. epochS = istante dell'ascolto. Ritorna true se il punto e' stato registrato.
++  bool add(const std::string& node, const Pos& np, const std::string& mobile, double lat, double lon, int rung, int rssi, double snr, int64_t epochS) {
++    if (!enabled() || !np.valid || (rung != 5 && rung != 10) || epochS < 1000000000) return false;
++    const std::string dn = dirName(node);
++    if (!validDir(dn) || !std::isfinite(lat) || !std::isfinite(lon) || std::fabs(lat) > 90 || std::fabs(lon) > 180) return false;
++    auto it = nodes_.find(dn);
++    if (it == nodes_.end()) { if (nodes_.size() >= kMaxNodes) return false; it = nodes_.emplace(dn, Node()).first; it->second.name = node; mkdirs(dir_ + "/storico/" + dn); }
++    Node& nd = it->second;
++    const double d = std::round(distanceKm(np.lat, np.lon, lat, lon) * 1000.0) / 1000.0;      // come nel file: distanza al metro e direzione al decimo di grado, cosi' la ricostruzione e' identica
++    if (d > kMaxKm) return false;
++    // lo stesso punto (stessa mobile, gradino e posto) entro un minuto non si ripete
++    { const std::string key = mobile + "|" + std::to_string(rung); auto l = nd.last.find(key);
++      if (l != nd.last.end() && epochS - l->second.t < 60 && distanceKm(l->second.lat, l->second.lon, lat, lon) * 1000.0 < 10.0) return false;
++      nd.last[key] = {epochS, lat, lon}; if (nd.last.size() > 200) nd.last.clear(); }
++    double b = std::round(bearingDeg(np.lat, np.lon, lat, lon) * 10.0) / 10.0; if (b >= 360.0) b = 0.0;
++    bool metaChanged = false;
++    if (!nd.pos.valid || std::fabs(nd.pos.lat - np.lat) > 1e-4 || std::fabs(nd.pos.lon - np.lon) > 1e-4) { nd.pos = np; metaChanged = true; }
++    if (nd.r0 <= 0) { nd.r0 = rung == 10 ? d : d * k(); nd.first = rung; metaChanged = true; if (nd.r0 < 0.05) nd.r0 = 0.05; }       // il cerchio di partenza: il primo punto (sempre in equivalente R10)
++    char line[320];
++    std::snprintf(line, sizeof line, "{\"t\":%lld,\"m\":\"%s\",\"la\":%.5f,\"lo\":%.5f,\"r\":%d,\"rssi\":%d,\"snr\":%.1f,\"d\":%.3f,\"b\":%.1f}\n", static_cast<long long>(epochS), clean(mobile).c_str(), lat, lon, rung, rssi, snr, d, b);
++    if (!appendFile(dir_ + "/storico/" + dn + "/" + monthOf(epochS) + ".jsonl", line)) return false;
++    apply(nd, rung, d, b, epochS);
++    if (metaChanged) writeMeta(dn, nd);
++    return true;
++  }
++
++  // ---- all'avvio: ricostruisce i nodi e la mappa corrente dai file ----
++  void load(int64_t nowS) {
++    if (!enabled()) return;
++    DIR* d = opendir((dir_ + "/storico").c_str());
++    if (!d) return;
++    std::vector<std::string> names;
++    while (dirent* e = readdir(d)) { const std::string n = e->d_name; if (validDir(n)) names.push_back(n); }
++    closedir(d);
++    for (const auto& dn : names) {
++      if (nodes_.size() >= kMaxNodes) break;
++      Node& nd = nodes_[dn]; nd.name = dn; readMeta(dn, nd);
++      for (const auto& m : months(dn)) {
++        if (monthIndex(m) + 1 < monthIndex(monthOf(nowS - 30LL * 86400)) ) continue;       // piu' vecchio della finestra
++        std::ifstream f(dir_ + "/storico/" + dn + "/" + m + ".jsonl");
++        std::string l;
++        while (std::getline(f, l)) { int64_t t; int r; double dd, bb; if (parseLine(l, &t, &r, &dd, &bb)) apply(nd, r, dd, bb, t); }
++      }
++    }
++  }
++
++  // ---- rotazione (da chiamare all'avvio e ogni ora) ----
++  // I mesi chiusi senza riassunto lo ricevono; quelli oltre i 6 mesi si cancellano (solo i file AAAA-MM.jsonl di questa cartella). Ritorna quanti file sono stati cancellati.
++  int rotate(int64_t nowS) {
++    if (!enabled()) return 0;
++    const int cur = monthIndex(monthOf(nowS)); int removed = 0;
++    DIR* d = opendir((dir_ + "/storico").c_str());
++    if (!d) return 0;
++    std::vector<std::string> names;
++    while (dirent* e = readdir(d)) { const std::string n = e->d_name; if (validDir(n)) names.push_back(n); }
++    closedir(d);
++    for (const auto& dn : names) {
++      for (const auto& m : months(dn)) {
++        const int mi = monthIndex(m);
++        if (mi >= cur) continue;                                                    // il mese in corso non si tocca
++        if (!hasSummary(dn, m)) { Radii a10, a5; int n10, n5; if (replayMonth(dn, m, &a10, &a5, &n10, &n5)) writeSummary(dn, m, a10, a5, n10, n5); else continue; }
++        if (mi < cur - kKeepMonths) { if (std::remove((dir_ + "/storico/" + dn + "/" + m + ".jsonl").c_str()) == 0) removed++; }
++      }
++    }
++    return removed;
++  }
++
++  // ---- risposte ----
++  std::string nodesJson() const {
++    std::ostringstream o; o << "{\"ok\":true,\"nodi\":[";
++    bool first = true;
++    for (const auto& kv : nodes_) {
++      const Node& nd = kv.second;
++      o << (first ? "" : ",") << "{\"nodo\":\"" << esc(nd.name) << "\",\"dir\":\"" << kv.first << "\"";
++      if (nd.pos.valid) o << ",\"lat\":" << fmt(nd.pos.lat, 5) << ",\"lon\":" << fmt(nd.pos.lon, 5);
++      o << ",\"mesi\":[";
++      bool f2 = true;
++      for (const auto& m : months(kv.first)) { o << (f2 ? "" : ",") << "\"" << m << "\""; f2 = false; }
++      o << "],\"riassunti\":[";
++      f2 = true;
++      for (const auto& m : summaryMonths(kv.first)) { o << (f2 ? "" : ",") << "\"" << m << "\""; f2 = false; }
++      o << "]}";
++      first = false;
++    }
++    o << "]}";
++    return o.str();
++  }
++  // periodo: "corrente" (ultimi 30 giorni) oppure "AAAA-MM" (dal file del mese, o dal riassunto se il file non c'e' piu'). Vuoto se il nodo o il periodo non esistono.
++  std::string coverageJson(const std::string& dn, const std::string& period, int64_t nowS) const {
++    auto it = nodes_.find(dn);
++    if (!validDir(dn) || it == nodes_.end()) return "";
++    const Node& nd = it->second;
++    Radii r10{}, r5{}; int n10 = 0, n5 = 0; bool summary = false; int64_t from = 0, to = nowS;
++    if (period == "corrente") { windowRadii(nd, nowS, &r10, &r5); n10 = nd.n10; n5 = nd.n5; from = nowS - kWindowDays * 86400LL; }
++    else if (validMonth(period)) {
++      if (!replayMonth(dn, period, &r10, &r5, &n10, &n5)) { if (!readSummary(dn, period, &r10, &r5, &n10, &n5)) return ""; summary = true; }
++      struct tm tm; std::memset(&tm, 0, sizeof tm); tm.tm_year = atoi(period.c_str()) - 1900; tm.tm_mon = atoi(period.c_str() + 5) - 1; tm.tm_mday = 1;
++      from = timegm(&tm); tm.tm_mon++; to = timegm(&tm);
++    } else return "";
++    const double kk = k(), r0 = nd.r0;
++    std::ostringstream o;
++    o << "{\"ok\":true,\"nodo\":\"" << esc(nd.name) << "\",\"periodo\":\"" << period << "\",\"riassunto\":" << (summary ? "true" : "false") << ",\"settori\":" << kSectors;
++    if (nd.pos.valid) o << ",\"lat\":" << fmt(nd.pos.lat, 5) << ",\"lon\":" << fmt(nd.pos.lon, 5);
++    o << ",\"n\":" << fmt(n_, 1) << ",\"k\":" << fmt(kk, 2) << ",\"r0\":" << fmt(r0, 3) << ",\"da\":" << from << ",\"a\":" << to << ",\"punti10\":" << n10 << ",\"punti5\":" << n5;
++    o << ",\"r10\":" << arr(r10) << ",\"r5\":" << arr(r5);
++    Radii p10{}, p5{};
++    if (r0 > 0) for (int s = 0; s < kSectors; s++) { p10[s] = r10[s] > 0 ? r10[s] : r0; p5[s] = p10[s] / kk; }      // previsto: il cerchio di partenza dove non ci sono punti, la misura dove ci sono
++    o << ",\"p10\":" << arr(p10) << ",\"p5\":" << arr(p5) << "}";
++    return o.str();
++  }
++  // Il file del mese per lo scarico (solo se esiste; il nome e' controllato). Vuoto se non c'e'.
++  std::string monthFilePath(const std::string& dn, const std::string& month) const {
++    if (!enabled() || !validDir(dn) || !validMonth(month) || nodes_.find(dn) == nodes_.end()) return "";
++    const std::string p = dir_ + "/storico/" + dn + "/" + month + ".jsonl";
++    struct stat st; return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) ? p : "";
++  }
++  size_t nodeCount() const { return nodes_.size(); }
++  int points10(const std::string& dn) const { auto i = nodes_.find(dn); return i == nodes_.end() ? 0 : i->second.n10; }
++  int points5(const std::string& dn) const { auto i = nodes_.find(dn); return i == nodes_.end() ? 0 : i->second.n5; }
++  double r0(const std::string& dn) const { auto i = nodes_.find(dn); return i == nodes_.end() ? 0 : i->second.r0; }
++  // Il file riassunto di un nodo (per le prove)
++  std::string summaryPath(const std::string& dn) const { return dir_ + "/riassunto/" + dn + ".jsonl"; }
++
++ private:
++  struct Last { int64_t t; double lat, lon; };
++  struct Node {
++    std::string name; Pos pos; double r0 = 0; int first = 0; int n10 = 0, n5 = 0;
++    std::map<int64_t, Radii> d10, d5;            // massimo di ogni settore per giorno (giorno = secondi / 86400), solo gli ultimi kWindowDays
++    std::map<std::string, Last> last;
++  };
++  std::string dir_; double n_ = kDefaultN;
++  std::map<std::string, Node> nodes_;
++
++  static std::string clean(const std::string& s) { std::string o; for (char c : s) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '-') o += c; return o.substr(0, 12); }
++  static std::string esc(const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if (static_cast<unsigned char>(c) >= 0x20) o += c; } return o; }
++  static std::string fmt(double v, int p) { char b[40]; std::snprintf(b, sizeof b, "%.*f", p, v); return b; }
++  static std::string arr(const Radii& a) { std::string o = "["; for (int i = 0; i < kSectors; i++) { o += (i ? "," : ""); o += fmt(a[i], 3); } return o + "]"; }
++  static void mkdirs(const std::string& p) { ::mkdir(p.c_str(), 0775); }
++  static bool appendFile(const std::string& p, const char* text) { FILE* f = std::fopen(p.c_str(), "a"); if (!f) return false; const bool ok = std::fputs(text, f) >= 0; return std::fclose(f) == 0 && ok; }
++  static std::string monthOf(int64_t t) { time_t tt = static_cast<time_t>(t); struct tm tm; gmtime_r(&tt, &tm); char b[32]; std::snprintf(b, sizeof b, "%04d-%02d", tm.tm_year + 1900, tm.tm_mon + 1); return b; }
++  static int monthIndex(const std::string& m) { return atoi(m.c_str()) * 12 + atoi(m.c_str() + 5) - 1; }
++  static bool num(const std::string& l, const char* key, double* out) { const size_t p = l.find(key); if (p == std::string::npos) return false; char* e = nullptr; const double v = std::strtod(l.c_str() + p + std::strlen(key), &e); if (e == l.c_str() + p + std::strlen(key)) return false; *out = v; return true; }
++  static bool parseLine(const std::string& l, int64_t* t, int* r, double* d, double* b) {
++    double vt, vr, vd, vb;
++    if (!num(l, "\"t\":", &vt) || !num(l, "\"r\":", &vr) || !num(l, "\"d\":", &vd) || !num(l, "\"b\":", &vb)) return false;
++    if (!(vd >= 0 && vd <= kMaxKm) || !(vb >= 0 && vb < 360.0)) return false;
++    *t = static_cast<int64_t>(vt); *r = static_cast<int>(vr); *d = vd; *b = vb; return *r == 5 || *r == 10;
++  }
++  void apply(Node& nd, int rung, double d, double b, int64_t t) {
++    const int64_t day = t / 86400;
++    auto& m = rung == 10 ? nd.d10 : nd.d5;
++    auto it = m.find(day); if (it == m.end()) { it = m.emplace(day, Radii{}).first; }
++    double& v = it->second[static_cast<size_t>(sectorOf(b))]; if (d > v) v = d;
++    (rung == 10 ? nd.n10 : nd.n5)++;
++    const int64_t oldest = day - kWindowDays;
++    while (!m.empty() && m.begin()->first < oldest) m.erase(m.begin());
++  }
++  static void windowRadii(const Node& nd, int64_t nowS, Radii* r10, Radii* r5) {
++    const int64_t today = nowS / 86400, oldest = today - kWindowDays + 1;
++    for (int pass = 0; pass < 2; pass++) { Radii& o = pass == 0 ? *r10 : *r5; const auto& m = pass == 0 ? nd.d10 : nd.d5;
++      for (const auto& kv : m) if (kv.first >= oldest) for (int s = 0; s < kSectors; s++) o[static_cast<size_t>(s)] = std::max(o[static_cast<size_t>(s)], kv.second[static_cast<size_t>(s)]); }
++  }
++  std::vector<std::string> months(const std::string& dn) const {
++    std::vector<std::string> v; DIR* d = opendir((dir_ + "/storico/" + dn).c_str()); if (!d) return v;
++    while (dirent* e = readdir(d)) { std::string n = e->d_name; if (n.size() == 13 && n.compare(7, 6, ".jsonl") == 0 && validMonth(n.substr(0, 7))) v.push_back(n.substr(0, 7)); }
++    closedir(d); std::sort(v.begin(), v.end()); return v;
++  }
++  bool replayMonth(const std::string& dn, const std::string& m, Radii* r10, Radii* r5, int* n10, int* n5) const {
++    std::ifstream f(dir_ + "/storico/" + dn + "/" + m + ".jsonl"); if (!f) return false;
++    r10->fill(0); r5->fill(0); *n10 = *n5 = 0; std::string l;
++    while (std::getline(f, l)) { int64_t t; int r; double d, b; if (!parseLine(l, &t, &r, &d, &b)) continue; Radii& o = r == 10 ? *r10 : *r5; double& v = o[static_cast<size_t>(sectorOf(b))]; if (d > v) v = d; (r == 10 ? *n10 : *n5)++; }
++    return true;
++  }
++  bool hasSummary(const std::string& dn, const std::string& m) const { for (const auto& s : summaryMonths(dn)) if (s == m) return true; return false; }
++  std::vector<std::string> summaryMonths(const std::string& dn) const {
++    std::vector<std::string> v; std::ifstream f(dir_ + "/riassunto/" + dn + ".jsonl"); std::string l;
++    while (std::getline(f, l)) { const size_t p = l.find("\"mese\":\""); if (p != std::string::npos && l.size() >= p + 15 && validMonth(l.substr(p + 8, 7))) v.push_back(l.substr(p + 8, 7)); }
++    std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); return v;
++  }
++  void writeSummary(const std::string& dn, const std::string& m, const Radii& a10, const Radii& a5, int n10, int n5) const {
++    std::string l = "{\"mese\":\"" + m + "\",\"n10\":" + std::to_string(n10) + ",\"n5\":" + std::to_string(n5) + ",\"r10\":" + arr(a10) + ",\"r5\":" + arr(a5) + "}\n";
++    appendFile(dir_ + "/riassunto/" + dn + ".jsonl", l.c_str());
++  }
++  static bool readArr(const std::string& l, const char* key, Radii* out) {
++    const size_t p = l.find(key); if (p == std::string::npos) return false;
++    const char* s = l.c_str() + p + std::strlen(key);
++    for (int i = 0; i < kSectors; i++) { char* e = nullptr; const double v = std::strtod(s, &e); if (e == s) return false; (*out)[static_cast<size_t>(i)] = v; s = e; if (*s == ',') s++; }
++    return true;
++  }
++  bool readSummary(const std::string& dn, const std::string& m, Radii* r10, Radii* r5, int* n10, int* n5) const {
++    std::ifstream f(dir_ + "/riassunto/" + dn + ".jsonl"); std::string l;
++    while (std::getline(f, l)) {
++      if (l.find("\"mese\":\"" + m + "\"") == std::string::npos) continue;
++      double a = 0, b = 0; num(l, "\"n10\":", &a); num(l, "\"n5\":", &b); *n10 = static_cast<int>(a); *n5 = static_cast<int>(b);
++      return readArr(l, "\"r10\":[", r10) && readArr(l, "\"r5\":[", r5);
++    }
++    return false;
++  }
++  void writeMeta(const std::string& dn, const Node& nd) const {
++    char b[320]; std::snprintf(b, sizeof b, "{\"nodo\":\"%s\",\"lat\":%.5f,\"lon\":%.5f,\"r0\":%.3f,\"primo\":%d}\n", esc(nd.name).c_str(), nd.pos.lat, nd.pos.lon, nd.r0, nd.first);
++    const std::string p = dir_ + "/correnti/" + dn + ".json", tmp = p + ".tmp";
++    FILE* f = std::fopen(tmp.c_str(), "w"); if (!f) return; const bool ok = std::fputs(b, f) >= 0; if (std::fclose(f) == 0 && ok) std::rename(tmp.c_str(), p.c_str()); else std::remove(tmp.c_str());
++  }
++  void readMeta(const std::string& dn, Node& nd) const {
++    std::ifstream f(dir_ + "/correnti/" + dn + ".json"); std::string l; if (!std::getline(f, l)) return;
++    double la, lo, r0, pr; const size_t p = l.find("\"nodo\":\""); if (p != std::string::npos) { const size_t e = l.find('"', p + 8); if (e != std::string::npos) nd.name = l.substr(p + 8, e - p - 8); }
++    if (num(l, "\"lat\":", &la) && num(l, "\"lon\":", &lo)) { nd.pos.lat = la; nd.pos.lon = lo; nd.pos.valid = true; }
++    if (num(l, "\"r0\":", &r0)) nd.r0 = r0; if (num(l, "\"primo\":", &pr)) nd.first = static_cast<int>(pr);
++  }
++};
+--- a/tools/vlreflector.cpp	2026-12-18 18:11:48.349183076 +0000
++++ b/tools/vlreflector.cpp	2026-12-18 18:12:09.491048377 +0000
+@@ -41,6 +41,7 @@
+ #include <vector>
+ 
+ #include "admin_auth.h"
++#include "coverage_store.h"                       // mappe di copertura dei nodi (18/12/2026)
+ #include "track_store.h"                          // posizioni delle stazioni per la mappa pubblica (tracce, 15/12/2026)
+ #include "aprs_client.h"
+ #include "tls_server.h"
+@@ -273,6 +274,7 @@
+   uint32_t startMs = 0;
+   std::vector<ReflectorEntry> entries;
+   ReflectorCore* core = nullptr;
++  CoverageStore cover;              // coperture dei nodi (--coverage-dir): permanenti su disco, per layer R10 / R5 / prevista
+   TrackStore tracks;                // punti delle stazioni che hanno parlato (mappa pubblica: `tracks` in /status.json)
+   AprsGate* aprs = nullptr;
+   std::string aprsPath;
+@@ -567,6 +569,30 @@
+     if (req.path == "/" || req.path == "/index.html") return httpResponse(200, "text/html; charset=utf-8", kPublicPage, csp);
+     if (req.path == "/status.json") return httpResponse(200, "application/json; charset=utf-8", publicStatusJson(now), "Cache-Control: no-store\r\n");
+     // La mappa pubblica: sola visualizzazione (solo GET), Leaflet incluso nel programma, tessere dal server OpenStreetMap
++    // Le coperture dei nodi (sola lettura): /copertura/nodi.json, /copertura/<NODO>/corrente.json, /copertura/<NODO>/<AAAA-MM>.json (dal file del mese o dal riassunto) e /copertura/<NODO>/<AAAA-MM>.jsonl (il file del mese)
++    if (req.path.compare(0, 11, "/copertura/") == 0) {
++      if (!cover.enabled()) return fail(404, "coperture non attive");
++      const std::string rest = req.path.substr(11);
++      const char* json = "Cache-Control: no-store\r\n";
++      const int64_t wall = static_cast<int64_t>(time(nullptr));
++      if (rest == "nodi.json") return httpResponse(200, "application/json; charset=utf-8", cover.nodesJson(), json);
++      const size_t sl = rest.find('/');
++      if (sl == std::string::npos) return fail(404, "non trovato");
++      const std::string dn = rest.substr(0, sl), file = rest.substr(sl + 1);
++      if (file.size() > 6 && file.compare(file.size() - 6, 6, ".jsonl") == 0) {          // il file del mese per lo scarico
++        const std::string path = cover.monthFilePath(dn, file.substr(0, file.size() - 6));
++        std::string body;
++        if (path.empty() || !readFile(path, body)) return fail(404, "non trovato");
++        if (body.size() > 32u * 1024u * 1024u) return fail(413, "file troppo grande per lo scarico");
++        return httpResponse(200, "application/x-ndjson; charset=utf-8", body, "Cache-Control: no-store\r\nContent-Disposition: attachment; filename=\"" + dn + "-" + file + "\"\r\n");
++      }
++      if (file.size() > 5 && file.compare(file.size() - 5, 5, ".json") == 0) {
++        const std::string r = cover.coverageJson(dn, file.substr(0, file.size() - 5), wall);
++        if (r.empty()) return fail(404, "non trovato");
++        return httpResponse(200, "application/json; charset=utf-8", r, json);
++      }
++      return fail(404, "non trovato");
++    }
+     if (req.path == "/mappa" || req.path == "/mappa/") return httpResponse(200, "text/html; charset=utf-8", kMapPage, kMapCsp);
+     if (req.path == "/mappa/leaflet.js") return httpResponse(200, "text/javascript; charset=utf-8", kLeafletJs, "Cache-Control: max-age=86400\r\n");
+     if (req.path == "/mappa/leaflet.css") return httpResponse(200, "text/css; charset=utf-8", kLeafletCss, "Cache-Control: max-age=86400\r\n");
+@@ -788,6 +814,7 @@
+   bool shaken = false;     // l'handshake TLS e' finito
+ };
+ 
++static std::string g_coverageDir;            // --coverage-dir: cartella delle coperture dei nodi (vuota = spento)
+ static std::string g_zoneDir;               // --zone-dir: cartella dei pacchetti di zona (vuota = servizio spento)
+ static std::atomic<int> g_zoneBusy{0};      // scaricamenti in corso (ognuno ha il suo thread: il ciclo principale non aspetta mai)
+ static const int kZoneMax = 2;
+@@ -867,6 +894,7 @@
+     else if (a == "--set-password") setPassword = true;
+     else if (a == "--public-name") adm.publicName = next();
+     else if (a == "--public-apk") adm.apkUrl = next();
++    else if (a == "--coverage-dir") g_coverageDir = next();   // cartella delle coperture dei nodi (storico dei punti, riassunti, mappe correnti); vuota = servizio spento
+     else if (a == "--zone-dir") g_zoneDir = next();   // /zone/indice.json e /zone/NOME.mbtiles sulla porta pubblica, per l'app
+     else if (a == "--aprs-file") adm.aprsPath = next();
+     else if (a == "--listen-file") adm.listenPath = next();
+@@ -915,12 +943,32 @@
+     if (ei < 0) return;
+     aprsGate.onNodeInfo(adm.entries[static_cast<size_t>(ei)].name, info, adm.publicName, now);
+   });
+-  core.setHeardHandler([&adm](const std::string& mobile, const Position& pos, uint8_t, int, double, uint32_t ageS, uint32_t now, uint32_t) {      // una mobile sentita da un nodo V3 (REFL_POSIZIONE): un punto nella traccia della mappa
++  if (!g_coverageDir.empty()) {
++    adm.cover.setDir(g_coverageDir);
++    adm.cover.load(static_cast<int64_t>(time(nullptr)));
++    const int removed = adm.cover.rotate(static_cast<int64_t>(time(nullptr)));
++    logLine("[copertura] cartella " + g_coverageDir + ": " + std::to_string(adm.cover.nodeCount()) + " nodi, rotazione di 6 mesi" + (removed ? " (cancellati " + std::to_string(removed) + " file vecchi)" : ""));
++  }
++  // Il nodo che ha sentito una mobile: nome (con «/N» come sulla mappa; con l'etichetta se c'e') e posizione dalla sua presentazione. Senza posizione del nodo non si puo' calcolare la copertura.
++  auto coverNode = [&adm, &nodeCache](uint32_t clientId, std::string* name, CoverageStore::Pos* pos) {
++    const int ei = findEntryById(adm.entries, clientId);
++    const auto ni = nodeCache.find(clientId);
++    if (ei < 0 || ni == nodeCache.end() || !ni->second.valid) return false;
++    std::string n = adm.entries[static_cast<size_t>(ei)].name;
++    if (n.size() < 2 || strcasecmp(n.c_str() + n.size() - 2, "/N") != 0) n += "/N";
++    if (!adm.entries[static_cast<size_t>(ei)].label.empty()) n += " " + adm.entries[static_cast<size_t>(ei)].label;
++    *name = n; pos->lat = ni->second.latE7 / 1e7; pos->lon = ni->second.lonE7 / 1e7; pos->valid = true;
++    return true;
++  };
++  core.setHeardHandler([&adm, coverNode](const std::string& mobile, const Position& pos, uint8_t rung, int rssi, double snr, uint32_t ageS, uint32_t now, uint32_t clientId) {      // una mobile sentita da un nodo V3 (REFL_POSIZIONE): un punto nella traccia e nella copertura del nodo
+     const uint32_t ageMs = ageS * 1000u;
+     adm.tracks.add(mobile, pos.latE7, pos.lonE7, now >= ageMs ? now - ageMs : 0u);
++    std::string node; CoverageStore::Pos np;
++    if (adm.cover.enabled() && coverNode(clientId, &node, &np)) adm.cover.add(node, np, mobile, pos.latE7 / 1e7, pos.lonE7 / 1e7, rung, rssi, snr, static_cast<int64_t>(time(nullptr)) - ageS);
+   });
+-  core.setPositionHandler([&aprsGate, &nodeFreqKhz, &adm](const std::string& callsign, const Position& pos, uint32_t now, uint32_t clientId, uint8_t mode) {
++  core.setPositionHandler([&aprsGate, &nodeFreqKhz, &adm, coverNode](const std::string& callsign, const Position& pos, uint32_t now, uint32_t clientId, uint8_t mode) {
+     if (pos.valid) adm.tracks.add(callsign, pos.latE7, pos.lonE7, now);
++    { std::string node; CoverageStore::Pos np; if (pos.valid && adm.cover.enabled() && coverNode(clientId, &node, &np)) adm.cover.add(node, np, callsign, pos.latE7 / 1e7, pos.lonE7 / 1e7, 5, 0, 0.0, static_cast<int64_t>(time(nullptr))); }      // la mobile ha parlato e questo nodo l'ha sentita a R5 (senza RSSI: il START non lo porta)
+     const auto f = nodeFreqKhz.find(clientId);
+     aprsGate.onPosition(callsign, pos, now, aprsStationComment(f == nodeFreqKhz.end() ? 0 : f->second, mode));
+   });
+@@ -1054,7 +1102,7 @@
+   std::vector<Listener> listeners;
+   if (webListen >= 0) listeners.push_back({webListen, false, {}});
+   if (pubListen >= 0) listeners.push_back({pubListen, true, {}});
+-  uint32_t lastStatus = adm.startMs, lastListenExpire = adm.startMs;
++  uint32_t lastStatus = adm.startMs, lastListenExpire = adm.startMs, lastCoverRotate = adm.startMs;
+   aprsClient.start();
+   if (aprsGate.config().enabled) logLine("[aprs] invio delle posizioni acceso verso " + aprsGate.config().host + ":" + std::to_string(aprsGate.config().port));
+   while (!g_stop) {
+@@ -1220,6 +1268,11 @@
+       lastListenExpire = t;
+       listenRegistry.expire(t);
+     }
++    if (adm.cover.enabled() && t - lastCoverRotate >= 3600u * 1000u) {         // ogni ora: riassunti dei mesi chiusi e cancellazione di quelli oltre i 6 mesi
++      lastCoverRotate = t;
++      const int removed = adm.cover.rotate(static_cast<int64_t>(time(nullptr)));
++      if (removed) logLine("[copertura] rotazione: cancellati " + std::to_string(removed) + " file oltre i 6 mesi (riassunto salvato)");
++    }
+     if (statusEvery > 0 && t - lastStatus >= static_cast<uint32_t>(statusEvery) * 1000u) {
+       lastStatus = t;
+       std::string s = "stato:";

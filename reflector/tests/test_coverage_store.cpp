@@ -1,0 +1,113 @@
+// Mappe di copertura (tools/coverage_store.h): settori, cerchio di partenza, previsione, permanenza su file, ricostruzione all'avvio, rotazione di 6 mesi con riassunto, nomi controllati.
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+
+#include "coverage_store.h"
+
+static int g_fails = 0, g_checks = 0;
+#define CHECK(c) do { g_checks++; if (!(c)) { g_fails++; std::printf("FALLITO riga %d: %s\n", __LINE__, #c); } } while (0)
+
+static bool exists(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0; }
+static int64_t T(int y, int mo, int d, int h = 12) { struct tm tm; std::memset(&tm, 0, sizeof tm); tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d; tm.tm_hour = h; return timegm(&tm); }
+// un punto a `km` chilometri dal nodo, nella direzione `bearing` (gradi)
+static void dest(double la, double lo, double km, double bearing, double* la2, double* lo2) {
+  const double r = 6371.0088, d2r = M_PI / 180.0, a = km / r, b = bearing * d2r, p1 = la * d2r, l1 = lo * d2r;
+  const double p2 = std::asin(std::sin(p1) * std::cos(a) + std::cos(p1) * std::sin(a) * std::cos(b));
+  const double l2 = l1 + std::atan2(std::sin(b) * std::sin(a) * std::cos(p1), std::cos(a) - std::sin(p1) * std::sin(p2));
+  *la2 = p2 / d2r; *lo2 = l2 / d2r;
+}
+static std::string cmd(const std::string& c) { return c; }
+
+int main() {
+  char tmpl[] = "/tmp/vlcovXXXXXX"; const std::string dir = mkdtemp(tmpl);
+  const CoverageStore::Pos node{43.9, 10.9, true};
+  const int64_t t0 = T(2026, 12, 18);
+  {   // geometria
+    CHECK(std::fabs(CoverageStore::distanceKm(43.9, 10.9, 43.9, 10.9)) < 1e-9);
+    double la, lo; dest(43.9, 10.9, 4.5, 90.0, &la, &lo);
+    CHECK(std::fabs(CoverageStore::distanceKm(43.9, 10.9, la, lo) - 4.5) < 0.01 && std::fabs(CoverageStore::bearingDeg(43.9, 10.9, la, lo) - 90.0) < 0.5);
+    CHECK(CoverageStore::sectorOf(0.0) == 0 && CoverageStore::sectorOf(9.99) == 0 && CoverageStore::sectorOf(10.0) == 1 && CoverageStore::sectorOf(359.9) == 35);
+    CHECK(CoverageStore::dirName("IU5hju/N") == "IU5HJU-N" && CoverageStore::dirName("../../etc") == "--ETC" && !CoverageStore::validDir("../x") && CoverageStore::validDir("IU5HJU-N") && !CoverageStore::validDir(""));
+    CHECK(CoverageStore::validMonth("2026-12") && !CoverageStore::validMonth("2026-13") && !CoverageStore::validMonth("26-12") && !CoverageStore::validMonth("../../x"));
+  }
+  CoverageStore cs; CHECK(!cs.enabled());
+  { double la, lo; dest(43.9, 10.9, 4.5, 90.0, &la, &lo); CHECK(!cs.add("IU5HJU/N", node, "IU5HJU", la, lo, 10, -100, 3.0, t0) && "spento: non registra"); }
+  cs.setDir(dir); CHECK(cs.enabled());
+  const std::string N = "IU5HJU/N", D = "IU5HJU-N";
+  {   // il primo punto: cerchio di partenza = la sua distanza (esempio dell'autore: 4,5 km)
+    double la, lo; dest(43.9, 10.9, 4.5, 90.0, &la, &lo);
+    CHECK(cs.add(N, node, "IU5HJU", la, lo, 10, -100, 3.0, t0));
+    CHECK(std::fabs(cs.r0(D) - 4.5) < 0.01 && cs.points10(D) == 1);
+    const std::string j = cs.coverageJson(D, "corrente", t0 + 10);
+    CHECK(j.find("\"ok\":true") != std::string::npos && j.find("\"punti10\":1") != std::string::npos && j.find("\"settori\":36") != std::string::npos);
+    CHECK(j.find("\"p10\":[4.500,4.500,4.500") != std::string::npos && "previsto: tutti i settori al cerchio di partenza");
+    CHECK(j.find("\"r10\":[0.000,0.000,0.000") != std::string::npos && "misurato: solo il settore del punto (est = settore 9)");
+    CHECK(j.find("\"k\":3.29") != std::string::npos && j.find("\"n\":3.0") != std::string::npos);
+    CHECK(cs.add(N, node, "IU5HJU", la, lo, 10, -100, 3.0, t0 + 30) == false && "stesso punto entro un minuto: non si ripete");
+  }
+  {   // un punto in un altro settore, piu' lontano: il previsto si deforma; il cerchio di partenza resta quello del primo
+    double la, lo; dest(43.9, 10.9, 7.0, 200.0, &la, &lo);
+    CHECK(cs.add(N, node, "IK5ABC", la, lo, 10, -120, -5.0, t0 + 120));
+    const std::string j = cs.coverageJson(D, "corrente", t0 + 200);
+    CHECK(j.find("\"r0\":4.500") != std::string::npos && j.find("7.0") != std::string::npos && cs.points10(D) == 2);
+  }
+  {   // R5: il R5 previsto e' il R10 diviso k (4,5 / 3,29 = 1,37)
+    const std::string j = cs.coverageJson(D, "corrente", t0 + 200);
+    CHECK(j.find("\"p5\":[1.369") != std::string::npos);
+    double la, lo; dest(43.9, 10.9, 1.2, 10.0, &la, &lo);
+    CHECK(cs.add(N, node, "IU5HJU", la, lo, 5, 0, 0.0, t0 + 300) && cs.points5(D) == 1);
+    CHECK(!cs.add(N, node, "IU5HJU", la, lo, 7, 0, 0.0, t0 + 400) && "gradino strano: scartato");
+    CHECK(!cs.add(N, CoverageStore::Pos(), "IU5HJU", la, lo, 5, 0, 0.0, t0 + 500) && "senza posizione del nodo: scartato");
+    CHECK(!cs.add(N, node, "IU5HJU", 95.0, lo, 5, 0, 0.0, t0 + 500) && !cs.add(N, node, "IU5HJU", 10.0, 10.9, 10, 0, 0.0, t0 + 600) && "posizione impossibile o oltre 3000 km: scartata");
+  }
+  {   // i file: solo aggiunta, un file per mese
+    const std::string f = dir + "/storico/" + D + "/2026-12.jsonl";
+    std::ifstream in(f); int lines = 0; std::string l; while (std::getline(in, l)) lines++;
+    CHECK(lines == 3 && exists(dir + "/correnti/" + D + ".json"));
+  }
+  {   // ricostruzione all'avvio: stessa mappa dai file
+    CoverageStore b; b.setDir(dir); b.load(t0 + 1000);
+    CHECK(b.coverageJson(D, "corrente", t0 + 1000) == cs.coverageJson(D, "corrente", t0 + 1000));
+    CHECK(b.nodeCount() == 1 && b.points10(D) == 2 && b.points5(D) == 1 && std::fabs(b.r0(D) - 4.5) < 0.01);
+    CHECK(b.coverageJson(D, "corrente", t0 + 1000) == cs.coverageJson(D, "corrente", t0 + 1000));
+    CHECK(b.nodesJson().find("\"dir\":\"IU5HJU-N\"") != std::string::npos && b.nodesJson().find("2026-12") != std::string::npos);
+  }
+  {   // invecchiamento: dopo 31 giorni il punto esce dalla finestra della mappa corrente
+    const std::string j = cs.coverageJson(D, "corrente", t0 + 31LL * 86400);
+    CHECK(j.find("\"r10\":[0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000") != std::string::npos && "tutto scaduto: misurato vuoto");
+    CHECK(j.find("\"p10\":[4.500") != std::string::npos && "il previsto torna al cerchio di partenza");
+  }
+  {   // mese passato dal file
+    const std::string j = cs.coverageJson(D, "2026-12", t0 + 1000);
+    CHECK(j.find("\"periodo\":\"2026-12\"") != std::string::npos && j.find("\"riassunto\":false") != std::string::npos && j.find("\"punti10\":2") != std::string::npos);
+    CHECK(cs.coverageJson(D, "2026-11", t0).empty() && cs.coverageJson(D, "../..", t0).empty() && cs.coverageJson("../x", "corrente", t0).empty() && cs.coverageJson("NESSUNO", "corrente", t0).empty() && "mese assente, nomi strani, nodo ignoto: vuoto");
+    CHECK(!cs.monthFilePath(D, "2026-12").empty() && cs.monthFilePath(D, "2026-11").empty() && cs.monthFilePath("../x", "2026-12").empty());
+  }
+  {   // rotazione: file vecchi di 8, 3 e 1 mese
+    double la, lo; dest(43.9, 10.9, 3.0, 45.0, &la, &lo);
+    CHECK(cs.add(N, node, "IU5HJU", la, lo, 10, -90, 1.0, T(2026, 4, 10)));       // 8 mesi prima di dicembre
+    CHECK(cs.add(N, node, "IU5HJU", la, lo, 10, -90, 1.0, T(2026, 9, 10)));       // 3 mesi prima
+    CHECK(cs.add(N, node, "IU5HJU", la, lo, 5, 0, 0.0, T(2026, 11, 10)));         // 1 mese prima
+    const int64_t now = T(2026, 12, 20);
+    CHECK(cs.rotate(now) == 1 && "cancellato un solo file: quello di aprile (oltre i 6 mesi)");
+    CHECK(!exists(dir + "/storico/" + D + "/2026-04.jsonl") && exists(dir + "/storico/" + D + "/2026-09.jsonl") && exists(dir + "/storico/" + D + "/2026-11.jsonl") && exists(dir + "/storico/" + D + "/2026-12.jsonl"));
+    std::ifstream sm(cs.summaryPath(D)); int lines = 0; std::string l, all; while (std::getline(sm, l)) { lines++; all += l; }
+    CHECK(lines == 3 && all.find("\"mese\":\"2026-04\"") != std::string::npos && all.find("\"mese\":\"2026-09\"") != std::string::npos && all.find("\"mese\":\"2026-11\"") != std::string::npos && all.find("2026-12") == std::string::npos && "riassunto per ogni mese chiuso, mai per quello in corso");
+    CHECK(cs.rotate(now) == 0);
+    std::ifstream sm2(cs.summaryPath(D)); lines = 0; while (std::getline(sm2, l)) lines++; CHECK(lines == 3 && "idempotente: nessun riassunto doppio");
+    const std::string j = cs.coverageJson(D, "2026-04", now);          // il file non c'e' piu': dal riassunto
+    CHECK(j.find("\"riassunto\":true") != std::string::npos && j.find("\"punti10\":1") != std::string::npos && j.find("\"r10\":[0.000,0.000,0.000,0.000,3.000") != std::string::npos && "il riassunto riporta il raggio del settore 4 (45 gradi)");
+    CHECK(cs.nodesJson().find("\"riassunti\":[\"2026-04\"") != std::string::npos);
+  }
+  {   // n regolabile
+    cs.setN(2.0); CHECK(std::fabs(cs.k() - 5.96) < 0.01); cs.setN(9.0); CHECK(cs.n() == 4.5); cs.setN(3.0);
+  }
+  { const std::string rm = "rm -rf " + dir; if (std::system(cmd(rm).c_str()) != 0) std::printf("avviso: pulizia\n"); }
+  std::printf("tools/coverage_store.h: %d controlli, %d falliti\n", g_checks, g_fails);
+  return g_fails ? 1 : 0;
+}
