@@ -1,59 +1,108 @@
-# Copertura dei nodi dai segnali di posizione e dalla qualità (STUDIO, 17/12/2026)
+# Copertura dei nodi dai segnali di posizione e dalla qualità (STUDIO, 17-18/12/2026)
 
-**Stato:** studio aperto su richiesta dell'autore (IU5HJU). **Nessun codice per questa parte, niente provato su schede.** Il disegno si vede nel mockup `docs/mockup-copertura-v3.html` (**dati di esempio inventati**, non misure).
+**Stato:** studio aperto su richiesta dell'autore (IU5HJU), **riscritto il 18/12/2026** con le regole da lui dettate. **Nessun codice per questa parte, niente provato su schede.** Il disegno si vede nel mockup `docs/mockup-copertura-v3.html` (**dati di esempio inventati**, non misure; il mockup non è ancora allineato a questa versione).
 
-## 1. L'idea
-Ogni volta che un nodo sente una mobile, conosce **dove** era (la posizione nel frame) e **come** l'ha sentita (RSSI e SNR). Mettendo insieme i punti si disegna la copertura vera del nodo, senza uscire a misurare. Tre strati, ognuno di un colore:
-1. **R10 misurato** (azzurro): dove il nodo ha sentito la mobile a R10.
-2. **R5 misurato** (arancio): dove il nodo ha sentito la voce a R5.
-3. **Virtuale** (viola): la copertura **calcolata** dalla differenza di sensibilità teorica fra R5 e R10. È una previsione.
+## 1. L'idea: il sasso nello stagno
+Ogni volta che un nodo sente una mobile, conosce **dove** era (la posizione nel frame) e **come** l'ha sentita (RSSI e SNR). Con questi punti la mappa di copertura del nodo **si costruisce da sola e non si butta più**.
+- **Primo punto:** si disegna un **cerchio** attorno al nodo. Il **raggio** è la distanza del punto. Esempio: IU5HJU/N sente IU5HJU mobile a 4,5 km → cerchio di raggio 4,5 km (diametro 9 km). È una **previsione**: dice «fin qui si arriva di sicuro», non «più in là no».
+- **Altri punti:** la mappa si **adatta**. Dove arrivano punti, il bordo si sposta fino al punto più lontano sentito. Dove non ne arrivano, resta il cerchio.
+- **Risultato:** più punti si sommano, più il cerchio **perde la concentricità** e diventa la **copertura reale** del nodo (colline, ostacoli, antenne). La parte teorica si riduce, la parte reale cresce.
+- **Un punto non toglie mai** copertura già acquisita. Il bordo si restringe solo per **invecchiamento** (§5).
 
-## 2. Da dove vengono i dati
-| Strato | Posizione | Qualità | Stato |
-|---|---|---|---|
-| R10 | BEACON di posizione automatico della mobile (15 byte, `docs/posizione-r10-v3.md`) | RSSI e SNR misurati dal nodo | **la mobile lo manda** (scritto il 17/12/2026, solo modo Dati, mai su schede); **il nodo non lo raccoglie ancora** |
-| R5 | pacchetto 0 (START) di ogni PTT: porta la posizione (`docs/voce-standard-v3.md`) | rapporto di ricezione del nodo (RSSI, SNR; v2 `quality_report.h`, `kNodeQuality`) | il reflector oggi registra le posizioni (tracce) ma **non** RSSI/SNR per punto |
-| Virtuale | calcolato | nessuna | da scrivere |
+## 2. I tre layer
+| Layer (menu **Coperture**) | Colore | Che cosa mostra |
+|---|---|---|
+| **Misurata R10** | azzurro | dove il nodo ha sentito la mobile a R10 (BEACON di posizione) |
+| **Misurata R5** | arancio | dove il nodo ha sentito la voce a R5 (pacchetto START) |
+| **Prevista** | viola | previsione: cerchio di partenza e calcolo dalla differenza di sensibilità (§3) |
 
-## 3. Il calcolo dello strato virtuale
-- Sensibilità teoriche: **R5 = −121,5 dBm**, **R10 = −137 dBm** (`docs/scala-modi.md`, `docs/hello-r10-nodo-v3.md`). Differenza **ΔS = 15,5 dB**.
-- Con un esponente di perdita *n* (2 = spazio libero), a parità di potenza la portata cresce di **k = 10^(ΔS / (10·n))**:
+- Nome del terzo layer: **«Prevista»** (proposta; «Stimata» è l'alternativa; «simulata» è sconsigliato perché fa pensare a un simulatore). **Da confermare.**
+- Sulla barra in alto c'è il tasto **Coperture** con un menu a tendina: ogni layer si accende e si spegne da solo, anche più di uno insieme.
+- **Ogni nodo, cliccato**, apre **la sua** copertura (per nominativo del nodo, per esempio IU5HJU/N) con gli stessi layer. Si può anche sovrapporre più nodi.
+
+## 3. La previsione
+- **Cerchio di partenza (R10):** raggio = distanza del punto più lontano sentito a R10 in quel settore. È un **minimo** garantito.
+- **R5 previsto dal R10 misurato:** sensibilità teoriche **R5 = −121,5 dBm**, **R10 = −137 dBm** (`docs/scala-modi.md`, `docs/hello-r10-nodo-v3.md`): **ΔS = 15,5 dB**. Con un esponente di perdita *n* la portata R5 è quella R10 divisa per **k = 10^(ΔS / (10·n))**:
 
 | n | 2,0 | 2,5 | 2,7 | 3,0 | 3,5 | 4,0 |
 |---|---|---|---|---|---|---|
 | k | 5,96 | 4,17 | 3,75 | 3,29 | 2,77 | 2,44 |
 
-- **Strato virtuale = bordo della copertura R5 misurata, portato fuori di k in ogni direzione.** Se R10 si comportasse come dice la teoria, arriverebbe fin lì.
-- **n non si sa a priori:** si ricava dai punti misurati (regressione dell'RSSI contro il logaritmo della distanza dal nodo, per nodo). Finché i punti sono pochi si usa un valore di partenza dichiarato.
-- Il confronto con lo strato R10 misurato dice cose utili:
-  - **viola oltre l'azzurro** = R10 dovrebbe arrivare ma nessuna mobile c'è mai stata: **zona da esplorare**;
-  - **azzurro oltre il viola** = collegamento migliore del modello (antenna alta, linea di vista);
+  Esempio con *n* = 3,0: 4,5 km a R10 → circa 1,4 km a R5. Il contrario (R5 misurato → R10 previsto) si fa moltiplicando.
+- **Valore di partenza di *n*: 3,0** (proposta), finché i punti sono pochi. Poi *n* si ricava per nodo dai punti misurati (RSSI contro il logaritmo della distanza). Sulla mappa si scrive **«previsione»** finché i punti sono pochi.
+- **Confronto previsto / misurato** (indica dove esplorare):
+  - **previsto oltre il misurato** = il modello dice che arriverebbe, ma nessuna mobile c'è stata: **zona da esplorare**;
+  - **misurato oltre il previsto** = collegamento migliore del modello (antenna alta, vista libera);
   - **coincidono** = il modello descrive bene il nodo.
-- Il calcolo inverso (da R10 misurato a R5 previsto) si fa con lo stesso fattore al contrario.
 
-## 4. Come si disegna
-- Un punto = posizione + gradino + RSSI + SNR + ora + nominativo. Colore dello strato dal gradino; tonalità dal **margine** sul limite di quel gradino (RSSI meno sensibilità).
-- Il bordo di ogni strato = contorno delle zone con punti (per esempio per settori angolari dal nodo, **il punto più lontano di ogni settore**), non un cerchio.
-- Filtri: nodo, finestra di tempo (24 ore, 7 e 30 giorni), nominativo. Una mobile ferma con tanti punti non pesa più di una in movimento (un punto per cella).
+## 4. Come si disegna il bordo
+- Un punto = nodo + posizione + gradino + RSSI + SNR + ora + nominativo della mobile. Tonalità dal **margine** sul limite del gradino (RSSI meno sensibilità).
+- Il bordo si calcola **per settori angolari dal nodo** (proposta: 36 settori da 10°): in ogni settore conta **il punto più lontano**. Settore senza punti = raggio del cerchio di partenza. Fra settori vicini il bordo si raccorda con una linea.
+- **Limite noto:** il punto più lontano può coprire un'ombra (valle, edificio) che sta in mezzo. Il bordo mostra «fin dove si è sentiti», non «tutta l'area interna è coperta». Per questo la mappa può mostrare anche i **punti veri** (opzione), un punto per cella.
+- Una mobile ferma con tanti punti non pesa più di una in movimento (**un punto per cella**).
 - Nessun dato di un nominativo si nasconde: nominativo e posizione sono sempre mostrati (`docs/regole-radioamatoriali.md`).
 
-## 5. Che cosa serve per farlo davvero (nessuno è fatto)
-1. **Il nodo raccoglie** il BEACON di posizione a R10 con RSSI e SNR (oggi non lo decodifica).
-2. **Il nodo li manda al reflector** in un messaggio nuovo (oggi i messaggi del nodo non portano posizione di una mobile con qualità).
-3. **Il reflector li registra** per nodo, gradino, RSSI e SNR e li serve alla mappa (patch in `reflector/`, la v2 non si tocca).
-4. **La mappa** (`site/mappa-tracce.js`, `site/mappa-app.js`) disegna i tre strati.
+## 5. Permanenza, invecchiamento e storico
+**Le mappe sono permanenti e stanno sul reflector.** Non si ricalcolano da zero a ogni apertura e sopravvivono ai riavvii.
 
-## 6. Limiti dichiarati
-- **Il nodo non sente la mobile in qualunque momento:** a riposo ascolta R10, in voce ascolta R5. I punti arrivano quando il nodo è nello stato giusto: la copertura a R5 si riempie solo con le conversazioni vere.
+**Due livelli:**
+1. **Mappa corrente** (quella che si vede di base): per nodo e per layer, calcolata sui punti degli **ultimi 30 giorni** (proposta). Si salva come file riscritto in modo atomico a ogni aggiornamento (scrittura su file temporaneo e poi rinomina), così un riavvio a metà non la rovina.
+2. **Storico** (archivio che non si cancella): **ogni punto ricevuto si aggiunge** a un file del nodo e del mese. I file **crescono**: per questo vanno salvati e deve esserci il modo di recuperarli.
+
+**Invecchiamento:** se per un settore non arrivano punti nuovi per più di 30 giorni, il suo bordo **rientra lentamente** verso il cerchio di partenza (l'antenna può essere spostata, un ostacolo può comparire). Lo storico non cambia: il punto vecchio resta lì.
+
+**Cartella dello storico (richiesta dell'autore, 18/12/2026):**
+- Sta sul **disco USB collegato a Prime**, la macchina dove gira il reflector. **Il percorso esatto non è ancora deciso** (non si inventa: da indicare dall'autore).
+- Struttura proposta, un file per nodo e per mese:
+```
+storico-coperture/
+  IU5HJU-N/
+    2026-12.jsonl      un punto per riga: ora, mobile, lat, lon, gradino, RSSI, SNR
+    2026-11.jsonl.gz   i mesi chiusi si comprimono
+  <altro nodo>/ ...
+  correnti/
+    IU5HJU-N.json      la mappa corrente (ultimi 30 giorni)
+```
+- **Solo aggiunta** nel file del mese in corso; mai riscrittura. I mesi chiusi si comprimono (proposta).
+- **Chiunque può cercare una copertura passata:** nella mappa, scelto un nodo, un selettore di **data o periodo** ricostruisce i layer di quel periodo dallo storico, e c'è il **download del file** del mese. Stessa logica dei layer della mappa corrente.
+- **Spazio (stima, da verificare con dati veri):** un punto in JSON è circa 100 byte. Con 20 mobili che mandano un BEACON ogni 10 minuti sono circa 2900 punti al giorno, cioè 0,3 MB al giorno e circa 9 MB al mese per un nodo che le sente tutte. Un disco USB li regge per anni. L'ordine di grandezza è una stima, non una misura.
+- **Salvataggio:** una copia di sicurezza della cartella (altro disco o altra macchina) è consigliata. **Da decidere.**
+
+## 6. Da dove vengono i dati
+| Strato | Posizione | Qualità | Stato |
+|---|---|---|---|
+| R10 | BEACON di posizione automatico della mobile (15 byte, `docs/posizione-r10-v3.md`) | RSSI e SNR misurati dal nodo | **la mobile lo manda** (scritto il 17/12/2026, solo modo Dati, mai su schede); **il nodo non lo raccoglie ancora** |
+| R5 | pacchetto 0 (START) di ogni PTT: porta la posizione (`docs/voce-standard-v3.md`) | rapporto di ricezione del nodo (RSSI, SNR; v2 `quality_report.h`, `kNodeQuality`) | il reflector oggi registra le posizioni (tracce) ma **non** RSSI/SNR per punto |
+| Prevista | calcolata | nessuna | da scrivere |
+
+## 7. Che cosa serve per farlo davvero (nessuno è fatto)
+1. **Il nodo raccoglie** il BEACON di posizione a R10 con RSSI e SNR (oggi non lo decodifica). Lezione del 17/12/2026: la prova parte da un `Station` appena creato, senza invii, e il log su scheda si chiede subito.
+2. **Il nodo li manda al reflector** in un messaggio nuovo (oggi i messaggi del nodo non portano posizione di una mobile con qualità).
+3. **Il reflector registra** nella mappa corrente e nello storico, per nodo, gradino, RSSI e SNR (patch in `reflector/`: la v2 non si tocca).
+4. **Il reflector serve** mappa corrente, storico per periodo e download dei file.
+5. **La mappa** (`site/mappa-tracce.js`, `site/mappa-app.js`) ha il tasto **Coperture**, i layer, il clic sul nodo e il selettore di data.
+
+## 8. Limiti dichiarati
+- **Il nodo non sente la mobile in qualunque momento:** a riposo ascolta R10, in voce ascolta R5. La copertura a R5 si riempie solo con le conversazioni vere.
 - **Un punto non sentito non si vede:** la mappa mostra dove si è sentiti, non dove non si è sentiti.
 - **La previsione vale quanto *n*:** con pochi punti è una stima, e va scritto sulla mappa.
-- **La potenza della mobile** deve essere nota o uguale (+17 dBm di base; il +20 del beacon cambierebbe il margine: il frame non la porta, va deciso).
+- **La potenza della mobile** deve essere nota o uguale (+17 dBm di base; il +20 del beacon cambierebbe il margine: il frame non la porta).
 - Tutto è non provato su schede.
 
-## 7. Decisioni aperte (all'autore)
-1. **Dove si vede:** nella mappa pubblica del reflector, nella pagina del nodo, nell'app, o in più posti?
-2. **Visibile a tutti** o solo a chi gestisce il nodo? (La posizione di una mobile è già pubblica sulla mappa delle tracce.)
-3. **Finestra di tempo di partenza** (proposta: 7 giorni) e **quanti punti tenere** per nodo.
-4. **Valore di partenza di *n*** finché i punti sono pochi (proposta: 3,0).
-5. **La potenza** va nel frame del BEACON di posizione (1 byte) o si dà per nota?
-6. ~~Il nodo manda un BEACON «sono a R10»~~: **non serve** (17/12/2026): il BEACON con l'ora che il nodo manda a R10 basta. Il nodo a riposo lo manda ora da solo a R10 (`docs/posizione-r10-v3.md` §9, 17/12/2026; provato sul PC, non su schede).
+## 9. Decisioni
+**Prese dall'autore (18/12/2026):**
+- Mappe **permanenti** sul reflector, che si adattano ai punti in arrivo; cerchio di partenza che diventa copertura reale.
+- Layer dal tasto **Coperture**: R10, R5 e una terza (previsione).
+- **Storico** in una cartella sul disco USB di Prime, consultabile da chiunque; la copertura di ogni nodo si apre cliccando il nodo.
+
+**Proposte, da confermare:**
+1. Nome del terzo layer: **«Prevista»**.
+2. Finestra della mappa corrente: **30 giorni**, con rientro lento dei settori senza punti nuovi.
+3. Valore di partenza di *n*: **3,0**.
+4. **36 settori** da 10° per il bordo.
+5. File dello storico: un `.jsonl` per nodo e per mese, mesi chiusi compressi.
+6. **Percorso** della cartella sul disco di Prime e **copia di sicurezza**: da indicare.
+7. Potenza della mobile: si dà per nota a +17 dBm (nel frame, 1 byte, solo se il +20 dBm diventa un uso normale).
+8. Dove si vede oltre alla mappa pubblica del reflector: pagina del nodo e app (dopo).
+
+**Chiusa:** il nodo **non** manda un BEACON «sono a R10»: basta il BEACON con l'ora che manda a R10 (nodo a riposo, `docs/posizione-r10-v3.md` §9; provato sul PC, non su schede).
