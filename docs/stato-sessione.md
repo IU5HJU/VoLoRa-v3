@@ -49,7 +49,7 @@
 
 ## 5. CI
 - Dal 18/12/2026: **solo l'ultimo push per ramo** (le esecuzioni vecchie si annullano), **i firmware si compilano subito** senza aspettare le prove, la pubblicazione aspetta anche le prove, **i commit di soli documenti non fanno partire niente** (restano dentro `docs/pdf/**` e `docs/modi-radio-v3.md`).
-- Le prove sul PC durano circa 22 minuti (un job solo): dividerle in più job è il prossimo passo (non fatto).
+- Le prove sul PC sono divise in 4 job in parallelo (`prove-sim`, `prove-fw`, `prove-rete`, `prove-app`), stessi 63 passi di prima. Durata nuova: da misurare sul primo run.
 - Le prove che leggono i documenti girano solo con un push che tocca codice.
 
 ## 6. Comandi utili

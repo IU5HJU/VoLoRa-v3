@@ -36,15 +36,13 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Prove sul PC
+  prove-sim:
+    name: "Prove sul PC: simulatori e protocollo"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Logica del firmware di misura
-        run: make -C firmware/misura test
       - name: Simulatore del protocollo immagini
         run: python3 tests/sim/test_sim_immagini.py
       - name: "Simulatore immagini, stesso risultato dopo la separazione in mittente, ricevitore e collegamento"
@@ -121,6 +119,36 @@ jobs:
         run: python3 tests/sim/test_config_nodo.py
       - name: Prove ascolto del nodo
         run: python3 tests/sim/test_ascolto_nodo.py
+
+  prove-fw:
+    name: "Prove sul PC: nucleo firmware V3 (C++)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Logica del firmware di misura
+        run: make -C firmware/misura test
+      - name: Installa Pillow e numpy (immagine a livelli)
+        run: pip install pillow numpy
+      - name: Nucleo del firmware V3 (C++, ASan e UBSan, contro i vettori del riferimento Python)
+        run: make -C firmware/v3 test
+      - name: I vettori del firmware V3 sono aggiornati
+        run: python3 tests/sim/test_vettori_firmware.py
+      - name: Immagine a livelli (JPEG progressivo)
+        run: python3 tests/sim/test_immagine_livelli.py
+      - name: Trasformatore JPEG progressivo in JavaScript
+        run: python3 tests/sim/test_jpeg_prog_js.py
+      - name: Limiti dei chip dai datasheet
+        run: python3 tests/sim/test_limiti_chip.py
+
+  prove-rete:
+    name: "Prove sul PC: reflector e rete"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Prove reflector V3
         run: python3 tests/sim/test_reflector_v3.py
       - name: Interoperabilita' del reflector V3 con il vlnode della v2
@@ -151,22 +179,18 @@ jobs:
         run: python3 -I tests/interop/test_node_net.py
       - name: Il nodo finto per il PC, testo, file piccolo e immagine fra due nodi attraverso il reflector C++ (socket UDP veri)
         run: python3 -I tests/interop/test_nodo_finto.py
+
+  prove-app:
+    name: "Prove sul PC: applicazione e pilota"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Ponte BLE telefono-scheda
         run: python3 tests/sim/test_ble_bridge.py
       - name: Firma stabile dell'APK (ritocco del progetto Android)
         run: python3 tests/sim/test_patch_android.py
-      - name: Installa Pillow e numpy (immagine a livelli)
-        run: pip install pillow numpy
-      - name: Nucleo del firmware V3 (C++, ASan e UBSan, contro i vettori del riferimento Python)
-        run: make -C firmware/v3 test
-      - name: I vettori del firmware V3 sono aggiornati
-        run: python3 tests/sim/test_vettori_firmware.py
-      - name: Immagine a livelli (JPEG progressivo)
-        run: python3 tests/sim/test_immagine_livelli.py
-      - name: Trasformatore JPEG progressivo in JavaScript
-        run: python3 tests/sim/test_jpeg_prog_js.py
-      - name: Limiti dei chip dai datasheet
-        run: python3 tests/sim/test_limiti_chip.py
       - name: Prove moduli UART finti
         run: python3 tests/app/test_uartlink.py
       - name: "Applicazione, logica"
@@ -187,6 +211,7 @@ jobs:
         run: |
           python3 tools/misura.py scala --simulate --modes L4,F3 --att 100,110 --out "$RUNNER_TEMP/sim.csv" --count 50
           python3 tools/misura.py analizza "$RUNNER_TEMP/sim.csv"
+
 
   firmware-v3:
     name: Firmware V3 ${{ matrix.board }} (compila)
@@ -398,7 +423,7 @@ jobs:
   pages:
     name: Pubblica su GitHub Pages
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [test, firmware, firmware-v3, app-android, reflector-debian12]      # la pubblicazione aspetta anche le prove sul PC (i firmware ora si compilano in parallelo)
+    needs: [prove-sim, prove-fw, prove-rete, prove-app, firmware, firmware-v3, app-android, reflector-debian12]      # la pubblicazione aspetta anche le prove sul PC (i firmware ora si compilano in parallelo)
     runs-on: ubuntu-latest
     permissions:
       contents: read
