@@ -44,7 +44,7 @@ constexpr double kCallEveryS = 5.0, kCallTimeoutS = 25.0, kReplyEveryS = 4.0, kR
 // cosi' nessuno trasmette sopra l'altro (half-duplex). Il chiamante si considera collegato e passa al gradino del modo SOLO quando sente l'ACK; il rispondente passa dopo l'ultimo ACK (kAckCount,
 // uno ogni kAckEveryS). Se l'handshake non si chiude entro kReplyTimeoutS il chiamante rinuncia e il rispondente torna in ascolto: tutte e due restano a R10.
 constexpr double kTurnGapS = 0.3, kAckEveryS = 1.6;
-constexpr int kAckCount = 3;
+constexpr int kAckCount = 2;
 // RICERCA AUTOMATICA (11/12/2026, richiesta dell'autore): appena si e' in Voce diretta, a riposo, ogni mobile si annuncia a R10 («CQ diretto»: nominativo e posizione) e ascolta gli
 // annunci degli altri; chi si sente va nell'elenco «stazioni trovate», da cui l'operatore sceglie con chi collegarsi. Con un'ora UTC valida l'annuncio esce in uno slot del
 // ciclo (10 s, 4 slot da 2 s per le mobili e 2 s riservati ai nodi, lo slot viene dal nominativo): niente tentativi a caso; senza ora, CAD e ritardo casuale.

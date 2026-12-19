@@ -169,7 +169,14 @@ class Board {
     sess_.setClock(utcValid_, utcMs_, clkSigma_, clkHops_, now);                  // l'ora UTC per gli slot della ricerca e per il CQ
     if (sess_.poll(now, &o) && o.tx) {
       if (o.announce && radio_->channelBusyV2()) { sess_.deferAnnounce(now); announceBusy_++; }   // annuncio di ricerca: canale occupato, si riprova fra poco
-      else { radio_->benchSend(o.frame, o.n); if (o.announce) { announced_++; sess_.announceSent(now); } else Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_); }
+      else {
+        radio_->benchSend(o.frame, o.n);
+        if (o.announce) { announced_++; sess_.announceSent(now); }
+        else {
+          Serial.printf("[voce diretta] sessione: frame %u byte a R%d\n", static_cast<unsigned>(o.n), rung_);
+          if (sub_ == kSubDirect && o.n >= 3 && o.frame[2] == vd::kSessCall) audio_->beep(1000, 50);       // CALL partita: il «roger» di fine trasmissione (stesso tono di sempre)
+        }
+      }
     }
     applyRung();
     // 2) la radio
@@ -191,6 +198,7 @@ class Board {
     }
     sess_.tick(now);
     applyRung();
+    sessionCues(now);
     pumpText(now);
     // 3) l'ultimo pacchetto di un turno in voce standard, atteso fino alla cadenza (la copia del ripetitore del pacchetto prima lo coprirebbe)
     sendParityIfDue(now);
@@ -206,6 +214,25 @@ class Board {
   void pumpText(double now) {
     if (txtLeft_ <= 0 || now < txtDue_ || busy() || radio_->channelBusyV2()) return;
     radio_->benchSend(txtBuf_, txtLen_); txtLeft_--; txtDue_ = now + 1.0;
+  }
+  // SUONI DELLA SESSIONE DIRETTA (19/12/2026, allineati a quelli che ci sono): CALL partita = «roger» 1000 Hz 50 ms (in loop); mi chiamano = i primi due bip della sveglia (500, 700 Hz); collegato e pronto a
+  // parlare (sul gradino del modo) = i tre bip crescenti della sveglia; nessuna risposta o handshake non chiuso = il bip grave di fallimento della sveglia (1000 Hz, 400 ms); l'altra esce = due bip discendenti (700, 500).
+  void sessionCues(double now) {
+    if (sub_ != kSubDirect) return;
+    const vd::State st = sess_.state();
+    if (st != cueSt_) {
+      const vd::State was = cueSt_; cueSt_ = st;
+      if (st == vd::State::Replying) { cueReplyAt_ = now; audio_->beep(tones_.hz[0], tones_.ms); delay(60); audio_->beep(tones_.hz[1], tones_.ms); }
+      else if (st == vd::State::Connected) cueReady_ = true;
+      else if (st == vd::State::NoAnswer || st == vd::State::Failed) audio_->beep(tones_.lowHz, tones_.lowMs);
+      else if (st == vd::State::Listening && was == vd::State::Replying && now - cueReplyAt_ >= vd::kReplyTimeoutS - 1.0) audio_->beep(tones_.lowHz, tones_.lowMs);
+      if (st != vd::State::Connected) { cueReady_ = false; cuePeerLeft_ = false; }
+    }
+    if (cueReady_ && st == vd::State::Connected && sess_.rungNow() == vd::modeInfo(sess_.mode()).rung && rung_ == sess_.rungNow()) {      // pronta: la radio e' gia' sul gradino del modo
+      cueReady_ = false;
+      for (int i = 0; i < 3; i++) { audio_->beep(tones_.hz[i], tones_.ms); if (i < 2) delay(60); }
+    }
+    if (st == vd::State::Connected && sess_.peerLeft() && !cuePeerLeft_) { cuePeerLeft_ = true; audio_->beep(tones_.hz[1], 80); delay(60); audio_->beep(tones_.hz[0], 80); }
   }
   void applyRung() {
     const int r = sess_.rungNow();
@@ -405,6 +432,7 @@ class Board {
   uint8_t txtBuf_[120] = {0}; size_t txtLen_ = 0; int txtLeft_ = 0; double txtDue_ = 0;
   bool utcValid_ = false; uint64_t utcMs_ = 0; uint16_t clkSigma_ = 50; uint8_t clkHops_ = 0; TimeSink* timeSink_ = nullptr; uint32_t announced_ = 0, announceBusy_ = 0;
   bool pttPending_ = false, rxHeard_ = false; double pressAt_ = 0;
+  vd::State cueSt_ = vd::State::Listening; bool cueReady_ = false, cuePeerLeft_ = false; double cueReplyAt_ = 0;
   Tones tones_; mobile::WakeTracker wake_; mobile::WakeSequencer wakeSeq_; mobile::PermitProbe probe_; bool wakeMicOff_ = false; uint16_t wakeSess_ = 0x2B41; uint32_t wakesSent_ = 0;
   static constexpr size_t kPreBuffer = 2;
   static constexpr double kPreBufferMaxS = 0.9;

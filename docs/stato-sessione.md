@@ -71,3 +71,8 @@
 - Corretto in `firmware/v3/src/voice_direct.h`: CALL -> REPLY (ogni 4 s, scade a 14 s) -> CONFIRM (solo dopo aver sentito la REPLY, +0,3 s) -> ACK (nuovo `kSessAck`=6, 3 volte ogni 1,6 s). Il chiamante e' collegato e passa al gradino del modo SOLO dopo l'ACK; il rispondente passa dopo l'ultimo ACK. Senza chiusura entro 14 s tutte e due restano a R10.
 - Provato SOLO sul PC (`make -C firmware/v3 test`, `tests/test_voice_direct.cpp`: niente sovrapposizioni, perdite 30-40%). Su schede: NON provato. Rischio noto: se tutti e tre gli ACK vanno persi il rispondente resta collegato a R5 da solo (il chiamante scade a R10).
 - Prima di dire «fatto»: servono i log di due mobili con firmware nuovo (CI) a 1 m.
+
+## 19/12/2026 - Voce diretta: suoni della sessione (da provare su schede)
+- Prova su schede dell'handshake a turni (log 16:17): entrambe COLLEGATI e a R5 (provato dall'autore). Il primo START era andato perso perche' non si capiva quando si poteva parlare.
+- Suoni, allineati a quelli esistenti (`voice_direct_board.h`, `sessionCues`): CALL partita = roger 1000 Hz 50 ms; mi chiamano = i primi due bip della sveglia (500, 700 Hz); collegato e radio gia' sul gradino del modo = i 3 bip crescenti della sveglia; nessuna risposta o handshake non chiuso = bip grave 1000 Hz 400 ms; l'altra esce = due bip discendenti.
+- ACK ridotti a 2 (il rispondente e' pronto prima). Non provato su schede: serve il log e il parere dell'autore sui toni.
