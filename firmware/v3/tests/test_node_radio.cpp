@@ -437,8 +437,31 @@ static void restPositionBeacon() {
   CHECK(r.shell->takeMobilePos(&m) && std::strcmp(m.call, "IK5ABC") == 0 && m.valid && !m.fromGps && std::fabs(m.snr + 4.0f) < 0.01f && "posizione da locatore: valida, non GPS, SNR conservato");
 }
 
+static void restSessionFrames() {
+  // 19/12/2026: le chiamate della voce diretta (CQ, CALL, REPLY, CONFIRM, ACK) portano nominativo e posizione a R10: il nodo a riposo, appena creato e senza nessun invio, le raccoglie come posizioni
+  Rig r(62, "IU5HJU", "IU5HJU/N"); r.nr->enableRest();
+  r.w.tickHook = [&](double t) { r.nr->service(t); r.shell->step(t); };
+  r.w.run(9.5, never);
+  uint8_t loc[7]; CHECK(v3::locatorBlock("JN53ml", loc) && "blocco da locatore");
+  uint8_t f[40];
+  const uint8_t kinds[] = {v3::vd::kSessCq, v3::vd::kSessCall, v3::vd::kSessReply, v3::vd::kSessConfirm, v3::vd::kSessAck};
+  for (uint8_t k : kinds) {
+    const size_t n = v3::vd::encSess(f, sizeof f, k, "IZ5FSN", k == v3::vd::kSessCq ? "CQ" : "IU5HJU", loc, 0, 0, 0);
+    CHECK(n == v3::vd::kSessLen && "frame di sessione");
+    r.node.onRx(f, n, -60.0, 8.0, r.w.t); r.w.run(r.w.t + 0.5, never);
+  }
+  CHECK(r.shell->mobilePosCount() == 5 && "cinque frame di sessione, cinque posizioni");
+  v3::node::Shell::MobilePos m;
+  CHECK(r.shell->takeMobilePos(&m) && std::strcmp(m.call, "IZ5FSN") == 0 && m.valid && m.rung == 10 && "nominativo, posizione e gradino R10");
+  while (r.shell->takeMobilePos(&m)) {}
+  const size_t ne = v3::vd::encSess(f, sizeof f, v3::vd::kSessExit, "IZ5FSN", "IU5HJU", loc, 0, 0, 0);
+  r.node.onRx(f, ne, -60.0, 8.0, r.w.t); r.w.run(r.w.t + 0.5, never);
+  CHECK(r.shell->mobilePosCount() == 5 && "l'ESCI non aggiunge una posizione");
+  CHECK(r.nr->inDataMode() && "il nodo resta a R10");
+}
+
 int main() {
-  restDataHello(); restPositionBeacon(); restBeacon10(); restNoExcursionDuringData();
+  restDataHello(); restPositionBeacon(); restSessionFrames(); restBeacon10(); restNoExcursionDuringData();
   restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

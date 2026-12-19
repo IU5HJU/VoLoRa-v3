@@ -20,6 +20,7 @@
 #include "img_proto.h"
 #include "pp_engine.h"
 #include "texts.h"
+#include "voice_direct.h"
 
 namespace v3 {
 namespace img {
@@ -224,6 +225,7 @@ class Station {
     if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
       if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubTesto) { onText(f, n, now, rssi, snr); return; }
       if ((f[0] & 15) == mesh::kTBeacon) { if (n == 15) onBeaconPosition(f, n, now, rssi, snr); else onBeacon(f, n, now); return; }
+      if ((f[0] & 15) == mesh::kTMesh && f[1] == vd::kSubSess) { onSessionFrame(f, n, now, rssi, snr); return; }      // chiamata della voce diretta fra due mobili, sentita a R10 (19/12/2026)
     }
     Msg m;
     if (!decode(f, n, &m)) { link_.onHeard(now, -1, false); return; }
@@ -334,6 +336,17 @@ class Station {
     mesh::Testo t;
     if (!mesh::decodeTesto(f, n, &t) || textDedupe_.isCopy(t.call, t.ident, now)) return;
     lastText_ = t; lastTextRssi_ = rssi; lastTextSnr_ = snr; textCount_++;
+  }
+  // Una mobile che CERCA (CQ), CHIAMA, RISPONDE, CONFERMA o fa l'ACK in voce diretta manda nominativo e posizione a R10: chi li sente (il nodo a riposo) li tratta come un BEACON di posizione, cosi' arrivano
+  // al reflector e in mappa. L'ESCI non porta niente di nuovo. Non e' un frame per questa stazione: nessun effetto sul collegamento.
+  void onSessionFrame(const uint8_t* f, size_t n, double now, double rssi, double snr) {
+    vd::Sess s;
+    if (!vd::decSess(f, n, &s) || s.kind == vd::kSessExit) return;
+    PosHeard h;
+    snprintf(h.call, sizeof h.call, "%s", s.frm); memcpy(h.pos, s.pos, 7);
+    h.rssi = static_cast<float>(rssi); h.snr = static_cast<float>(snr); h.rung = link_.rung; h.at = now;
+    if (posHead_ - posTail_ >= kPosQ) posTail_++;
+    posQ_[posHead_ % kPosQ] = h; posHead_++; posCount_++;
   }
   void onBeaconPosition(const uint8_t* f, size_t n, double now, double rssi, double snr) {
     PosHeard h;
