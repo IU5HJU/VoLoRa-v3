@@ -39,7 +39,12 @@ constexpr int kFramesPerPacket = 12;               // 12 frame da 40 ms = 0,48 s
 constexpr double kPacketS = 0.48;
 constexpr double kMarginDb = 6.0, kMarginMinDb = 3.0;
 constexpr int kCallRung = 10;                      // la sessione si fa a R10, come la negoziazione delle immagini
-constexpr double kCallEveryS = 5.0, kCallTimeoutS = 25.0, kReplyEveryS = 2.0, kReplyTimeoutS = 10.0;
+constexpr double kCallEveryS = 5.0, kCallTimeoutS = 25.0, kReplyEveryS = 4.0, kReplyTimeoutS = 14.0;
+// HANDSHAKE A TURNI (19/12/2026, log dell'autore: nemmeno un QSO a 1 m): CALL -> REPLY -> CONFIRM -> ACK, ognuno parte SOLO dopo aver sentito il frame precedente (kTurnGapS dopo la sua fine),
+// cosi' nessuno trasmette sopra l'altro (half-duplex). Il chiamante si considera collegato e passa al gradino del modo SOLO quando sente l'ACK; il rispondente passa dopo l'ultimo ACK (kAckCount,
+// uno ogni kAckEveryS). Se l'handshake non si chiude entro kReplyTimeoutS il chiamante rinuncia e il rispondente torna in ascolto: tutte e due restano a R10.
+constexpr double kTurnGapS = 0.3, kAckEveryS = 1.6;
+constexpr int kAckCount = 3;
 // RICERCA AUTOMATICA (11/12/2026, richiesta dell'autore): appena si e' in Voce diretta, a riposo, ogni mobile si annuncia a R10 («CQ diretto»: nominativo e posizione) e ascolta gli
 // annunci degli altri; chi si sente va nell'elenco «stazioni trovate», da cui l'operatore sceglie con chi collegarsi. Con un'ora UTC valida l'annuncio esce in uno slot del
 // ciclo (10 s, 4 slot da 2 s per le mobili e 2 s riservati ai nodi, lo slot viene dal nominativo): niente tentativi a caso; senza ora, CAD e ritardo casuale.
@@ -159,13 +164,13 @@ inline bool decVoce(const uint8_t* b, size_t n, VoceFrame* v) {
 }
 
 // ------------------------------------------------------------------------------------------------ frame VOCE_SESS 14/14 (23 byte di corpo)
-enum SessKind : uint8_t { kSessCall = 1, kSessReply = 2, kSessConfirm = 3, kSessExit = 4, kSessCq = 5 };
+enum SessKind : uint8_t { kSessCall = 1, kSessReply = 2, kSessConfirm = 3, kSessExit = 4, kSessCq = 5, kSessAck = 6 };
 struct Sess { uint8_t kind = 0; char frm[9] = "", to[9] = ""; uint8_t pos[7] = {0, 0, 0, 0, 0, 0, 0}; int8_t rssi = 0, snr = 0; uint8_t mode = 0;
              bool hasTime = false; uint64_t utcMs = 0; uint16_t sigmaMs = 0; uint8_t hops = 0; };      // il CQ puo' portare un'ora di riferimento (11/12/2026)
 constexpr size_t kSessLen = 2 + 23;
 constexpr size_t kSessTimeLen = 9, kSessCqTimeLen = kSessLen + kSessTimeLen;       // CQ con l'ora: secondi Unix (4), millisecondi (2), incertezza in ms (2), salti (1): come nel BEACON con l'ora
 inline size_t encSess(uint8_t* out, size_t cap, uint8_t kind, const char* frm, const char* to, const uint8_t* pos7, int8_t rssi, int8_t snr, uint8_t mode) {
-  if (cap < kSessLen || kind < 1 || kind > 5 || mode > 7) return 0;
+  if (cap < kSessLen || kind < 1 || kind > 6 || mode > 7) return 0;
   out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubSess; out[2] = kind;
   if (!mesh::packCall(frm, out + 3) || !mesh::packCall(to, out + 9)) return 0;
   memcpy(out + 15, pos7, 7);
@@ -184,7 +189,7 @@ inline size_t encSessCq(uint8_t* out, size_t cap, const char* frm, const uint8_t
 }
 inline bool decSess(const uint8_t* b, size_t n, Sess* s) {
   if (n < kSessLen || (n != kSessLen && !(n == kSessCqTimeLen && b[2] == kSessCq)) || (b[0] >> 4) != mesh::kVersion || (b[0] & 15) != mesh::kTMesh || b[1] != kSubSess) return false;
-  if (b[2] < 1 || b[2] > 5 || b[24] > 7) return false;
+  if (b[2] < 1 || b[2] > 6 || b[24] > 7) return false;
   if (!mesh::unpackCall(b + 3, s->frm) || !mesh::unpackCall(b + 9, s->to) || !posValid(b + 15)) return false;
   s->kind = b[2]; memcpy(s->pos, b + 15, 7); s->rssi = static_cast<int8_t>(b[22]); s->snr = static_cast<int8_t>(b[23]); s->mode = b[24];
   s->hasTime = false;
@@ -232,7 +237,7 @@ class Session {
     uint8_t t[6];
     if (!mesh::packCall(peer, t) || sameCall(peer, me_)) return false;
     snprintf(peer_, sizeof(peer_), "%s", peer);
-    st_ = State::Calling; t0_ = now; nextTx_ = now; calls_ = 0; havePeer_ = false; peerLeft_ = false;
+    st_ = State::Calling; t0_ = now; nextTx_ = now; calls_ = 0; gotReply_ = false; confirmDue_ = -1; havePeer_ = false; peerLeft_ = false;
     return true;
   }
   void listen(double now) { toListening(now); }
@@ -307,6 +312,15 @@ class Session {
         }
         break;
       case State::Calling:
+        if (gotReply_) {                                                 // risposta sentita: si conferma (una volta per ogni REPLY sentita), si aspetta l'ACK
+          if (now - tReply_ >= kReplyTimeoutS) { gotReply_ = false; st_ = State::NoAnswer; tEnd_ = now; return false; }
+          if (confirmDue_ >= 0 && now >= confirmDue_) {
+            confirmDue_ = -1;
+            out->n = encSess(out->frame, sizeof(out->frame), kSessConfirm, me_, peer_, pos_, 0, 0, static_cast<uint8_t>(mode_));
+            out->tx = out->n > 0; return out->tx;
+          }
+          return false;
+        }
         if (now - t0_ >= kCallTimeoutS) { st_ = State::NoAnswer; tEnd_ = now; return false; }
         if (now >= nextTx_) {
           calls_++; nextTx_ = now + kCallEveryS;
@@ -323,9 +337,9 @@ class Session {
         }
         break;
       case State::Connected:
-        if (confirmLeft_ > 0 && now >= nextTx_) {                       // le conferme escono a R10; poi si passa al gradino del modo
-          confirmLeft_--; nextTx_ = now + 0.4;
-          out->n = encSess(out->frame, sizeof(out->frame), kSessConfirm, me_, peer_, pos_, 0, 0, static_cast<uint8_t>(mode_));
+        if (confirmLeft_ > 0 && now >= nextTx_) {                       // il rispondente: gli ACK escono a R10; poi si passa al gradino del modo
+          confirmLeft_--; nextTx_ = now + kAckEveryS;
+          out->n = encSess(out->frame, sizeof(out->frame), kSessAck, me_, peer_, pos_, 0, 0, static_cast<uint8_t>(mode_));
           out->tx = out->n > 0;
           if (confirmLeft_ == 0) out->setRung = modeInfo(mode_).rung;   // dopo l'ultima conferma (il guscio la trasmette e poi cambia gradino)
           return out->tx;
@@ -465,7 +479,9 @@ class Session {
     Found& f = found_[k];
     snprintf(f.call, sizeof(f.call), "%s", s.frm); memcpy(f.pos, s.pos, 7); f.rssi = clampS8(rssi); f.snr = clampS8(snr); f.level = lvl; f.at = now;
   }
+  bool gotReply_ = false; double tReply_ = 0, confirmDue_ = -1;
   void toListening(double now) {
+    gotReply_ = false; confirmDue_ = -1;
     st_ = State::Listening; peer_[0] = 0; t0_ = now; confirmLeft_ = 0; exitLeft_ = 0; txOver_ = false; rxOver_ = false; mode_ = 0; havePeer_ = false; peerLeft_ = false; qh_ = qn_ = 0;
     lastLoss_ = -1; peerLoss_ = 0; havePeerReport_ = false; lastHeard_ = 0;
     nextAnn_ = now + 1.0; holdUntil_ = 0; lastCycle_ = -1;                // ricerca: il primo annuncio esce subito (senza ora) o nel prossimo slot
@@ -489,7 +505,7 @@ class Session {
           if (m == kNoMode) return;                                      // troppo debole per qualunque modo: non si risponde (il chiamante scade)
           snprintf(peer_, sizeof(peer_), "%s", s.frm); memcpy(peerPos_, s.pos, 7); havePeer_ = true; peerLeft_ = false;
           rssiHeard_ = rssi; snrHeard_ = snr; level_ = lvl; proposal_ = m;
-          st_ = State::Replying; t0_ = now; nextTx_ = now;
+          st_ = State::Replying; t0_ = now; nextTx_ = now + kTurnGapS;
         }
         break;
       case kSessReply:
@@ -500,12 +516,19 @@ class Session {
           if (m == kNoMode) { st_ = State::Failed; tEnd_ = now; return; }
           if (s.mode > static_cast<uint8_t>(m) && s.mode < kModeCount) m = s.mode;     // la proposta piu' robusta vince
           memcpy(peerPos_, s.pos, 7); havePeer_ = true; level_ = lvl;
-          mode_ = m; st_ = State::Connected; tConn_ = now; confirmLeft_ = 3; nextTx_ = now; lastRx_ = now;
+          mode_ = m; lastRx_ = now;
+          if (!gotReply_) { gotReply_ = true; tReply_ = now; }
+          confirmDue_ = now + kTurnGapS;                                  // si conferma dopo la fine della sua REPLY (anche se la REPLY si ripete: la mia CONFIRM era andata persa)
         }
         break;
       case kSessConfirm:
         if (st_ != State::Replying || !sameCall(s.frm, peer_) || rung != kCallRung || s.mode >= kModeCount) return;
         mode_ = s.mode; st_ = State::Connected; tConn_ = now; lastRx_ = now;
+        confirmLeft_ = kAckCount; nextTx_ = now + kTurnGapS;            // ACK a R10, poi il gradino del modo
+        break;
+      case kSessAck:
+        if (st_ != State::Calling || !gotReply_ || !sameCall(s.frm, peer_) || rung != kCallRung || s.mode >= kModeCount) return;
+        mode_ = s.mode; gotReply_ = false; st_ = State::Connected; tConn_ = now; lastRx_ = now; confirmLeft_ = 0;     // chiuso: si passa subito al gradino del modo
         break;
       case kSessExit:
         if (!sameCall(s.frm, peer_)) return;

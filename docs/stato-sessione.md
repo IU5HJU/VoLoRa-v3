@@ -64,3 +64,10 @@
 - Pagina del nodo: `python3 tools/gen_nodo_page.py` (rigenera `nodo_page.h` e `archivio_page.h`), poi `node tests/page/run_nodo_rete.js`.
 - Riferimento Python del protocollo: `tools/img_proto.py`; conformità C++ con `firmware/v3/build/tracce` (la rigenera il Makefile); golden del simulatore con `python3 tools/golden_sim_immagini.py scrivi` solo per cambi voluti.
 - Seriale del nodo/mobile: l'autore la legge da un PC con AnyDesk; chiedere sempre le righe che contano, non il log intero.
+
+
+## 19/12/2026 - Voce diretta: handshake a turni (da provare su schede)
+- Log dell'autore: due mobili a 1 m, nessun QSO. Cause: CONFIRM del chiamante e REPLY del rispondente si sovrapponevano (half-duplex, entrambi a R10); il chiamante si dichiarava collegato e passava a R5 subito, il rispondente scadeva a R10.
+- Corretto in `firmware/v3/src/voice_direct.h`: CALL -> REPLY (ogni 4 s, scade a 14 s) -> CONFIRM (solo dopo aver sentito la REPLY, +0,3 s) -> ACK (nuovo `kSessAck`=6, 3 volte ogni 1,6 s). Il chiamante e' collegato e passa al gradino del modo SOLO dopo l'ACK; il rispondente passa dopo l'ultimo ACK. Senza chiusura entro 14 s tutte e due restano a R10.
+- Provato SOLO sul PC (`make -C firmware/v3 test`, `tests/test_voice_direct.cpp`: niente sovrapposizioni, perdite 30-40%). Su schede: NON provato. Rischio noto: se tutti e tre gli ACK vanno persi il rispondente resta collegato a R5 da solo (il chiamante scade a R10).
+- Prima di dire «fatto»: servono i log di due mobili con firmware nuovo (CI) a 1 m.

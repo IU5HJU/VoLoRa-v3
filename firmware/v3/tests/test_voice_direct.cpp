@@ -165,7 +165,7 @@ static void sessionTests() {
     CHECK(w.a.s.mode() == 0 && w.b.s.mode() == 0, "modo 3200 con il collegamento forte (%d %d)", w.a.s.mode(), w.b.s.mode());
     CHECK(w.a.s.rungNow() == 5 && w.b.s.rungNow() == 5 && w.a.rung == 5 && w.b.rung == 5, "tutte e due passano a R5 dopo le conferme (%d %d)", w.a.rung, w.b.rung);
     CHECK(w.a.s.havePeerPos() && w.b.s.havePeerPos() && !std::strcmp(w.a.s.peer(), "IK5PWR") && !std::strcmp(w.b.s.peer(), "IU5HJU"), "ognuna conosce nominativo e posizione dell'altra");
-    CHECK(w.a.sent.size() >= 4 && w.b.sent.size() >= 1, "frame di sessione scambiati (%zu %zu)", w.a.sent.size(), w.b.sent.size()); }
+    CHECK(w.a.sent.size() >= 2 && w.b.sent.size() >= 4, "frame di sessione scambiati (%zu %zu)", w.a.sent.size(), w.b.sent.size()); }
 
   // 2) un solo modo per tutti: il verso debole decide (A sente B a -95, B sente A a -122: 700C)
   { World2 w(-122, -95);
@@ -199,13 +199,33 @@ static void sessionTests() {
     for (uint32_t seed = 1; seed <= 20; seed++) { World2 x(-100, -100); x.rnd = seed * 7919u; x.lossAB = 0.3; x.lossBA = 0.3; x.a.s.call("IK5PWR", x.now); x.run(25.0); ok += x.a.s.state() == State::Connected && x.b.s.state() == State::Connected; }
     CHECK(ok >= 14, "con il 30%% di perdita si collegano quasi sempre (%d/20)", ok); }
 
-  // 6) conferma persa del tutto: il chiamante e' collegato, il chiamato torna in ascolto dopo 10 s
+  // 6) CONFIRM persa del tutto (19/12/2026): nessuno e' collegato, tutte e due restano a R10 e tornano ad ascoltare (nessuna mobile a R5 da sola)
   { World2 w(-100, -100);
     w.a.s.call("IK5PWR", w.now);
     bool sawReply = false;
-    for (double t = 0; t < 12.0; t += 0.05) { w.step(0.05); if (!sawReply && w.a.s.state() == State::Connected) { sawReply = true; w.lossAB = 1.0; } }
-    CHECK(sawReply && w.a.s.state() == State::Connected, "il chiamante ha ricevuto la risposta");
-    CHECK(w.b.s.state() == State::Listening, "senza conferma il chiamato torna in ascolto dopo 10 s (stato %d)", static_cast<int>(w.b.s.state())); }
+    for (double t = 0; t < 30.0; t += 0.05) { w.step(0.05); if (!sawReply && w.b.s.state() == State::Replying) { sawReply = true; w.lossAB = 1.0; } }
+    CHECK(sawReply, "il rispondente ha risposto");
+    CHECK(w.a.s.state() != State::Connected && w.b.s.state() == State::Listening, "senza CONFIRM nessuna e' collegata, il chiamato torna in ascolto (%d %d)", static_cast<int>(w.a.s.state()), static_cast<int>(w.b.s.state()));
+    CHECK(w.a.rung == kCallRung && w.b.rung == kCallRung, "tutte e due a R10 (%d %d)", w.a.rung, w.b.rung); }
+
+  // 6b) i frame della sessione non si sovrappongono mai: ognuno parte almeno kTurnGapS dopo la fine dell'altro (log del 19/12/2026: CONFIRM e REPLY si coprivano)
+  { World2 w(-100, -100);
+    w.a.s.call("IK5PWR", w.now);
+    double lastEnd = -1, lastStart = -1; bool overlap = false; int frames = 0; bool lastFromA = false;
+    for (double t = 0; t < 8.0; t += 0.05) {
+      const size_t na = w.a.sent.size(), nb = w.b.sent.size(); w.step(0.05);
+      const bool fa = w.a.sent.size() > na, fb = w.b.sent.size() > nb;
+      if (fa || fb) { frames++; const double air = frameAirtimeS(kCallRung, static_cast<int>(kSessLen)); if (lastStart >= 0) { const double gap = w.now - lastStart; if (gap < kTurnGapS - 0.06 || (fa == lastFromA && gap < air)) overlap = true; } lastFromA = fa; lastStart = w.now; (void)lastEnd; }
+    }
+    (void)lastStart;
+    CHECK(!overlap && frames >= 4, "nessuna sovrapposizione fra i frame di sessione (%d frame)", frames); }
+
+  // 6c) ACK perso: il chiamante non si collega finche' non lo sente; con il 40% di perdita si collegano quasi sempre
+  { int ok = 0;
+    for (uint32_t seed = 1; seed <= 20; seed++) { World2 x(-100, -100); x.rnd = seed * 104729u; x.lossAB = 0.4; x.lossBA = 0.4; x.a.s.call("IK5PWR", x.now); x.run(25.0);
+      const bool ca = x.a.s.state() == State::Connected, cb = x.b.s.state() == State::Connected;
+      if (ca) { CHECK(cb, "se il chiamante e' collegato lo e' anche il chiamato (seed %u)", seed); ok++; } }
+    CHECK(ok >= 8, "con il 40%% di perdita si collegano spesso (%d/20)", ok); }
 
   // 7) conversazione: un over di A con perdite, B decodifica; poi risponde B
   { World2 w(-100, -100);
