@@ -105,6 +105,16 @@ class Shell {
     if (posHead_ - posTail_ >= kPosQ) posTail_++;                         // piena: si perde la piu' vecchia
     posQ_[posHead_ % kPosQ] = m; posHead_++; posCount_++;
   }
+  // Collegamento della voce diretta fra due mobili, sentito a R10 (19/12/2026): coda come quella delle posizioni, in attesa del reflector (REFL_COLLEGAMENTO)
+  struct MobileLink { char a[9], b[9]; float rssi; double at; };
+  void onMobileLink(const char* a, const char* b, float rssi, double now) {
+    MobileLink l; std::snprintf(l.a, sizeof(l.a), "%.8s", a); std::snprintf(l.b, sizeof(l.b), "%.8s", b); l.rssi = rssi; l.at = now;
+    if (linkHead_ - linkTail_ >= kLinkQ) linkTail_++;
+    linkQ_[linkHead_ % kLinkQ] = l; linkHead_++; linkCount_++;
+  }
+  uint32_t mobileLinkCount() const { return linkCount_; }
+  bool peekMobileLink(MobileLink* out) const { if (linkTail_ == linkHead_) return false; *out = linkQ_[linkTail_ % kLinkQ]; return true; }
+  void dropMobileLink() { if (linkTail_ != linkHead_) linkTail_++; }
   uint32_t mobilePosCount() const { return posCount_; }
   bool peekMobilePos(MobilePos* out) const { if (posTail_ == posHead_) return false; *out = posQ_[posTail_ % kPosQ]; return true; }      // la guarda senza toglierla (si toglie con dropMobilePos quando e' partita)
   void dropMobilePos() { if (posTail_ != posHead_) posTail_++; }
@@ -333,6 +343,8 @@ class Shell {
   Manual manualState_ = Manual::None; Stage manualStage_ = Stage::R5; char manualFin_[13] = "";
   Heard heard_[kHeardN];
   static constexpr uint32_t kPosQ = 16;
+  static constexpr uint32_t kLinkQ = 8;
+  MobileLink linkQ_[kLinkQ]; uint32_t linkHead_ = 0, linkTail_ = 0, linkCount_ = 0;
   MobilePos posQ_[kPosQ]; uint32_t posHead_ = 0, posTail_ = 0, posCount_ = 0;
 };
 

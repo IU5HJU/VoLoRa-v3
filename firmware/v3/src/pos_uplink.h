@@ -30,6 +30,27 @@ inline refl::Posizione makePosizione(const M& m, double now) {
   return p;
 }
 
+struct LinkSink {
+  virtual ~LinkSink() {}
+  virtual bool online() = 0;
+  virtual bool sendLink(const refl::Collegamento& c) = 0;
+};
+// Collegamenti della voce diretta (19/12/2026): stessa logica dei punti, senza posizione.
+template <class Src>
+inline int pumpLinks(Src& src, LinkSink& sink, double now) {
+  int sent = 0;
+  typename Src::MobileLink m;
+  while (sink.online() && src.peekMobileLink(&m)) {
+    refl::Collegamento c; std::memset(&c, 0, sizeof c);
+    std::snprintf(c.a, sizeof(c.a), "%.8s", m.a); std::snprintf(c.b, sizeof(c.b), "%.8s", m.b);
+    const double r = std::floor(static_cast<double>(m.rssi) + 0.5); c.rssi = static_cast<int16_t>(r < -32768 ? -32768 : r > 32767 ? 32767 : r);
+    const double a = now - m.at; c.ageS = static_cast<uint16_t>(a < 0 ? 0 : a > 65535 ? 65535 : a);
+    if (!sink.sendLink(c)) break;
+    src.dropMobileLink(); sent++;
+  }
+  return sent;
+}
+
 // Un giro: manda i punti in coda finche' il reflector li accetta. Un punto senza posizione valida si scarta (al reflector non serve). Ritorna quanti ne sono partiti.
 template <class Src>
 inline int pumpPositions(Src& src, PosSink& sink, double now) {

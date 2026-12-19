@@ -80,6 +80,9 @@ class Station {
   double nodeBeaconAt() const { return nodeBeaconAt_; }
   // Coda dei BEACON di posizione sentiti (la costruisce la Station, non un Sender: lezione del 17/12/2026). Piena (8): si perde il piu' vecchio.
   uint32_t positionBeacons() const { return posCount_; }
+  // Collegamento della voce diretta sentito a R10 (CONFIRM: chi ha chiamato conferma, ACK: chi ha risposto chiude): una coppia di nominativi, una volta ogni kLinkDedupS per la stessa coppia
+  struct LinkHeard { char a[9], b[9]; float rssi, snr; double at; };
+  bool takeLink(LinkHeard* out) { if (linkTail_ == linkHead_) return false; *out = linkQ_[linkTail_ % 4]; linkTail_++; return true; }
   bool takePosition(PosHeard* out) { if (posTail_ == posHead_) return false; *out = posQ_[posTail_ % kPosQ]; posTail_++; return true; }
 
   // ----- avvio del ping-pong: OFFER con ruoli, GRUPPO, sessioni dei ripetitori con D (02/12/2026) -----
@@ -347,6 +350,15 @@ class Station {
     h.rssi = static_cast<float>(rssi); h.snr = static_cast<float>(snr); h.rung = link_.rung; h.at = now;
     if (posHead_ - posTail_ >= kPosQ) posTail_++;
     posQ_[posHead_ % kPosQ] = h; posHead_++; posCount_++;
+    if (s.kind == vd::kSessConfirm || s.kind == vd::kSessAck) {         // la coppia e' ordinata come chiamante/rispondente a seconda del frame: per non duplicare si confronta senza ordine
+      const bool same = lastLinkAt_ > -1e8 && now - lastLinkAt_ < kLinkDedupS && ((vd::sameCall(lastLinkA_, s.frm) && vd::sameCall(lastLinkB_, s.to)) || (vd::sameCall(lastLinkA_, s.to) && vd::sameCall(lastLinkB_, s.frm)));
+      if (!same) {
+        LinkHeard l; snprintf(l.a, sizeof l.a, "%s", s.frm); snprintf(l.b, sizeof l.b, "%s", s.to); l.rssi = h.rssi; l.snr = h.snr; l.at = now;
+        if (linkHead_ - linkTail_ >= 4) linkTail_++;
+        linkQ_[linkHead_ % 4] = l; linkHead_++;
+        snprintf(lastLinkA_, sizeof lastLinkA_, "%s", s.frm); snprintf(lastLinkB_, sizeof lastLinkB_, "%s", s.to); lastLinkAt_ = now;
+      }
+    }
   }
   void onBeaconPosition(const uint8_t* f, size_t n, double now, double rssi, double snr) {
     PosHeard h;
@@ -706,6 +718,8 @@ class Station {
   uint32_t textCount_ = 0, beaconsSent_ = 0, beaconsAdopted_ = 0, nodeBeacons_ = 0;
   double nodeBeaconAt_ = -1e9;
   static constexpr uint32_t kPosQ = 8;
+  LinkHeard linkQ_[4]; uint32_t linkHead_ = 0, linkTail_ = 0; char lastLinkA_[9] = "", lastLinkB_[9] = ""; double lastLinkAt_ = -1e9;
+  static constexpr double kLinkDedupS = 30.0;
   PosHeard posQ_[kPosQ]; uint32_t posHead_ = 0, posTail_ = 0, posCount_ = 0;
   bool beaconOn_ = false;
   char beaconCall_[9] = {0};

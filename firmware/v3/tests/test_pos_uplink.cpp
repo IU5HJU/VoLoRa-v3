@@ -28,7 +28,33 @@ static Pt pt(const char* c, double at, float rssi = -62.0f, float snr = 5.0f, bo
   p.pos7[0] = 1; p.pos7[1] = 0x80; p.pos7[4] = 0x80; p.valid = valid; p.rung = rung; p.rssi = rssi; p.snr = snr; p.at = at; return p;
 }
 
+struct Lk { char a[9], b[9]; float rssi; double at; };
+struct FakeLinkSrc {
+  typedef Lk MobileLink;
+  std::deque<Lk> q;
+  bool peekMobileLink(Lk* o) const { if (q.empty()) return false; *o = q.front(); return true; }
+  void dropMobileLink() { if (!q.empty()) q.pop_front(); }
+};
+struct FakeLinkSink : LinkSink {
+  bool up = true; std::deque<refl::Collegamento> got;
+  bool online() override { return up; }
+  bool sendLink(const refl::Collegamento& c) override { got.push_back(c); return true; }
+};
+
 int main() {
+  {   // REFL_COLLEGAMENTO 84 (19/12/2026): 18 byte, andata e ritorno, coda che aspetta il reflector
+    refl::Collegamento c; std::memset(&c, 0, sizeof c); std::snprintf(c.a, sizeof c.a, "IZ5FSN"); std::snprintf(c.b, sizeof c.b, "IU5HJU"); c.rssi = -38; c.ageS = 7;
+    uint8_t f[32]; const size_t n = refl::encCollegamento(f, sizeof f, c);
+    refl::Collegamento d; std::memset(&d, 0, sizeof d);
+    CHECK(n == 18 && f[1] == 84 && refl::decCollegamento(f, n, &d) && !std::strcmp(d.a, "IZ5FSN") && !std::strcmp(d.b, "IU5HJU") && d.rssi == -38 && d.ageS == 7);
+    CHECK(!refl::decCollegamento(f, n - 1, &d) && !refl::encCollegamento(f, 17, c));
+    FakeLinkSrc src; Lk l; std::memset(&l, 0, sizeof l); std::snprintf(l.a, sizeof l.a, "IZ5FSN"); std::snprintf(l.b, sizeof l.b, "IU5HJU"); l.rssi = -38.4f; l.at = 90.0; src.q.push_back(l);
+    FakeLinkSink sk; sk.up = false;
+    CHECK(pumpLinks(src, sk, 100.0) == 0 && src.q.size() == 1 && "reflector giu': resta in coda");
+    sk.up = true;
+    CHECK(pumpLinks(src, sk, 100.0) == 1 && src.q.empty() && sk.got.size() == 1 && sk.got[0].rssi == -38 && sk.got[0].ageS == 10 && "partito con RSSI arrotondato e eta'");
+  }
+
   {   // il frame: 21 byte, andata e ritorno
     refl::Posizione p; std::memset(&p, 0, sizeof p); std::snprintf(p.mobile, sizeof p.mobile, "IU5HJU"); p.pos[0] = 1; p.pos[3] = 0x55; p.rung = 10; p.rssi = -137; p.snr2 = -15; p.ageS = 300;
     uint8_t f[32]; const size_t n = refl::encPosizione(f, sizeof f, p); refl::Posizione q;

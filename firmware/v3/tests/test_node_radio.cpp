@@ -451,6 +451,10 @@ static void restSessionFrames() {
     r.node.onRx(f, n, -60.0, 8.0, r.w.t); r.w.run(r.w.t + 0.5, never);
   }
   CHECK(r.shell->mobilePosCount() == 5 && "cinque frame di sessione, cinque posizioni");
+  CHECK(r.shell->mobileLinkCount() == 1 && "CONFIRM e ACK della stessa coppia: un solo collegamento");
+  v3::node::Shell::MobileLink ml;
+  CHECK(r.shell->peekMobileLink(&ml) && std::strcmp(ml.a, "IZ5FSN") == 0 && std::strcmp(ml.b, "IU5HJU") == 0 && ml.rssi < -50.0f && "la coppia con chi manda e a chi");
+  r.shell->dropMobileLink(); CHECK(!r.shell->peekMobileLink(&ml) && "tolto");
   v3::node::Shell::MobilePos m;
   CHECK(r.shell->takeMobilePos(&m) && std::strcmp(m.call, "IZ5FSN") == 0 && m.valid && m.rung == 10 && "nominativo, posizione e gradino R10");
   while (r.shell->takeMobilePos(&m)) {}

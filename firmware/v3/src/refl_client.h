@@ -16,7 +16,7 @@ namespace v3 {
 namespace refl {
 
 constexpr uint8_t kSubVoceFrame = 13;                    // VOCE 14/13
-constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82, kSubPosizione = 83;      // 83 (18/12/2026): il nodo dice al reflector dove ha sentito una mobile e con che qualita'
+constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82, kSubPosizione = 83, kSubCollegamento = 84;      // 83 (18/12/2026): il nodo dice al reflector dove ha sentito una mobile e con che qualita'
 constexpr uint8_t kEsitoConsegnato = 0, kEsitoNonTrovato = 1, kEsitoRifiutato = 2;
 constexpr uint8_t kRevision = 1, kCapFrames = 1, kCapDirectory = 2, kCapVoice = 4;     // kCapVoice (09/12/2026): il nodo scambia la VOCE col ponte del reflector (reflector-v3.md punto 12)
 constexpr size_t kMaxInner = 235;                     // un frame V3 dentro la busta (un datagramma)
@@ -28,6 +28,23 @@ struct AnnEntry { char call[9]; uint16_t ageS; };     // una stazione sentita e 
 //   [0] 0x3E  [1] 83  [2-7] nominativo compatto della mobile  [8-14] blocco di posizione (7 byte, come nel BEACON: GPS binario o locatore)  [15] gradino (10 = R10, 5 = R5)
 //   [16-17] RSSI in dBm (int16, big endian)  [18] SNR in mezzi dB (int8: -7,5 dB = -15)  [19-20] secondi trascorsi da quando il nodo l'ha sentita (uint16, 0 = ora)
 // Il reflector riconosce il nodo dal collegamento (non c'e' il nominativo del nodo nel frame).
+// REFL_COLLEGAMENTO (19/12/2026): il nodo ha sentito a R10 la negoziazione della voce diretta fra due mobili (CONFIRM o ACK): «A e B sono collegate». 18 byte:
+//   [0] 0x3E  [1] 84  [2-7] nominativo compatto di chi manda il frame (A)  [8-13] nominativo dell'altra (B)  [14-15] RSSI in dBm (int16)  [16-17] secondi trascorsi (uint16, 0 = ora)
+// Le posizioni di A e B il reflector le ha gia' (REFL_POSIZIONE, mandata per ogni frame di sessione): la linea in mappa va fra le ultime due posizioni note.
+constexpr size_t kCollegamentoBytes = 18;
+struct Collegamento { char a[9]; char b[9]; int16_t rssi; uint16_t ageS; };
+inline size_t encCollegamento(uint8_t* out, size_t cap, const Collegamento& c) {
+  if (cap < kCollegamentoBytes) return 0;
+  out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubCollegamento;
+  if (!mesh::packCall(c.a, out + 2) || !mesh::packCall(c.b, out + 8)) return 0;
+  out[14] = static_cast<uint8_t>(static_cast<uint16_t>(c.rssi) >> 8); out[15] = static_cast<uint8_t>(c.rssi); out[16] = static_cast<uint8_t>(c.ageS >> 8); out[17] = static_cast<uint8_t>(c.ageS);
+  return kCollegamentoBytes;
+}
+inline bool decCollegamento(const uint8_t* f, size_t n, Collegamento* c) {
+  if (n != kCollegamentoBytes || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubCollegamento || !mesh::unpackCall(f + 2, c->a) || !mesh::unpackCall(f + 8, c->b)) return false;
+  c->rssi = static_cast<int16_t>((f[14] << 8) | f[15]); c->ageS = static_cast<uint16_t>((f[16] << 8) | f[17]);
+  return true;
+}
 constexpr size_t kPosizioneBytes = 21;
 struct Posizione { char mobile[9]; uint8_t pos[7]; uint8_t rung; int16_t rssi; int8_t snr2; uint16_t ageS; };
 inline size_t encPosizione(uint8_t* out, size_t cap, const Posizione& p) {
@@ -141,6 +158,11 @@ class ReflClient {
   bool sendPosizione(const Posizione& p) {
     if (!link_.linkUp(lastMs_) || qn_ > kQ - 4) return false;
     uint8_t f[kPosizioneBytes]; const size_t k = encPosizione(f, sizeof f, p);
+    return k && queuePacket(f, k);
+  }
+  bool sendCollegamento(const Collegamento& c) {
+    if (!link_.linkUp(lastMs_) || qn_ > kQ - 4) return false;
+    uint8_t f[kCollegamentoBytes]; const size_t k = encCollegamento(f, sizeof f, c);
     return k && queuePacket(f, k);
   }
   bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }

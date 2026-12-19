@@ -160,6 +160,7 @@ class NodeData {
   bool abortPending() const { return st_->receiver().abortRequested(); }
   void dropAbort() { uint8_t tmp[8]; st_->receiver().abortFrame(tmp, sizeof tmp); }       // scaduto il tempo: l'ABORT non esce piu'      // il BEACON con la finestra dati: una copia
   bool takePosition(img::PosHeard* o) { return st_->takePosition(o); }      // BEACON di posizione di una mobile sentito a R10 (18/12/2026)
+  bool takeLink(img::Station::LinkHeard* o) { return st_->takeLink(o); }      // collegamento della voce diretta sentito a R10 (19/12/2026)
   void skipTexts() { seenText_ = st_->textCount(); }
   bool takeText(char* out, size_t cap) {
     if (st_->textCount() < seenText_) seenText_ = 0;

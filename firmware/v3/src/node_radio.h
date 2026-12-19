@@ -97,6 +97,13 @@ class NodeRadio : public Ports {
         }
       }
     }
+    {   // collegamento della voce diretta sentito a R10 (19/12/2026)
+      img::Station::LinkHeard lh;
+      while (data_->takeLink(&lh)) {
+        if (shell_) shell_->onMobileLink(lh.a, lh.b, lh.rssi, now);
+        if (onRestLog) { char l[120]; std::snprintf(l, sizeof l, "[collegamento] %s <-> %s voce diretta, RSSI %.0f dBm", lh.a, lh.b, static_cast<double>(lh.rssi)); onRestLog(l); }
+      }
+    }
     if (rep_ && curMode_ == Mode::Voice) rep_->loop(now);                                       // la stazione legge la radio (porta) e ripete; con i dati la radio e' sorda
     if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice && !repActive(now)) {      // la seconda copia aspetta che il ripetitore sia libero
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
