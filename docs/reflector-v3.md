@@ -31,6 +31,7 @@ Un client V3 si **dichiara** nei suoi HELLO e KEEPALIVE, dopo i 9 byte di stato 
 | `REFL_INOLTRO` (81) | gateway → reflector → gateway | **busta**: nominativo di destinazione, di origine, ttl e **dentro il frame V3** (OFFER, DATA, STATUS, DONE…) |
 | `REFL_ESITO` (82) | reflector → gateway | `consegnato`, `non trovato` o `rifiutato` (ttl esaurito) |
 | `REFL_POSIZIONE` (83) | nodo → reflector | una mobile sentita dal nodo (18/12/2026): nominativo, posizione, gradino, RSSI, SNR, età; 21 byte; il reflector ne fa un punto della traccia sulla mappa (`reflector/posizioni.patch`) |
+| `REFL_COLLEGAMENTO` (84) | nodo → reflector | due mobili collegate in voce diretta, sentite dal nodo a R10 da CONFIRM o ACK (19/12/2026): nominativo A, nominativo B, RSSI, età; 18 byte; il reflector tiene la coppia 15 minuti (`links` in `/status.json`) e la mappa pubblica disegna una linea tratteggiata fra le ultime posizioni note delle due stazioni |
 
 **Instradamento.** Il reflector tiene una **rubrica**: per ogni gateway V3 le stazioni dell'ultimo annuncio, con scadenza di **10 minuti**. Una busta va al gateway che ha sentito la destinazione **più recentemente** (mai al mittente), con il `ttl` ridotto di uno, e il mittente riceve l'esito. Il gateway di destinazione trasmette il frame in radio nella sua zona con le regole V3 (una stazione che non sente più la destinazione risponde con il suo STATUS, e la sessione prosegue).
 

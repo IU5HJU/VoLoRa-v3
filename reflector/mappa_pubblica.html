@@ -204,6 +204,16 @@ function drawTracks() {
     wrap.append(lab);
     L.marker([last.lat, last.lon], { icon: L.divIcon({ className: '', html: wrap, iconSize: [0, 0] }), zIndexOffset: 500, title: c }).on('click', () => setFollow(c)).addTo(trkLayer);
   });
+  // Collegamenti in voce diretta fra due mobili (`links` in /status.json, REFL_COLLEGAMENTO): una linea tratteggiata fra le ultime posizioni note delle due stazioni, con l'etichetta al centro.
+  ((lastSt && Array.isArray(lastSt.links)) ? lastSt.links : []).forEach(l => {
+    const pa = vis[String(l.a).toUpperCase()], pb = vis[String(l.b).toUpperCase()];
+    if (!pa || !pb || !pa.length || !pb.length) return;
+    const A = pa[pa.length - 1], B = pb[pb.length - 1], mid = [(A.lat + B.lat) / 2, (A.lon + B.lon) / 2];
+    L.polyline([[A.lat, A.lon], [B.lat, B.lon]], { color: '#1565C0', weight: 4, opacity: 0.95, dashArray: '10 8', interactive: false }).addTo(trkLayer);
+    const m = Math.floor((l.age || 0) / 60), tag = document.createElement('span'); tag.className = 'mk st lab live';
+    tag.textContent = l.a + ' \u2194 ' + l.b + ' voce diretta' + (m >= 1 ? ' (' + m + ' min fa)' : '');
+    L.marker(mid, { icon: L.divIcon({ className: '', html: tag, iconSize: [0, 0] }), interactive: false, zIndexOffset: 400 }).addTo(trkLayer);
+  });
 }
 function lastPos(c) { if (!trk) return null; const v = trk.visible(Date.now())[c]; return v && v.length ? v[v.length - 1] : null; }
 document.getElementById('tracce').addEventListener('change', e => { const v = +e.target.value; if (!trk) return; trk.setWindow(v); try { localStorage.setItem(TRK_WIN, String(v)); } catch (x) { /* solo per questa sessione */ } drawTracks(); });

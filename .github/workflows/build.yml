@@ -174,6 +174,7 @@ jobs:
           test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
           node tests/page/run_reflector_pubblica.js
           node tests/page/run_coperture.js
+          node tests/page/run_collegamenti.js
       - name: Client del reflector del nodo su socket UDP veri (riferimento Python e reflector C++)
         run: python3 -I tests/interop/test_refl_client.py
       - name: Il nodo in rete, un oggetto fra due nodi attraverso il reflector C++ (socket UDP veri)
