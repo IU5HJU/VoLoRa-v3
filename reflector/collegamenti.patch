@@ -1,0 +1,154 @@
+--- a/lib/voicecore/reflector_core.cpp	2026-12-19 16:47:01.506388740 +0000
++++ b/lib/voicecore/reflector_core.cpp	2026-12-19 16:47:15.438409285 +0000
+@@ -610,6 +610,24 @@
+     }
+     return;
+   }
++  if (sub == kV3SubCollegamento) {
++    // nominativo A (6), nominativo B (6), RSSI (2, con segno), secondi dall'ascolto (2)
++    if (n != kV3CollegamentoBytes) {
++      stats_.v3Refused++;
++      return;
++    }
++    if (!v3Allow(c, false, n, nowMs)) {
++      stats_.v3RateLimited++;
++      return;
++    }
++    char ca[9], cb[9];
++    if (!bridge::unpackCall(d + 2, ca) || !bridge::unpackCall(d + 8, cb)) {
++      stats_.v3Refused++;
++      return;
++    }
++    if (onLink_) onLink_(ca, cb, static_cast<int16_t>((d[14] << 8) | d[15]), static_cast<uint32_t>((d[16] << 8) | d[17]), nowMs, c.id);
++    return;
++  }
+   if (sub == kV3SubInoltro) {
+     // destinazione (6), origine (6), ttl (1), frame V3 (resto)
+     if (n < 2 + 2 * kV3CallBytes + 1) {
+--- a/lib/voicecore/reflector_core.h	2026-12-19 16:47:01.506600387 +0000
++++ b/lib/voicecore/reflector_core.h	2026-12-19 16:47:15.437930636 +0000
+@@ -43,6 +43,8 @@
+ constexpr uint8_t kV3FrameByte0 = 0x3E, kV3SubAnnuncio = 80, kV3SubInoltro = 81, kV3SubEsito = 82;
+ constexpr uint8_t kV3SubPosizione = 83;               // REFL_POSIZIONE (18/12/2026): il nodo dice dove ha sentito una mobile e con che qualita' (21 byte, docs/copertura-nodi-v3.md)
+ constexpr size_t kV3PosizioneBytes = 21;
++constexpr uint8_t kV3SubCollegamento = 84;           // REFL_COLLEGAMENTO (19/12/2026): il nodo ha sentito a R10 il collegamento in voce diretta fra due mobili (18 byte)
++constexpr size_t kV3CollegamentoBytes = 18;
+ constexpr uint8_t kV3EsitoConsegnato = 0, kV3EsitoNonTrovato = 1, kV3EsitoRifiutato = 2;
+ constexpr size_t kV3CallBytes = 6;               // nominativo compatto (6 bit per carattere), confrontato come 6 byte
+ constexpr size_t kV3MaxDirectory = 20;
+@@ -215,6 +217,8 @@
+   // Una mobile sentita da un nodo V3 (REFL_POSIZIONE): nominativo, posizione, gradino (10 = R10), RSSI in dBm, SNR in dB, secondi dall'ascolto, ora del reflector e id del nodo.
+   // NON passa dal gestore delle posizioni dello START (che alimenta anche il gateway APRS): chi lo usa decide (tracce della mappa, copertura dei nodi).
+   void setHeardHandler(std::function<void(const std::string& mobile, const Position& pos, uint8_t rung, int rssiDbm, double snrDb, uint32_t ageS, uint32_t nowMs, uint32_t clientId)> f) { onHeard_ = f; }
++  // Due mobili collegate in voce diretta, sentite da un nodo V3 (REFL_COLLEGAMENTO): i due nominativi, RSSI in dBm, secondi dall'ascolto, ora del reflector e id del nodo.
++  void setLinkHandler(std::function<void(const std::string& a, const std::string& b, int rssiDbm, uint32_t ageS, uint32_t nowMs, uint32_t clientId)> f) { onLink_ = f; }
+   void setPositionHandler(std::function<void(const std::string& callsign, const Position& pos, uint32_t nowMs, uint32_t clientId, uint8_t mode)> f) { onPosition_ = f; }
+   // Facoltativo: chiamato quando un nodo collegato manda la sua presentazione (node_info.h); serve a pubblicarlo sulla mappa APRS. L'id e' quello del client.
+   void setNodeInfoHandler(std::function<void(uint32_t clientId, const NodeInfo& info, uint32_t nowMs)> f) { onNodeInfo_ = f; }
+@@ -284,6 +288,7 @@
+   std::function<void(const std::string&)> log_;
+   std::function<void(const std::string&, const Position&, uint32_t, uint32_t, uint8_t)> onPosition_;
+   std::function<void(const std::string&, const Position&, uint8_t, int, double, uint32_t, uint32_t, uint32_t)> onHeard_;
++  std::function<void(const std::string&, const std::string&, int, uint32_t, uint32_t, uint32_t)> onLink_;
+   std::function<void(uint32_t, const NodeInfo&, uint32_t)> onNodeInfo_;
+   std::function<void(const uint8_t*, size_t, uint32_t)> onVoice_;
+   bool posReported_ = false;  // il gestore e' gia' stato chiamato per la trasmissione in corso
+--- a/tools/link_store.h	1970-01-01 00:00:00.000000000 +0000
++++ b/tools/link_store.h	2026-12-19 16:47:15.439338966 +0000
+@@ -0,0 +1,58 @@
++// Collegamenti in voce diretta fra due mobili, sentiti da un nodo a R10 (19/12/2026, REFL_COLLEGAMENTO): la mappa pubblica disegna una linea fra le ultime posizioni note delle due stazioni.
++// Solo in memoria. Una coppia (senza ordine) si tiene 15 minuti dall'ultimo ascolto; al massimo 20 coppie. Mai il contenuto delle trasmissioni.
++#pragma once
++#include <algorithm>
++#include <cstdint>
++#include <cstdio>
++#include <map>
++#include <string>
++#include <utility>
++
++class LinkStore {
++ public:
++  static constexpr size_t kMaxPairs = 20;
++  static constexpr uint32_t kKeepMs = 15u * 60u * 1000u;
++
++  static std::string norm(const std::string& s) {
++    std::string r;
++    for (char ch : s) { if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 32); if (ch != ' ') r += ch; }
++    return r;
++  }
++  // true se la coppia e' nuova o aggiornata
++  bool add(const std::string& a0, const std::string& b0, int rssiDbm, uint32_t atMs) {
++    std::string a = norm(a0), b = norm(b0);
++    if (a.empty() || b.empty() || a == b) return false;
++    if (b < a) std::swap(a, b);
++    auto it = m_.find({a, b});
++    if (it == m_.end()) {
++      if (m_.size() >= kMaxPairs) evictOldest();
++      m_[{a, b}] = Link{atMs, rssiDbm};
++      return true;
++    }
++    if (atMs >= it->second.at) { it->second.at = atMs; it->second.rssi = rssiDbm; }
++    return true;
++  }
++  size_t pairs() const { return m_.size(); }
++  // [{"a":"IU5HJU","b":"IZ5FSN","age":12,"rssi":-38}, ...] solo le coppie ascoltate negli ultimi 15 minuti
++  std::string json(uint32_t nowMs) const {
++    std::string o = "[";
++    bool first = true;
++    for (const auto& kv : m_) {
++      if (nowMs < kv.second.at || nowMs - kv.second.at > kKeepMs) continue;
++      char buf[160];
++      std::snprintf(buf, sizeof buf, "%s{\"a\":\"%s\",\"b\":\"%s\",\"age\":%u,\"rssi\":%d}", first ? "" : ",", kv.first.first.c_str(), kv.first.second.c_str(),
++                    static_cast<unsigned>((nowMs - kv.second.at) / 1000u), kv.second.rssi);
++      o += buf; first = false;
++    }
++    return o + "]";
++  }
++
++ private:
++  struct Link { uint32_t at; int rssi; };
++  void evictOldest() {
++    auto v = m_.begin();
++    for (auto it = m_.begin(); it != m_.end(); ++it) if (it->second.at < v->second.at) v = it;
++    if (v != m_.end()) m_.erase(v);
++  }
++  std::map<std::pair<std::string, std::string>, Link> m_;
++};
+--- a/tools/vlreflector.cpp	2026-12-19 16:47:01.514688257 +0000
++++ b/tools/vlreflector.cpp	2026-12-19 16:47:15.439133671 +0000
+@@ -41,6 +41,7 @@
+ #include <vector>
+ 
+ #include "admin_auth.h"
++#include "link_store.h"                           // collegamenti in voce diretta fra due mobili (19/12/2026)
+ #include "coverage_store.h"                       // mappe di copertura dei nodi (18/12/2026)
+ #include "track_store.h"                          // posizioni delle stazioni per la mappa pubblica (tracce, 15/12/2026)
+ #include "aprs_client.h"
+@@ -275,6 +276,7 @@
+   std::vector<ReflectorEntry> entries;
+   ReflectorCore* core = nullptr;
+   CoverageStore cover;              // coperture dei nodi (--coverage-dir): permanenti su disco, per layer R10 / R5 / prevista
++  LinkStore links;                  // coppie di mobili collegate in voce diretta, sentite da un nodo (`links` in /status.json)
+   TrackStore tracks;                // punti delle stazioni che hanno parlato (mappa pubblica: `tracks` in /status.json)
+   AprsGate* aprs = nullptr;
+   std::string aprsPath;
+@@ -527,7 +529,7 @@
+         << jsonEscape(di >= 0 ? entries[static_cast<size_t>(di)].name : "") << "\"}";
+       first = false;
+     }
+-    o << "],\"tracks\":" << tracks.json(now) << (listen ? listen->publicStatusPart(now) : std::string()) << "}";
++    o << "],\"tracks\":" << tracks.json(now) << ",\"links\":" << links.json(now) << (listen ? listen->publicStatusPart(now) : std::string()) << "}";
+     return o.str();
+   }
+   // La qualita' di una trasmissione per la pagina pubblica: solo numeri di radio e un giudizio (niente contatori, indirizzi o id): modo, nodo da cui e' passata (gia'
+@@ -963,6 +965,10 @@
+     *name = n; pos->lat = ni->second.latE7 / 1e7; pos->lon = ni->second.lonE7 / 1e7; pos->valid = true;
+     return true;
+   };
++  core.setLinkHandler([&adm](const std::string& a, const std::string& b, int rssi, uint32_t ageS, uint32_t now, uint32_t) {      // due mobili collegate in voce diretta (REFL_COLLEGAMENTO)
++    const uint32_t ageMs = ageS * 1000u;
++    adm.links.add(a, b, rssi, now >= ageMs ? now - ageMs : 0u);
++  });
+   core.setHeardHandler([&adm, coverNode](const std::string& mobile, const Position& pos, uint8_t rung, int rssi, double snr, uint32_t ageS, uint32_t now, uint32_t clientId) {      // una mobile sentita da un nodo V3 (REFL_POSIZIONE): un punto nella traccia e nella copertura del nodo
+     const uint32_t ageMs = ageS * 1000u;
+     adm.tracks.add(mobile, pos.latE7, pos.lonE7, now >= ageMs ? now - ageMs : 0u);

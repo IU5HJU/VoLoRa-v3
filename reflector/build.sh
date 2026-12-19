@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch, zone.patch, tracce.patch, qualita.patch, posizioni.patch e copertura.patch (+ zone_files.h) ai file della v2 del submodule, in una
+# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch, zone.patch, tracce.patch, qualita.patch, posizioni.patch, collegamenti.patch e copertura.patch (+ zone_files.h) ai file della v2 del submodule, in una
 # cartella di compilazione: il submodule non si tocca.
 #   reflector/build.sh <cartella-di-compilazione> [cartella-della-v2]
 # Produce <cartella>/build/vlreflector (il reflector V3, stesse opzioni della v2, in piu' --public-apk URL e la pagina <porta pubblica>/mappa) e
@@ -23,6 +23,7 @@ patch -p1 -d "$out" < "$here/tracce.patch" > /dev/null   # registro delle posizi
 patch -p1 -d "$out" < "$here/qualita.patch" > /dev/null   # tolleranza del 5% sulle perdite in radio nel giudizio di qualita (17/12/2026)
 patch -p1 -d "$out" < "$here/posizioni.patch" > /dev/null   # REFL_POSIZIONE (83): mobili sentite da un nodo, nella traccia della mappa (18/12/2026)
 patch -p1 -d "$out" < "$here/copertura.patch" > /dev/null   # coperture dei nodi: archivio su disco, rotazione di 6 mesi, /copertura/... (18/12/2026)
+patch -p1 -d "$out" < "$here/collegamenti.patch" > /dev/null   # REFL_COLLEGAMENTO (84): due mobili collegate in voce diretta, `links` in /status.json (19/12/2026)
 python3 "$here/gen_map_header.py" "$out/tools/vlreflector_map.h"   # pagina /mappa (sola visualizzazione): pagina e Leaflet diventano stringhe C++
 cd "$out"
 make build/vlreflector > /dev/null
@@ -34,6 +35,8 @@ g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=undefined -Itools -o build/test_t
 build/test_track_store
 g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=undefined -Itools -o build/test_coverage_store "$here/tests/test_coverage_store.cpp"      # archivio delle coperture (come track_store: senza AddressSanitizer)
 build/test_coverage_store
+g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=undefined -Itools -o build/test_link_store "$here/tests/test_link_store.cpp"      # registro dei collegamenti in voce diretta
+build/test_link_store
 for t in test_reflector_core test_node_link; do
   g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$L" -Itests -o build/$t tests/$t.cpp $SRC
 done

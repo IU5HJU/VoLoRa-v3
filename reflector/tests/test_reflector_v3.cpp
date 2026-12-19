@@ -666,7 +666,39 @@ static void testPosizione() {
   CHECK(r.core.stats().badPacket == 0);
 }
 
+static Bytes collegamento(const char* a, const char* b, int16_t rssi, uint16_t age) {
+  uint8_t ca[6] = {0}, cb[6] = {0};
+  bridge::packCall(a, ca); bridge::packCall(b, cb);
+  Bytes f = {kV3FrameByte0, kV3SubCollegamento};
+  f.insert(f.end(), ca, ca + 6); f.insert(f.end(), cb, cb + 6);
+  f.push_back(static_cast<uint8_t>(static_cast<uint16_t>(rssi) >> 8)); f.push_back(static_cast<uint8_t>(rssi));
+  f.push_back(static_cast<uint8_t>(age >> 8)); f.push_back(static_cast<uint8_t>(age));
+  return f;
+}
+
+static void testCollegamento() {   // REFL_COLLEGAMENTO (19/12/2026): due mobili collegate in voce diretta, sentite da un nodo
+  Rig r;
+  Client& v2 = r.add(2, false);
+  Client& n = r.add(3, true);
+  struct Got { std::string a, b; int rssi; uint32_t age, id; };
+  std::vector<Got> got;
+  r.core.setLinkHandler([&got](const std::string& a, const std::string& b, int rssi, uint32_t age, uint32_t, uint32_t id) { got.push_back({a, b, rssi, age, id}); });
+  r.run(8000);
+  r.send(n, collegamento("IZ5FSN", "IU5HJU", -38, 5));
+  CHECK(got.size() == 1 && got[0].a == "IZ5FSN" && got[0].b == "IU5HJU" && got[0].rssi == -38 && got[0].age == 5 && got[0].id == 3);
+  r.send(v2, collegamento("IZ5FSN", "IU5HJU", -38, 5));                  // un client v2 non puo' inserire frame V3
+  CHECK(got.size() == 1);
+  Bytes corta = collegamento("IZ5FSN", "IU5HJU", -38, 5); corta.pop_back();
+  r.send(n, corta);
+  CHECK(got.size() == 1);
+  Bytes cattivo = collegamento("IZ5FSN", "IU5HJU", -38, 5); for (int i = 8; i < 14; i++) cattivo[i] = 0xFF;
+  r.send(n, cattivo);
+  CHECK(got.size() == 1);
+  CHECK(r.core.stats().badPacket == 0);
+}
+
 int main() {
+  testCollegamento();
   testPosizione();
   testAprsNodoV3();
   testBridgeStartPersoNominativoDopo();
