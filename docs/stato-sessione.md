@@ -76,3 +76,4 @@
 - Prova su schede dell'handshake a turni (log 16:17): entrambe COLLEGATI e a R5 (provato dall'autore). Il primo START era andato perso perche' non si capiva quando si poteva parlare.
 - Suoni, allineati a quelli esistenti (`voice_direct_board.h`, `sessionCues`): CALL partita = roger 1000 Hz 50 ms; mi chiamano = i primi due bip della sveglia (500, 700 Hz); collegato e radio gia' sul gradino del modo = i 3 bip crescenti della sveglia; nessuna risposta o handshake non chiuso = bip grave 1000 Hz 400 ms; l'altra esce = due bip discendenti.
 - ACK ridotti a 2 (il rispondente e' pronto prima). Non provato su schede: serve il log e il parere dell'autore sui toni.
+- 19/12/2026 (dopo la CI verde): l'autore ha caricato il firmware con handshake a turni e suoni su due mobili e dichiara che **i suoni funzionano a dovere** e il QSO diretto a 1 m funziona (dichiarazione sua, senza log: non si sa i dettagli di durata, PTT di entrambe, ricezione a distanza).
