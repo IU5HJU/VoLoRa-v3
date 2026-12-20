@@ -90,6 +90,8 @@ class GpsBoard {
   bool active() const { return active_; }
   bool hasFix(uint32_t nowMs) const { return active_ && everFixed_ && parser_.fix().valid && static_cast<int32_t>(nowMs - lastFixMs_) <= static_cast<int32_t>(v3::kGpsMaxAgeMs); }
   uint8_t satellites() const { return parser_.fix().sats; }
+  uint32_t charsRead() const { return charsRead_; }                  // caratteri arrivati dal GPS (0 = nessun dato dalla seriale)
+  uint32_t sentencesRead() const { return parser_.sentences(); }
   int32_t latE7() const { return parser_.fix().latE7; }
   int32_t lonE7() const { return parser_.fix().lonE7; }
 

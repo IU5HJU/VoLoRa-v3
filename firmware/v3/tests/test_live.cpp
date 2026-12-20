@@ -609,6 +609,16 @@ int main() {
     const double km = v3::distanceKm(got, mine);
     std::printf("distanza fra il GPS di A (43.7696 N 11.2558 E) e il locatore di B (JN53ab): %.1f km\n", km);
     CHECK(km > 125.0 && km < 126.5, "distanza attesa 125,8 km (0,707 gradi di latitudine = 78,6 km e 1,214 gradi di longitudine a 43,4 N = 98,2 km): %.1f", km);
+    // scadenza della posizione del telefono scollegato (20/12/2026): collegato non scade, scollegato dopo 5 minuti si toglie
+    { Rig q(13, -100.0); q.position(q.brA);
+      q.brA.tick(1000); CHECK(q.brA.hasPosition() && q.brA.phonePositionHeld(), "con il telefono collegato la posizione c'e'");
+      q.brA.tick(1000 + 3600000); CHECK(q.brA.hasPosition(), "collegato: la posizione non scade, anche dopo un'ora");
+      q.brA.tick(5000); q.brA.onDisconnect();
+      q.brA.tick(5000 + 299000); CHECK(q.brA.hasPosition(), "scollegato da meno di 5 minuti: la posizione resta");
+      q.brA.tick(5000 + 301000); CHECK(!q.brA.hasPosition() && !q.brA.phonePositionHeld(), "scollegato da piu' di 5 minuti: la posizione del telefono scade");
+      uint8_t blk[7]; v3::Position gp; gp.valid = true; gp.fromGps = true; gp.latE7 = 437696000; gp.lonE7 = 112558000; v3::encodePosition(gp, blk);
+      q.brA.setGps(blk); CHECK(q.brA.hasPosition() && q.brA.positionFromBoardGps() && q.brA.positionBlock()[0] == 1, "con il GPS di bordo la posizione c'e' lo stesso, senza telefono");
+      q.brA.onConnect(); q.position(q.brA); q.brA.tick(5000 + 400000); CHECK(q.brA.phonePositionHeld(), "riconnesso: la posizione del telefono torna e non scade"); }
     // fix perso: torna il locatore
     r.brA.setGps(nullptr);
     CHECK(r.brA.positionBlock()[0] == 0 && std::memcmp(r.brA.positionBlock() + 1, "JN53ab", 6) == 0, "senza fix torna il locatore del telefono");

@@ -351,6 +351,15 @@ static void feedGps(uint32_t ms) {
   static uint32_t lastMs = 0;
   if (!bridge || ms - lastMs < 1000) return;
   lastMs = ms;
+  bridge->tick(ms);                                                        // scadenza della posizione del telefono scollegato (20/12/2026)
+  // Il registro della scheda (si legge dall'app, senza seriale) dice che cosa fa il GPS di bordo: acceso, fix preso o perso, o ancora senza fix (ogni minuto)
+  if (gps.present() && gps.active()) {
+    static bool wasFix = false, announced = false; static uint32_t lastNoFixLog = 0;
+    const bool fx = gps.hasFix(ms);
+    if (!announced) { announced = true; tlog.addf(nowSec(), "GPS di bordo acceso: aspetto i satelliti"); }
+    if (fx != wasFix) { wasFix = fx; if (fx) tlog.addf(nowSec(), "GPS di bordo: FIX %.5f, %.5f, %u satelliti", gps.latE7() / 1e7, gps.lonE7() / 1e7, static_cast<unsigned>(gps.satellites())); else tlog.addf(nowSec(), "GPS di bordo: fix perso"); lastNoFixLog = ms; }
+    else if (!fx && ms - lastNoFixLog >= 60000) { lastNoFixLog = ms; tlog.addf(nowSec(), gps.charsRead() == 0 ? "GPS di bordo: nessun dato dalla seriale (controlla l'alimentazione ALDO3)" : "GPS di bordo: nessun fix, %u satelliti, %u frasi lette (serve il cielo aperto)", static_cast<unsigned>(gps.satellites()), static_cast<unsigned>(gps.sentencesRead())); }
+  }
   if (gps.hasFix(ms)) {
     v3::Position p; p.valid = true; p.fromGps = true; p.latE7 = gps.latE7(); p.lonE7 = gps.lonE7();
     uint8_t blk[7];

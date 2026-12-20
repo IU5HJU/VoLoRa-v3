@@ -55,5 +55,15 @@ int main() {
     PosBeacon b; b.onPosition(at(43.8, 11.0), 0); b.setEnabled(false); CHECK(!b.poll(ok(1)).send && b.poll(ok(1)).why == Why::Off && "spento: niente"); }
   {   // posizione non valida ignorata
     PosBeacon b; Position bad; b.onPosition(bad, 0); CHECK(!b.poll(ok(1)).send && "posizione non valida: ignorata"); }
+  {   // 20/12/2026, T-Beam senza telefono: all'avvio c'e' solo il locatore fisso, il GPS prende il fix dopo qualche minuto. Il primo BEACON porta il locatore;
+      // appena arriva la posizione GPS (km di distanza dal centro del locatore) il BEACON successivo e' dovuto dopo 60 s, senza aspettare i 10 minuti.
+    PosBeacon b; Position loc; loc.valid = true; loc.fromGps = false; loc.latE7 = static_cast<int32_t>(43.7292 * 1e7); loc.lonE7 = static_cast<int32_t>(10.9583 * 1e7);
+    b.onPosition(loc, 0); CHECK(b.poll(ok(2)).send && "all'avvio parte il BEACON con il locatore"); b.sent(2);
+    b.onPosition(at(43.73167, 10.91835), 150);                                      // fix preso dopo 150 s: 3,5 km dal centro del locatore
+    CHECK(b.poll(ok(150)).send && b.poll(ok(150)).why == Why::Send && "il fix e' lontano dal locatore: il BEACON con il GPS e' dovuto subito (sono passati piu' di 60 s)");
+    b.sent(150); CHECK(!b.poll(ok(200)).send && "poi si torna a un BEACON ogni 10 minuti da fermo");
+    b.onPosition(at(43.73168, 10.91836), 260);                                      // rumore del GPS (un metro): fermo
+    CHECK(!b.poll(ok(300)).send && b.poll(ok(300)).why == Why::NotDue && "il rumore del GPS non basta per un nuovo BEACON");
+    CHECK(b.poll(ok(751)).send && "da fermo: ogni 10 minuti dall'ultimo"); }
   TEST_MAIN_END();
 }

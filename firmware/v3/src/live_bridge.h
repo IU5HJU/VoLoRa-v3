@@ -91,9 +91,17 @@ class LiveBridge : public img::ObjectSource {
     if (radioOn_ && radio_[0] == mode && radio_[1] == sub && radio_[2] == busy) return;
     radioOn_ = true; radio_[0] = mode; radio_[1] = sub; radio_[2] = busy; radioDirty_ = true;
   }
-  void onConnect() { connected_ = true; radioDirty_ = true; updateGate(); }
+  // Scadenza della posizione del telefono (20/12/2026): scollegato il telefono la sua ultima posizione non e' piu' «quella di adesso» (un mezzo in movimento manderebbe un punto vecchio): dopo kPhonePosTtlMs
+  // dallo scollegamento si toglie e si torna al GPS di bordo (se c'e' un fix) o al locatore fisso. A telefono collegato la posizione non scade (da fermo l'app puo' non mandarne di nuove).
+  static constexpr uint32_t kPhonePosTtlMs = 300000;
+  void tick(uint32_t nowMs) {
+    lastTickMs_ = nowMs;
+    if (!connected_ && havePhone_ && discAtMs_ != 0 && static_cast<uint32_t>(nowMs - discAtMs_) > kPhonePosTtlMs) { havePhone_ = false; refreshPos(); }
+  }
+  bool phonePositionHeld() const { return havePhone_; }
+  void onConnect() { connected_ = true; discAtMs_ = 0; radioDirty_ = true; updateGate(); }
   void onDisconnect() {
-    connected_ = false;
+    connected_ = false; discAtMs_ = lastTickMs_ ? lastTickMs_ : 1;
     for (int i = 0; i < nSlots_; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
     asked_ = 0;
     rxPending_ = false;                  // quello che si stava passando al telefono si perde: il mittente lo ripropone quando il telefono c'e'
@@ -540,6 +548,7 @@ class LiveBridge : public img::ObjectSource {
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
+  uint32_t lastTickMs_ = 0, discAtMs_ = 0;
   uint8_t phonePos_[7] = {0}, gpsPos_[7] = {0};
   double now_ = 0, stallSince_ = 0, lastProgress_ = 0, beganAt_ = 0;
   Stats stats_;
