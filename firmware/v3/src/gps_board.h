@@ -1,5 +1,5 @@
 // GPS della T-Beam V1.2 (u-blox, 9600 baud, frasi NMEA una al secondo): porta di src/gps.{h,cpp} della v2. L'interprete NMEA e' in nmea.h (provato sul PC);
-// qui ci sono la seriale e l'alimentazione (ALDO3 del PMU). Sulla T3 non c'e' il GPS e tutto e' neutro. Spento di base come nella v2: si accende con `GPS ON`.
+// qui ci sono la seriale e l'alimentazione (ALDO3 del PMU). Sulla T3 non c'e' il GPS e tutto e' neutro. Dal 20/12/2026 ACCESO di base sul T-Beam (la posizione automatica non deve dipendere dal telefono); `GPS OFF` lo spegne e si ricorda.
 // STUDIO: mai provato su una scheda.
 #pragma once
 #include <Arduino.h>

@@ -982,6 +982,16 @@ static void dialogLoop(double now) {
 static v3::posb::PosBeacon posBeacon;
 static uint8_t posLastBlock[7] = {0, 0, 0, 0, 0, 0, 0};
 static double posNextCheckAt = 0;
+// Da dove viene la posizione che parte nel BEACON (per il log): GPS di bordo con fix, telefono, locatore fisso. Spiega perche' in mappa si vede il solo locatore (20/12/2026).
+static const char* posSourceText(char* buf, size_t cap) {
+  if (bridge && bridge->hasPosition()) {
+    if (bridge->positionFromBoardGps()) return "GPS di bordo";
+    snprintf(buf, cap, "telefono (ultima posizione ricevuta; GPS di bordo %s)", !gps.present() ? "assente" : !gps.active() ? "SPENTO: GPS ON" : "acceso, senza fix");
+    return buf;
+  }
+  if (fixedLoc[0]) { snprintf(buf, cap, "locatore fisso %s (GPS di bordo %s)", fixedLoc, !gps.present() ? "assente" : !gps.active() ? "SPENTO: GPS ON" : "acceso, senza fix"); return buf; }
+  return "nessuna";
+}
 static void posBeaconTick(double now, bool voice = false) {
   uint8_t b[7]; v3::Position p;
   if (posBlock7(b) && memcmp(b, posLastBlock, 7) != 0) { memcpy(posLastBlock, b, 7); if (v3::positionFromBlock(b, p)) posBeacon.onPosition(p, now); }
@@ -1018,7 +1028,7 @@ static void posBeaconTick(double now, bool voice = false) {
     okTx = radio.benchSend(fr, n);
     benchBack();
   }
-  if (okTx) { posBeacon.sent(now); lastWhy = v3::posb::Why::Send; Serial.printf("[posizione] BEACON di posizione inviato a R10 (%u byte, %s%s%s)\n", static_cast<unsigned>(n), posBeacon.moving() ? "in movimento" : "fermo", voice ? ", in voce standard" : "", d.boost ? ", intervallo da +20 dBm (la potenza resta quella normale)" : ""); tlog.addf(now, "posizione automatica inviata a R10%s", voice ? " (uscita dalla voce)" : ""); }
+  if (okTx) { posBeacon.sent(now); lastWhy = v3::posb::Why::Send; char srcBuf[120]; Serial.printf("[posizione] BEACON di posizione inviato a R10 (%u byte, %s%s%s) posizione da: %s\n", static_cast<unsigned>(n), posBeacon.moving() ? "in movimento" : "fermo", voice ? ", in voce standard" : "", d.boost ? ", intervallo da +20 dBm (la potenza resta quella normale)" : "", posSourceText(srcBuf, sizeof srcBuf)); tlog.addf(now, "posizione automatica inviata a R10%s", voice ? " (uscita dalla voce)" : ""); }
 }
 
 // ---------------------------------------------------------------- banco di prova della radio (FSKRX / FSKTX), senza protocollo
@@ -1317,7 +1327,7 @@ static void handleLine(char* line) {
     } else Serial.printf("TCXO %s (TCXO ON | TCXO OFF); gradini annunciati: maschera 0x%04X\n", kTcxo ? "ON" : "OFF", static_cast<unsigned>(rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz())));
   } else if (!strncasecmp(line, "GPS", 3)) {
     if (!gps.present()) Serial.println("questa scheda non ha il GPS (solo il T-Beam)");
-    else if (line[4] == 'O' || line[4] == 'o') {                       // GPS ON / GPS OFF (salvato; spento di base come la v2)
+    else if (line[4] == 'O' || line[4] == 'o') {                       // GPS ON / GPS OFF (salvato; dal 20/12/2026 ACCESO di base sul T-Beam, la v2 lo teneva spento)
       const bool on = (line[5] == 'N' || line[5] == 'n');
       prefs.putBool("gps", on);
       gps.begin(on);
@@ -1495,7 +1505,7 @@ void setup() {
   }
   Serial.printf("[avvio] modo %s, buffer di ricezione %u byte, heap libero %u byte\n", curMode == kVoiceStd ? "VOCE STANDARD (V3 bloccata a Codec2 3200, niente immagini)" : curMode == kVoiceDirect ? "VOCE DIRETTA (Codec2 da 3200 a 700C, niente immagini)" : "DATI (immagini, voce spenta)", static_cast<unsigned>(rxCap), static_cast<unsigned>(ESP.getFreeHeap()));
   rebuild();
-  gps.begin(prefs.getBool("gps", false));
+  gps.begin(prefs.getBool("gps", true));                // T-Beam: GPS di bordo ACCESO di base (20/12/2026): la posizione automatica non deve dipendere dal telefono; GPS OFF lo spegne (salvato). Sulla T3 non c'e' GPS: neutro
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: pagina Installa e configura, o CALL <nominativo>)");
 

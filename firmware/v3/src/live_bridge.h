@@ -57,6 +57,7 @@ class LiveBridge : public img::ObjectSource {
   void abortSend(uint8_t why) { if (!have_) return; diag(why); st_->cancelSend(); finishSend(DONE_FAILED); }
   int sendPct() const { const int t = st_->piecesTotal(); return t > 0 ? 100 * st_->piecesAcked() / t : 0; }
   bool hasPosition() const { return havePos_; }
+  bool positionFromBoardGps() const { return haveGps_; }        // la posizione in uso e' quella del GPS di bordo (T-Beam con fix), non quella del telefono (20/12/2026)
   // Posizione GPS della scheda (T-Beam): se c'e' un fix e' lei che va nell'OFFER ("la posizione GPS assoluta e' meglio", regole-radioamatoriali.md), altrimenti quella del telefono.
   // Blocco di 7 byte: byte 0 = 1, poi latitudine e longitudine a 24 bit (position.h). Senza fix: setGps(nullptr).
   // Orologio UTC della scheda (clock.h): il comando C_TIME del telefono lo aggiorna; senza questo puntatore la scheda risponde 'non adottata'.
