@@ -163,6 +163,7 @@
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
+    if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Esci dall\'app', 'ferma il collegamento e chiude l\'app del tutto', function () { window.VLBle.esci().catch(function () { /* l'app si sta chiudendo */ }); }));
     body.appendChild(item('Cancella tutto', 'tutti i messaggi, dal telefono', function () { confirmBox('Cancellare tutto?', 'Si cancellano tutte le chat e i messaggi dal telefono. Non si puo\' annullare: se vuoi tenerli, prima esportali.', 'Cancella tutto', async function () { await S.deleteAll(); await renderList(); }); }, 'bad'));
     modal('Menu', body, [{ label: 'Chiudi' }]);
   });

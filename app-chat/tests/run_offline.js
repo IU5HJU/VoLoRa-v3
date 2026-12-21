@@ -108,6 +108,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       cerca: async () => { await new Promise(r => setTimeout(r, 100)); return { schede: [{ addr: 'AA:BB:CC:DD:EE:FF', nome: 'VoLoRa-T3', rssi: -52 }] }; },
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
+      esci: async () => { window.__esci = true; },
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
       addListener: (n, f) => { if (n === 'stato') ls.push(f); }
     };
@@ -126,6 +127,10 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.evaluate(() => { window.__copiato = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true }); });
   await p2.click('#m-body button:has-text("Copia il diario")'); await p2.waitForTimeout(200);
   check((await p2.evaluate(() => window.__copiato) || '').includes('10:00:01 pronto'), 'il pulsante «Copia il diario» mette il diario negli appunti');
+  await p2.click('#m-btns button:has-text("Chiudi")');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Esci dall\'app")'); await p2.waitForTimeout(150);
+  check(await p2.evaluate(() => window.__esci === true), 'la voce «Esci dall\'app» chiama il plugin');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');
   await p2.click('#m-btns button:has-text("Scollega")'); await p2.waitForFunction(() => document.getElementById('conn-t').textContent.includes('non collegata'));
   check(true, 'Scollega riporta la barra a «non collegata»');
   await p2.close();

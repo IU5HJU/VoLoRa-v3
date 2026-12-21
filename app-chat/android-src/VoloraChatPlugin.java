@@ -150,6 +150,17 @@ public class VoloraChatPlugin extends Plugin {
         call.resolve(statoObj());
     }
 
+    // «Esci»: ferma il collegamento, chiude l'app e ne uccide il processo
+    @PluginMethod
+    public void esci(PluginCall call) {
+        call.resolve();
+        avvia(ChatBleService.ACT_ESCI);                       // il servizio si ferma e chiude il processo
+        main.postDelayed(new Runnable() { @Override public void run() {
+            try { getActivity().finishAndRemoveTask(); } catch (RuntimeException e) { /* gia' chiusa */ }
+            main.postDelayed(new Runnable() { @Override public void run() { android.os.Process.killProcess(android.os.Process.myPid()); } }, 400L);
+        } }, 300L);
+    }
+
     private void avvia(String azione) {
         Intent i = new Intent(getContext(), ChatBleService.class).setAction(azione);
         if (android.os.Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(i); else getContext().startService(i);

@@ -34,7 +34,7 @@ import java.util.UUID;
 
 public class ChatBleService extends Service {
     public static final UUID SERVIZIO = UUID.fromString("c49a1433-9f1b-4af8-9826-951953e47edb");
-    public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA";
+    public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA", ACT_ESCI = "it.iu5hju.volora3chat.ESCI";
     static final String PREFS = "volora_chat_ble", K_ADDR = "addr", K_NOME = "nome", K_VOGLIO = "voglio";
     private static final String CANALE = "volora_chat_scheda";
     private static final int ID = 3301;
@@ -83,12 +83,13 @@ public class ChatBleService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         String act = intent == null ? ACT_AVVIA : intent.getAction();      // intent nullo = riavvio da parte di Android
-        if (ACT_FERMA.equals(act)) {
+        if (ACT_FERMA.equals(act) || ACT_ESCI.equals(act)) {
             voglio = false; sp.edit().putBoolean(K_VOGLIO, false).apply();
             avviaInPrimoPiano();
             chiudi();
             imposta("spento", "scollegata dall'utente");
             stopForeground(true); stopSelf();
+            if (ACT_ESCI.equals(act)) { log("esco dall'app: processo chiuso"); android.os.Process.killProcess(android.os.Process.myPid()); }
             return START_NOT_STICKY;
         }
         addr = sp.getString(K_ADDR, ""); nome = sp.getString(K_NOME, "");
@@ -135,6 +136,11 @@ public class ChatBleService extends Service {
         if (apri != null) {
             int fl = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
             b.setContentIntent(PendingIntent.getActivity(this, 0, apri, fl));
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            // Pulsante «Esci» nella notifica: ferma il collegamento e chiude il processo dell'app (richiesta dell'autore, 21/12/2026: non c'era modo di chiudere l'app senza «Arresta» dalle impostazioni di Android)
+            PendingIntent esci = PendingIntent.getService(this, 1, new Intent(this, ChatBleService.class).setAction(ACT_ESCI), PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Esci", esci).build());
         }
         return b.build();
     }
