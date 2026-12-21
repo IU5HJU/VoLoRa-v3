@@ -163,7 +163,7 @@ Richiesta dell'autore dopo le prime prove vere dell'avviso del nodo: nessun suon
 | `0x82` | `E_ERR` | codice (sotto) |
 | `0x85` | `E_PROGRESS` | percento, gradino, secondi che mancano |
 | `0x86` | `E_DONE` | 0 consegnato, 1 fallito, 2 annullato |
-| `0x87` | `E_RX` | oggetto in arrivo dalla radio (tipo, dimensione, CRC, mittente) |
+| `0x87` | `E_RX` | oggetto in arrivo dalla radio (tipo, dimensione, CRC, mittente); **dal 21/12/2026 in coda `[lunghezza destinatario, destinatario]`** dall'OFFER (`CQ` = CQ di gruppo; 0 = non indicato): chi non lo conosce si ferma al nominativo |
 | `0x89` | `E_PULL` | «mandami questi byte» (offset 3, lunghezza 2) |
 | `0x8A` | `E_DIAG` | riepilogo di fine invio: oggetto, **motivo**, livelli, byte, gradino, % confermata, secondi |
 | `0x8B` | `E_CLOCK` | stato dell'orologio della scheda |

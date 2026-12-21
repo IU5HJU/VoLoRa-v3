@@ -117,11 +117,12 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
       addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); }
     };
-    window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5 }];
+    window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', a: '', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5 }, { n: 8, tipo: 'text', da: 'IK5PWR', a: 'CQ', ts: Date.now() + 1, size: 14, crc: 100, rssi: -95, snr: 3 }];
     window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
   });
   await p2.goto('file://' + path.join(root, 'web', 'index.html')); await p2.waitForSelector('#list .empty, #list .it');
   await p2.waitForSelector('#list .it:has-text("IZ5FSN")');
+    check((await p2.locator('#list .it:has-text("CQ \u00b7 tutti")').textContent()).includes('IK5PWR: Ciao dal mare!') && (await p2.locator('#list .it:has-text("IZ5FSN")').textContent()).includes('Ciao dal mare!'), 'un arrivo diretto a «CQ» va nella chat «CQ · tutti» (con il mittente), uno diretto nella chat del mittente');
   check((await p2.textContent('#list')).includes('Ciao dal mare!') && await p2.evaluate(() => (window.__tolti || []).includes(7)), 'un arrivo della cassetta entra nella chat del mittente e viene tolto dalla cassetta');
   check((await p2.textContent('#ver')).includes('versione v-prova'), 'l\'elenco mostra «versione» e il numero dato dal plugin');
   check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');

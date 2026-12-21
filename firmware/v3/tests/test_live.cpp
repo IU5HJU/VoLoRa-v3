@@ -38,7 +38,7 @@ struct Phone : LiveSink {
   std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
   std::vector<std::vector<uint8_t>> texts, rxTexts;   // E_TEXT (risposte ai comandi dei testi) ed E_TEXT_RX (testi arrivati dalla radio)
   std::vector<uint8_t> rx;
-  uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom;
+  uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom, rxDest; bool rxHasDest = false;
 
   void evt(const uint8_t* d, size_t n) override {
     if (d[0] == E_RETRY) retries.emplace_back(d, d + n);
@@ -73,6 +73,7 @@ struct Phone : LiveSink {
       rxEvents++;
       rxObj = static_cast<uint16_t>(bd::rd(d + 1, 2)); rxKind = d[3]; rxSize = bd::rd(d + 4, 3); rxCrc = bd::rd(d + 7, 4);
       rxFrom.assign(reinterpret_cast<const char*>(d + 12), d[11]);
+      if (n >= static_cast<size_t>(13 + d[11])) { rxHasDest = true; rxDest.assign(reinterpret_cast<const char*>(d + 13 + d[11]), d[12 + d[11]]); }
       rx.assign(rxSize, 0);
     }
     (void)n;
@@ -142,6 +143,7 @@ static void checkDelivered(const char* name, Rig& r, const std::vector<uint8_t>&
   CHECK(r.pA.done == DONE_DELIVERED, "%s: il mittente deve avere E_DONE consegnato (ha %d)", name, r.pA.done);
   CHECK(r.pB.rxEvents == 1, "%s: il destinatario riceve un solo E_RX (%d)", name, r.pB.rxEvents);
   CHECK(r.pB.rxFrom == "IU5HJU", "%s: E_RX porta il nominativo del mittente ('%s')", name, r.pB.rxFrom.c_str());
+  CHECK(r.pB.rxHasDest && r.pB.rxDest == "IK5XYZ", "%s: E_RX porta in coda il destinatario dell'OFFER ('%s')", name, r.pB.rxDest.c_str());
   CHECK(r.pB.rxKind == kind, "%s: tipo %d invece di %d", name, r.pB.rxKind, kind);
   if (expectFull) {
     CHECK(r.pB.rxSize == obj.size(), "%s: dimensione %u invece di %zu", name, r.pB.rxSize, obj.size());

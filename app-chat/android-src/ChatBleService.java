@@ -100,7 +100,7 @@ public class ChatBleService extends Service {
     private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null;
     private int passo = 0, tentativiHello = 0;
     // Ricezione (3b2): oggetti in arrivo dalla radio (E_RX, poi pezzi data_out [obj(2), offset(3), dati]) e coda dei comandi verso la scheda (gli ACK) una scrittura alla volta
-    private static class Rx { int kind, size; long crc; String da; byte[] buf; int got; long t; }
+    private static class Rx { int kind, size; long crc; String da, a = ""; byte[] buf; int got; long t; }
     private final java.util.LinkedHashMap<Integer, Rx> inArrivo = new java.util.LinkedHashMap<Integer, Rx>();
     private final java.util.ArrayDeque<byte[]> codaCmd = new java.util.ArrayDeque<byte[]>();
     private boolean scritturaInCorso = false;
@@ -416,9 +416,12 @@ public class ChatBleService extends Service {
         r.kind = v[3] & 255; r.size = (int) rd(v, 4, 3); r.crc = rd(v, 7, 4); r.da = new String(v, 12, v[11] & 255, java.nio.charset.StandardCharsets.US_ASCII); r.t = SystemClock.elapsedRealtime();
         if (r.size <= 0 || r.size > 262144) { log("E_RX: dimensione " + r.size + " non accettata"); return; }
         r.buf = new byte[r.size];
+        // Dal firmware del 21/12/2026: in coda al nominativo, [lunghezza destinatario, destinatario] («CQ» = CQ di gruppo). Un firmware vecchio non lo manda: destinatario vuoto
+        int p = 12 + (v[11] & 255);
+        r.a = (v.length > p && v.length >= p + 1 + (v[p] & 255)) ? new String(v, p + 1, v[p] & 255, java.nio.charset.StandardCharsets.US_ASCII) : "";
         inArrivo.put(obj, r);
         while (inArrivo.size() > 8) { Integer primo = inArrivo.keySet().iterator().next(); inArrivo.remove(primo); }       // gli incompleti piu' vecchi si scartano
-        log("in arrivo da " + r.da + ": oggetto " + obj + ", " + (r.kind == 0 ? "testo" : r.kind == 2 ? "immagine" : "file") + ", " + r.size + " byte");
+        log("in arrivo da " + r.da + ": oggetto " + obj + ", " + (r.kind == 0 ? "testo" : r.kind == 2 ? "immagine" : "file") + ", " + r.size + " byte" + (r.a.isEmpty() ? "" : ", per " + r.a));
     }
 
     // data_out: [obj(2), offset(3), dati]: si accetta solo il pezzo che continua l'oggetto (come la pagina)
@@ -438,7 +441,7 @@ public class ChatBleService extends Service {
         if (ok) {
             nRicevuti++;
             String tipo = r.kind == 0 ? "text" : r.kind == 2 ? "image" : "file";
-            int n = ChatInbox.aggiungi(this, tipo, r.da, r.buf, r.crc, 0, 0, false);
+            int n = ChatInbox.aggiungi(this, tipo, r.da, r.a, r.buf, r.crc, 0, 0, false);
             log("RICEVUTO da " + r.da + ": " + tipo + " " + r.size + " byte, CRC giusto" + (n < 0 ? " (NON salvato)" : ", arrivo n. " + n));
         } else { nCrcErrati++; log("CRC SBAGLIATO da " + r.da + ": oggetto " + obj + ", " + r.size + " byte (atteso " + Long.toHexString(r.crc) + ", calcolato " + Long.toHexString(c.getValue()) + ")"); }
         accoda(new byte[] { 0x14, (byte) (obj >> 8), (byte) obj });        // C_RX_ACK: la scheda libera la copia (la pagina lo manda anche a CRC sbagliato: stesso comportamento)
@@ -453,7 +456,7 @@ public class ChatBleService extends Service {
         byte[] testo = java.util.Arrays.copyOfRange(v, p + 9, v.length);
         java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(testo);
         nRicevuti++;
-        int n = ChatInbox.aggiungi(this, "text", da, testo, c.getValue(), v[1], v[2], true);
+        int n = ChatInbox.aggiungi(this, "text", da, "", testo, c.getValue(), v[1], v[2], true);
         log("TESTO da " + da + " (RSSI " + v[1] + ", SNR " + v[2] + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (n < 0 ? " (NON salvato)" : ", arrivo n. " + n));
     }
 

@@ -270,7 +270,7 @@
         try {
           var arr = await window.VLBle.inbox(), me = (window.VLBle.ultimo().schedaCall || '');
           for (var i = 0; i < arr.length; i++) {
-            var a = arr[i], ab = await window.VLBle.inboxDati(a.n), m = { dir: 'in', kind: a.tipo, from: a.da, to: me, chat: R.norm(a.da) || 'CQ', crc: a.crc, ts: a.ts, size: a.size, meta: {} };
+            var a = arr[i], ab = await window.VLBle.inboxDati(a.n), m = { dir: 'in', kind: a.tipo, from: a.da, to: a.a || me, chat: (R.norm(a.a) === 'CQ') ? 'CQ' : (R.norm(a.da) || 'CQ'), crc: a.crc, ts: a.ts, size: a.size, meta: {} };
             if (a.rssi != null) { m.meta.rssi = a.rssi; m.meta.snr = a.snr; }
             if (a.tipo === 'text') { m.text = new TextDecoder().decode(ab); await S.addMessage(m); }
             else { if (a.tipo === 'file') { m.name = 'ricevuto-' + a.n + '.bin'; m.mime = 'application/octet-stream'; } await S.addMessage(m, ab); }

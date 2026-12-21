@@ -493,10 +493,16 @@ class LiveBridge : public img::ObjectSource {
     char from[13];
     size_t fl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
     memcpy(from, rx.peerCall(), fl);
-    uint8_t o[32];
+    uint8_t o[48];
     o[0] = E_RX; detail::wr(o + 1, rxObj_, 2); o[3] = rx.objType(); detail::wr(o + 4, nb, 3); detail::wr(o + 7, crc, 4); o[11] = static_cast<uint8_t>(fl);
     memcpy(o + 12, from, fl);
-    notify(o, 12 + fl);
+    // In coda (21/12/2026, richiesta dell'app Chat): a chi era diretto l'oggetto, dall'opzione destinatario dell'OFFER («CQ» per un CQ di gruppo). Le app che non lo conoscono si fermano al nominativo
+    // (controllano solo la lunghezza minima): [lunghezza destinatario (0 = non indicato), destinatario].
+    const char* dc = rx.destCall();
+    const size_t dl = strlen(dc) > 12 ? 12 : strlen(dc);
+    o[12 + fl] = static_cast<uint8_t>(dl);
+    memcpy(o + 13 + fl, dc, dl);
+    notify(o, 13 + fl + dl);
     stats_.rxObjects++;
     updateGate();
   }
