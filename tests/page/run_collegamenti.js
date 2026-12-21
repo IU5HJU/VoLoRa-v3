@@ -39,6 +39,17 @@ let status;
   await run(Object.assign({}, base, { tracks, links: [{ a: '<img src=x onerror=alert(1)>', b: 'IZ5FSN', age: 1, rssi: 0 }] }), async page => {
     check(await page.locator('#map path[stroke="#1565C0"]').count() === 0 && await page.locator('#map img[src="x"]').count() === 0, 'nominativo strano: niente linea e nessun codice eseguito');
   });
+  // tempo trascorso leggibile (21/12/2026): ore, minuti, secondi; con ?debug anche i secondi come prima
+  await run(Object.assign({}, base, { tracks, links: [], recent: [{ callsign: 'IU5HJU', node: 'IU5HJU', agoS: 74067, lat: 43.8, lon: 10.9, distanceKm: 1.5 }, { callsign: 'IU5HJU', node: 'IU5SEK', agoS: 100, lat: 43.8, lon: 10.9, distanceKm: 8.1 }, { callsign: 'IZ5FSN', node: 'IU5HJU', agoS: 3016, lat: 43.8, lon: 10.9, distanceKm: 3.2 }, { callsign: 'IK5PWR', node: 'IU5HJU', agoS: 12, lat: 43.8, lon: 10.9, distanceKm: 4 }] }), async page => {
+    const v = await page.evaluate(() => [0, 12, 59, 60, 100, 3016, 3600, 3661, 74067, 90000, 259200].map(agoText));
+    check(JSON.stringify(v) === JSON.stringify(['0 s', '12 s', '59 s', '1 min', '1 min 40 s', '50 min 16 s', '1 h', '1 h 1 min 1 s', '20 h 34 min 27 s', '1 g 1 h', '3 g']), 'agoText: ' + v.join(' | '));
+    const t = await page.evaluate(() => document.body.innerText);
+    check(!/\d{3,} s fa/.test(t), 'nella pagina non restano secondi in cifre grosse («74067 s fa»)');
+    check(/20 h 34 min 27 s fa/.test(t) && /1 min 40 s fa/.test(t) && /50 min 16 s fa/.test(t) && /12 s fa/.test(t), 'ultime trasmissioni in ore, minuti e secondi');
+  });
+  await run(Object.assign({}, base, { tracks, links: [], recent: [{ callsign: 'IU5HJU', node: 'IU5SEK', agoS: 100, lat: 43.8, lon: 10.9, distanceKm: 8.1 }] }), async page => {
+    check(await page.evaluate(() => { DBG; return agoText(100); }).then(x => x === '1 min 40 s', () => false), 'senza ?debug: niente secondi aggiunti');
+  });
   await browser.close(); srv.close();
   console.log(fails ? 'FALLITE: ' + fails : 'tutto ok'); process.exit(fails ? 1 : 0);
 })();

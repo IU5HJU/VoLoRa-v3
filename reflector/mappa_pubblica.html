@@ -255,6 +255,14 @@ function mk(pt, text, cls) {
 }
 // Un nodo si scrive sempre CALL/N (come il nominativo del nodo V3): senza, sulla mappa si confonde con una stazione mobile.
 function nn(c) { c = String(c || ''); return c && !/\/N$/i.test(c) ? c + '/N' : c; }
+// Tempo trascorso leggibile (21/12/2026): «1 min 40 s», «50 min 16 s», «20 h 45 min», «2 g 3 h». Con ?debug nell'indirizzo si aggiungono i secondi, come prima, per chi controlla.
+const DBG = /[?&]debug\b/.test(location.search);
+function agoText(sec) {
+  sec = Math.max(0, Math.round(sec)); const g = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+  const parts = g > 0 ? [g + ' g', h > 0 ? h + ' h' : ''] : h > 0 ? [h + ' h', m > 0 ? m + ' min' : '', x > 0 ? x + ' s' : ''] : m > 0 ? [m + ' min', x > 0 ? x + ' s' : ''] : [x + ' s'];
+  const t = parts.filter(Boolean).join(' ');
+  return t + (DBG && sec >= 60 ? ' (' + sec + ' s)' : '');
+}
 function has(o) { return typeof o.lat === 'number' && typeof o.lon === 'number'; }
 function line(a, b, net) {
   L.polyline([[a.lat, a.lon], [b.lat, b.lon]], net ? { color: '#7b3fc4', weight: 4, dashArray: '8 8' } : { color: '#c83c4d', weight: 4 }).addTo(layer);
@@ -271,7 +279,7 @@ function followCard(st) {
   const d = document.createElement('div'); d.className = 'card';
   const hd = document.createElement('div'); hd.className = 'hd';
   const av = document.createElement('div'); av.className = 'av'; av.textContent = c.slice(0, 2).toUpperCase();
-  const nm = document.createElement('div'); const b = document.createElement('b'); b.textContent = c; const sp = document.createElement('span'); sp.textContent = pos ? 'ultima posizione ' + Math.max(0, Math.round((Date.now() - pos.t) / 1000)) + ' s fa' : 'posizione fuori dalla finestra delle tracce'; nm.append(b, sp); hd.append(av, nm);
+  const nm = document.createElement('div'); const b = document.createElement('b'); b.textContent = c; const sp = document.createElement('span'); sp.textContent = pos ? 'ultima posizione ' + agoText((Date.now() - pos.t) / 1000) + ' fa' : 'posizione fuori dalla finestra delle tracce'; nm.append(b, sp); hd.append(av, nm);
   const t3 = document.createElement('div'); t3.className = 'st3';
   [['Dal nodo', rec.distanceKm != null ? rec.distanceKm + ' km' : '-'], ['Passato da', rec.node ? nn(rec.node) : '-'], ['Traccia', pts + (pts === 1 ? ' punto' : ' punti')]].forEach(x => { const e = document.createElement('div'); const s = document.createElement('small'); s.textContent = x[0]; const v = document.createElement('b'); v.textContent = x[1]; e.append(s, v); t3.append(e); });
   const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'outl'; bt.id = 'smetti2'; bt.textContent = 'Smetti di seguire'; bt.addEventListener('click', stopFollow);
@@ -305,9 +313,9 @@ function render(st) {
   (st.routes || []).filter(r => r.agoS <= 180).slice(0, 4).forEach(r => {        // percorsi delle buste V3 (immagini, testi indirizzati): dal nodo di ingresso a quello di uscita, via Internet
     const A = byCall[r.from], B = byCall[r.to];
     if (A && B) { line(A, B, true); pts.push(A, B); }
-    info.push({ t: r.orig + ' → ' + r.dest + (r.esito === 0 ? ' · consegnato' : r.esito === 1 ? ' · destinatario non trovato' : ' · rifiutato') + (A && B ? ' · ' + nn(r.from) + ' → ' + nn(r.to) : '') + ' · ' + r.agoS + ' s fa', net: !!(A && B) });
+    info.push({ t: r.orig + ' → ' + r.dest + (r.esito === 0 ? ' · consegnato' : r.esito === 1 ? ' · destinatario non trovato' : ' · rifiutato') + (A && B ? ' · ' + nn(r.from) + ' → ' + nn(r.to) : '') + ' · ' + agoText(r.agoS) + ' fa', net: !!(A && B) });
   });
-  (st.recent || []).slice(0, 5).forEach(r => info.push({ cls: 'muted', call: r.callsign, t: r.callsign + ' · ' + nn(r.node) + ' · ' + r.agoS + ' s fa' + (r.distanceKm != null ? ' · ' + r.distanceKm + ' km' : '') }));
+  (st.recent || []).slice(0, 5).forEach(r => info.push({ cls: 'muted', call: r.callsign, t: r.callsign + ' · ' + nn(r.node) + ' · ' + agoText(r.agoS) + ' fa' + (r.distanceKm != null ? ' · ' + r.distanceKm + ' km' : '') }));
   if (!nodes.length) info.push({ cls: 'muted', t: 'Nessun nodo ha dichiarato la sua posizione (servono NODESSID e QTH sul nodo).' });
   say(info, followCall ? followCard(st) : null);
   // segui: la mappa resta sull'ultima posizione della stazione, anche se si sposta o se chi guarda sposta la mappa
