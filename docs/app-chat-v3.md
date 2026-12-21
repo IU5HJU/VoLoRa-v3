@@ -21,5 +21,10 @@
 6. **Immagini e file nelle bolle:** anteprima, qualita' e dimensione scelte in base al collegamento, limiti sui file.
 7. **Cosa resta della pagina tecnica** (impostazioni, Sysop, registro, mappa) e della versione per il browser con Web Bluetooth.
 
+## 3b. Decisioni dell'autore del 21/12/2026
+- **La chat e' la schermata principale** della modalita' nuova.
+- **App separata:** un APK nuovo (`app-chat/`, `it.iu5hju.volora3chat`, «VoLoRa Chat»), **senza toccare l'app esistente** (`app/`): resta un sistema funzionante di base, e la nuova e' in sviluppo.
+- **REGOLA PRINCIPALE: l'app deve funzionare senza Internet ne' Wi-Fi** (scritta in `CLAUDE.md`, con la prova automatica `app-chat/tests/run_offline.js`). Conseguenze per il disegno: codec e librerie dentro l'APK, memoria dei messaggi sul telefono, niente CDN ne' servizi in rete, mappa solo come extra quando c'e' la rete.
+
 ## 4. Ordine proposto (da approvare, niente e' iniziato)
 Prima le decisioni 1-4 qui sopra (struttura, memoria, chat, ricezione in sfondo), poi il disegno definitivo delle schermate, poi lo sviluppo a piccoli passi con prove sul PC e sul telefono, **dichiarando sempre cosa e' provato su schede e cosa no**.

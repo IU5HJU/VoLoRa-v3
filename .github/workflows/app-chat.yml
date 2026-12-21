@@ -1,0 +1,80 @@
+# App «VoLoRa Chat» (APK), SEPARATA dall'app esistente (app/, appId it.iu5hju.volora3, workflow build.yml): qui nessuna modifica a quella. Questo flusso gira solo quando cambia app-chat/
+# (o a mano) e NON blocca mai la pubblicazione del sito: e' un file a parte. L'APK esce come artefatto e come «pre-release» fissa `chat-dev` (indirizzo stabile per scaricarlo dal telefono).
+# Errore noto di Maven 429 durante «Compila l'APK»: e' il limite di scarico delle librerie, non il codice (CLAUDE.md): rilanciare il job.
+name: App VoLoRa Chat
+on:
+  push:
+    paths: ['app-chat/**', 'app/signing/**', '.github/workflows/app-chat.yml']
+  workflow_dispatch:
+concurrency:
+  group: app-chat
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  apk:
+    name: APK VoLoRa Chat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app-chat/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Dipendenze
+        working-directory: app-chat
+        run: npm ci --no-audit --no-fund
+      - name: Prova SENZA Internet (ogni richiesta di rete bloccata)
+        env:
+          PW_CHANNEL: chrome
+        run: |
+          npm install --no-save playwright@1.49.1
+          test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
+          node app-chat/tests/run_offline.js
+      - name: Pagina (www) e progetto Android (Capacitor)
+        working-directory: app-chat
+        run: |
+          node scripts/build-www.js
+          npx cap add android
+          python3 scripts/patch-android.py android/app/src/main/AndroidManifest.xml
+          VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+          CODE=$(git rev-list --count HEAD)
+          sed -i "s/versionCode 1/versionCode $CODE/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          npx cap sync android
+      - name: Compila l'APK
+        working-directory: app-chat/android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: Controlla l'APK (nome dell'app e identificativo)
+        run: |
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump badging app-chat/android/app/build/outputs/apk/debug/app-debug.apk | tee badging.txt | head -3
+          grep -q "package: name='it.iu5hju.volora3chat'" badging.txt
+          grep -q "application-label:'VoLoRa Chat'" badging.txt
+      - name: Prepara il file
+        run: |
+          mkdir -p dist-apk
+          cp app-chat/android/app/build/outputs/apk/debug/app-debug.apk dist-apk/VoLoRa-Chat.apk
+          (cd dist-apk && sha256sum VoLoRa-Chat.apk > SHA256SUMS && ls -l)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: volora3-chat-apk
+          path: dist-apk/*
+          if-no-files-found: error
+      - name: Pre-release fissa «chat-dev» (indirizzo stabile dell'APK)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view chat-dev >/dev/null 2>&1 || gh release create chat-dev --target "$GITHUB_SHA" --prerelease --title "VoLoRa Chat (sviluppo)" --notes "APK di sviluppo dell'app VoLoRa Chat: si aggiorna a ogni compilazione. NON e' l'app VoLoRa V3 esistente."
+          gh release upload chat-dev dist-apk/VoLoRa-Chat.apk dist-apk/SHA256SUMS --clobber
+          gh release edit chat-dev --target "$GITHUB_SHA" --notes "APK di sviluppo dell'app VoLoRa Chat (commit ${GITHUB_SHA::7}). NON e' l'app VoLoRa V3 esistente."

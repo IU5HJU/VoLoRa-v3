@@ -1,0 +1,11 @@
+{
+  "appId": "it.iu5hju.volora3chat",
+  "appName": "VoLoRa Chat",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

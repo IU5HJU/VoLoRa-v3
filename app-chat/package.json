@@ -1,0 +1,17 @@
+{
+  "name": "volora3-chat",
+  "version": "0.0.1",
+  "private": true,
+  "description": "App Android «VoLoRa Chat» (V3): chat di messaggi vocali, immagini e piccoli file. App SEPARATA da app/ (che resta com'e'). STUDIO in sviluppo, docs/app-chat-v3.md.",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "www": "node scripts/build-www.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

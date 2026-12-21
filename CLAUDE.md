@@ -40,6 +40,14 @@ L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le sch
 
 **Conclusione ferma:** a distanza ravvicinata **l'antenna non spiega mai** una mancata ricezione. Per perdere 80 dB servirebbe che la scheda **non irradi nulla**. Se a pochi metri non si sente, si cerca nel **software e nella radio**: trasmissione che non parte o che viene chiusa subito (segnale di fine già alzato), controllo del canale (CAD) che dice «occupato», frequenza, parola di sincronismo, gradino, modo della scheda, potenza impostata. Si chiedono i log, non si propone di controllare l'antenna.
 
+## Regola ferma: l'app deve funzionare SENZA Internet (21/12/2026)
+**Il progetto serve principalmente a comunicare dove Internet e Wi-Fi non ci sono.** L'app in modalita' chat (`app-chat/`, e ogni app o pagina nuova) deve funzionare **identica** senza connessione: ne' Internet, ne' Wi-Fi, ne' rete mobile. L'autore (IU5HJU) l'ha ripetuto: e' la cosa principale.
+- **Tutto nell'APK:** pagine, script, stili, font, immagini, icone, il codec (Codec2 in WebAssembly) e qualunque libreria. **Mai** CDN, web font, analisi/statistiche, API remote, `fetch` verso siti, aggiornamenti in rete necessari per usare l'app.
+- **Memoria sul telefono** (IndexedDB e file locali): messaggi, cronologia, immagini, file e impostazioni stanno sul telefono; il Bluetooth con la scheda non passa da Internet.
+- **Internet puo' essere un di piu', mai un requisito:** per esempio le tessere della mappa, se ci sono; senza, l'app resta usabile e dice chiaramente cosa manca. Nessuna schermata, pulsante o funzione di base si blocca in attesa di rete.
+- **Prova automatica obbligatoria** per ogni nuova schermata: la prova di pagina blocca ogni richiesta di rete e fallisce se la pagina ne tenta una (`app-chat/tests/run_offline.js`).
+- Non proporre di «scaricare dal sito» cio' che serve all'app per lavorare.
+
 ## Appunti di progetto da rileggere
 - `docs/stato-sessione.md`: **stato per ripartire con una sessione nuova** (regole di lavoro con l'autore, cosa è provato su schede, punti aperti, CI, comandi). Leggerlo subito dopo questo file.
 - `docs/invii-v3-quadro.md`: **quadro vigente degli invii** (diretto, CQ di gruppo, via nodo, reinvii alla migliore e alla peggiore, nodo che ridistribuisce il CQ, inoltro fra nodi via reflector), tempi, parametri, codici e che cosa è provato su schede (14/12/2026). **`docs/connettivita-v3.md`:** Bluetooth, radio, Wi-Fi, reflector, app, sito e sicurezza in un'unica mappa. Da rileggere prima di toccare gli invii o il collegamento con l'app.
