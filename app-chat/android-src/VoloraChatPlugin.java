@@ -253,9 +253,9 @@ public class VoloraChatPlugin extends Plugin {
     @PluginMethod
     public void invia(final PluginCall call) {
         final Long id = call.getLong("id"); final String dest = call.getString("dest", ""), testo = call.getString("testo", "");
-        if (id == null) { call.reject("manca id"); return; }
+        if (id == null) { ChatBleService.log("invio: la pagina non ha mandato l'id del messaggio"); call.reject("manca id"); return; }
         final ChatBleService sv = ChatBleService.istanza;
-        if (sv == null) { call.reject("la scheda non e' collegata"); return; }
+        if (sv == null) { ChatBleService.log("invio: il servizio del Bluetooth non e' attivo (istanza nulla)"); call.reject("il servizio del Bluetooth non e' attivo"); return; }
         main.post(new Runnable() { @Override public void run() {
             String e;
             try { e = sv.invia(id, dest == null ? "" : dest.toUpperCase(), (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (RuntimeException x) { e = "errore: " + x; }

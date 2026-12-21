@@ -446,6 +446,13 @@ public class ChatBleService extends Service {
 
     // Dalla pagina (plugin). Restituisce null se l'invio parte, altrimenti il motivo per cui non puo' partire.
     public String invia(long id, String dest, byte[] testo) {
+        log("invio richiesto dalla pagina: messaggio " + id + ", a '" + dest + "', " + testo.length + " byte (stato " + stato + ", info " + infoRicevuto + ")");
+        String no = invia2(id, dest, testo);
+        if (no != null) log("invio NON partito: " + no);
+        return no;
+    }
+
+    private String invia2(long id, String dest, byte[] testo) {
         if (!"pronto".equals(stato) || !infoRicevuto || gatt == null) return "la scheda non e' collegata";
         if (tx != null) return "un altro invio e' in corso";
         if (testo.length == 0 || testo.length > 1024) return "testo vuoto o oltre 1 kB";

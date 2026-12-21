@@ -140,7 +140,7 @@
   // ----- invio dalla coda (3c1): un testo alla volta, il piu' vecchio «in coda», quando la scheda e' pronta
   var ERRORI = { 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
   var DIAG = { 1: 'nessuna risposta al primo contatto', 2: 'negoziazione del gradino fallita', 3: 'offerta non accettata', 4: 'tempo massimo scaduto', 5: 'nessun progresso', 6: 'collegamento perso', 7: 'conferma finale non arrivata', 8: 'CQ: nessun partecipante', 100: 'telefono sparito', 101: 'annullato', 102: 'il destinatario ha detto NO', 103: 'il destinatario non ha risposto' };
-  var sendingId = null, sendBusy = false;
+  var sendingId = null, sendBusy = false, lastSendErr = '';
   async function nextSend() {
     if (!window.VLBle || !window.VLBle.disponibile || sendingId !== null || sendBusy || !S) return;
     if (window.VLBle.ultimo().stato !== 'pronto') return;
@@ -154,8 +154,9 @@
       if (!oldest) return;
       sendingId = oldest.id; await S.updateMessage(oldest.id, { state: 'sending' }); await refreshOpen();
       try { await window.VLBle.invia(oldest.id, oldest.to, oldest.text); }
-      catch (e) { sendingId = null; await S.updateMessage(oldest.id, { state: 'queued' }); await refreshOpen(); }
-    } finally { sendBusy = false; }
+      catch (e) { sendingId = null; lastSendErr = String(e && e.message || e); $('via').lastChild.textContent = 'invio non partito: ' + lastSendErr; await S.updateMessage(oldest.id, { state: 'queued' }); await refreshOpen(); }
+    } catch (e0) { $('via').lastChild.textContent = 'invio: errore ' + (e0 && e0.message || e0); }
+    finally { sendBusy = false; }
   }
   async function refreshOpen() { if (cur) { await renderChat(); } else { await renderList(); } }
   async function fineInvio(e) {
