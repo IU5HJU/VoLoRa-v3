@@ -1,136 +1,203 @@
-// VoLoRa Chat: ANTEPRIMA della schermata principale (dati finti, nessun Bluetooth, nessuna scheda). Serve a vedere e provare l'aspetto sul telefono; si sostituira' a pezzi con le funzioni vere.
+// VoLoRa Chat: schermate della modalita' chat sopra la MEMORIA dei messaggi (store.js). Passo 2 (21/12/2026): la scheda NON e' ancora collegata (passo 3) e il vocale non c'e' ancora (Codec2, passo 4):
+// i testi che scrivi si salvano «in coda». Funziona SENZA Internet: nessuna richiesta di rete.
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var VOICE_BPS = 150;            // Codec2 1200: 6 byte per frame da 40 ms = 150 byte al secondo
-  var MAX_S = 30;
-  var RATE_BPS = 3200;            // velocita' netta ideale di R7, solo per la stima mostrata
+  var R = window.VLRouting, S = null, cur = null;
+  var VOICE_BPS = 150, MAX_S = 30, RATE_BPS = 3200;      // Codec2 1200: 150 byte al secondo; velocita' netta ideale di R7 per la stima mostrata
 
-  var chats = [
-    { id: 'iz5fsn', name: 'IZ5FSN', av: 'IZ', cls: '', sub: 'Firenze \u00b7 8,1 km \u00b7 sentito 2 min fa', via: 'via nodo IU5SEK/N', unread: 2, t: '10:46', msgs: [
-      { d: 'Oggi' },
-      { k: 'v', dir: 'in', dur: 18, meta: 'R7 \u00b7 \u2212118 dBm \u00b7 SNR 6', t: '10:42' },
-      { k: 'v', dir: 'out', dur: 25, bytes: 3750, st: 'ok', t: '10:44' },
-      { k: 'v', dir: 'in', dur: 14, partial: '14 s su 22 s', t: '10:45' },
-      { k: 't', dir: 'out', text: 'Arrivo tra 10 minuti', st: 'w', t: '10:47' }
-    ] },
-    { id: 'cq', name: 'CQ \u00b7 tutti', av: 'CQ', cls: 'g', sub: 'chat di gruppo', via: 'CQ di gruppo', unread: 0, t: '10:31', msgs: [
-      { d: 'Oggi' }, { k: 'v', dir: 'in', from: 'IK5PWR', dur: 9, meta: 'R5 \u00b7 \u2212104 dBm \u00b7 SNR 9', t: '10:31' }
-    ] },
-    { id: 'sek', name: 'IU5SEK/N', av: 'N', cls: 'n', sub: 'nodo \u00b7 Vinci', via: 'via nodo', unread: 0, t: 'ieri', badge: 'via nodo', msgs: [
-      { d: 'Ieri' }, { k: 't', dir: 'out', text: 'Sono a Vinci', st: 'ok', t: '18:20' }
-    ] },
-    { id: 'pwr', name: 'IK5PWR', av: 'IK', cls: '', sub: 'Montelupo \u00b7 22 km', via: 'diretto', unread: 0, t: 'ieri', msgs: [
-      { d: 'Ieri' }, { k: 'v', dir: 'out', dur: 22, bytes: 3300, st: 'x', t: '17:02' }
-    ] },
-    { id: 'hju', name: 'IU5HJU/N', av: 'IU', cls: '', sub: 'nodo \u00b7 Lamporecchio', via: 'via nodo', unread: 0, t: 'sab', msgs: [
-      { d: 'Sabato' }, { k: 'v', dir: 'in', dur: 30, meta: 'R5 \u00b7 \u2212101 dBm \u00b7 SNR 10', t: '12:10' }
-    ] }
-  ];
-  var cur = null;
-
-  function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
-  function kb(b) { return (b / 1000).toFixed(1).replace('.', ',') + ' kB'; }
-  function wave(el, n, played, seed) {
-    var s = seed || 7; el.textContent = '';
-    for (var i = 0; i < n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; var b = document.createElement('i'); b.style.height = (6 + s % 22) + 'px'; if (i < played) b.className = 'p'; el.appendChild(b); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function mmss(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function kb(b) { return b < 1000 ? b + ' B' : (b / 1000).toFixed(1).replace('.', ',') + ' kB'; }
+  function pad(n) { return ('0' + n).slice(-2); }
+  function hhmm(ts) { var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayStart(ts) { var d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function dayLabel(ts) { var t = dayStart(Date.now()), d = dayStart(ts); if (d === t) return 'Oggi'; if (d === t - 86400000) return 'Ieri'; var x = new Date(ts); return pad(x.getDate()) + '/' + pad(x.getMonth() + 1) + '/' + x.getFullYear(); }
+  function listTime(ts) { if (!ts) return ''; var t = dayStart(Date.now()), d = dayStart(ts); if (d === t) return hhmm(ts); if (d === t - 86400000) return 'ieri'; var x = new Date(ts); return pad(x.getDate()) + '/' + pad(x.getMonth() + 1); }
+  function toast(t) { var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { e.hidden = true; }, 2600); }
+  function wave(box, n, played, seed) {
+    var s = seed || 7; box.textContent = '';
+    for (var i = 0; i < n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; var b = document.createElement('i'); b.style.height = (6 + s % 22) + 'px'; if (i < played) b.className = 'p'; box.appendChild(b); }
   }
-  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
-  function tick(st) { return st === 'ok' ? '<span class="tick">\u2713\u2713</span>' : st === 'w' ? '<span class="tick w">\u2713</span>' : st === 'x' ? '<span class="tick x">!</span>' : ''; }
-
-  function last(c) {
-    var m = null; for (var i = c.msgs.length - 1; i >= 0; i--) if (!c.msgs[i].d) { m = c.msgs[i]; break; }
-    if (!m) return '';
-    var who = m.from ? m.from + ': ' : '';
-    if (m.k === 'v') return who + '\ud83c\udfa4 ' + mmss(m.dur) + (m.st === 'x' ? ' \u00b7 non consegnato' : '');
-    return who + m.text;
+  function tickOf(m) {
+    if (m.dir !== 'out') return null;
+    if (m.state === 'delivered') return ['\u2713\u2713', 'tick'];
+    if (m.state === 'sent') return ['\u2713', 'tick w'];
+    if (m.state === 'failed' || m.state === 'interrupted') return ['!', 'tick x'];
+    return null;
   }
-  function renderList() {
-    var box = $('list'); box.textContent = '';
+  function stateText(m) {
+    if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
+    return { queued: 'in coda', sending: 'in invio', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
+  }
+
+  // ----- modale
+  function modal(title, bodyNode, buttons) {
+    $('m-title').textContent = title; var b = $('m-body'); b.textContent = ''; if (bodyNode) b.appendChild(bodyNode);
+    var bt = $('m-btns'); bt.textContent = '';
+    (buttons || []).forEach(function (x) { var k = el('button', x.cls || '', x.label); k.addEventListener('click', function () { if (x.keep !== true) closeModal(); if (x.fn) x.fn(); }); bt.appendChild(k); });
+    $('modal').hidden = false;
+  }
+  function closeModal() { $('modal').hidden = true; }
+  $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
+  function confirmBox(title, text, label, fn) { modal(title, el('div', '', text), [{ label: 'Annulla' }, { label: label, cls: 'd', fn: fn }]); }
+
+  // ----- elenco
+  function avText(c) { return c.id === 'CQ' ? 'CQ' : c.kind === 'node' ? 'N' : c.id.slice(0, 2); }
+  function avCls(c) { return c.kind === 'cq' ? 'g' : c.kind === 'node' ? 'n' : ''; }
+  async function renderList() {
+    var chats = (await S.listChats()).filter(function (c) { return c.lastTs > 0; }), box = $('list'); box.textContent = '';      // una chat senza messaggi non compare (come WhatsApp)
+    var u = await S.usage(); $('mem').textContent = 'memoria: ' + u.messages + ' messaggi, ' + kb(u.bytes);
+    if (!chats.length) {
+      var e = el('div', 'empty'); e.appendChild(el('b', '', 'Nessuna chat')); e.appendChild(el('div', '', 'Tocca + per scrivere a un nominativo, oppure apri il menu per caricare un esempio.')); box.appendChild(e); return;
+    }
     chats.forEach(function (c) {
-      var it = el('div', 'it');
-      it.innerHTML = '<div class="av ' + c.cls + '">' + c.av + '</div><div class="m"><div class="l1"><b>' + c.name + (c.badge ? '<span class="chip">' + c.badge + '</span>' : '') + '</b><span class="t">' + c.t + '</span></div><div class="l2"><span>' + last(c) + '</span>' + (c.unread ? '<span class="bd">' + c.unread + '</span>' : '<span></span>') + '</div></div>';
-      it.addEventListener('click', function () { openChat(c); });
+      var it = el('div', 'it'), av = el('div', 'av ' + avCls(c), avText(c)), m = el('div', 'm'), l1 = el('div', 'l1'), b = el('b', '', c.name), l2 = el('div', 'l2');
+      if (c.kind === 'node') b.appendChild(el('span', 'chip', 'nodo'));
+      l1.appendChild(b); l1.appendChild(el('span', 't', listTime(c.lastTs)));
+      var prev = el('span', '', ''), last = c.last, pre = '';
+      if (last && last.dir === 'in' && c.kind === 'cq' && last.from) pre = last.from + ': ';
+      var tk = last ? tickOf(last) : null; if (tk) { var t = el('span', tk[1], tk[0]); prev.appendChild(t); prev.appendChild(document.createTextNode(' ')); }
+      prev.appendChild(document.createTextNode(pre + (c.preview || '') + (last && last.dir === 'out' && (last.state === 'failed' || last.state === 'interrupted') ? ' \u00b7 ' + stateText(last) : '')));
+      l2.appendChild(prev); l2.appendChild(c.unread ? el('span', 'bd', String(c.unread)) : el('span'));
+      m.appendChild(l1); m.appendChild(l2); it.appendChild(av); it.appendChild(m);
+      it.addEventListener('click', function () { openChat(c.id); });
       box.appendChild(it);
     });
   }
-  function bubble(m) {
-    if (m.d) return el('div', 'day', m.d);
+
+  // ----- conversazione
+  function bubble(m, urls) {
     var b = el('div', 'b ' + m.dir);
-    if (m.k === 'v') {
-      var vm = el('div', 'vm'), p = el('button', 'play', '<svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg>'); p.setAttribute('aria-label', 'Riproduci');
-      var w = el('div', 'wv'); wave(w, 26, m.st === 'ok' ? 9 : 0, m.dur * 7 + 3);
+    if (m.dir === 'in' && cur === 'CQ' && m.from) b.appendChild(el('div', 'meta', m.from));
+    if (m.kind === 'text') { b.appendChild(el('div', 'txt', m.text || '')); }
+    else if (m.kind === 'voice') {
+      var vm = el('div', 'vm'), p = el('button', 'play'); p.innerHTML = '<svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg>'; p.disabled = true; p.title = 'Il codec Codec2 arriva con il passo 4';
+      var w = el('div', 'wv'); wave(w, 26, 0, m.id * 7 + 3);
       vm.appendChild(p); vm.appendChild(w); vm.appendChild(el('div', 'dur', mmss(m.dur))); b.appendChild(vm);
-      if (m.sending != null) {
-        b.appendChild(el('div', 'prog', '<i style="width:' + m.sending + '%"></i>'));
-        b.appendChild(el('div', 'meta', '<span>in invio \u00b7 R7 \u00b7 ' + kb(m.bytes * m.sending / 100) + ' di ' + kb(m.bytes) + '</span><span class="x">\u2715 annulla</span>'));
-      } else if (m.partial) {
-        b.appendChild(el('div', 'meta', '<span class="warn">\u26a0 incompleto: ' + m.partial + '</span><span>' + m.t + '</span>'));
-      } else {
-        b.appendChild(el('div', 'meta', '<span>' + (m.dir === 'in' ? (m.from ? m.from + ' \u00b7 ' : '') + (m.meta || '') : kb(m.bytes) + ' \u00b7 Codec2 1200' + (m.st === 'x' ? ' \u00b7 <span class="x">non consegnato \u00b7 Riprova</span>' : '')) + '</span><span>' + m.t + ' ' + tick(m.st) + '</span>'));
-      }
-    } else {
-      b.appendChild(el('div', '', m.text.replace(/</g, '&lt;')));
-      b.appendChild(el('div', 'meta', '<span>testo</span><span>' + m.t + ' ' + tick(m.st) + '</span>'));
+    } else if (m.kind === 'image') {
+      var img = el('img', 'pic'); img.alt = 'immagine'; urls.push({ id: m.id, img: img }); b.appendChild(img);
+    } else if (m.kind === 'file') {
+      var fl = el('div', 'fl'), ext = (m.name || '').split('.').pop().slice(0, 4).toUpperCase() || 'FILE';
+      fl.appendChild(el('div', 'fi', ext)); var tx = el('div', ''); tx.appendChild(el('div', 'fn', m.name || 'file')); tx.appendChild(el('div', 'fs', kb(m.size || 0) + ' \u00b7 file')); fl.appendChild(tx); b.appendChild(fl);
     }
+    var meta = el('div', 'meta'), left = el('span', ''), right = el('span', '');
+    var bits = [];
+    if (m.dir === 'in' && m.meta) { if (m.meta.rung != null) bits.push('R' + m.meta.rung); if (m.meta.rssi != null) bits.push(m.meta.rssi + ' dBm'); if (m.meta.snr != null) bits.push('SNR ' + m.meta.snr); if (m.meta.distKm != null) bits.push(m.meta.distKm + ' km'); if (m.meta.levels) bits.push('livello ' + m.meta.levels.got + ' di ' + m.meta.levels.total); }
+    if (m.kind !== 'text' && m.dir === 'out') bits.push(kb(m.size || 0) + (m.kind === 'voice' ? ' \u00b7 Codec2 1200' : ''));
+    var st = stateText(m); if (st) bits.push(st);
+    left.textContent = bits.join(' \u00b7 ');
+    if (m.state === 'failed' || m.state === 'interrupted') { var rt = el('span', 'lnk', ' Riprova'); rt.addEventListener('click', async function () { await S.updateMessage(m.id, { state: 'queued' }); renderChat(); }); left.appendChild(rt); }
+    if (m.state === 'partial') left.className = 'warn';
+    right.textContent = hhmm(m.ts) + ' '; var tk = tickOf(m); if (tk) right.appendChild(el('span', tk[1], tk[0]));
+    meta.appendChild(left); meta.appendChild(right); b.appendChild(meta);
+    if (m.kind === 'file') { var sv = el('span', 'lnk', 'Salva'); sv.addEventListener('click', function () { saveFile(m); }); meta.insertBefore(sv, right); }
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); msgMenu(m); });
+    var pressT = null; b.addEventListener('pointerdown', function () { pressT = setTimeout(function () { msgMenu(m); }, 650); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(pressT); }); });
     return b;
   }
-  function renderChat() {
-    var box = $('msgs'); box.textContent = '';
-    cur.msgs.forEach(function (m) { box.appendChild(bubble(m)); });
+  function msgMenu(m) { var body = el('div'); var d = el('div', 'mi bad', 'Cancella questo messaggio'); d.addEventListener('click', function () { closeModal(); confirmBox('Cancellare il messaggio?', 'Si cancella solo dal telefono.', 'Cancella', async function () { await S.deleteMessage(m.id); renderChat(); }); }); body.appendChild(d); modal('Messaggio', body, [{ label: 'Chiudi' }]); }
+  var shownUrls = [];
+  async function renderChat() {
+    var box = $('msgs'); shownUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* gia' libero */ } }); shownUrls = [];
+    var ms = await S.listMessages(cur), urls = []; box.textContent = '';
+    var lastDay = null;
+    ms.forEach(function (m) { var d = dayStart(m.ts); if (d !== lastDay) { lastDay = d; box.appendChild(el('div', 'day', dayLabel(m.ts))); } box.appendChild(bubble(m, urls)); });
+    if (!ms.length) box.appendChild(el('div', 'empty', 'Nessun messaggio. Scrivi il primo.'));
+    for (var i = 0; i < urls.length; i++) { var ab = await S.getData(urls[i].id); if (ab) { var u = URL.createObjectURL(new Blob([ab], { type: 'image/jpeg' })); shownUrls.push(u); urls[i].img.src = u; } }
     box.scrollTop = box.scrollHeight;
   }
   function show(id) { ['s-list', 's-chat'].forEach(function (s) { $(s).classList.toggle('on', s === id); }); }
-  function openChat(c) {
-    cur = c; c.unread = 0;
-    $('c-av').className = 'av ' + c.cls; $('c-av').textContent = c.av; $('c-name').textContent = c.name; $('c-sub').textContent = c.sub; $('via-b').textContent = c.via;
-    renderChat(); show('s-chat');
+  async function openChat(key) {
+    cur = key; var c = (await S.listChats()).filter(function (x) { return x.id === key; })[0] || { id: key, name: R.chatName(key), kind: R.chatKind(key) };
+    $('c-av').className = 'av ' + avCls(c); $('c-av').textContent = avText(c); $('c-name').textContent = c.name; $('c-sub').textContent = c.kind === 'cq' ? 'messaggi a tutti' : c.kind === 'node' ? 'nodo' : 'chat diretta';
+    $('via-b').textContent = key === 'CQ' ? 'CQ di gruppo' : 'diretto';
+    $('txt').value = await S.getDraft(key); updateSend();
+    await S.markRead(key); await renderChat(); show('s-chat');
   }
-  $('back').addEventListener('click', function () { renderList(); show('s-list'); });
-  window.addEventListener('popstate', function () { if ($('s-chat').classList.contains('on')) { renderList(); show('s-list'); } });
-
-  function now() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
-  function push(m) { cur.msgs.push(m); cur.t = m.t; renderChat(); }
-  // invio finto: l'avanzamento scorre e poi diventa «consegnato» (nessun dato esce dal telefono)
-  function fakeSend(m) {
-    m.sending = 0; var iv = setInterval(function () { m.sending += 10; if (m.sending >= 100) { clearInterval(iv); delete m.sending; m.st = 'ok'; } if ($('s-chat').classList.contains('on')) renderChat(); }, 350);
-  }
-  $('txt').addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' || !$('txt').value.trim() || !cur) return;
-    push({ k: 't', dir: 'out', text: $('txt').value.trim(), st: 'w', t: now() }); $('txt').value = '';
+  async function closeChat() { if (cur) { await S.setDraft(cur, $('txt').value.trim()); } cur = null; await renderList(); show('s-list'); }
+  $('back').addEventListener('click', closeChat);
+  $('cmenu').addEventListener('click', function () {
+    var body = el('div'), d = el('div', 'mi bad', 'Cancella questa chat'); d.addEventListener('click', function () { closeModal(); confirmBox('Cancellare la chat?', 'Si cancellano tutti i suoi messaggi dal telefono.', 'Cancella', async function () { await S.deleteChat(cur); cur = null; await renderList(); show('s-list'); }); });
+    body.appendChild(d); modal(cur === 'CQ' ? 'CQ \u00b7 tutti' : cur, body, [{ label: 'Chiudi' }]);
   });
 
-  // registrazione: si tiene premuto il microfono (massimo 30 s), si scorre a sinistra per annullare, si rilascia per inviare. Il suono non si registra: e' solo l'aspetto.
+  // ----- scrivere
+  function updateSend() { var has = $('txt').value.trim().length > 0; $('send').hidden = !has; $('mic').hidden = has; }
+  $('txt').addEventListener('input', updateSend);
+  async function sendText() {
+    var t = $('txt').value.trim(); if (!t || !cur) return; $('txt').value = ''; updateSend(); await S.setDraft(cur, '');
+    // il messaggio nasce «in coda»: la scheda non e' ancora collegata (passo 3), quindi per ora non parte
+    await S.addMessage({ dir: 'out', kind: 'text', to: cur === 'CQ' ? 'CQ' : cur, text: t, state: 'queued' });
+    await renderChat();
+  }
+  $('send').addEventListener('click', sendText);
+  $('txt').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendText(); });
+
+  // ----- registrazione (solo l'aspetto: il codec arriva con il passo 4, nessun messaggio si salva)
   var rec = null;
   function recUpdate() {
-    var s = (Date.now() - rec.t0) / 1000; if (s >= MAX_S) { s = MAX_S; recStop(true); return; }
-    $('rec-t').textContent = mmss(s);
-    wave($('rec-wv'), 34, Math.min(34, Math.round(s)), Math.round(s * 11) + 5);
-    var bytes = Math.round(s * VOICE_BPS);
-    $('rec-est').textContent = 'Codec2 1200: circa ' + kb(bytes) + ' \u00b7 a R7 si trasmette in circa ' + Math.max(1, Math.round(bytes * 8 / RATE_BPS)) + ' s (ideale)';
+    var s = (Date.now() - rec.t0) / 1000; if (s >= MAX_S) { recStop(); return; }
+    $('rec-t').textContent = mmss(s); wave($('rec-wv'), 34, Math.min(34, Math.round(s)), Math.round(s * 11) + 5);
+    var bytes = Math.round(s * VOICE_BPS); $('rec-est').textContent = 'Codec2 1200: circa ' + kb(bytes) + ' \u00b7 a R7 si trasmette in circa ' + Math.max(1, Math.round(bytes * 8 / RATE_BPS)) + ' s (ideale)';
   }
-  function recStart(e) {
-    if (rec || !cur) return; e.preventDefault();
-    rec = { t0: Date.now(), x0: e.clientX, cancel: false };
-    try { $('mic').setPointerCapture(e.pointerId); } catch (x) { /* anteprima */ }
-    $('mic').classList.add('on'); $('rec').hidden = false; $('txt').style.visibility = 'hidden';
-    recUpdate(); rec.iv = setInterval(recUpdate, 200);
-  }
-  function recMove(e) { if (rec) rec.cancel = e.clientX - rec.x0 < -90; }
-  function recStop(send) {
-    if (!rec) return; clearInterval(rec.iv);
-    var s = Math.min(MAX_S, (Date.now() - rec.t0) / 1000), cancel = rec.cancel; rec = null;
-    $('mic').classList.remove('on'); $('rec').hidden = true; $('txt').style.visibility = '';
-    if (!send || cancel || s < 0.5) return;
-    var m = { k: 'v', dir: 'out', dur: Math.round(s), bytes: Math.round(s * VOICE_BPS), st: 'w', t: now() };
-    push(m); fakeSend(m);
-  }
-  $('mic').addEventListener('pointerdown', recStart);
-  $('mic').addEventListener('pointermove', recMove);
-  $('mic').addEventListener('pointerup', function () { recStop(true); });
-  $('mic').addEventListener('pointercancel', function () { recStop(false); });
-  window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  function recStart(e) { if (rec || !cur) return; e.preventDefault(); rec = { t0: Date.now() }; try { $('mic').setPointerCapture(e.pointerId); } catch (x) { /* anteprima */ } $('mic').classList.add('on'); $('rec').hidden = false; $('txt').style.visibility = 'hidden'; recUpdate(); rec.iv = setInterval(recUpdate, 200); }
+  function recStop() { if (!rec) return; clearInterval(rec.iv); var s = (Date.now() - rec.t0) / 1000; rec = null; $('mic').classList.remove('on'); $('rec').hidden = true; $('txt').style.visibility = ''; if (s >= 0.5) toast('Il vocale arriva con il passo 4 (Codec2): per ora non si salva niente'); }
+  $('mic').addEventListener('pointerdown', recStart); $('mic').addEventListener('pointerup', recStop); $('mic').addEventListener('pointercancel', recStop);
+  window.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('#mic')) e.preventDefault(); });
 
-  window.VLCHAT = { chats: chats, openChat: openChat, mmss: mmss };
-  renderList();
+  // ----- salvare un file ricevuto / esportare: su Android servira' una piccola parte nativa (punto aperto); intanto lo scarico del browser
+  function download(name, mime, ab) {
+    if (window.VLNative && window.VLNative.saveFile) { window.VLNative.saveFile(name, mime, ab); return; }
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ab], { type: mime })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  async function saveFile(m) { var ab = await S.getData(m.id); if (!ab) { toast('Contenuto non disponibile'); return; } download(m.name || ('file-' + m.id), m.mime || 'application/octet-stream', ab); }
+
+  // ----- menu dell'elenco
+  function item(t, sub, fn, cls) { var d = el('div', 'mi ' + (cls || ''), t); if (sub) d.appendChild(el('small', '', sub)); d.addEventListener('click', function () { closeModal(); fn(); }); return d; }
+  $('menu').addEventListener('click', async function () {
+    var u = await S.usage(), body = el('div');
+    body.appendChild(el('div', 'muted', 'Memoria: ' + u.messages + ' messaggi, ' + kb(u.bytes) + '. Tutto resta sul telefono finche\' non lo cancelli.'));
+    body.appendChild(item('Nuova chat', 'scrivi a un nominativo', newChat));
+    body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
+    body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
+    body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
+    body.appendChild(item('Cancella tutto', 'tutti i messaggi, dal telefono', function () { confirmBox('Cancellare tutto?', 'Si cancellano tutte le chat e i messaggi dal telefono. Non si puo\' annullare: se vuoi tenerli, prima esportali.', 'Cancella tutto', async function () { await S.deleteAll(); await renderList(); }); }, 'bad'));
+    modal('Menu', body, [{ label: 'Chiudi' }]);
+  });
+  async function exportAll() { var t = await S.exportAll(); var d = new Date(); download('volora-chat-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json', 'application/json', new TextEncoder().encode(t).buffer); toast('Esportazione pronta'); }
+  $('imp').addEventListener('change', async function () {
+    var f = $('imp').files[0]; $('imp').value = ''; if (!f) return;
+    try { var r = await S.importAll(await f.text()); toast('Importati ' + r.added + ' messaggi' + (r.skipped ? ', ' + r.skipped + ' gia\' presenti' : '')); await renderList(); }
+    catch (e) { toast('Importazione non riuscita: ' + e.message); }
+  });
+  function newChat() {
+    var inp = document.createElement('input'); inp.placeholder = 'Nominativo (per esempio IZ5FSN)'; inp.maxLength = 12; inp.autocapitalize = 'characters'; inp.spellcheck = false;
+    var err = el('div', 'err'), body = el('div'); body.appendChild(inp); body.appendChild(err);
+    modal('Nuova chat', body, [{ label: 'Annulla' }, { label: 'Apri', cls: 'p', keep: true, fn: async function () {
+      var k = R.norm(inp.value); if (!/^[A-Z0-9]{1,3}[0-9][A-Z0-9/]{1,8}$/.test(k) && k !== 'CQ') { err.textContent = 'Nominativo non valido (3-12 caratteri: lettere, cifre e /).'; return; }
+      closeModal(); await S.ensureChat(k); await openChat(k);
+    } }]);
+    setTimeout(function () { inp.focus(); }, 50);
+  }
+  $('newchat').addEventListener('click', newChat);
+
+  async function loadSample() {
+    var now = Date.now(), min = 60000, rnd = function (n, seed) { var u = new Uint8Array(n), s = seed; for (var i = 0; i < n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; u[i] = s >> 8 & 255; } return u; };
+    await S.addMessage({ dir: 'in', kind: 'voice', from: 'IZ5FSN', to: 'IU5HJU', dur: 18, crc: 1001, ts: now - 6 * min, meta: { rung: 7, rssi: -118, snr: 6, distKm: 8.1 } }, rnd(18 * VOICE_BPS, 1));
+    await S.addMessage({ dir: 'out', kind: 'voice', to: 'IZ5FSN', dur: 25, state: 'delivered', ts: now - 4 * min }, rnd(25 * VOICE_BPS, 2));
+    await S.addMessage({ dir: 'in', kind: 'file', from: 'IZ5FSN', to: 'IU5HJU', name: 'percorso-sabato.gpx', mime: 'application/gpx+xml', crc: 1002, ts: now - 2 * min, meta: { rung: 7, rssi: -116 } }, rnd(1240, 3));
+    await S.addMessage({ dir: 'out', kind: 'text', to: 'IZ5FSN', text: 'Arrivo tra 10 minuti', state: 'sent', ts: now - 1 * min });
+    await S.addMessage({ dir: 'in', kind: 'voice', from: 'IK5PWR', to: 'CQ', dur: 9, crc: 1003, ts: now - 30 * min, meta: { rung: 5, rssi: -104, snr: 9 } }, rnd(9 * VOICE_BPS, 4));
+    await S.addMessage({ dir: 'out', kind: 'text', to: 'IU5SEK/N', text: 'Sono a Vinci', state: 'delivered', ts: now - 86400000 + 3 * min });
+    await S.addMessage({ dir: 'out', kind: 'voice', to: 'IK5PWR', dur: 22, state: 'failed', ts: now - 86400000 }, rnd(22 * VOICE_BPS, 5));
+    await S.addMessage({ dir: 'in', kind: 'voice', from: 'IU5HJU/N', to: 'IU5HJU', dur: 30, crc: 1004, ts: now - 3 * 86400000, meta: { rung: 5, rssi: -101, snr: 10 } }, rnd(30 * VOICE_BPS, 6));
+    toast('Esempio caricato'); await renderList();
+  }
+
+  (async function init() {
+    try { S = await VLStore.open(); S.persist(); } catch (e) { $('list').textContent = ''; var x = el('div', 'empty'); x.appendChild(el('b', '', 'Memoria non disponibile')); x.appendChild(el('div', '', String(e && e.message || e))); $('list').appendChild(x); return; }
+    window.VLCHAT = { store: S, openChat: openChat, renderList: renderList };
+    await renderList();
+  })();
 })();
