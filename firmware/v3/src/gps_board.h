@@ -20,18 +20,19 @@ static void IRAM_ATTR gpsOnPps() { gpsPpsAtMs = millis(); gpsPpsEdges = gpsPpsEd
 class GpsBoard {
  public:
   // Accende il GPS (solo se la scheda lo ha) e apre la seriale. Con enabled=false lo spegne.
-  void begin(bool enabled) {
+  // startBaud: l'ultima velocita' con cui il GPS ha parlato (salvata dal chiamante); 9600 se non si sa. Se non e' piu' quella giusta la ricerca (probeStep) la ritrova.
+  void begin(bool enabled, uint32_t startBaud = 9600) {
 #if defined(BOARD_TBEAM_V12)
     if (!enabled) { if (active_) { if (ppsAttached_ && pins::kGpsPps >= 0) detachInterrupt(digitalPinToInterrupt(pins::kGpsPps)); pmuGpsPower(false); Serial1.end(); } active_ = false; return; }
     if (active_) return;
     pmuGpsPower(true);
     Serial1.setRxBufferSize(2048);                              // come la v2: durante un invio il loop non legge e il GPS manda circa 500 byte al secondo
-    Serial1.begin(9600, SERIAL_8N1, pins::kGpsRx, pins::kGpsTx);  // il TX va indicato (il predefinito della UART1 e' la memoria flash)
+    Serial1.begin(v3::GpsProbe::baud(baudIdx_), SERIAL_8N1, pins::kGpsRx, pins::kGpsTx);  // il TX va indicato (il predefinito della UART1 e' la memoria flash)
     active_ = true;
     lastLogMs_ = millis();
-    baudIdx_ = 0; baudFound_ = false; ubxTried_ = false; probe_.reset(); probeSinceMs_ = millis(); charsRead_ = 0;
+    baudIdx_ = v3::GpsProbe::indexOf(startBaud); baudFound_ = false; ubxTried_ = false; probe_.reset(); probeSinceMs_ = millis(); charsRead_ = 0;
     ppsAttached_ = false;                                       // l'interrupt del PPS si aggancia solo dopo la prima frase NMEA valida (vedi loop): la v2 non lo aveva e li' il GPS andava
-    Serial.printf("[gps] acceso: seriale a 9600 baud su GPIO%d, in attesa dei satelliti\n", pins::kGpsRx);
+    Serial.printf("[gps] acceso: seriale a %lu baud su GPIO%d, in attesa dei satelliti\n", static_cast<unsigned long>(v3::GpsProbe::baud(baudIdx_)), pins::kGpsRx);
 #else
     (void)enabled;
 #endif
@@ -126,6 +127,7 @@ class GpsBoard {
   bool hasFix(uint32_t nowMs) const { return active_ && everFixed_ && parser_.fix().valid && static_cast<int32_t>(nowMs - lastFixMs_) <= static_cast<int32_t>(v3::kGpsMaxAgeMs); }
   uint8_t satellites() const { return parser_.fix().sats; }
   uint32_t baud() const { return v3::GpsProbe::baud(baudIdx_); }
+  bool baudConfirmed() const { return baudFound_; }                  // almeno una frase NMEA valida a questa velocita': si puo' ricordare
   const char* firstBytesHex() const { return probe_.firstBytesHex(); }       // i primi byte ricevuti a questa velocita' («24 47 4E ...» = NMEA, B5 62 = UBX, altro = velocita' sbagliata)
   bool ubxSeen() const { return probe_.sawUbx(); }
   uint32_t charsRead() const { return charsRead_; }                  // caratteri arrivati dal GPS (0 = nessun dato dalla seriale)

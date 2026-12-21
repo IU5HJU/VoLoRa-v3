@@ -14,6 +14,7 @@ int main() {
   CHECK(memcmp(b, ref, 28) == 0);
   CHECK(GpsProbe::baud(0) == 9600 && GpsProbe::baud(GpsProbe::kBauds) == 9600 && GpsProbe::baud(1) == 38400);
 
+  CHECK(GpsProbe::indexOf(38400) == 1 && GpsProbe::indexOf(9600) == 0 && GpsProbe::indexOf(4800) == 5 && GpsProbe::indexOf(12345) == 0);   // velocita' ricordata dall'ultimo avvio
   GpsProbe p;
   CHECK(p.decide(0, 0, false) == GpsProbe::Action::Wait);  // niente byte
   for (int i = 0; i < 60; i++) p.feed(static_cast<uint8_t>(0x80 + i));  // spazzatura: velocita' sbagliata

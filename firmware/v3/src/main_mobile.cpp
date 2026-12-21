@@ -352,6 +352,9 @@ static void feedGps(uint32_t ms) {
   if (!bridge || ms - lastMs < 1000) return;
   lastMs = ms;
   bridge->tick(ms);                                                        // scadenza della posizione del telefono scollegato (20/12/2026)
+  if (gps.active() && gps.baudConfirmed() && gps.baud() != prefs.getUInt("gpsbaud", 9600)) {          // il GPS di questa scheda parla a una velocita' diversa da 9600: si ricorda (log del 21/12/2026: 38400)
+    prefs.putUInt("gpsbaud", gps.baud()); tlog.addf(nowSec(), "GPS di bordo: velocita' %u baud (salvata)", static_cast<unsigned>(gps.baud())); Serial.printf("[gps] velocita' %u baud salvata: al prossimo avvio si parte da li'\n", static_cast<unsigned>(gps.baud()));
+  }
   // Il registro della scheda (si legge dall'app, senza seriale) dice che cosa fa il GPS di bordo: acceso, fix preso o perso, o ancora senza fix (ogni minuto)
   if (gps.present() && gps.active()) {
     static bool wasFix = false, announced = false; static uint32_t lastNoFixLog = 0;
@@ -700,7 +703,7 @@ static void menuAct(v3::menu::Act act, int toMode, int power) {
     }
     case Act::ToggleGps: {
       const bool on = !gps.active();
-      prefs.putBool("gps", on); gps.begin(on);
+      prefs.putBool("gps", on); gps.begin(on, prefs.getUInt("gpsbaud", 9600));
       if (!on && bridge) bridge->setGps(nullptr);
       setNotice(on ? "GPS ACCESO" : "GPS SPENTO");
       break;
@@ -1339,7 +1342,7 @@ static void handleLine(char* line) {
     else if (line[4] == 'O' || line[4] == 'o') {                       // GPS ON / GPS OFF (salvato; dal 20/12/2026 ACCESO di base sul T-Beam, la v2 lo teneva spento)
       const bool on = (line[5] == 'N' || line[5] == 'n');
       prefs.putBool("gps", on);
-      gps.begin(on);
+      gps.begin(on, prefs.getUInt("gpsbaud", 9600));
       if (!on && bridge) bridge->setGps(nullptr);
       Serial.printf("GPS %s\n", on ? "acceso: serve il cielo aperto, il primo fix puo' richiedere alcuni minuti" : "spento");
     } else Serial.printf("GPS %s, %s, %u satelliti (GPS ON | GPS OFF)\n", gps.active() ? "acceso" : "spento", gps.hasFix(millis()) ? "fix" : "nessun fix", static_cast<unsigned>(gps.satellites()));
@@ -1514,7 +1517,7 @@ void setup() {
   }
   Serial.printf("[avvio] modo %s, buffer di ricezione %u byte, heap libero %u byte\n", curMode == kVoiceStd ? "VOCE STANDARD (V3 bloccata a Codec2 3200, niente immagini)" : curMode == kVoiceDirect ? "VOCE DIRETTA (Codec2 da 3200 a 700C, niente immagini)" : "DATI (immagini, voce spenta)", static_cast<unsigned>(rxCap), static_cast<unsigned>(ESP.getFreeHeap()));
   rebuild();
-  gps.begin(prefs.getBool("gps", true));                // T-Beam: GPS di bordo ACCESO di base (20/12/2026): la posizione automatica non deve dipendere dal telefono; GPS OFF lo spegne (salvato). Sulla T3 non c'e' GPS: neutro
+  gps.begin(prefs.getBool("gps", true), prefs.getUInt("gpsbaud", 9600));                // T-Beam: GPS di bordo ACCESO di base (20/12/2026): la posizione automatica non deve dipendere dal telefono; GPS OFF lo spegne (salvato). Sulla T3 non c'e' GPS: neutro
   Serial.printf("[avvio] heap libero dopo la Station: %u byte\n", static_cast<unsigned>(ESP.getFreeHeap()));
   Serial.printf("nominativo: %s\n", call[0] ? call : "(non impostato: pagina Installa e configura, o CALL <nominativo>)");
 

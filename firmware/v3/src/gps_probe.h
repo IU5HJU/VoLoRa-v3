@@ -12,6 +12,7 @@ namespace v3 {
 class GpsProbe {
  public:
   static constexpr size_t kBauds = 6;
+  static size_t indexOf(uint32_t b) { for (size_t i = 0; i < kBauds; i++) if (baud(i) == b) return i; return 0; }      // velocita' non nell'elenco: si parte da 9600
   static uint32_t baud(size_t i) { static const uint32_t k[kBauds] = {9600, 38400, 115200, 57600, 19200, 4800}; return k[i % kBauds]; }      // 9600 per primo
 
   void reset() { bytes_ = dollars_ = 0; ubx_ = false; prev_ = 0; hex_[0] = 0; hexLen_ = 0; }          // si riparte (dopo un cambio di velocita')
