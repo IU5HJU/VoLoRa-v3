@@ -31,13 +31,16 @@ jobs:
       - name: Dipendenze
         working-directory: app-chat
         run: npm ci --no-audit --no-fund
-      - name: Prova SENZA Internet (ogni richiesta di rete bloccata)
+      - name: Prove della memoria dei messaggi (Node, IndexedDB finto)
+        run: node app-chat/tests/test_store.js
+      - name: Prove SENZA Internet (schermate e memoria nel browser vero, ogni richiesta di rete bloccata)
         env:
           PW_CHANNEL: chrome
         run: |
           npm install --no-save playwright@1.49.1
           test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
           node app-chat/tests/run_offline.js
+          node app-chat/tests/run_store_browser.js
       - name: Pagina (www) e progetto Android (Capacitor)
         working-directory: app-chat
         run: |
