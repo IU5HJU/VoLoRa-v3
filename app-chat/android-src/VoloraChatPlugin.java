@@ -59,7 +59,13 @@ public class VoloraChatPlugin extends Plugin {
             ChatBleService.log("installazione: stato " + st + (m == null ? "" : " " + m));
             if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent conf = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (conf != null) { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try { c.startActivity(conf); } catch (RuntimeException x) { evento("errore", 0, "non riesco ad aprire la conferma di Android: " + x.getMessage()); return; } }
+                if (conf != null) {
+                    // Dall'ATTIVITA' dell'app (visibile), non dal ricevitore: i limiti di Android sulle finestre aperte in secondo piano possono nasconderla (21/12/2026: la finestra di conferma non e' comparsa e serviva «Forza arresto»)
+                    try {
+                        if (getActivity() != null) { getActivity().startActivity(conf); ChatBleService.log("finestra di conferma di Android aperta dall'attivita'"); }
+                        else { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); c.startActivity(conf); ChatBleService.log("finestra di conferma di Android aperta dal ricevitore (attivita' non disponibile)"); }
+                    } catch (RuntimeException x) { ChatBleService.log("finestra di conferma NON aperta: " + x); evento("errore", 0, "non riesco ad aprire la conferma di Android: " + x.getMessage()); return; }
+                }
                 evento("conferma", 100, "conferma l'installazione nella finestra di Android");
             } else if (st == PackageInstaller.STATUS_SUCCESS) evento("fatto", 100, "installata");
             else {

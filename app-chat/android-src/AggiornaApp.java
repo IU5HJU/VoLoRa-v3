@@ -91,6 +91,8 @@ public class AggiornaApp {
     private static void installa(Context ctx, File f) throws IOException {
         PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        // Sessioni di installazione rimaste appese da un tentativo precedente (la conferma non data o mai comparsa): si annullano prima di cominciare
+        for (PackageInstaller.SessionInfo si : pi.getMySessions()) { try { pi.abandonSession(si.getSessionId()); ChatBleService.log("annullata una sessione di installazione rimasta appesa (" + si.getSessionId() + ")"); } catch (RuntimeException x) { /* gia' chiusa */ } }
         int id = pi.createSession(p);
         PackageInstaller.Session s = pi.openSession(id);
         try {

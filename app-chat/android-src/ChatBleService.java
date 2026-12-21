@@ -43,7 +43,7 @@ public class ChatBleService extends Service {
     public static final UUID CMD = UUID.fromString("c49a1434-9f1b-4af8-9826-951953e47edb"), EVT = UUID.fromString("c49a1436-9f1b-4af8-9826-951953e47edb"), DATA_OUT = UUID.fromString("c49a1437-9f1b-4af8-9826-951953e47edb");
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA", ACT_ESCI = "it.iu5hju.volora3chat.ESCI", ACT_PAUSA = "it.iu5hju.volora3chat.PAUSA";
-    static final String PREFS = "volora_chat_ble", K_ADDR = "addr", K_NOME = "nome", K_VOGLIO = "voglio";
+    static final String PREFS = "volora_chat_ble", K_ADDR = "addr", K_NOME = "nome", K_VOGLIO = "voglio", K_USCITO = "uscito";
     private static final String CANALE = "volora_chat_scheda";
     private static final int ID = 3301;
     private static final int MTU_VOLUTO = 247;
@@ -150,6 +150,12 @@ public class ChatBleService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         String act = intent == null ? ACT_AVVIA : intent.getAction();      // intent nullo = riavvio da parte di Android
+        if (intent == null && sp.getBoolean(K_USCITO, false)) {
+            // «Esci» uccide il processo, ma Android riavvia da solo un servizio START_STICKY ucciso: era il motivo per cui l'app risultava ancora in esecuzione (21/12/2026). Se l'utente era uscito, il riavvio si spegne subito.
+            avviaInPrimoPiano(); log("riavvio da Android dopo «Esci»: mi fermo"); stopForeground(true); stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && ACT_AVVIA.equals(act)) sp.edit().putBoolean(K_USCITO, false).apply();
         if (ACT_FERMA.equals(act) || ACT_ESCI.equals(act) || ACT_PAUSA.equals(act)) {
             voglio = false;
             if (ACT_FERMA.equals(act)) sp.edit().putBoolean(K_VOGLIO, false).apply();       // «Esci» NON dimentica la scheda: alla riapertura l'app la ricollega; «Scollega» si
@@ -157,7 +163,7 @@ public class ChatBleService extends Service {
             chiudi();
             imposta("spento", ACT_PAUSA.equals(act) ? "fermo per l'aggiornamento dell'app" : "scollegata dall'utente");
             stopForeground(true); stopSelf();
-            if (ACT_ESCI.equals(act)) { log("esco dall'app: processo chiuso"); android.os.Process.killProcess(android.os.Process.myPid()); }
+            if (ACT_ESCI.equals(act)) { sp.edit().putBoolean(K_USCITO, true).commit(); log("esco dall'app: processo chiuso"); android.os.Process.killProcess(android.os.Process.myPid()); }
             return START_NOT_STICKY;
         }
         addr = sp.getString(K_ADDR, ""); nome = sp.getString(K_NOME, "");
