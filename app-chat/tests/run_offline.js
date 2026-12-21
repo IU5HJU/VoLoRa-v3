@@ -100,7 +100,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await page.click('#m-btns button:has-text("Chiudi")');
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(String(e)));
   await p2.addInitScript(() => {
-    let ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
+    let ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
     const fire = () => ls.forEach(f => f(Object.assign({}, st)));
     const P = {
       stato: async () => Object.assign({}, st),
@@ -109,13 +109,14 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
       esci: async () => { window.__esci = true; },
+      invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), 250); },
       inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
       inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
-      addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); }
+      addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); if (n === 'invio') ls3.push(f); }
     };
     window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', a: '', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5 }, { n: 8, tipo: 'text', da: 'IK5PWR', a: 'CQ', ts: Date.now() + 1, size: 14, crc: 100, rssi: -95, snr: 3 }];
     window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
@@ -132,6 +133,15 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   check((await p2.textContent('#m-body')).includes('AA:BB:CC:DD:EE:FF'), 'la ricerca elenca la scheda trovata');
   await p2.click('#m-body .mi:has-text("VoLoRa-T3")'); await p2.waitForFunction(() => document.getElementById('conn-t').textContent.includes('collegata \u00b7'));
   check((await p2.textContent('#conn-t')).includes('VoLoRa-T3'), 'scelta la scheda la barra dice «collegata · VoLoRa-T3»');
+  await p2.waitForFunction(() => window.__inv, null, { timeout: 8000 });
+  const inv = await p2.evaluate(() => window.__inv);
+  check(inv && inv.id > 0 && /^[A-Z0-9\/]{2,12}$/.test(inv.dest) && inv.testo.length > 0, 'scheda pronta: parte da solo il primo testo in coda (' + inv.dest + ': «' + inv.testo + '»)');
+  await p2.waitForTimeout(600);
+  const stFin = await p2.evaluate(async id => (await window.VLCHAT.store.getMessage(id)).state, inv.id);
+  check(stFin === (inv.dest === 'CQ' ? 'sent' : 'delivered'), 'a fine invio il messaggio diventa «' + stFin + '» (consegnato per un diretto, inviato per un CQ)');
+  await p2.evaluate(() => { window.__inv = null; });
+  const mem = await p2.evaluate(async () => (await window.VLCHAT.store.listChats()).length);
+  check(mem > 0, 'la memoria ha le chat dopo l\'invio');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")'); await p2.click('#m-btns button:has-text("Diario")');
   check((await p2.textContent('#m-body')).includes('10:00:01 pronto') && (await p2.textContent('#m-body')).includes('MTU 247'), 'il diario e lo stato (MTU 247) si vedono');
   await p2.evaluate(() => { window.__copiato = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true }); });

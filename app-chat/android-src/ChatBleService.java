@@ -39,6 +39,7 @@ import java.util.UUID;
 
 public class ChatBleService extends Service {
     public static final UUID SERVIZIO = UUID.fromString("c49a1433-9f1b-4af8-9826-951953e47edb");
+    public static final UUID DATA_IN = UUID.fromString("c49a1435-9f1b-4af8-9826-951953e47edb");
     public static final UUID CMD = UUID.fromString("c49a1434-9f1b-4af8-9826-951953e47edb"), EVT = UUID.fromString("c49a1436-9f1b-4af8-9826-951953e47edb"), DATA_OUT = UUID.fromString("c49a1437-9f1b-4af8-9826-951953e47edb");
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA", ACT_ESCI = "it.iu5hju.volora3chat.ESCI", ACT_PAUSA = "it.iu5hju.volora3chat.PAUSA";
@@ -117,12 +118,19 @@ public class ChatBleService extends Service {
     private boolean voglio = false, ritentoInCorso = false;
     private int ritardoMs = 3000;
     private PowerManager.WakeLock wl = null;
-    private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null;
+    private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null, cDataIn = null;
     private int passo = 0, tentativiHello = 0;
     // Ricezione (3b2): oggetti in arrivo dalla radio (E_RX, poi pezzi data_out [obj(2), offset(3), dati]) e coda dei comandi verso la scheda (gli ACK) una scrittura alla volta
     private static class Rx { int kind, size; long crc; String da, a = ""; byte[] buf; int got; long t; }
     private final java.util.LinkedHashMap<Integer, Rx> inArrivo = new java.util.LinkedHashMap<Integer, Rx>();
-    private final java.util.ArrayDeque<byte[]> codaCmd = new java.util.ArrayDeque<byte[]>();
+    private final java.util.ArrayDeque<byte[]> codaCmd = new java.util.ArrayDeque<byte[]>(), codaDati = new java.util.ArrayDeque<byte[]>();
+    // Invio (3c1): un solo oggetto alla volta. Eventi verso la pagina: fase "inizio" | "invio" | "avanza" | "fine" (esito 0 consegnato, 1 fallito, 2 annullato, 3 errore della scheda con codice)
+    public interface InvioAscolto { void ev(long id, String fase, int pct, int esito, int codice, int motivo); }
+    public static volatile InvioAscolto invioAscolto = null;
+    public static volatile ChatBleService istanza = null;
+    private static class Tx { long id; int obj; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false; }
+    private Tx tx = null;
+    private Runnable watchdogTx = null;
     private boolean scritturaInCorso = false;
     public static volatile int nRicevuti = 0, nCrcErrati = 0;
     private boolean infoRicevuto = false, scritturaConfermata = false, attesaBond = false;
@@ -231,7 +239,7 @@ public class ChatBleService extends Service {
     }
 
     private void chiudi() {
-        mtu = 0; cCmd = null; cEvt = null; cDati = null; infoRicevuto = false; attesaBond = false; inArrivo.clear(); codaCmd.clear(); scritturaInCorso = false;
+        if (tx != null) fineTx(1, 0, 0, "collegamento con la scheda perso"); mtu = 0; cCmd = null; cEvt = null; cDati = null; cDataIn = null; infoRicevuto = false; attesaBond = false; inArrivo.clear(); codaCmd.clear(); codaDati.clear(); scritturaInCorso = false;
         BluetoothGatt g = gatt; gatt = null;
         if (g != null) { try { g.close(); } catch (RuntimeException e) { /* gia' chiuso */ } }
     }
@@ -282,8 +290,8 @@ public class ChatBleService extends Service {
                 BluetoothGattService sv = st == BluetoothGatt.GATT_SUCCESS ? g.getService(SERVIZIO) : null;
                 if (sv != null) {
                     ritardoMs = 3000;
-                    cCmd = sv.getCharacteristic(CMD); cEvt = sv.getCharacteristic(EVT); cDati = sv.getCharacteristic(DATA_OUT);
-                    if (cCmd == null || cEvt == null || cDati == null) { imposta("perso", "caratteristiche della scheda mancanti"); chiudi(); riprova(); return; }
+                    cCmd = sv.getCharacteristic(CMD); cEvt = sv.getCharacteristic(EVT); cDati = sv.getCharacteristic(DATA_OUT); cDataIn = sv.getCharacteristic(DATA_IN);
+                    if (cCmd == null || cEvt == null || cDati == null || cDataIn == null) { imposta("perso", "caratteristiche della scheda mancanti"); chiudi(); riprova(); return; }
                     imposta("saluto", "servizio trovato, MTU " + mtu + ": mi abbono agli eventi");
                     infoRicevuto = false; tentativiHello = 0; passo = 0;
                     avanza(g);
@@ -380,6 +388,7 @@ public class ChatBleService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        istanza = this;
         installaCrashLog(this);
         IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondRx, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(bondRx, f);
@@ -424,6 +433,97 @@ public class ChatBleService extends Service {
         } }, 3000L);
     }
 
+
+
+    // ---- invio (3c1): C_BEGIN, poi la scheda chiede i byte con E_PULL e li scriviamo su data_in; avanzamento e E_DONE. Formati come la pagina del telefono (site/telefono.html).
+    private static long crc32(byte[] b) { java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(b); return c.getValue(); }
+
+    // Dalla pagina (plugin). Restituisce null se l'invio parte, altrimenti il motivo per cui non puo' partire.
+    public String invia(long id, String dest, byte[] testo) {
+        if (!"pronto".equals(stato) || !infoRicevuto || gatt == null) return "la scheda non e' collegata";
+        if (tx != null) return "un altro invio e' in corso";
+        if (testo.length == 0 || testo.length > 1024) return "testo vuoto o oltre 1 kB";
+        byte[] d = dest.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        if (d.length == 0 || d.length > 12) return "destinatario non valido";
+        Tx t = new Tx(); t.id = id; t.dati = testo; t.dest = dest; t.obj = 1 + (int) (Math.random() * 65534);
+        byte[] b = new byte[1 + 2 + 1 + 3 + 4 + 2 + 2 + 1 + 1 + d.length + 1];       // C_BEGIN: obj, tipo 0 testo, dimensione, CRC32, larghezza 0, altezza 0, 0 livelli, destinatario, nome vuoto
+        int o = 0;
+        b[o++] = 0x10; b[o++] = (byte) (t.obj >> 8); b[o++] = (byte) t.obj; b[o++] = 0;
+        b[o++] = (byte) (testo.length >> 16); b[o++] = (byte) (testo.length >> 8); b[o++] = (byte) testo.length;
+        long crc = crc32(testo);
+        b[o++] = (byte) (crc >> 24); b[o++] = (byte) (crc >> 16); b[o++] = (byte) (crc >> 8); b[o++] = (byte) crc;
+        o += 4;                                                                       // larghezza e altezza 0
+        b[o++] = 0;                                                                   // nessun livello
+        b[o++] = (byte) d.length; System.arraycopy(d, 0, b, o, d.length); o += d.length;
+        b[o++] = 0;                                                                   // nessun nome
+        tx = t;
+        log("INVIO " + t.id + ": oggetto " + t.obj + ", " + testo.length + " byte a " + dest + ", CRC " + Long.toHexString(crc));
+        accoda(b);
+        avviso(t, "inizio", 0, -1, 0);
+        armaWatchdogTx(30000L, "la scheda non risponde al comando di invio");
+        return null;
+    }
+
+    private void avviso(Tx t, String fase, int pct, int esito, int codice) {
+        InvioAscolto a = invioAscolto;
+        if (a != null) { try { a.ev(t.id, fase, pct, esito, codice, t.motivo); } catch (RuntimeException e) { /* pagina non pronta */ } }
+    }
+
+    private void armaWatchdogTx(long ms, final String perche) {
+        if (watchdogTx != null) main.removeCallbacks(watchdogTx);
+        final Tx t = tx;
+        watchdogTx = new Runnable() { @Override public void run() { if (tx == t && t != null) fineTx(1, 0, 0, perche); } };
+        main.postDelayed(watchdogTx, ms);
+    }
+
+    private void fineTx(int esito, int codice, int motivo, String perche) {
+        Tx t = tx; if (t == null) return;
+        tx = null;
+        if (watchdogTx != null) { main.removeCallbacks(watchdogTx); watchdogTx = null; }
+        codaDati.clear();
+        if (motivo != 0) t.motivo = motivo;
+        log("FINE invio " + t.id + ": " + (esito == 0 ? "consegnato" : esito == 2 ? "annullato" : "FALLITO") + (codice != 0 ? ", errore scheda " + codice : "") + (t.motivo != 0 ? ", motivo " + t.motivo : "") + (perche == null || perche.isEmpty() ? "" : " (" + perche + ")"));
+        avviso(t, "fine", 100, esito, codice);
+    }
+
+    private void eventoInvio(int tipo, byte[] v) {
+        if (v.length < 3) return;
+        int obj = (int) rd(v, 1, 2);
+        Tx t = tx;
+        if (t == null || obj != t.obj) { if (tipo != 0x8A) log("evento 0x" + String.format(Locale.US, "%02X", tipo) + " per l'oggetto " + obj + ": nessun invio in corso con quel numero"); return; }
+        armaWatchdogTx(180000L, "nessuna notizia dalla scheda per 180 s");
+        if (tipo == 0x81 && v.length >= 9) {            // E_BEGIN_OK: tempo stimato (3), gradino, blocco
+            t.eraBeginOk = true;
+            log("scheda pronta: tempo di radio stimato " + rd(v, 3, 3) + " s, gradino R" + (v[6] & 255) + ", blocco " + rd(v, 7, 2));
+            avviso(t, "invio", 0, -1, 0);
+        } else if (tipo == 0x89 && v.length >= 8) {     // E_PULL: offset (3), lunghezza (2)
+            int off = (int) rd(v, 3, 3), len = (int) rd(v, 6, 2);
+            if (len == 0 || off + len > t.dati.length) { log("richiesta fuori dall'oggetto scartata (offset " + off + ", " + len + ")"); return; }
+            int max = Math.max(1, mtu - 3 - 5), inviati = 0;
+            while (inviati < len) {
+                int n = Math.min(max, len - inviati), po = off + inviati;
+                byte[] pk = new byte[5 + n];
+                pk[0] = (byte) (t.obj >> 8); pk[1] = (byte) t.obj; pk[2] = (byte) (po >> 16); pk[3] = (byte) (po >> 8); pk[4] = (byte) po;
+                System.arraycopy(t.dati, po, pk, 5, n);
+                codaDati.addLast(pk); inviati += n;
+            }
+            log("la scheda chiede " + len + " byte da " + off + ": " + ((len + max - 1) / max) + " pacchetti da al massimo " + max);
+            pompaCmd(gatt);
+        } else if (tipo == 0x85 && v.length >= 8) {     // E_PROGRESS: percento, gradino, secondi che mancano (3)
+            avviso(t, "avanza", v[3] & 255, -1, 0);
+        } else if (tipo == 0x8A && v.length >= 12) {    // E_DIAG: motivo (si usa a fine invio)
+            t.motivo = v[3] & 255;
+            log("diagnosi dell'invio: motivo " + t.motivo + ", livelli " + (v[4] & 255) + ", byte " + rd(v, 5, 3) + ", gradino R" + (v[8] & 255) + ", " + (v[9] & 255) + "%");
+        } else if (tipo == 0x96) {
+            log("la scheda dice ABORT: motivo " + (v.length > 3 ? (v[3] & 255) : -1));
+        } else if (tipo == 0x82 && v.length >= 4) {     // E_ERR: il codice 11 non e' un errore (la scheda sta chiamando il nodo)
+            int code = v[3] & 255;
+            if (code == 11) { log("la scheda sta chiamando il nodo (non e' un errore)"); return; }
+            fineTx(3, code, 0, "rifiutato dalla scheda");
+        } else if (tipo == 0x86 && v.length >= 4) {     // E_DONE: 0 consegnato, 1 fallito, 2 annullato
+            fineTx(v[3] & 255, 0, 0, "");
+        }
+    }
 
     // ---- ricezione (3b2). Formati come la pagina del telefono (site/telefono.html): tutti i numeri a piu' byte sono big-endian.
     private static long rd(byte[] b, int o, int n) { long x = 0; for (int i = 0; i < n; i++) x = x * 256 + (b[o + i] & 255); return x; }
@@ -488,15 +588,26 @@ public class ChatBleService extends Service {
     }
 
     private void pompaCmd(BluetoothGatt g) {
-        if (scritturaInCorso || codaCmd.isEmpty() || cCmd == null || g != gatt || !infoRicevuto) return;
-        byte[] d = codaCmd.peekFirst();
+        if (scritturaInCorso || cCmd == null || g != gatt || !infoRicevuto) return;
+        final boolean dati = codaCmd.isEmpty();
+        if (dati && codaDati.isEmpty()) return;
+        byte[] d = dati ? codaDati.peekFirst() : codaCmd.peekFirst();
+        BluetoothGattCharacteristic c = dati ? cDataIn : cCmd;
+        int tipo = dati ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
         boolean ok;
         try {
-            if (Build.VERSION.SDK_INT >= 33) ok = g.writeCharacteristic(cCmd, d, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0;
-            else { cCmd.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); cCmd.setValue(d); ok = g.writeCharacteristic(cCmd); }
+            if (Build.VERSION.SDK_INT >= 33) ok = g.writeCharacteristic(c, d, tipo) == 0;
+            else { c.setWriteType(tipo); c.setValue(d); ok = g.writeCharacteristic(c); }
         } catch (SecurityException e) { log("permesso Bluetooth mancante"); return; }
-        if (ok) { codaCmd.removeFirst(); scritturaInCorso = true; log("inviato comando 0x" + String.format(Locale.US, "%02X", d[0] & 255)); }
-        else { log("comando 0x" + String.format(Locale.US, "%02X", d[0] & 255) + " rifiutato dal telefono: riprovo fra 2 s"); main.postDelayed(new Runnable() { @Override public void run() { BluetoothGatt gg = gatt; if (gg != null) pompaCmd(gg); } }, 2000L); }
+        if (ok) {
+            if (dati) codaDati.removeFirst(); else codaCmd.removeFirst();
+            scritturaInCorso = true;
+            if (!dati) log("inviato comando 0x" + String.format(Locale.US, "%02X", d[0] & 255));
+            else main.postDelayed(new Runnable() { @Override public void run() { if (scritturaInCorso && gatt != null) { scritturaInCorso = false; pompaCmd(gatt); } } }, 400L);       // se Android non conferma una scrittura senza risposta, si va avanti lo stesso
+        } else {
+            log("scrittura 0x" + String.format(Locale.US, "%02X", d[0] & 255) + " rifiutata dal telefono: riprovo fra 1 s");
+            main.postDelayed(new Runnable() { @Override public void run() { BluetoothGatt gg = gatt; if (gg != null) pompaCmd(gg); } }, 1000L);
+        }
     }
 
     private static String hex(byte[] v, int max) {
@@ -517,6 +628,8 @@ public class ChatBleService extends Service {
             schedaCall = new String(v, 13, v[12] & 255, java.nio.charset.StandardCharsets.US_ASCII);
             infoRicevuto = true;
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
+        } else if (tipo == 0x81 || tipo == 0x82 || tipo == 0x85 || tipo == 0x86 || tipo == 0x89 || tipo == 0x8A || tipo == 0x96) {
+            eventoInvio(tipo, v);
         } else if (tipo == 0x87) {
             offerta(v);
         } else if (tipo == 0x8D) {
@@ -529,6 +642,7 @@ public class ChatBleService extends Service {
     @Override
     public void onDestroy() {
         voglio = false;
+        if (istanza == this) istanza = null;
         try { unregisterReceiver(bondRx); } catch (RuntimeException e) { /* non registrato */ }
         chiudi();
         if (wl != null) { try { if (wl.isHeld()) wl.release(); } catch (RuntimeException e) { /* gia' rilasciato */ } wl = null; }

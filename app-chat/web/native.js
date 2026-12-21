@@ -10,7 +10,7 @@
       else if (c.nativePromise) {
         // Senza il pacchetto core (l'app non usa un bundler) il ponte nativo di Capacitor offre comunque nativePromise e addListener: bastano a chiamare il plugin per nome (21/12/2026: senza questo il telefono diceva «solo nell'app per Android»).
         P = { addListener: function (n, f) { return c.addListener('VoloraChat', n, f); } };
-        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
+        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
       }
     }
   } catch (e) { P = null; }
@@ -31,6 +31,9 @@
     inboxDati: async function (n) { var r = await P.inboxDati({ n: n }); var s = atob(r.b64 || ''), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; },
     inboxTogli: function (n) { return P.inboxTogli({ n: n }); },
     onArrivo: function (f) { if (P) P.addListener('arrivo', f); },
+    // invio di un testo (3c1): invia(id, destinatario, testo) risponde subito (o rifiuta); l'esito arriva con onInvio({id, fase, pct, esito, codice, motivo})
+    invia: function (id, dest, testo) { return P.invia({ id: id, dest: dest, testo: testo }); },
+    onInvio: function (f) { if (P) P.addListener('invio', f); },
     versione: async function () { return P.versione(); },
     aggiorna: function (f) { P.addListener('aggiorna', f); return P.aggiorna(); },
     diario: async function () { var r = await P.diario(); return r.testo || ''; }

@@ -134,6 +134,12 @@ public class VoloraChatPlugin extends Plugin {
             ChatBleService.log("apertura dell'app: ricollego l'ultima scheda " + sp.getString(ChatBleService.K_ADDR, ""));
             try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { ChatBleService.log("ricollegamento automatico non partito: " + e.getMessage()); }
         }
+        ChatBleService.invioAscolto = new ChatBleService.InvioAscolto() {
+            @Override public void ev(long id, String fase, int pct, int esito, int codice, int motivo) {
+                JSObject o = new JSObject(); o.put("id", id); o.put("fase", fase); o.put("pct", pct); o.put("esito", esito); o.put("codice", codice); o.put("motivo", motivo);
+                notifyListeners("invio", o);
+            }
+        };
         ChatInbox.nuovo = new Runnable() { @Override public void run() { notifyListeners("arrivo", new JSObject()); } };
         ChatBleService.ascolto = new ChatBleService.Ascolto() {
             @Override public void stato() { notifyListeners("stato", statoObj()); }
@@ -235,6 +241,20 @@ public class VoloraChatPlugin extends Plugin {
         ChatBleService.log("scheda scelta: " + ChatBleService.addr + " " + ChatBleService.nome);
         avvia(ChatBleService.ACT_AVVIA);
         call.resolve(statoObj());
+    }
+
+    // Invio di un testo (3c1): {id, dest, testo}. Risponde subito; l'esito arriva con l'evento «invio» {id, fase, pct, esito, codice, motivo}
+    @PluginMethod
+    public void invia(final PluginCall call) {
+        final Long id = call.getLong("id"); final String dest = call.getString("dest", ""), testo = call.getString("testo", "");
+        if (id == null) { call.reject("manca id"); return; }
+        final ChatBleService sv = ChatBleService.istanza;
+        if (sv == null) { call.reject("la scheda non e' collegata"); return; }
+        main.post(new Runnable() { @Override public void run() {
+            String e;
+            try { e = sv.invia(id, dest == null ? "" : dest.toUpperCase(), (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (RuntimeException x) { e = "errore: " + x; }
+            if (e == null) call.resolve(); else call.reject(e);
+        } });
     }
 
     @PluginMethod

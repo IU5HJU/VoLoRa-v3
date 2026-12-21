@@ -26,9 +26,12 @@
     if (m.state === 'failed' || m.state === 'interrupted') return ['!', 'tick x'];
     return null;
   }
+  var progress = {};      // percentuale dell'invio in corso, per messaggio (non si salva)
   function stateText(m) {
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
-    return { queued: 'in coda', sending: 'in invio', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
+    if (m.state === 'sending') return 'in invio' + (progress[m.id] ? ' ' + progress[m.id] + '%' : '');
+    if (m.state === 'failed' && m.meta && m.meta.err) return 'non consegnato: ' + m.meta.err;
+    return { queued: 'in coda', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
 
   // ----- modale
@@ -127,9 +130,51 @@
   $('txt').addEventListener('input', updateSend);
   async function sendText() {
     var t = $('txt').value.trim(); if (!t || !cur) return; $('txt').value = ''; updateSend(); await S.setDraft(cur, '');
-    // il messaggio nasce «in coda»: la scheda non e' ancora collegata (passo 3), quindi per ora non parte
+    // il messaggio nasce «in coda»; parte da solo appena la scheda e' pronta (nextSend)
+    if (new TextEncoder().encode(t).length > 1024) { toast('Testo troppo lungo: al massimo 1 kB'); $('txt').value = t; updateSend(); return; }
     await S.addMessage({ dir: 'out', kind: 'text', to: cur === 'CQ' ? 'CQ' : cur, text: t, state: 'queued' });
     await renderChat();
+    nextSend();
+  }
+
+  // ----- invio dalla coda (3c1): un testo alla volta, il piu' vecchio «in coda», quando la scheda e' pronta
+  var ERRORI = { 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
+  var DIAG = { 1: 'nessuna risposta al primo contatto', 2: 'negoziazione del gradino fallita', 3: 'offerta non accettata', 4: 'tempo massimo scaduto', 5: 'nessun progresso', 6: 'collegamento perso', 7: 'conferma finale non arrivata', 8: 'CQ: nessun partecipante', 100: 'telefono sparito', 101: 'annullato', 102: 'il destinatario ha detto NO', 103: 'il destinatario non ha risposto' };
+  var sendingId = null, sendBusy = false;
+  async function nextSend() {
+    if (!window.VLBle || !window.VLBle.disponibile || sendingId !== null || sendBusy || !S) return;
+    if (window.VLBle.ultimo().stato !== 'pronto') return;
+    sendBusy = true;
+    try {
+      var oldest = null, chats = await S.listChats();
+      for (var i = 0; i < chats.length; i++) {
+        var ms = await S.listMessages(chats[i].id, { limit: 500 });
+        ms.forEach(function (m) { if (m.dir === 'out' && m.kind === 'text' && m.state === 'queued' && (!oldest || m.ts < oldest.ts)) oldest = m; });
+      }
+      if (!oldest) return;
+      sendingId = oldest.id; await S.updateMessage(oldest.id, { state: 'sending' }); await refreshOpen();
+      try { await window.VLBle.invia(oldest.id, oldest.to, oldest.text); }
+      catch (e) { sendingId = null; await S.updateMessage(oldest.id, { state: 'queued' }); await refreshOpen(); }
+    } finally { sendBusy = false; }
+  }
+  async function refreshOpen() { if (cur) { await renderChat(); } else { await renderList(); } }
+  async function fineInvio(e) {
+    var m = await S.getMessage(e.id); if (!m) { sendingId = null; return; }
+    var meta = Object.assign({}, m.meta || {}), st;
+    delete progress[e.id];
+    if (e.esito === 0) st = m.to === 'CQ' ? 'sent' : 'delivered';
+    else { st = 'failed'; meta.err = e.esito === 2 ? 'annullato' : (e.codice && ERRORI[e.codice]) || (e.motivo && DIAG[e.motivo]) || 'trasmissione radio fallita'; }
+    await S.updateMessage(e.id, { state: st, meta: meta });
+    if (sendingId === e.id) sendingId = null;
+    await refreshOpen(); nextSend();
+  }
+  if (window.VLBle && window.VLBle.disponibile) {
+    window.VLBle.onInvio(function (e) {
+      if (e.fase === 'fine') { fineInvio(e); return; }
+      if (e.fase === 'avanza') { progress[e.id] = e.pct; refreshOpen(); }
+    });
+    window.VLBle.onStato(function () { nextSend(); });
+    setInterval(nextSend, 5000);
   }
   $('send').addEventListener('click', sendText);
   $('txt').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendText(); });
