@@ -18,7 +18,9 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
@@ -76,7 +78,7 @@ public class ChatBleService extends Service {
     private PowerManager.WakeLock wl = null;
     private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null;
     private int passo = 0, tentativiHello = 0;
-    private boolean infoRicevuto = false, scritturaConfermata = false;
+    private boolean infoRicevuto = false, scritturaConfermata = false, attesaBond = false;
 
     private void imposta(String nuovo, String det) {
         stato = nuovo; dettaglio = det; dal = SystemClock.elapsedRealtime();
@@ -181,7 +183,7 @@ public class ChatBleService extends Service {
     }
 
     private void chiudi() {
-        mtu = 0; cCmd = null; cEvt = null; cDati = null; infoRicevuto = false;
+        mtu = 0; cCmd = null; cEvt = null; cDati = null; infoRicevuto = false; attesaBond = false;
         BluetoothGatt g = gatt; gatt = null;
         if (g != null) { try { g.close(); } catch (RuntimeException e) { /* gia' chiuso */ } }
     }
@@ -280,8 +282,44 @@ public class ChatBleService extends Service {
         try {
             if (passo == 1) abbona(g, cEvt);
             else if (passo == 2) abbona(g, cDati);
-            else if (passo == 3) { scriviHello(g); main.postDelayed(new Runnable() { @Override public void run() { if (voglio && gatt == g && !infoRicevuto) imposta("saluto", "nessuna risposta E_INFO dopo 10 s"); } }, 10000L); }
+            else if (passo == 3) {
+                if (g.getDevice().getBondState() != BluetoothDevice.BOND_BONDED) {
+                    // La scheda chiede l'abbinamento per le scritture (firmware WRITE_ENC|WRITE_AUTHEN) ma Android da solo non lo avvia (provato 21/12/2026: scrittura senza risposta, nessuna finestra del codice): lo si chiede esplicitamente
+                    attesaBond = true;
+                    imposta("saluto", "abbinamento: inserisci il codice a 6 cifre che la scheda mostra sullo schermo");
+                    if (!g.getDevice().createBond()) { attesaBond = false; log("createBond rifiutato dal telefono"); imposta("saluto", "abbinamento non partito"); return; }
+                    final BluetoothGatt gg = g;
+                    main.postDelayed(new Runnable() { @Override public void run() { if (attesaBond && gatt == gg) { attesaBond = false; imposta("saluto", "abbinamento non completato dopo 90 s"); } } }, 90000L);
+                    return;
+                }
+                saluta(g);
+            }
         } catch (SecurityException e) { imposta("perso", "permesso Bluetooth mancante"); }
+    }
+
+    private void saluta(final BluetoothGatt g) {
+        scriviHello(g);
+        main.postDelayed(new Runnable() { @Override public void run() { if (voglio && gatt == g && !infoRicevuto) imposta("saluto", "nessuna risposta E_INFO dopo 10 s"); } }, 10000L);
+    }
+
+    // Cambia lo stato di abbinamento della scheda: a fine abbinamento si manda il saluto
+    private final BroadcastReceiver bondRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (d == null || !d.getAddress().equalsIgnoreCase(addr)) return;
+            final int st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1), prima = i.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1);
+            log("abbinamento: " + (st == BluetoothDevice.BOND_BONDED ? "RIUSCITO" : st == BluetoothDevice.BOND_BONDING ? "in corso" : "non riuscito (codice errato o rifiutato)") + " [" + prima + " -> " + st + "]");
+            if (!attesaBond) return;
+            if (st == BluetoothDevice.BOND_BONDED) { attesaBond = false; final BluetoothGatt g = gatt; if (g != null) { try { saluta(g); } catch (SecurityException e) { imposta("perso", "permesso Bluetooth mancante"); } } }
+            else if (st == BluetoothDevice.BOND_NONE && prima == BluetoothDevice.BOND_BONDING) { attesaBond = false; imposta("saluto", "abbinamento non riuscito: riprova con Scollega e Cerca schede"); }
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondRx, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(bondRx, f);
     }
 
     private void abbona(BluetoothGatt g, BluetoothGattCharacteristic c) {
@@ -348,6 +386,7 @@ public class ChatBleService extends Service {
     @Override
     public void onDestroy() {
         voglio = false;
+        try { unregisterReceiver(bondRx); } catch (RuntimeException e) { /* non registrato */ }
         chiudi();
         if (wl != null) { try { if (wl.isHeld()) wl.release(); } catch (RuntimeException e) { /* gia' rilasciato */ } wl = null; }
         super.onDestroy();
