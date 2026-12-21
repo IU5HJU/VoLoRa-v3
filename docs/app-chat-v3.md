@@ -34,5 +34,12 @@
 - **Regole:** il messaggio nasce **«in coda» prima dell'invio** e cambia stato man mano; se l'app si chiude a meta' diventa «interrotto, Riprova»; nessun doppione (mittente + identificativo dell'oggetto); cancellare un messaggio, una chat o tutto, con conferma; contatore «memoria: N messaggi, X MB».
 - **Limite accettato:** a telefono non collegato la scheda non accetta oggetti, quindi non c'e' una casella nella scheda: l'app salva solo cio' che ha ricevuto.
 
+## 3d. Ricezione a schermo spento: DECISIONE del 21/12/2026 (nessun codice)
+- **Il Bluetooth con la scheda lo gestisce SOLO la parte nativa** dell'app (servizio in primo piano); la pagina non si collega piu' alla scheda: parla con il servizio. Un solo proprietario del collegamento.
+- **Perche':** il WebView si congela a schermo spento (visto con il GPS) e non puo' ricevere ne' rispondere ai pezzi richiesti; il collegamento nativo nel servizio ha invece funzionato a pagina ferma (invio nativo della posizione: 100 scritture su 102, fino a 35 minuti, 19/12/2026).
+- **Ricezione (radio -> telefono, `docs/ble-telefono.md` §6):** il servizio riceve `E_RX`, i pezzi da `data_out`, controlla il CRC32, manda `C_RX_ACK`, **salva** il messaggio e **avvisa** (notifica e suono); si ricollega da solo se il collegamento cade. La scheda tiene l'oggetto finche' non arriva la conferma: tempi e ripetizioni da guardare con i log.
+- **A tappe:** (1) il servizio possiede il Bluetooth, **riceve**, salva e avvisa; l'invio resta nella pagina, a schermo acceso; (2) piu' avanti anche l'**invio** diventa nativo (un messaggio in coda parte anche con il telefono in tasca). L'archivio dei messaggi (§3c) diventa quindi **nativo** quando serve, dietro lo stesso strato.
+- **Rischi dichiarati:** il protocollo di ricezione va riscritto in Java (oggi e' JavaScript; si prova in CI contro i vettori del protocollo, il Bluetooth vero solo sul telefono con i log); alcuni telefoni uccidono i servizi per risparmiare batteria (puo' servire l'esclusione dal risparmio energetico); Android vuole una notifica fissa mentre il servizio lavora. Tutto funziona senza Internet.
+
 ## 4. Ordine proposto (da approvare, niente e' iniziato)
 Prima le decisioni 1-4 qui sopra (struttura, memoria, chat, ricezione in sfondo), poi il disegno definitivo delle schermate, poi lo sviluppo a piccoli passi con prove sul PC e sul telefono, **dichiarando sempre cosa e' provato su schede e cosa no**.
