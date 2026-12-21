@@ -111,7 +111,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
       addListener: (n, f) => { if (n === 'stato') ls.push(f); }
     };
-    window.Capacitor = { isNativePlatform: () => true, registerPlugin: () => P };
+    window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
   });
   await p2.goto('file://' + path.join(root, 'web', 'index.html')); await p2.waitForSelector('#list .empty, #list .it');
   check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');
