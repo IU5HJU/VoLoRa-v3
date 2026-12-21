@@ -272,6 +272,17 @@ int main() {
     w.volume = 3; build(w, &sc); CHECK(std::string(sc.left) == "Vol 3/10", "il livello vero dell'audio");
     w.volume = 0; build(w, &sc); CHECK(std::string(sc.left) == "Vol 0/10", "muto: Vol 0/10 (non il segnaposto)");
   }
+  {   // pallino del fix GPS (21/12/2026): niente se il GPS e' spento o assente; vuoto e lampeggiante se cerca; pieno se ha il fix; mai sulle schermate non normali
+    Screen sc; Input g; g.call = "IU5HJU"; g.voice = Voice::Idle; g.voiceStd = true; g.batteryV = 4.12f;
+    g.gpsEnabled = false; build(g, &sc); CHECK(sc.gpsDot == 0, "GPS spento o T3: nessun pallino");
+    g.gpsEnabled = true; g.gpsFix = false; g.gpsBlink = true; build(g, &sc); CHECK(sc.gpsDot == 1, "GPS acceso senza fix, fase accesa: pallino vuoto");
+    g.gpsBlink = false; build(g, &sc); CHECK(sc.gpsDot == 0, "senza fix, fase spenta del lampeggio: niente");
+    g.gpsFix = true; g.gpsBlink = false; build(g, &sc); CHECK(sc.gpsDot == 2, "fix preso: pallino pieno, fisso (anche con la fase spenta)");
+    Input d = g; d.voice = Voice::None; d.voiceStd = false; d.modeDati = true; build(d, &sc); CHECK(sc.gpsDot == 2, "anche nei Dati");
+    Input r = g; r.radioOk = false; build(r, &sc); CHECK(sc.gpsDot == 0, "radio in errore: schermata di errore senza pallino");
+    Input n = g; n.call = "IU5HJU/N1"; build(n, &sc); CHECK(std::strlen(sc.head) * 6 <= 103, "con il nominativo piu' lungo (9 caratteri) la riga non arriva al pallino (102 px)");
+    Screen m; Input mi = g; const char* lab[1] = {"X"}; const bool en[1] = {true}; const uint8_t ids[1] = {1}; buildMenu(mi, lab, en, ids, 1, 0, 1, &m); CHECK(m.gpsDot == 0, "menu: nessun pallino");
+  }
   std::printf("firmware/v3 display: %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

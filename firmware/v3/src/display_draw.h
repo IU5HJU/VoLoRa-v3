@@ -55,6 +55,7 @@ inline void drawScreen(Adafruit_GFX& d, const Screen& s) {
   if (s.tag[0] && s.tag[1]) { d.setCursor(128 - 6 * static_cast<int>(std::strlen(s.tag)), 0); d.print(s.tag); }       // sigla del modo di piu' lettere: DAT o DIR
   else if (s.tag[0]) drawBadge(d, s.tag[0]);                                                                         // la S della voce standard: la lettera grande in grassetto di prima
   else if (s.badge) drawBadge(d, s.badge);                      // variante C: nessuna lettera in condizioni normali
+  if (s.gpsDot && std::strlen(s.head) * 6 <= 103) { if (s.gpsDot == 2) d.fillCircle(108, 4, 3, kOn); else d.drawCircle(108, 4, 3, kOn); }       // pallino del fix GPS: non tocca mai la frequenza (la riga piu' lunga finisce a 102 px)
   d.drawFastHLine(0, 10, 128, kOn);
   if (s.kind == Kind::Menu || s.kind == Kind::Info) {      // menu (come la v2: voce scelta in negativo) e informazioni
     d.setTextSize(1);

@@ -510,7 +510,7 @@ static void updateDisplay(double now) {
     in.rxPct = rx.piecesOffered() > 0 ? 100 * rx.piecesHave() / rx.piecesOffered() : 0;
     in.rssi = station->lastRssi(); in.snr = station->lastSnr();
     in.hasPos = bridge->hasPosition();
-    in.gpsEnabled = gps.active(); in.gpsFix = gps.hasFix(ms); in.gpsSats = gps.satellites();
+    in.gpsEnabled = gps.active(); in.gpsFix = gps.hasFix(ms); in.gpsSats = gps.satellites(); in.gpsBlink = ((ms / 500) & 1) == 0;
     distanceText(bridge->positionBlock(), bridge->hasPosition(), rx.offerPos(), rx.offerHasPos(), in.distText, sizeof(in.distText));
     snprintf(in.lastDistText, sizeof(in.lastDistText), "%s", lastDist);
     bridge->positionText(in.posText);

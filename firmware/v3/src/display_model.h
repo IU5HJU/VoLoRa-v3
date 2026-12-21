@@ -51,6 +51,7 @@ struct Input {
   char posText[8] = "";
   // GPS (T-Beam): acceso, fix, satelliti
   bool gpsEnabled = false, gpsFix = false;
+  bool gpsBlink = true;            // fase del lampeggio del pallino «cerco i satelliti» (il chiamante la cambia ogni mezzo secondo)
   int gpsSats = 0;
   // distanza dal mittente dell'oggetto in arrivo e dall'ultimo ricevuto ("12.3km"), vuota se non nota
   char distText[12] = "";
@@ -109,6 +110,7 @@ struct Screen {
   Kind kind = Kind::Normal;
   char head[24] = "";            // riga 1: nominativo e frequenza
   char badge = 'V';              // lettera in alto a destra
+  uint8_t gpsDot = 0;            // pallino del GPS in alto fra la frequenza e la lettera (21/12/2026): 0 niente (GPS spento, T3, o fase spenta del lampeggio), 1 vuoto = cerca i satelliti, 2 pieno = FIX
   char tag[4] = "";              // sigla del modo in alto a destra (DAT, S, DIR): se c'e', si disegna al posto della lettera
   char big[24] = "";             // riga grande (a y=16)
   bool bigFits = true;           // false: va a testo piccolo
@@ -253,7 +255,7 @@ inline void buildVoice(const Input& in, Screen* s) {
   }
 }
 
-inline void build(const Input& in, Screen* s) {
+inline void buildScreen(const Input& in, Screen* s) {
   *s = Screen();
   std::snprintf(s->head, sizeof(s->head), "%.9s %.3f", in.call[0] ? in.call : "-", in.freqMhz);
   s->badge = badgeFor(in.power, in.layout);
@@ -322,6 +324,14 @@ inline void build(const Input& in, Screen* s) {
   s->bigFits = std::strlen(s->big) <= static_cast<size_t>(kBigCols);
   if (in.notice[0] && s->kind == Kind::Normal) put(s->l38, sizeof(s->l38), in.notice);
 }
+
+// Pallino del fix GPS (21/12/2026, scelta dell'autore fra tre proposte, docs/images/display-v3-fix-gps.png): sulle schermate normali e su quella di collegamento, a destra della frequenza e prima della lettera del modo.
+// GPS spento o scheda senza GPS: niente; GPS acceso senza fix: pallino VUOTO che lampeggia (l'operatore deve spostarsi in un'area piu' aperta); fix preso: pallino PIENO fisso.
+inline void addGpsDot(const Input& in, Screen* s) {
+  if ((s->kind != Kind::Normal && s->kind != Kind::Pairing) || !s->head[0] || !in.radioOk || !in.gpsEnabled) return;
+  if (in.gpsFix) s->gpsDot = 2; else s->gpsDot = in.gpsBlink ? 1 : 0;
+}
+inline void build(const Input& in, Screen* s) { buildScreen(in, s); addGpsDot(in, s); }
 
 // Schermata di avvio come la v2: nominativo, "AVVIO" grande e "fw <versione>" in basso (se piu' lunga di 18 caratteri si mostra la coda, che ha il codice del commit)
 inline void buildStartup(const char* call, const char* version, Screen* s) {

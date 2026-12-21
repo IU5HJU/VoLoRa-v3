@@ -121,5 +121,23 @@ int main(int argc, char** argv) {
     buildStartup("IU5HJU/P", "v0.1.0-rc.1-12-g833fcd5-dirty", &s);
     render(s, "avvio");
   }
+  {   // pallino del fix GPS (21/12/2026) con la libreria vera: pieno = fix, vuoto = cerca; non tocca la frequenza, nemmeno con il nominativo piu' lungo; la lettera del modo resta intera
+    Input g; g.call = "IU5HJU"; g.freqMhz = 433.475; g.batteryV = 4.12f; g.voice = Voice::Idle; g.voiceStd = true; g.gpsEnabled = true;
+    Screen s; g.gpsFix = true; build(g, &s);
+    auto fx = render(s, "voce-std-gps-fix");
+    CHECK(fx->litRect(106, 2, 110, 6) == 25 && fx->litRect(105, 1, 111, 7) >= 33);                  // dentro al cerchio pieno: tutti accesi
+    g.gpsFix = false; g.gpsBlink = true; build(g, &s);
+    auto sr = render(s, "voce-std-gps-cerca");
+    CHECK(sr->litRect(107, 3, 109, 5) == 0 && sr->litRect(105, 1, 111, 7) >= 12);                   // vuoto: il centro e' spento, il bordo acceso
+    g.gpsBlink = false; build(g, &s);
+    auto sb = render(s, "voce-std-gps-lampeggio-spento");
+    CHECK(sb->litRect(104, 0, 113, 8) == 0);                                                       // fase spenta: la zona e' libera
+    g.gpsEnabled = false; build(g, &s);
+    auto so = render(s, "voce-std-gps-spento");
+    CHECK(so->litRect(104, 0, 113, 8) == 0 && so->litRect(118, 0, 127, 9) > 20);                    // spento: niente, e la lettera S a destra c'e' sempre
+    g.gpsEnabled = true; g.gpsFix = true; g.call = "IU5HJU/N1"; build(g, &s);
+    auto lg = render(s, "voce-std-gps-nominativo-lungo");
+    CHECK(lg->litRect(105, 1, 111, 7) >= 33 && lg->litRect(118, 0, 127, 9) > 20);                   // con 9 caratteri il testo finisce a 102 px: il pallino sta dopo, la S e' intera
+  }
   TEST_MAIN_END();
 }
