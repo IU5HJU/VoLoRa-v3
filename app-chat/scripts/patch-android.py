@@ -40,7 +40,7 @@ def bluetooth():
     dest = os.path.join(app_dir, "src", "main", "java", "it", "iu5hju", "volora3chat")
     assert os.path.isdir(dest), "cartella dei sorgenti Java non trovata: " + dest
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "android-src")
-    for nome in ("MainActivity.java", "ChatBleService.java", "VoloraChatPlugin.java", "AggiornaApp.java"):
+    for nome in ("MainActivity.java", "ChatBleService.java", "VoloraChatPlugin.java", "AggiornaApp.java", "ChatInbox.java"):
         shutil.copyfile(os.path.join(src, nome), os.path.join(dest, nome))
     print("sorgenti Java copiati in " + dest)
 

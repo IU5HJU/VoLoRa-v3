@@ -109,14 +109,20 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
       esci: async () => { window.__esci = true; },
+      inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
+      inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
+      inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
       addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); }
     };
+    window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5 }];
     window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
   });
   await p2.goto('file://' + path.join(root, 'web', 'index.html')); await p2.waitForSelector('#list .empty, #list .it');
+  await p2.waitForSelector('#list .it:has-text("IZ5FSN")');
+  check((await p2.textContent('#list')).includes('Ciao dal mare!') && await p2.evaluate(() => (window.__tolti || []).includes(7)), 'un arrivo della cassetta entra nella chat del mittente e viene tolto dalla cassetta');
   check((await p2.textContent('#ver')).includes('versione v-prova'), 'l\'elenco mostra «versione» e il numero dato dal plugin');
   check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');

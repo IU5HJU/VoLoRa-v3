@@ -262,6 +262,26 @@
   (async function init() {
     try { S = await VLStore.open(); S.persist(); } catch (e) { $('list').textContent = ''; var x = el('div', 'empty'); x.appendChild(el('b', '', 'Memoria non disponibile')); x.appendChild(el('div', '', String(e && e.message || e))); $('list').appendChild(x); return; }
     if (window.VLBle && window.VLBle.disponibile) { try { var vv = await window.VLBle.versione(); $('ver').textContent = 'versione ' + vv.nome; } catch (e) { /* senza versione */ } } else $('ver').textContent = 'anteprima';
+    // Arrivi dalla radio (3b2): il servizio nativo li riassembla e li mette nella cassetta; qui si scrivono nella memoria delle chat e si tolgono dalla cassetta
+    if (window.VLBle && window.VLBle.disponibile) {
+      var draining = false;
+      var drena = async function () {
+        if (draining) return; draining = true;
+        try {
+          var arr = await window.VLBle.inbox(), me = (window.VLBle.ultimo().schedaCall || '');
+          for (var i = 0; i < arr.length; i++) {
+            var a = arr[i], ab = await window.VLBle.inboxDati(a.n), m = { dir: 'in', kind: a.tipo, from: a.da, to: me, chat: R.norm(a.da) || 'CQ', crc: a.crc, ts: a.ts, size: a.size, meta: {} };
+            if (a.rssi != null) { m.meta.rssi = a.rssi; m.meta.snr = a.snr; }
+            if (a.tipo === 'text') { m.text = new TextDecoder().decode(ab); await S.addMessage(m); }
+            else { if (a.tipo === 'file') { m.name = 'ricevuto-' + a.n + '.bin'; m.mime = 'application/octet-stream'; } await S.addMessage(m, ab); }
+            await window.VLBle.inboxTogli(a.n);
+          }
+          if (arr.length) { await renderList(); if (cur) await openChat(cur); }
+        } catch (e) { toast('Arrivo non salvato: ' + (e && e.message || e)); }
+        draining = false;
+      };
+      window.VLBle.onArrivo(drena); drena();
+    }
     window.VLCHAT = { store: S, openChat: openChat, renderList: renderList };
     await renderList();
   })();

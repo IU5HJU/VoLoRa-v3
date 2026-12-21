@@ -28,6 +28,8 @@ import android.os.Looper;
 import android.os.ParcelUuid;
 import android.os.SystemClock;
 
+import org.json.JSONArray;
+
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -69,6 +71,30 @@ public class VoloraChatPlugin extends Plugin {
         notifyListeners("aggiorna", o);
     }
 
+    // Cassetta degli arrivi (ChatInbox): la pagina li legge, li scrive nella memoria delle chat e poi li toglie
+    @PluginMethod
+    public void inbox(PluginCall call) {
+        try { JSObject o = new JSObject(); o.put("arrivi", new JSArray(ChatInbox.elenco(getContext()).toString())); call.resolve(o); }
+        catch (Exception e) { call.reject("cassetta non leggibile: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void inboxDati(PluginCall call) {
+        try {
+            Integer n = call.getInt("n");
+            if (n == null) { call.reject("manca n"); return; }
+            JSObject o = new JSObject(); o.put("b64", android.util.Base64.encodeToString(ChatInbox.dati(getContext(), n), android.util.Base64.NO_WRAP)); call.resolve(o);
+        } catch (Exception e) { call.reject("arrivo non leggibile: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void inboxTogli(PluginCall call) {
+        Integer n = call.getInt("n");
+        if (n == null) { call.reject("manca n"); return; }
+        ChatInbox.togli(getContext(), n);
+        call.resolve();
+    }
+
     @PluginMethod
     public void aggiorna(PluginCall call) {
         call.resolve();
@@ -95,6 +121,7 @@ public class VoloraChatPlugin extends Plugin {
             ChatBleService.log("apertura dell'app: ricollego l'ultima scheda " + sp.getString(ChatBleService.K_ADDR, ""));
             try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { ChatBleService.log("ricollegamento automatico non partito: " + e.getMessage()); }
         }
+        ChatInbox.nuovo = new Runnable() { @Override public void run() { notifyListeners("arrivo", new JSObject()); } };
         ChatBleService.ascolto = new ChatBleService.Ascolto() {
             @Override public void stato() { notifyListeners("stato", statoObj()); }
         };
@@ -111,6 +138,8 @@ public class VoloraChatPlugin extends Plugin {
         o.put("schedaCall", ChatBleService.schedaCall);
         o.put("schedaChip", ChatBleService.schedaChip);
         o.put("eventi", ChatBleService.nEvt);
+        o.put("ricevuti", ChatBleService.nRicevuti);
+        o.put("crcErrati", ChatBleService.nCrcErrati);
         o.put("etaS", ChatBleService.dal == 0 ? 0 : (SystemClock.elapsedRealtime() - ChatBleService.dal) / 1000);
         return o;
     }
