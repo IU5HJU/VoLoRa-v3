@@ -175,6 +175,15 @@
     t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.nome || s.addr) ? ' \u00b7 ' + (s.nome || s.addr) : '')));
   }
   BT.onStato(aggiornaConn);
+  // Copia negli appunti (senza rete): prima l'API del browser, poi il vecchio modo con la selezione del testo
+  function copia(testo, pre) {
+    function ripiego() {
+      try { var ta = document.createElement('textarea'); ta.value = testo; ta.style.cssText = 'position:fixed;left:0;top:0;opacity:0'; document.body.appendChild(ta); ta.focus(); ta.select(); var ok = document.execCommand('copy'); ta.remove(); if (ok) { toast('Diario copiato: incollalo in un messaggio'); return; } } catch (e) { /* ripiego fallito */ }
+      try { var r = document.createRange(); r.selectNodeContents(pre); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch (e) { /* niente selezione */ }
+      toast('Non riesco a copiare: il testo e\' selezionato, usa Copia del telefono');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(testo).then(function () { toast('Diario copiato: incollalo in un messaggio'); }, ripiego); else ripiego();
+  }
   async function schedaBt() {
     if (!BT.disponibile) { modal('Scheda Bluetooth', el('div', 'muted', 'Il collegamento con la scheda funziona solo nell\'app per Android. Qui (anteprima nel browser) non c\'e\'.'), [{ label: 'Chiudi' }]); return; }
     var body = el('div'), st = el('div', 'muted'), lista = el('div');
@@ -195,7 +204,10 @@
     modal('Scheda Bluetooth', body, [
       { label: 'Chiudi' },
       { label: 'Scollega', keep: false, fn: async function () { try { await BT.scollega(); } catch (e) { toast(String(e && e.message || e)); } } },
-      { label: 'Diario', keep: true, fn: async function () { var d = await BT.diario(); lista.textContent = ''; var pre = el('pre', 'log', d || '(vuoto)'); pre.style.cssText = 'max-height:40vh;overflow:auto;font-size:11px;white-space:pre-wrap;text-align:left'; lista.appendChild(pre); } },
+      { label: 'Diario', keep: true, fn: async function () { var d = await BT.diario(); lista.textContent = ''; var pre = el('pre', 'log', d || '(vuoto)'); pre.style.cssText = 'max-height:40vh;overflow:auto;font-size:11px;white-space:pre-wrap;text-align:left;user-select:text;-webkit-user-select:text';
+        var cp = el('button', 'p', 'Copia il diario'); cp.style.cssText = 'margin:6px 0;padding:8px 14px';
+        cp.addEventListener('click', function () { copia(d, pre); });
+        lista.appendChild(cp); lista.appendChild(pre); } },
       { label: 'Cerca schede', cls: 'p', keep: true, fn: cerca }
     ]);
   }
