@@ -1,0 +1,25 @@
+# App V3: modalita' «Chat» (voce, immagini e piccoli file) — STUDIO del 21/12/2026
+
+**Stato:** studio con l'autore, **nessun codice**. Mockup di partenza: [mockup-chat-voce-v3.html](mockup-chat-voce-v3.html) (confermato dall'autore il 21/12/2026: «e' quello che intendevo»).
+
+## 1. Idea (dell'autore)
+- La pagina/app di oggi (`site/telefono.html`, 1313 righe, la stessa dentro l'app Capacitor) e' **la parte tecnica**: serviva a sviluppare e provare il modo di trasmissione.
+- Serve una **modalita' nuova, il piu' vicina possibile al mockup**: chat in stile WhatsApp/Telegram, una chat per destinatario (nominativo, nodo, «CQ · tutti»), **cronologia che resta sul telefono**, messaggi **vocali** (Codec2 1200, massimo 30 s, registrati e codificati sul telefono: `messaggi-v3.md` §6b), **immagini e piccoli file** nelle stesse chat, testi.
+- Gli stati sono quelli del protocollo (in invio con avanzamento e gradino, consegnato, non consegnato con «Riprova», ricevuto incompleto). Rapporto di segnale e posizione sempre visibili.
+
+## 2. Cosa c'e' gia' (letto in `site/telefono.html`)
+- Sezioni tecniche in fila: collegamento e posizione, impostazioni, **Invia** (immagini, file, testi), **Ricevuti dalla radio** (solo in memoria: anteprima o link «Scarica», **si perde ricaricando la pagina**), mappa, Sysop, registro.
+- Memoria sul telefono: solo **localStorage** (tracce, rubrica dei nodi). **Nessuna cronologia** dei messaggi e nessun archivio di oggetti.
+- Invio/ricezione di oggetti (OFFER, ripetizioni selettive, via nodo, CQ) e immagine progressiva (`site/jpeg_prog.js`): **funzionano e vanno riusati**, non riscritti.
+
+## 3. Cosa manca per la chat (da decidere, una cosa alla volta)
+1. **Dove sta la modalita' Chat:** schermata principale dell'app, con la pagina tecnica che diventa una sezione «Scheda/Esperto»? Stessa pagina o pagina nuova?
+2. **Memoria dei messaggi:** una base dati nel telefono (IndexedDB: blob e indice per chat; localStorage non basta), limiti di spazio, cancellazione, esportazione.
+3. **Chat e destinatari:** come si decide a quale chat appartiene un oggetto ricevuto (mittente e destinatario sono nell'OFFER), chat «CQ · tutti», chat via nodo, nomi o soli nominativi.
+4. **Ricezione con lo schermo spento / app in sfondo (punto critico):** il WebView si congela a schermo spento (visto con il GPS); una chat che riceve solo con lo schermo acceso e' debole. Servirebbe una parte nativa (servizio in primo piano che tiene il collegamento con la scheda, salva i messaggi e avvisa). **Da studiare prima di tutto il resto.**
+5. **Vocali:** Codec2 nell'app e nella pagina (per esempio compilato in WebAssembly dalla libreria delle schede); microfono, livello d'ingresso come sulla scheda (passa-alto 300 Hz, circa -24 dBFS), riproduzione, messaggio incompleto; formato dell'oggetto voce riscritto per il 1200 (6 byte per frame da 40 ms).
+6. **Immagini e file nelle bolle:** anteprima, qualita' e dimensione scelte in base al collegamento, limiti sui file.
+7. **Cosa resta della pagina tecnica** (impostazioni, Sysop, registro, mappa) e della versione per il browser con Web Bluetooth.
+
+## 4. Ordine proposto (da approvare, niente e' iniziato)
+Prima le decisioni 1-4 qui sopra (struttura, memoria, chat, ricezione in sfondo), poi il disegno definitivo delle schermate, poi lo sviluppo a piccoli passi con prove sul PC e sul telefono, **dichiarando sempre cosa e' provato su schede e cosa no**.
