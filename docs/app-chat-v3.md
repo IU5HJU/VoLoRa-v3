@@ -26,5 +26,13 @@
 - **App separata:** un APK nuovo (`app-chat/`, `it.iu5hju.volora3chat`, «VoLoRa Chat»), **senza toccare l'app esistente** (`app/`): resta un sistema funzionante di base, e la nuova e' in sviluppo.
 - **REGOLA PRINCIPALE: l'app deve funzionare senza Internet ne' Wi-Fi** (scritta in `CLAUDE.md`, con la prova automatica `app-chat/tests/run_offline.js`). Conseguenze per il disegno: codec e librerie dentro l'APK, memoria dei messaggi sul telefono, niente CDN ne' servizi in rete, mappa solo come extra quando c'e' la rete.
 
+## 3c. Memoria dei messaggi: DECISIONI del 21/12/2026 (nessun codice)
+- **Tutto resta sul telefono finche' l'utente non lo cancella** (nessuna pulizia automatica) e **si puo' esportare** (e importare) a file: funziona anche senza Internet.
+- **Cosa si salva per ogni messaggio:** mittente e destinatario (nominativi), tipo (voce, testo, immagine, file), ora, direzione, stato (in coda, in invio, consegnato, non consegnato, ricevuto incompleto), rapporto di segnale e posizione (gradino, RSSI, SNR, distanza: sempre), contenuto (byte del vocale, immagine, file). Contatore dei non letti e bozza del testo.
+- **Spazio:** vocale da 30 s = 4,5 kB; immagini e file piccoli da pochi kB a circa 30-64 kB; circa 11 MB all'anno con 10 messaggi al giorno (calcolo, non misura).
+- **Dove:** per cominciare **IndexedDB** nella pagina dell'app (indice per le chat e contenuti a parte); **tutto dietro un piccolo strato** (leggi chat, aggiungi messaggio, cambia stato, leggi contenuto) perche' **se la ricezione in sfondo sara' nativa** (servizio dell'app che tiene il Bluetooth a schermo spento: punto 4 del §3) **il database dovra' diventare nativo** e le schermate non devono cambiare. La firma stabile fa si' che gli aggiornamenti non cancellino i dati; si perdono solo disinstallando l'app o cancellando i suoi dati.
+- **Regole:** il messaggio nasce **«in coda» prima dell'invio** e cambia stato man mano; se l'app si chiude a meta' diventa «interrotto, Riprova»; nessun doppione (mittente + identificativo dell'oggetto); cancellare un messaggio, una chat o tutto, con conferma; contatore «memoria: N messaggi, X MB».
+- **Limite accettato:** a telefono non collegato la scheda non accetta oggetti, quindi non c'e' una casella nella scheda: l'app salva solo cio' che ha ricevuto.
+
 ## 4. Ordine proposto (da approvare, niente e' iniziato)
 Prima le decisioni 1-4 qui sopra (struttura, memoria, chat, ricezione in sfondo), poi il disegno definitivo delle schermate, poi lo sviluppo a piccoli passi con prove sul PC e sul telefono, **dichiarando sempre cosa e' provato su schede e cosa no**.
