@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup chat vocale VoLoRa V3</title>
+<style>
+:root{--bg:#e9edf2;--ph:#fff;--ink:#1c2430;--mut:#6b7785;--line:#e3e8ee;--out:#d9f2d0;--in:#f1f3f6;--acc:#1f7ae0;--ok:#2e9f4f;--warn:#d98400;--bad:#d03b3b;--top:#14304f;--topInk:#fff;--chip:#eef2f7}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--ph:#161d27;--ink:#e8edf3;--mut:#93a1b1;--line:#263140;--out:#1e4a33;--in:#222c39;--acc:#5aa2ff;--ok:#5fd07f;--warn:#f0a73a;--bad:#ff7070;--top:#0c2238;--chip:#1e2937}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px 16px 40px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 18px;max-width:60rem}
+.row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.col{width:340px}
+.cap{font-weight:600;margin:0 0 8px}
+.phone{width:340px;height:660px;background:var(--ph);border-radius:26px;box-shadow:0 8px 30px rgba(0,0,0,.18);overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--line)}
+.sb{background:var(--top);color:var(--topInk);font-size:12px;padding:6px 14px;display:flex;justify-content:space-between}
+.top{background:var(--top);color:var(--topInk);padding:8px 12px 10px;display:flex;align-items:center;gap:10px}
+.top b{font-size:16px}.top small{opacity:.8;display:block;font-size:12px}
+.av{width:38px;height:38px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
+.av.g{background:#7b5cc4}.av.n{background:#b36b00}
+.chip{display:inline-block;background:var(--chip);color:var(--mut);border-radius:10px;padding:1px 7px;font-size:11px;margin-right:4px}
+.conn{background:var(--chip);color:var(--mut);font-size:12px;padding:5px 12px;display:flex;gap:10px;justify-content:space-between;border-bottom:1px solid var(--line)}
+.conn i{font-style:normal;color:var(--ok)}
+.list{flex:1;overflow:hidden}
+.it{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.it .m{flex:1;min-width:0}.it .l1{display:flex;justify-content:space-between;gap:6px}.it .l1 b{font-size:15px}.it .t{color:var(--mut);font-size:12px;white-space:nowrap}
+.it .l2{color:var(--mut);font-size:13px;display:flex;justify-content:space-between;gap:6px;margin-top:2px}.it .l2 span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd{background:var(--acc);color:#fff;border-radius:10px;font-size:11px;min-width:20px;padding:1px 6px;text-align:center;font-weight:700}
+.nav{display:flex;border-top:1px solid var(--line);background:var(--ph)}.nav div{flex:1;text-align:center;padding:8px 0;font-size:12px;color:var(--mut)}.nav .on{color:var(--acc);font-weight:700}
+.fab{position:absolute}
+.chat{flex:1;overflow:hidden;padding:10px 10px 4px;display:flex;flex-direction:column;gap:7px;background:var(--ph)}
+.day{align-self:center;background:var(--chip);color:var(--mut);font-size:11px;border-radius:10px;padding:2px 9px}
+.b{max-width:84%;border-radius:12px;padding:7px 9px 5px;position:relative}
+.b.in{background:var(--in);align-self:flex-start;border-top-left-radius:4px}
+.b.out{background:var(--out);align-self:flex-end;border-top-right-radius:4px}
+.vm{display:flex;align-items:center;gap:8px;min-width:210px}
+.play{width:34px;height:34px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center;flex:none}
+.play svg{width:14px;height:14px;fill:#fff;margin-left:2px}
+.wv{display:flex;align-items:center;gap:2px;height:30px;flex:1}.wv i{display:block;width:3px;border-radius:2px;background:var(--mut);opacity:.75}.wv i.p{background:var(--acc);opacity:1}
+.dur{font-size:12px;color:var(--mut);min-width:30px;text-align:right}
+.meta{font-size:11px;color:var(--mut);margin-top:3px;display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.tick{color:var(--ok);font-weight:700}.tick.w{color:var(--warn)}.tick.x{color:var(--bad)}
+.prog{height:5px;border-radius:3px;background:var(--line);margin:6px 0 2px;overflow:hidden}.prog i{display:block;height:100%;background:var(--acc)}
+.x{color:var(--bad);font-weight:700}.retry{color:var(--acc);font-weight:700}
+.warn{color:var(--warn);font-weight:700}
+.comp{border-top:1px solid var(--line);padding:8px;display:flex;gap:8px;align-items:center;background:var(--ph)}
+.inp{flex:1;border:1px solid var(--line);border-radius:20px;padding:8px 12px;color:var(--mut);font-size:14px}
+.mic{width:42px;height:42px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center;flex:none}.mic svg{width:20px;height:20px;fill:#fff}
+.mic.rec{background:var(--bad);width:54px;height:54px;box-shadow:0 0 0 8px rgba(208,59,59,.2)}
+.via{font-size:12px;color:var(--mut);padding:4px 10px 0;background:var(--ph)}
+.via b{color:var(--ink)}
+.rec{padding:10px 12px 12px;border-top:1px solid var(--line);background:var(--ph)}
+.rec .tm{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:700}.rec .dot{width:11px;height:11px;border-radius:50%;background:var(--bad)}
+.rec .lim{margin-left:auto;font-size:12px;color:var(--mut);font-weight:400}
+.rec .slide{color:var(--mut);font-size:13px;margin:6px 0 8px}
+.rec .est{background:var(--chip);border-radius:10px;padding:6px 9px;font-size:12px;color:var(--mut);margin-top:8px}
+.notes{max-width:340px;font-size:13px}.notes h2{font-size:15px;margin:0 0 6px}.notes ul{margin:0;padding-left:18px}.notes li{margin:4px 0}
+.fine{color:var(--mut);font-size:12px;margin-top:20px;max-width:60rem}
+</style>
+</head>
+<body>
+<h1>Chat dei messaggi vocali: mockup</h1>
+<p class="sub">Per capire se ho capito. Dati inventati, nessun codice scritto, niente provato. Tre schermate del telefono (app / pagina): elenco delle chat, una conversazione, la registrazione di un messaggio vocale.</p>
+
+<div class="row">
+
+<!-- 1. ELENCO CHAT -->
+<div class="col"><p class="cap">1. Elenco delle chat</p>
+<div class="phone" style="position:relative">
+  <div class="sb"><span>10:47</span><span>VoLoRa V3</span></div>
+  <div class="top"><b style="flex:1">Chat</b><span>&#128269;</span></div>
+  <div class="conn"><span><i>&#9679;</i> VoLoRa-V3 IU5HJU</span><span>R7 &middot; 17 dBm &middot; &#128267; 82%</span></div>
+  <div class="list">
+    <div class="it"><div class="av">IZ</div><div class="m"><div class="l1"><b>IZ5FSN</b><span class="t">10:46</span></div><div class="l2"><span>&#127908; 0:18 &middot; Firenze 8,1 km</span><span class="bd">2</span></div></div></div>
+    <div class="it"><div class="av g">CQ</div><div class="m"><div class="l1"><b>CQ &middot; tutti</b><span class="t">10:31</span></div><div class="l2"><span>IK5PWR: &#127908; 0:09</span><span></span></div></div></div>
+    <div class="it"><div class="av n">N</div><div class="m"><div class="l1"><b>IU5SEK/N <span class="chip">via nodo</span></b><span class="t">ieri</span></div><div class="l2"><span><span class="tick">&#10003;&#10003;</span> Testo: Sono a Vinci</span><span></span></div></div></div>
+    <div class="it"><div class="av">IK</div><div class="m"><div class="l1"><b>IK5PWR</b><span class="t">ieri</span></div><div class="l2"><span><span class="tick x">!</span> &#127908; 0:22 &middot; non consegnato</span><span></span></div></div></div>
+    <div class="it"><div class="av">IU</div><div class="m"><div class="l1"><b>IU5HJU/N</b><span class="t">sab</span></div><div class="l2"><span>&#127908; 0:30 &middot; Lamporecchio</span><span></span></div></div></div>
+  </div>
+  <div class="nav"><div class="on">Chat</div><div>File e immagini</div><div>Mappa</div><div>Scheda</div></div>
+</div></div>
+
+<!-- 2. CONVERSAZIONE -->
+<div class="col"><p class="cap">2. Una conversazione</p>
+<div class="phone">
+  <div class="sb"><span>10:48</span><span>VoLoRa V3</span></div>
+  <div class="top"><span>&#8592;</span><div class="av">IZ</div><div style="flex:1"><b>IZ5FSN</b><small>Firenze &middot; 8,1 km &middot; sentito 2 min fa</small></div><span>&#8942;</span></div>
+  <div class="chat">
+    <div class="day">Oggi</div>
+    <div class="b in"><div class="vm"><div class="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="0"></div><div class="dur">0:18</div></div><div class="meta"><span>R7 &middot; &minus;118 dBm &middot; SNR 6</span><span>10:42</span></div></div>
+    <div class="b out"><div class="vm"><div class="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="9"></div><div class="dur">0:25</div></div><div class="meta"><span>3,7 kB &middot; Codec2 1200</span><span>10:44 <span class="tick">&#10003;&#10003;</span></span></div></div>
+    <div class="b in"><div class="vm"><div class="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="0"></div><div class="dur">0:14</div></div><div class="meta"><span class="warn">&#9888; incompleto: 14 s su 22 s</span><span>10:45</span></div><div class="meta"><span>ripetizione in corso &middot; 64%</span></div></div>
+    <div class="b out"><div class="vm"><div class="play" style="background:var(--mut)"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="0"></div><div class="dur">0:30</div></div><div class="prog"><i style="width:62%"></i></div><div class="meta"><span>in invio &middot; R7 &middot; 2,8 di 4,5 kB</span><span class="x">&#10005; annulla</span></div></div>
+    <div class="b out"><div>Arrivo tra 10 minuti</div><div class="meta"><span>testo</span><span>10:47 <span class="tick w">&#10003;</span></span></div></div>
+  </div>
+  <div class="via">Invio <b>via nodo IU5SEK/N</b> &#9662; &middot; <span class="chip">diretto</span><span class="chip">CQ</span></div>
+  <div class="comp"><div class="inp">Messaggio</div><div class="mic"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/></svg></div></div>
+</div></div>
+
+<!-- 3. REGISTRAZIONE -->
+<div class="col"><p class="cap">3. Tengo premuto il microfono</p>
+<div class="phone">
+  <div class="sb"><span>10:49</span><span>VoLoRa V3</span></div>
+  <div class="top"><span>&#8592;</span><div class="av">IZ</div><div style="flex:1"><b>IZ5FSN</b><small>Firenze &middot; 8,1 km</small></div><span>&#8942;</span></div>
+  <div class="chat" style="opacity:.55">
+    <div class="day">Oggi</div>
+    <div class="b out"><div>Arrivo tra 10 minuti</div><div class="meta"><span>testo</span><span>10:47 <span class="tick">&#10003;&#10003;</span></span></div></div>
+  </div>
+  <div class="rec">
+    <div class="tm"><span class="dot"></span> 0:12 <span class="lim">massimo 0:30</span></div>
+    <div class="wv" data-n="34" data-p="12" style="height:34px;margin:8px 0 2px"></div>
+    <div class="slide">&#9664; scorri per annullare &nbsp;&middot;&nbsp; rilascia per inviare</div>
+    <div style="display:flex;justify-content:flex-end"><div class="mic rec"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/></svg></div></div>
+    <div class="est">Codec2 1200: circa 1,8 kB &middot; a R7 si trasmette in circa 6 s (ideale)</div>
+  </div>
+</div></div>
+
+<div class="col notes"><h2>Cosa ho capito</h2>
+<ul>
+<li><b>Una chat per destinatario</b> (un nominativo, un nodo, oppure «CQ · tutti»), come WhatsApp o Telegram: elenco, ultimo messaggio, ora, contatore dei non letti.</li>
+<li><b>Vocale con il tasto del microfono:</b> si registra tenendo premuto (massimo 30 s), si rilascia e parte. Codec2 1200, solo quello.</li>
+<li><b>Messaggi come bolle:</b> vocali con tasto play, forma d'onda e durata; testi come bolle normali; ricevuti a sinistra, inviati a destra.</li>
+<li><b>La cronologia resta sul telefono:</b> quello che arriva e quello che invio, anche a distanza di giorni.</li>
+<li><b>Gli stati sono quelli veri del protocollo:</b> in invio (con avanzamento e gradino), consegnato (&#10003;&#10003;), non consegnato con Riprova, e per i ricevuti «incompleto, ripetizione in corso».</li>
+<li><b>Rapporto di segnale e posizione sempre visibili</b> (gradino, dBm, SNR, distanza), come nel resto del progetto.</li>
+<li><b>Come si invia</b> si sceglie sotto la chat: diretto, via nodo, CQ di gruppo.</li>
+</ul>
+</div>
+
+</div>
+<p class="fine">Mockup disegnato a mano in HTML: non e' l'app, non c'e' nessuna funzione. I numeri (3,7 kB per 25 s, 4,5 kB per 30 s, 1,8 kB per 12 s) sono quelli del Codec2 1200 a 6 byte per frame da 40 ms (150 byte al secondo); i tempi di trasmissione sono ideali.</p>
+<script>
+document.querySelectorAll('.wv').forEach(function(w){
+  var n=+w.dataset.n,p=+w.dataset.p,s=7;
+  for(var i=0;i<n;i++){s=(s*1103515245+12345)&0x7fffffff;var h=6+(s%22);var b=document.createElement('i');b.style.height=h+'px';if(i<p)b.className='p';w.appendChild(b);}
+});
+</script>
+</body>
+</html>
