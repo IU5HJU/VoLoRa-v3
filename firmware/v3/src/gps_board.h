@@ -22,7 +22,7 @@ class GpsBoard {
   // Accende il GPS (solo se la scheda lo ha) e apre la seriale. Con enabled=false lo spegne.
   void begin(bool enabled) {
 #if defined(BOARD_TBEAM_V12)
-    if (!enabled) { if (active_) { if (pins::kGpsPps >= 0) detachInterrupt(digitalPinToInterrupt(pins::kGpsPps)); pmuGpsPower(false); Serial1.end(); } active_ = false; return; }
+    if (!enabled) { if (active_) { if (ppsAttached_ && pins::kGpsPps >= 0) detachInterrupt(digitalPinToInterrupt(pins::kGpsPps)); pmuGpsPower(false); Serial1.end(); } active_ = false; return; }
     if (active_) return;
     pmuGpsPower(true);
     Serial1.setRxBufferSize(2048);                              // come la v2: durante un invio il loop non legge e il GPS manda circa 500 byte al secondo
@@ -30,7 +30,7 @@ class GpsBoard {
     active_ = true;
     lastLogMs_ = millis();
     baudIdx_ = 0; baudFound_ = false; ubxTried_ = false; probe_.reset(); probeSinceMs_ = millis(); charsRead_ = 0;
-    if (pins::kGpsPps >= 0) { pinMode(pins::kGpsPps, INPUT); attachInterrupt(digitalPinToInterrupt(pins::kGpsPps), gpsOnPps, RISING); }       // il u-blox da' l'impulso positivo all'inizio del secondo
+    ppsAttached_ = false;                                       // l'interrupt del PPS si aggancia solo dopo la prima frase NMEA valida (vedi loop): la v2 non lo aveva e li' il GPS andava
     Serial.printf("[gps] acceso: seriale a 9600 baud su GPIO%d, in attesa dei satelliti\n", pins::kGpsRx);
 #else
     (void)enabled;
@@ -56,6 +56,9 @@ class GpsBoard {
       }
     }
     probeStep(nowMs);
+    // PPS (solo V3, GPIO37 «da confermare sullo schema»): agganciato SOLO quando la seriale funziona. Un ingresso che non e' collegato, con un interrupt sul fronte, puo' scattare di continuo e rubare tempo
+    // alla CPU: nella v2, dove il PPS non c'era, il GPS del T-Beam con NEO-6M andava (20-21/12/2026).
+    if (!ppsAttached_ && parser_.sentences() > 0 && pins::kGpsPps >= 0) { pinMode(pins::kGpsPps, INPUT); attachInterrupt(digitalPinToInterrupt(pins::kGpsPps), gpsOnPps, RISING); ppsAttached_ = true; Serial.println("[gps] frasi valide: aggancio il PPS"); }
     const bool fix = hasFix(nowMs);
     if (fix != lastHadFix_) {
       lastHadFix_ = fix;
@@ -133,6 +136,7 @@ class GpsBoard {
  private:
   bool active_ = false, everFixed_ = false, lastHadFix_ = false;
   v3::NmeaParser parser_;
+  bool ppsAttached_ = false;
   v3::GpsProbe probe_; size_t baudIdx_ = 0; bool baudFound_ = false, ubxTried_ = false; uint32_t probeSinceMs_ = 0;
   uint32_t lastFixMs_ = 0, lastLogMs_ = 0, charsRead_ = 0, utcAtMs_ = 0;
   uint64_t lastUtcMs_ = 0;
