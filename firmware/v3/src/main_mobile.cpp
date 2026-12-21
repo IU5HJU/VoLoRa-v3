@@ -358,7 +358,7 @@ static void feedGps(uint32_t ms) {
     const bool fx = gps.hasFix(ms);
     if (!announced) { announced = true; tlog.addf(nowSec(), "GPS di bordo acceso: aspetto i satelliti"); }
     if (fx != wasFix) { wasFix = fx; if (fx) tlog.addf(nowSec(), "GPS di bordo: FIX %.5f, %.5f, %u satelliti", gps.latE7() / 1e7, gps.lonE7() / 1e7, static_cast<unsigned>(gps.satellites())); else tlog.addf(nowSec(), "GPS di bordo: fix perso"); lastNoFixLog = ms; }
-    else if (!fx && ms - lastNoFixLog >= 60000) { lastNoFixLog = ms; char rb[96]; gps.rawText(rb, sizeof rb); if (gps.charsRead() == 0) tlog.addf(nowSec(), "GPS di bordo: nessun dato dalla seriale (controlla l'alimentazione ALDO3)"); else tlog.addf(nowSec(), "GPS di bordo: nessun fix, %u satelliti, %u frasi valide, %u caratteri a %u baud, primi byte: %s", static_cast<unsigned>(gps.satellites()), static_cast<unsigned>(gps.sentencesRead()), static_cast<unsigned>(gps.charsRead()), static_cast<unsigned>(gps.baud()), rb); }
+    else if (!fx && ms - lastNoFixLog >= 60000) { lastNoFixLog = ms; if (gps.charsRead() == 0) tlog.addf(nowSec(), "GPS di bordo: nessun dato dalla seriale (controlla l'alimentazione ALDO3)"); else tlog.addf(nowSec(), "GPS di bordo: nessun fix, %u satelliti, %u frasi valide, %u caratteri a %u baud%s, primi byte: %s", static_cast<unsigned>(gps.satellites()), static_cast<unsigned>(gps.sentencesRead()), static_cast<unsigned>(gps.charsRead()), static_cast<unsigned>(gps.baud()), gps.ubxSeen() ? " (UBX visto)" : "", gps.firstBytesHex()); }
   }
   if (gps.hasFix(ms)) {
     v3::Position p; p.valid = true; p.fromGps = true; p.latE7 = gps.latE7(); p.lonE7 = gps.lonE7();

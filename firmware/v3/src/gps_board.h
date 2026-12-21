@@ -7,7 +7,7 @@
 #include "board.h"
 #include "nmea.h"
 #include "pps.h"
-#include "gps_autobaud.h"
+#include "gps_probe.h"
 #include "pmu.h"
 
 // Impulso al secondo: l'interrupt annota solo il millis() del fronte; l'abbinamento con la frase RMC lo fa il loop (pps.h).
@@ -29,7 +29,7 @@ class GpsBoard {
     Serial1.begin(9600, SERIAL_8N1, pins::kGpsRx, pins::kGpsTx);  // il TX va indicato (il predefinito della UART1 e' la memoria flash)
     active_ = true;
     lastLogMs_ = millis();
-    baud_ = 9600; rawN_ = 0; charsRead_ = 0; autoBaud_.start(millis());
+    baudIdx_ = 0; baudFound_ = false; ubxTried_ = false; probe_.reset(); probeSinceMs_ = millis(); charsRead_ = 0;
     if (pins::kGpsPps >= 0) { pinMode(pins::kGpsPps, INPUT); attachInterrupt(digitalPinToInterrupt(pins::kGpsPps), gpsOnPps, RISING); }       // il u-blox da' l'impulso positivo all'inizio del secondo
     Serial.printf("[gps] acceso: seriale a 9600 baud su GPIO%d, in attesa dei satelliti\n", pins::kGpsRx);
 #else
@@ -44,7 +44,7 @@ class GpsBoard {
     while (Serial1.available() > 0) {
       const char c = static_cast<char>(Serial1.read());
       charsRead_++;
-      if (rawN_ < sizeof raw_) raw_[rawN_++] = static_cast<uint8_t>(c);          // i primi byte a questa velocita': dicono se e' testo NMEA, rumore o niente
+      probe_.feed(static_cast<uint8_t>(c));
       if (parser_.feed(c)) {
         if (parser_.fix().valid) { lastFixMs_ = nowMs; everFixed_ = true; }
         if (parser_.fix().timeValid && parser_.fix().utcMs != lastUtcMs_) {                                       // nuova ora dalla RMC
@@ -55,9 +55,7 @@ class GpsBoard {
         }
       }
     }
-    { const uint32_t nb = autoBaud_.poll(nowMs, charsRead_, parser_.sentences());                  // caratteri ma nessuna frase valida: si prova un'altra velocita'
-      if (nb) { Serial1.updateBaudRate(nb); baud_ = nb; rawN_ = 0; Serial.printf("[gps] nessuna frase valida a %u baud (caratteri %u): provo %u baud\n", static_cast<unsigned>(autoBaud_.rate(autoBaud_.tried() - 2)), static_cast<unsigned>(charsRead_), static_cast<unsigned>(nb)); }
-      if (autoBaud_.found() && !baudReported_) { baudReported_ = true; Serial.printf("[gps] frasi valide a %u baud\n", static_cast<unsigned>(baud_)); } }
+    probeStep(nowMs);
     const bool fix = hasFix(nowMs);
     if (fix != lastHadFix_) {
       lastHadFix_ = fix;
@@ -69,8 +67,36 @@ class GpsBoard {
       lastLogMs_ = nowMs;
       if (fix) Serial.printf("[gps] fix %.5f, %.5f, %u satelliti\n", parser_.fix().latE7 / 1e7, parser_.fix().lonE7 / 1e7, static_cast<unsigned>(parser_.fix().sats));
       else if (charsRead_ == 0) Serial.println("[gps] nessun dato dalla seriale: controlla l'alimentazione del GPS (ALDO3) e il cavo");
-      else { char rb[96]; rawText(rb, sizeof rb); Serial.printf("[gps] nessun fix (satelliti %u, frasi lette %u, errori %u, caratteri %u a %u baud; primi byte: %s): serve il cielo aperto, il primo fix puo' richiedere alcuni minuti\n",
-                         static_cast<unsigned>(parser_.fix().sats), static_cast<unsigned>(parser_.sentences()), static_cast<unsigned>(parser_.checksumErrors()), static_cast<unsigned>(charsRead_), static_cast<unsigned>(baud_), rb); }
+      else { Serial.printf("[gps] nessun fix (satelliti %u, frasi lette %u, errori %u, caratteri %u a %u baud; primi byte: %s): serve il cielo aperto, il primo fix puo' richiedere alcuni minuti\n",
+                         static_cast<unsigned>(parser_.fix().sats), static_cast<unsigned>(parser_.sentences()), static_cast<unsigned>(parser_.checksumErrors()), static_cast<unsigned>(charsRead_), static_cast<unsigned>(baud()), probe_.firstBytesHex()); }
+    }
+#else
+    (void)nowMs;
+#endif
+  }
+  // Ogni 6 s (porta della v2, 25/11/2026): se arrivano byte ma nessuna frase NMEA valida, si dice cosa arriva e si prova a rimediare: se il modulo parla in UBX gli si chiede (solo in RAM) di
+  // mandare anche NMEA, altrimenti si prova un'altra velocita'. Con una frase valida si smette.
+  void probeStep(uint32_t nowMs) {
+#if defined(BOARD_TBEAM_V12)
+    if (baudFound_) return;
+    if (parser_.sentences() > 0) { baudFound_ = true; Serial.printf("[gps] frasi NMEA valide a %lu baud\n", static_cast<unsigned long>(v3::GpsProbe::baud(baudIdx_))); return; }
+    if (nowMs - probeSinceMs_ < 6000) return;
+    probeSinceMs_ = nowMs;
+    if (probe_.bytes() == 0) return;                           // niente byte: lo dice gia' il registro dello stato (alimentazione o cavo)
+    Serial.printf("[gps] arrivano byte (%lu, '$' %lu, UBX %s) ma nessuna frase valida a %lu baud; primi byte: %s\n", static_cast<unsigned long>(probe_.bytes()), static_cast<unsigned long>(probe_.dollars()),
+                  probe_.sawUbx() ? "si" : "no", static_cast<unsigned long>(v3::GpsProbe::baud(baudIdx_)), probe_.firstBytesHex());
+    const v3::GpsProbe::Action a = probe_.decide(parser_.sentences(), parser_.checksumErrors(), ubxTried_);
+    if (a == v3::GpsProbe::Action::SendUbxEnableNmea) {
+      ubxTried_ = true;
+      uint8_t cmd[32]; const size_t n = v3::buildUbxCfgPrt(v3::GpsProbe::baud(baudIdx_), cmd);
+      Serial1.write(cmd, n);
+      Serial.println("[gps] il modulo parla in UBX: gli chiedo di mandare anche le frasi NMEA (solo in RAM, non si salva)");
+      probe_.reset();
+    } else if (a == v3::GpsProbe::Action::NextBaud) {
+      baudIdx_ = (baudIdx_ + 1) % v3::GpsProbe::kBauds; ubxTried_ = false;
+      Serial1.updateBaudRate(v3::GpsProbe::baud(baudIdx_));
+      Serial.printf("[gps] provo %lu baud\n", static_cast<unsigned long>(v3::GpsProbe::baud(baudIdx_)));
+      probe_.reset();
     }
 #else
     (void)nowMs;
@@ -96,14 +122,9 @@ class GpsBoard {
   bool active() const { return active_; }
   bool hasFix(uint32_t nowMs) const { return active_ && everFixed_ && parser_.fix().valid && static_cast<int32_t>(nowMs - lastFixMs_) <= static_cast<int32_t>(v3::kGpsMaxAgeMs); }
   uint8_t satellites() const { return parser_.fix().sats; }
-  uint32_t baud() const { return baud_; }
-  // i primi byte ricevuti all'ultima velocita' provata, in chiaro: «$GNGGA,..» = NMEA (velocita' giusta), caratteri strani = velocita' sbagliata, 00 o FF = linea ferma
-  void rawText(char* out, size_t cap) const {
-    size_t o = 0; if (cap == 0) return;
-    for (size_t i = 0; i < rawN_ && i < 20 && o + 4 < cap; i++) o += static_cast<size_t>(snprintf(out + o, cap - o, "%02X ", raw_[i]));
-    if (o + 3 < cap) { out[o++] = '|'; for (size_t i = 0; i < rawN_ && i < 20 && o + 2 < cap; i++) out[o++] = (raw_[i] >= 32 && raw_[i] < 127) ? static_cast<char>(raw_[i]) : '.'; }
-    out[o] = 0;
-  }
+  uint32_t baud() const { return v3::GpsProbe::baud(baudIdx_); }
+  const char* firstBytesHex() const { return probe_.firstBytesHex(); }       // i primi byte ricevuti a questa velocita' («24 47 4E ...» = NMEA, B5 62 = UBX, altro = velocita' sbagliata)
+  bool ubxSeen() const { return probe_.sawUbx(); }
   uint32_t charsRead() const { return charsRead_; }                  // caratteri arrivati dal GPS (0 = nessun dato dalla seriale)
   uint32_t sentencesRead() const { return parser_.sentences(); }
   int32_t latE7() const { return parser_.fix().latE7; }
@@ -112,7 +133,7 @@ class GpsBoard {
  private:
   bool active_ = false, everFixed_ = false, lastHadFix_ = false;
   v3::NmeaParser parser_;
-  v3::GpsAutoBaud autoBaud_; uint32_t baud_ = 9600; uint8_t raw_[24] = {0}; size_t rawN_ = 0; bool baudReported_ = false;
+  v3::GpsProbe probe_; size_t baudIdx_ = 0; bool baudFound_ = false, ubxTried_ = false; uint32_t probeSinceMs_ = 0;
   uint32_t lastFixMs_ = 0, lastLogMs_ = 0, charsRead_ = 0, utcAtMs_ = 0;
   uint64_t lastUtcMs_ = 0;
   bool newTime_ = false, utcPps_ = false;
