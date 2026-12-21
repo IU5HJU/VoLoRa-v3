@@ -60,6 +60,27 @@ public class ChatBleService extends Service {
     private static final ArrayDeque<String> diario = new ArrayDeque<String>();
     private static final SimpleDateFormat FMT = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
+    // Se l'app va in crash la traccia dell'errore si salva (21/12/2026: l'autore ha segnalato 2 crash senza altro) e il diario la mostra alla prossima apertura
+    private static boolean crashLogInstallato = false;
+    public static synchronized void installaCrashLog(Context ctx) {
+        if (crashLogInstallato) return;
+        crashLogInstallato = true;
+        final Context app = ctx.getApplicationContext();
+        final Thread.UncaughtExceptionHandler prec = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    java.io.StringWriter w = new java.io.StringWriter(); e.printStackTrace(new java.io.PrintWriter(w));
+                    String tr = w.toString(); if (tr.length() > 2500) tr = tr.substring(0, 2500);
+                    app.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("crash", FMT.format(new Date()) + " thread " + t.getName() + "\n" + tr).commit();
+                } catch (RuntimeException x) { /* non si riesce a salvare */ }
+                if (prec != null) prec.uncaughtException(t, e);
+            }
+        });
+    }
+
+    public static String ultimoCrash(Context ctx) { return ctx.getApplicationContext().getSharedPreferences(PREFS, MODE_PRIVATE).getString("crash", ""); }
+
     public static synchronized void log(String s) {
         diario.addLast(FMT.format(new Date()) + " " + s);
         while (diario.size() > 300) diario.removeFirst();
@@ -331,6 +352,7 @@ public class ChatBleService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        installaCrashLog(this);
         IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondRx, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(bondRx, f);
     }

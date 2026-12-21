@@ -90,7 +90,8 @@ public class VoloraChatPlugin extends Plugin {
     @PluginMethod
     public void diario(PluginCall call) {
         JSObject o = new JSObject();
-        o.put("testo", ChatBleService.diarioTesto());
+        String cr = ChatBleService.ultimoCrash(getContext());
+        o.put("testo", (cr.isEmpty() ? "" : "=== ULTIMO CRASH ===\n" + cr + "\n=== fine crash ===\n") + ChatBleService.diarioTesto());
         call.resolve(o);
     }
 
