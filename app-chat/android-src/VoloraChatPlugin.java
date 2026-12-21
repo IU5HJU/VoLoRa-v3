@@ -1,0 +1,157 @@
+// Plugin Capacitor "VoloraChat" (passo 3a, 21/12/2026): ponte fra la pagina e il servizio nativo ChatBleService.
+//   permessi()  chiede Bluetooth (cerca/collega) e notifiche
+//   cerca()     cerca per 6 s le schede VoLoRa V3 (filtro sul servizio GATT) e ne restituisce l'elenco {nome, addr, rssi}
+//   scegli({addr, nome})  salva la scheda e avvia il servizio che la collega
+//   scollega()  ferma il servizio
+//   stato()     {stato, dettaglio, addr, nome, mtu, ricolleghi, etaS}
+//   diario()    il diario del servizio (testo)
+// Evento «stato» a ogni cambiamento. Funziona senza Internet. STUDIO: compilato dalla CI, MAI provato su un telefono.
+package it.iu5hju.volora3chat;
+
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelUuid;
+import android.os.SystemClock;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+@CapacitorPlugin(name = "VoloraChat", permissions = {
+    @Permission(alias = "bluetooth", strings = { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" }),
+    @Permission(alias = "notifiche", strings = { "android.permission.POST_NOTIFICATIONS" })
+})
+public class VoloraChatPlugin extends Plugin {
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private ScanCallback scansione = null;
+
+    @Override
+    public void load() {
+        ChatBleService.ascolto = new ChatBleService.Ascolto() {
+            @Override public void stato() { notifyListeners("stato", statoObj()); }
+        };
+    }
+
+    private JSObject statoObj() {
+        JSObject o = new JSObject();
+        o.put("stato", ChatBleService.stato);
+        o.put("dettaglio", ChatBleService.dettaglio);
+        o.put("addr", ChatBleService.addr);
+        o.put("nome", ChatBleService.nome);
+        o.put("mtu", ChatBleService.mtu);
+        o.put("ricolleghi", ChatBleService.ricolleghi);
+        o.put("etaS", ChatBleService.dal == 0 ? 0 : (SystemClock.elapsedRealtime() - ChatBleService.dal) / 1000);
+        return o;
+    }
+
+    @PluginMethod
+    public void permessi(PluginCall call) {
+        if (getPermissionState("bluetooth") == PermissionState.GRANTED && getPermissionState("notifiche") == PermissionState.GRANTED) { risposta(call); return; }
+        requestPermissionForAliases(new String[] { "bluetooth", "notifiche" }, call, "dopoPermessi");
+    }
+
+    @PermissionCallback
+    private void dopoPermessi(PluginCall call) { risposta(call); }
+
+    private void risposta(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("bluetooth", getPermissionState("bluetooth") == PermissionState.GRANTED);
+        o.put("notifiche", getPermissionState("notifiche") == PermissionState.GRANTED);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void stato(PluginCall call) { call.resolve(statoObj()); }
+
+    @PluginMethod
+    public void diario(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("testo", ChatBleService.diarioTesto());
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void cerca(final PluginCall call) {
+        if (getPermissionState("bluetooth") != PermissionState.GRANTED) { call.reject("permesso Bluetooth mancante"); return; }
+        if (scansione != null) { call.reject("ricerca gia' in corso"); return; }
+        BluetoothManager bm = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
+        if (ad == null || !ad.isEnabled()) { call.reject("Bluetooth spento"); return; }
+        final BluetoothLeScanner sc = ad.getBluetoothLeScanner();
+        if (sc == null) { call.reject("ricerca non disponibile"); return; }
+        final Map<String, JSObject> trovate = new LinkedHashMap<String, JSObject>();
+        scansione = new ScanCallback() {
+            @Override public void onScanResult(int tipo, ScanResult r) {
+                BluetoothDevice d = r.getDevice();
+                String n = r.getScanRecord() != null && r.getScanRecord().getDeviceName() != null ? r.getScanRecord().getDeviceName() : "";
+                if (n.isEmpty()) { try { n = d.getName() == null ? "" : d.getName(); } catch (SecurityException e) { n = ""; } }
+                JSObject o = new JSObject();
+                o.put("addr", d.getAddress()); o.put("nome", n); o.put("rssi", r.getRssi());
+                trovate.put(d.getAddress(), o);
+            }
+            @Override public void onScanFailed(int codice) { ChatBleService.log("ricerca fallita, codice " + codice); }
+        };
+        try {
+            ArrayList<ScanFilter> filtri = new ArrayList<ScanFilter>();
+            filtri.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(ChatBleService.SERVIZIO)).build());
+            sc.startScan(filtri, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scansione);
+            ChatBleService.log("ricerca schede avviata (6 s)");
+        } catch (SecurityException e) { scansione = null; call.reject("permesso Bluetooth mancante"); return; }
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                try { sc.stopScan(scansione); } catch (RuntimeException e) { /* gia' fermata */ }
+                scansione = null;
+                JSArray a = new JSArray();
+                for (JSObject o : trovate.values()) a.put(o);
+                ChatBleService.log("ricerca finita: " + trovate.size() + " schede");
+                JSObject r = new JSObject(); r.put("schede", a);
+                call.resolve(r);
+            }
+        }, 6000L);
+    }
+
+    @PluginMethod
+    public void scegli(PluginCall call) {
+        String addr = call.getString("addr", "");
+        if (addr == null || !addr.matches("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")) { call.reject("indirizzo non valido"); return; }
+        String nome = call.getString("nome", "");
+        SharedPreferences sp = getContext().getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE);
+        sp.edit().putString(ChatBleService.K_ADDR, addr.toUpperCase()).putString(ChatBleService.K_NOME, nome == null ? "" : nome).apply();
+        ChatBleService.addr = addr.toUpperCase(); ChatBleService.nome = nome == null ? "" : nome;
+        ChatBleService.log("scheda scelta: " + ChatBleService.addr + " " + ChatBleService.nome);
+        avvia(ChatBleService.ACT_AVVIA);
+        call.resolve(statoObj());
+    }
+
+    @PluginMethod
+    public void scollega(PluginCall call) {
+        avvia(ChatBleService.ACT_FERMA);
+        call.resolve(statoObj());
+    }
+
+    private void avvia(String azione) {
+        Intent i = new Intent(getContext(), ChatBleService.class).setAction(azione);
+        if (android.os.Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(i); else getContext().startService(i);
+    }
+}

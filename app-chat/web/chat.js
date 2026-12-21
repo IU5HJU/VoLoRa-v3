@@ -1,4 +1,4 @@
-// VoLoRa Chat: schermate della modalita' chat sopra la MEMORIA dei messaggi (store.js). Passo 2 (21/12/2026): la scheda NON e' ancora collegata (passo 3) e il vocale non c'e' ancora (Codec2, passo 4):
+// VoLoRa Chat: schermate della modalita' chat sopra la MEMORIA dei messaggi (store.js). Passo 2-3a (21/12/2026): il collegamento con la scheda e' nativo (native.js, ChatBleService); la ricezione dei messaggi NON c'e' ancora (3b) e il vocale non c'e' ancora (Codec2, passo 4):
 // i testi che scrivi si salvano «in coda». Funziona SENZA Internet: nessuna richiesta di rete.
 (function () {
   'use strict';
@@ -161,10 +161,44 @@
     body.appendChild(item('Nuova chat', 'scrivi a un nominativo', newChat));
     body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
+    body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
     body.appendChild(item('Cancella tutto', 'tutti i messaggi, dal telefono', function () { confirmBox('Cancellare tutto?', 'Si cancellano tutte le chat e i messaggi dal telefono. Non si puo\' annullare: se vuoi tenerli, prima esportali.', 'Cancella tutto', async function () { await S.deleteAll(); await renderList(); }); }, 'bad'));
     modal('Menu', body, [{ label: 'Chiudi' }]);
   });
+  // ----- scheda Bluetooth (passo 3a): il collegamento lo tiene il servizio nativo; qui solo scelta, stato e diario
+  var BT = window.VLBle;
+  var STATI = { spento: 'non collegata', collego: 'collego...', servizi: 'collego...', pronto: 'collegata', perso: 'collegamento perso' };
+  function aggiornaConn() {
+    var s = BT.ultimo(), t = $('conn-t'); t.textContent = ''; var i = el('i', '', '\u25cf');
+    i.style.color = s.stato === 'pronto' ? 'var(--ok, #1b9a46)' : s.stato === 'perso' ? 'var(--warn, #d98a0f)' : '';
+    t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.nome || s.addr) ? ' \u00b7 ' + (s.nome || s.addr) : '')));
+  }
+  BT.onStato(aggiornaConn);
+  async function schedaBt() {
+    if (!BT.disponibile) { modal('Scheda Bluetooth', el('div', 'muted', 'Il collegamento con la scheda funziona solo nell\'app per Android. Qui (anteprima nel browser) non c\'e\'.'), [{ label: 'Chiudi' }]); return; }
+    var body = el('div'), st = el('div', 'muted'), lista = el('div');
+    body.appendChild(st); body.appendChild(lista);
+    function mostra() { var s = BT.ultimo(); st.textContent = 'Stato: ' + (STATI[s.stato] || s.stato) + (s.dettaglio ? ' (' + s.dettaglio + ')' : '') + (s.addr ? ' \u00b7 scheda ' + (s.nome || '') + ' ' + s.addr : ' \u00b7 nessuna scheda scelta') + (s.mtu ? ' \u00b7 MTU ' + s.mtu : '') + (s.ricolleghi ? ' \u00b7 ricollegamenti ' + s.ricolleghi : ''); aggiornaConn(); }
+    BT.onStato(mostra); mostra();
+    var cercando = false;
+    async function cerca() {
+      if (cercando) return; cercando = true; lista.textContent = ''; lista.appendChild(el('div', 'muted', 'Cerco le schede VoLoRa V3 (6 secondi)...'));
+      try {
+        var p = await BT.permessi(); if (!p.bluetooth) { lista.textContent = ''; lista.appendChild(el('div', 'err', 'Senza il permesso Bluetooth non si possono cercare le schede.')); cercando = false; return; }
+        var r = await BT.cerca(); lista.textContent = '';
+        if (!r.length) lista.appendChild(el('div', 'muted', 'Nessuna scheda trovata. Accendila, avvicinala e chiudi l\'altra app VoLoRa V3 (la scheda parla con un telefono solo).'));
+        r.forEach(function (x) { lista.appendChild(item(x.nome || 'Scheda senza nome', x.addr + ' \u00b7 segnale ' + x.rssi + ' dBm', async function () { try { await BT.scegli(x.addr, x.nome); toast('Collego ' + (x.nome || x.addr)); } catch (e) { toast('Non riuscito: ' + (e && e.message || e)); } })); });
+      } catch (e) { lista.textContent = ''; lista.appendChild(el('div', 'err', 'Ricerca non riuscita: ' + (e && e.message || e))); }
+      cercando = false;
+    }
+    modal('Scheda Bluetooth', body, [
+      { label: 'Chiudi' },
+      { label: 'Scollega', keep: false, fn: async function () { try { await BT.scollega(); } catch (e) { toast(String(e && e.message || e)); } } },
+      { label: 'Diario', keep: true, fn: async function () { var d = await BT.diario(); lista.textContent = ''; var pre = el('pre', 'log', d || '(vuoto)'); pre.style.cssText = 'max-height:40vh;overflow:auto;font-size:11px;white-space:pre-wrap;text-align:left'; lista.appendChild(pre); } },
+      { label: 'Cerca schede', cls: 'p', keep: true, fn: cerca }
+    ]);
+  }
   async function exportAll() { var t = await S.exportAll(); var d = new Date(); download('volora-chat-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json', 'application/json', new TextEncoder().encode(t).buffer); toast('Esportazione pronta'); }
   $('imp').addEventListener('change', async function () {
     var f = $('imp').files[0]; $('imp').value = ''; if (!f) return;

@@ -94,6 +94,39 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await page.waitForSelector('#s-list.on');
   check(!(await page.textContent('#list')).includes('IU5SEK/N'), 'si cancella una chat con la conferma');
 
+  // Scheda Bluetooth (passo 3a): nel browser la voce dice che serve l'app; con un plugin finto la pagina cerca, sceglie, mostra lo stato e il diario
+  await openMenu('Scheda Bluetooth');
+  check((await page.textContent('#m-body')).includes('solo nell\'app per Android'), 'nel browser la voce «Scheda Bluetooth» dice che serve l\'app per Android');
+  await page.click('#m-btns button:has-text("Chiudi")');
+  const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(String(e)));
+  await p2.addInitScript(() => {
+    let st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
+    const fire = () => ls.forEach(f => f(Object.assign({}, st)));
+    const P = {
+      stato: async () => Object.assign({}, st),
+      permessi: async () => ({ bluetooth: true, notifiche: true }),
+      cerca: async () => { await new Promise(r => setTimeout(r, 100)); return { schede: [{ addr: 'AA:BB:CC:DD:EE:FF', nome: 'VoLoRa-T3', rssi: -52 }] }; },
+      scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
+      scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
+      diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
+      addListener: (n, f) => { if (n === 'stato') ls.push(f); }
+    };
+    window.Capacitor = { isNativePlatform: () => true, registerPlugin: () => P };
+  });
+  await p2.goto('file://' + path.join(root, 'web', 'index.html')); await p2.waitForSelector('#list .empty, #list .it');
+  check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');
+  check((await p2.textContent('#m-body')).includes('nessuna scheda scelta'), 'la finestra dice che nessuna scheda e\' scelta');
+  await p2.click('#m-btns button:has-text("Cerca schede")'); await p2.waitForSelector('#m-body .mi:has-text("VoLoRa-T3")');
+  check((await p2.textContent('#m-body')).includes('AA:BB:CC:DD:EE:FF'), 'la ricerca elenca la scheda trovata');
+  await p2.click('#m-body .mi:has-text("VoLoRa-T3")'); await p2.waitForFunction(() => document.getElementById('conn-t').textContent.includes('collegata \u00b7'));
+  check((await p2.textContent('#conn-t')).includes('VoLoRa-T3'), 'scelta la scheda la barra dice «collegata · VoLoRa-T3»');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")'); await p2.click('#m-btns button:has-text("Diario")');
+  check((await p2.textContent('#m-body')).includes('10:00:01 pronto') && (await p2.textContent('#m-body')).includes('MTU 247'), 'il diario e lo stato (MTU 247) si vedono');
+  await p2.click('#m-btns button:has-text("Scollega")'); await p2.waitForFunction(() => document.getElementById('conn-t').textContent.includes('non collegata'));
+  check(true, 'Scollega riporta la barra a «non collegata»');
+  await p2.close();
+
   check(net.length === 0, 'NESSUNA richiesta di rete tentata' + (net.length ? ': ' + net.join(' | ') : ''));
   check(errs.length === 0, 'nessun errore nella pagina' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await browser.close();
