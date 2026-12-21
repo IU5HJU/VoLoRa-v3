@@ -9,6 +9,9 @@
 //  4. La voce vince: niente invio con il PTT premuto, voce in ricezione, nodo «sveglio» (RELAYED negli ultimi 40 s) o sessione dati in corso. Bloccato = resta in attesa e parte appena possibile
 //     (sempre l'ULTIMA posizione, mai una coda).
 //  5. In modo Voce l'invio e' una breve USCITA a R10 (~1,5 s): `excursion` lo dice al chiamante, che deve tornare a R5.
+//  7. PRIMO BEACON DOPO L'AVVIO (21/12/2026, richiesta dell'autore): se la posizione e' solo il locatore fisso (di casa), si aspetta fino a kFirstWaitS secondi una posizione GPS (di bordo o del telefono);
+//     se arriva, il primo BEACON parte subito con quella; se no, dopo kFirstWaitS parte con il locatore (la posizione e' sempre trasmessa). Senza questo, dopo un riavvio lontano da casa la mappa
+//     disegnava una traccia fino al locatore di casa e tornava. Vale solo per il primo invio: poi il ciclo e' quello di sempre.
 //  6. +20 dBm solo con l'intervallo dall'ultimo invio >= 116 s (1% di 1,155 s): `boost` lo dice; di base la potenza resta quella normale.
 // STUDIO: provato sul PC, mai su schede.
 #pragma once
@@ -24,9 +27,10 @@ constexpr double kMoveM = 20.0;            // spostamento minimo, e soglia del �
 constexpr double kMovingMinS = 60.0;       // in movimento: almeno cosi' tanto dall'ultimo invio (regolabile)
 constexpr double kStillWindowS = 60.0;     // finestra in cui si misura lo spostamento per dire «fermo»
 constexpr double kNodeAwakeS = 40.0;       // tenuta del nodo: RELAYED visto da meno di cosi' = nodo sveglio a R5
+constexpr double kFirstWaitS = 120.0;      // primo BEACON dopo l'avvio: attesa massima di una posizione GPS quando c'e' solo il locatore
 constexpr double kBoostMinS = 116.0;       // intervallo minimo per restare sotto l'1% di tempo d'aria a +20 dBm (15 B a R10 = 1,155 s)
 
-enum class Why : uint8_t { Send, NoPosition, NotDue, Ptt, VoiceRx, NodeAwake, DataSession, Off };
+enum class Why : uint8_t { Send, NoPosition, NotDue, Ptt, VoiceRx, NodeAwake, DataSession, Off, WaitGps };
 
 struct Inputs {
   double now = 0;               // secondi (qualunque origine monotona)
@@ -54,6 +58,7 @@ class PosBeacon {
   void onPosition(const Position& p, double now) {
     if (!p.valid) return;
     cur_ = p; haveCur_ = true;
+    if (!haveFirst_) { haveFirst_ = true; firstAt_ = now; }
     if (!haveRef_) { ref_ = p; refAt_ = now; haveRef_ = true; return; }
     if (now - refAt_ >= kStillWindowS) {
       moving_ = distanceKm(ref_, p) * 1000.0 >= kMoveM;
@@ -71,6 +76,7 @@ class PosBeacon {
     Decision d;
     if (!enabled_) { d.why = Why::Off; return d; }
     if (!haveCur_) { d.why = Why::NoPosition; return d; }
+    if (!haveSent_ && !cur_.fromGps && in.now - firstAt_ < kFirstWaitS) { d.why = Why::WaitGps; return d; }      // primo invio: solo il locatore di casa, si aspetta il GPS
     if (!due(in.now)) { d.why = Why::NotDue; return d; }
     if (in.ptt) { d.why = Why::Ptt; return d; }
     if (in.voiceRx) { d.why = Why::VoiceRx; return d; }
@@ -89,6 +95,7 @@ class PosBeacon {
       case Why::VoiceRx: return "sto ricevendo voce";
       case Why::NodeAwake: return "il nodo e' sveglio (voce in corso)";
       case Why::DataSession: return "sessione dati in corso";
+      case Why::WaitGps: return "aspetto una posizione GPS (al massimo 2 minuti dall'avvio, poi parte il locatore)";
       default: return "spento";
     }
   }
@@ -100,7 +107,8 @@ class PosBeacon {
     if (el >= kStillEveryS) return true;                                  // fermo (o lentissimo): il battito dei 10 minuti
     return el >= movingMinS_ && distanceKm(lastPos_, cur_) * 1000.0 >= kMoveM;      // in movimento: 20 m dall'ultimo punto mandato E 60 s
   }
-  bool enabled_ = true, haveCur_ = false, haveRef_ = false, haveSent_ = false, moving_ = false;
+  bool enabled_ = true, haveCur_ = false, haveRef_ = false, haveSent_ = false, moving_ = false, haveFirst_ = false;
+  double firstAt_ = 0;
   Position cur_, ref_, lastPos_;
   double refAt_ = 0, lastAt_ = 0, movingMinS_ = kMovingMinS;
   uint32_t sentCount_ = 0;
