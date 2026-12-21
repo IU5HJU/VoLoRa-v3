@@ -54,5 +54,12 @@
 - **Punto da ricordare:** la scheda offre l'oggetto al telefono **solo a ricezione completa** (CRC giusto): oggi il vocale **parziale («incompleto: 14 s su 22 s») non arriva**; nel mockup e' un obiettivo, non una funzione. Per averlo servirebbe far consegnare i pezzi man mano (firmware).
 - **Da provare sul telefono:** permesso e qualita' del microfono, livello d'ingresso, riproduzione (altoparlante), tempi.
 
+## 3g. Immagini e file nelle bolle: DECISIONI del 21/12/2026 (nessun codice)
+- **Dimensione dell'immagine con tre preset che mostrano il TEMPO STIMATO** (invece dei kB): per esempio «Piccola 5 kB, circa 12 s», «Media 10 kB, circa 25 s», «Grande 40 kB, circa 100 s» (esempi a R7; i valori veri si calcolano dal gradino noto). Anteprima prima dell'invio; se il tempo supera i 2 minuti l'app lo dice.
+- **Bolla immagine:** miniatura, tocco = schermo intero con zoom e «Salva»; il **JPEG progressivo a tre livelli** si mostra come «livello 1 di 3, sfocata» e poi si affina (a differenza del vocale, l'«incompleto» esiste gia' per le immagini); in invio barra e byte.
+- **Bolla file:** icona, nome, dimensione, tipo, «Apri» / «Salva»; **mai aperto da solo**. Il nome non arriva in `E_RX` (solo tipo, dimensione, CRC, mittente): **«busta» dell'app** (sigla, versione, tipo, nome, dati; circa 30-40 byte), la stessa idea del vocale, **senza modificare il firmware**.
+- **Limiti attuali** (`ble-telefono.md`): testo fino a 1 kB, oggetto fino a 64 kB, **un oggetto alla volta** (il secondo trova la scheda occupata): i messaggi aspettano «in coda» e partono uno alla volta; la coda e' salvata.
+- **Da decidere dopo:** come salvare e aprire un file su Android senza Internet (probabile piccola parte nativa per «Salva» e «Apri con...»).
+
 ## 4. Ordine proposto (da approvare, niente e' iniziato)
 Prima le decisioni 1-4 qui sopra (struttura, memoria, chat, ricezione in sfondo), poi il disegno definitivo delle schermate, poi lo sviluppo a piccoli passi con prove sul PC e sul telefono, **dichiarando sempre cosa e' provato su schede e cosa no**.
