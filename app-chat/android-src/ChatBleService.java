@@ -13,6 +13,9 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.Context;
@@ -34,6 +37,8 @@ import java.util.UUID;
 
 public class ChatBleService extends Service {
     public static final UUID SERVIZIO = UUID.fromString("c49a1433-9f1b-4af8-9826-951953e47edb");
+    public static final UUID CMD = UUID.fromString("c49a1434-9f1b-4af8-9826-951953e47edb"), EVT = UUID.fromString("c49a1436-9f1b-4af8-9826-951953e47edb"), DATA_OUT = UUID.fromString("c49a1437-9f1b-4af8-9826-951953e47edb");
+    private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA", ACT_ESCI = "it.iu5hju.volora3chat.ESCI";
     static final String PREFS = "volora_chat_ble", K_ADDR = "addr", K_NOME = "nome", K_VOGLIO = "voglio";
     private static final String CANALE = "volora_chat_scheda";
@@ -47,6 +52,8 @@ public class ChatBleService extends Service {
     public static volatile int mtu = 0;
     public static volatile long dal = 0;
     public static volatile int ricolleghi = 0;
+    public static volatile String schedaCall = "", schedaChip = "";     // dal E_INFO della scheda (3b1)
+    public static volatile int schedaVersione = 0, nEvt = 0, nDati = 0;
     public static volatile Ascolto ascolto = null;
     private static final ArrayDeque<String> diario = new ArrayDeque<String>();
     private static final SimpleDateFormat FMT = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -67,6 +74,9 @@ public class ChatBleService extends Service {
     private boolean voglio = false, ritentoInCorso = false;
     private int ritardoMs = 3000;
     private PowerManager.WakeLock wl = null;
+    private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null;
+    private int passo = 0, tentativiHello = 0;
+    private boolean infoRicevuto = false;
 
     private void imposta(String nuovo, String det) {
         stato = nuovo; dettaglio = det; dal = SystemClock.elapsedRealtime();
@@ -127,7 +137,8 @@ public class ChatBleService extends Service {
             b = new Notification.Builder(this);
         }
         String testo;
-        if ("pronto".equals(stato)) testo = "Collegata a " + (nome.isEmpty() ? addr : nome);
+        if ("pronto".equals(stato)) testo = "Collegata a " + (schedaCall.isEmpty() ? (nome.isEmpty() ? addr : nome) : schedaCall);
+        else if ("saluto".equals(stato)) testo = "Collegata, saluto la scheda...";
         else if ("collego".equals(stato) || "servizi".equals(stato)) testo = "Collego " + (nome.isEmpty() ? addr : nome) + "...";
         else if ("perso".equals(stato)) testo = "Collegamento perso, riprovo...";
         else testo = "Scheda non collegata";
@@ -170,7 +181,7 @@ public class ChatBleService extends Service {
     }
 
     private void chiudi() {
-        mtu = 0;
+        mtu = 0; cCmd = null; cEvt = null; cDati = null; infoRicevuto = false;
         BluetoothGatt g = gatt; gatt = null;
         if (g != null) { try { g.close(); } catch (RuntimeException e) { /* gia' chiuso */ } }
     }
@@ -218,11 +229,110 @@ public class ChatBleService extends Service {
         public void onServicesDiscovered(final BluetoothGatt g, final int st) {
             main.post(new Runnable() { @Override public void run() {
                 if (g != gatt) return;
-                if (st == BluetoothGatt.GATT_SUCCESS && g.getService(SERVIZIO) != null) { ritardoMs = 3000; imposta("pronto", "servizio VoLoRa V3 trovato, MTU " + mtu); }
-                else { imposta("perso", "servizio VoLoRa V3 non trovato (stato " + st + ")"); chiudi(); riprova(); }
+                BluetoothGattService sv = st == BluetoothGatt.GATT_SUCCESS ? g.getService(SERVIZIO) : null;
+                if (sv != null) {
+                    ritardoMs = 3000;
+                    cCmd = sv.getCharacteristic(CMD); cEvt = sv.getCharacteristic(EVT); cDati = sv.getCharacteristic(DATA_OUT);
+                    if (cCmd == null || cEvt == null || cDati == null) { imposta("perso", "caratteristiche della scheda mancanti"); chiudi(); riprova(); return; }
+                    imposta("saluto", "servizio trovato, MTU " + mtu + ": mi abbono agli eventi");
+                    infoRicevuto = false; tentativiHello = 0; passo = 0;
+                    avanza(g);
+                } else { imposta("perso", "servizio VoLoRa V3 non trovato (stato " + st + ")"); chiudi(); riprova(); }
             } });
         }
+
+        @Override
+        public void onDescriptorWrite(final BluetoothGatt g, final BluetoothGattDescriptor d, final int st) {
+            main.post(new Runnable() { @Override public void run() {
+                if (g != gatt) return;
+                log("abbonamento " + (passo == 1 ? "evt" : "data_out") + ": stato " + st);
+                if (st != BluetoothGatt.GATT_SUCCESS) { imposta("perso", "abbonamento rifiutato (stato " + st + ")"); chiudi(); riprova(); return; }
+                avanza(g);
+            } });
+        }
+
+        @Override
+        public void onCharacteristicWrite(final BluetoothGatt g, final BluetoothGattCharacteristic c, final int st) {
+            main.post(new Runnable() { @Override public void run() {
+                if (g != gatt) return;
+                log("HELLO scritto: stato " + st + (st == 0 ? "" : " (se Android chiede il codice a 6 cifre della scheda, inseriscilo)"));
+                if (st != BluetoothGatt.GATT_SUCCESS && !infoRicevuto) riprovaHello(g);
+            } });
+        }
+
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {     // Android fino alla 12
+            final byte[] v = c.getValue(); final UUID u = c.getUuid(); final BluetoothGatt gg = g;
+            main.post(new Runnable() { @Override public void run() { if (gg == gatt) arrivo(u, v == null ? new byte[0] : v.clone()); } });
+        }
+
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, final byte[] v) {     // Android 13 e successivi
+            final UUID u = c.getUuid(); final BluetoothGatt gg = g;
+            main.post(new Runnable() { @Override public void run() { if (gg == gatt) arrivo(u, v == null ? new byte[0] : v.clone()); } });
+        }
     };
+
+    // ---- passi del saluto (3b1): abbonamento a evt, abbonamento a data_out, C_HELLO; si va avanti a ogni risposta del telefono, mai due operazioni insieme
+    private void avanza(BluetoothGatt g) {
+        passo++;
+        try {
+            if (passo == 1) abbona(g, cEvt);
+            else if (passo == 2) abbona(g, cDati);
+            else if (passo == 3) { scriviHello(g); main.postDelayed(new Runnable() { @Override public void run() { if (voglio && gatt == g && !infoRicevuto) imposta("saluto", "nessuna risposta E_INFO dopo 10 s"); } }, 10000L); }
+        } catch (SecurityException e) { imposta("perso", "permesso Bluetooth mancante"); }
+    }
+
+    private void abbona(BluetoothGatt g, BluetoothGattCharacteristic c) {
+        g.setCharacteristicNotification(c, true);
+        BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+        if (d == null) { log("manca il descrittore di notifica di " + c.getUuid()); avanza(g); return; }
+        boolean ok;
+        if (Build.VERSION.SDK_INT >= 33) ok = g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == 0;
+        else { d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); ok = g.writeDescriptor(d); }
+        if (!ok) { imposta("perso", "abbonamento non partito"); chiudi(); riprova(); }
+    }
+
+    private void scriviHello(BluetoothGatt g) {
+        tentativiHello++;
+        final byte[] hello = new byte[] { 0x01, 1 };            // C_HELLO, versione del protocollo 1 (come la pagina del telefono)
+        boolean ok;
+        if (Build.VERSION.SDK_INT >= 33) ok = g.writeCharacteristic(cCmd, hello, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0;
+        else { cCmd.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); cCmd.setValue(hello); ok = g.writeCharacteristic(cCmd); }
+        log("HELLO inviato (tentativo " + tentativiHello + (ok ? ")" : ", rifiutato dal telefono)"));
+        if (!ok) riprovaHello(g);
+    }
+
+    private void riprovaHello(final BluetoothGatt g) {
+        if (tentativiHello >= 4) { imposta("saluto", "HELLO non riuscito dopo " + tentativiHello + " tentativi"); return; }
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (!voglio || g != gatt || infoRicevuto) return;
+            try { scriviHello(g); } catch (SecurityException e) { imposta("perso", "permesso Bluetooth mancante"); }
+        } }, 3000L);
+    }
+
+    private static String hex(byte[] v, int max) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < v.length && i < max; i++) b.append(String.format(Locale.US, "%02X", v[i] & 255));
+        if (v.length > max) b.append("...");
+        return b.toString();
+    }
+
+    // Un evento della scheda. 3b1: solo si legge E_INFO (0x80: versione, chip, maschera 2, blocco 3, tetto 3, posizione nota, lunghezza nominativo, nominativo) e si scrive il resto nel diario. Niente salvataggio.
+    private void arrivo(UUID u, byte[] v) {
+        if (DATA_OUT.equals(u)) { nDati++; if (nDati <= 3) log("data_out: " + v.length + " byte (3b2 non ancora attivo)"); return; }
+        nEvt++;
+        if (v.length == 0) return;
+        int tipo = v[0] & 255;
+        if (tipo == 0x80 && v.length >= 13 && v.length >= 13 + (v[12] & 255)) {
+            schedaVersione = v[1] & 255; schedaChip = (v[2] & 255) != 0 ? "SX1262" : "SX1278";
+            schedaCall = new String(v, 13, v[12] & 255, java.nio.charset.StandardCharsets.US_ASCII);
+            infoRicevuto = true;
+            imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
+        } else {
+            log("evento 0x" + String.format(Locale.US, "%02X", tipo) + " (" + v.length + " byte): " + hex(v, 24));
+        }
+    }
 
     @Override
     public void onDestroy() {

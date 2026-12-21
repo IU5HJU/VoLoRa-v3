@@ -169,11 +169,11 @@
   });
   // ----- scheda Bluetooth (passo 3a): il collegamento lo tiene il servizio nativo; qui solo scelta, stato e diario
   var BT = window.VLBle;
-  var STATI = { spento: 'non collegata', collego: 'collego...', servizi: 'collego...', pronto: 'collegata', perso: 'collegamento perso' };
+  var STATI = { spento: 'non collegata', collego: 'collego...', servizi: 'collego...', saluto: 'collegata, saluto...', pronto: 'collegata', perso: 'collegamento perso' };
   function aggiornaConn() {
     var s = BT.ultimo(), t = $('conn-t'); t.textContent = ''; var i = el('i', '', '\u25cf');
     i.style.color = s.stato === 'pronto' ? 'var(--ok, #1b9a46)' : s.stato === 'perso' ? 'var(--warn, #d98a0f)' : '';
-    t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.nome || s.addr) ? ' \u00b7 ' + (s.nome || s.addr) : '')));
+    t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.schedaCall || s.nome || s.addr) ? ' \u00b7 ' + (s.schedaCall || s.nome || s.addr) : '')));
   }
   BT.onStato(aggiornaConn);
   // Copia negli appunti (senza rete): prima l'API del browser, poi il vecchio modo con la selezione del testo

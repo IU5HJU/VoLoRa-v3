@@ -61,6 +61,9 @@ public class VoloraChatPlugin extends Plugin {
         o.put("nome", ChatBleService.nome);
         o.put("mtu", ChatBleService.mtu);
         o.put("ricolleghi", ChatBleService.ricolleghi);
+        o.put("schedaCall", ChatBleService.schedaCall);
+        o.put("schedaChip", ChatBleService.schedaChip);
+        o.put("eventi", ChatBleService.nEvt);
         o.put("etaS", ChatBleService.dal == 0 ? 0 : (SystemClock.elapsedRealtime() - ChatBleService.dal) / 1000);
         return o;
     }
