@@ -69,7 +69,8 @@ class GpsBoard {
     }
     if (nowMs - lastLogMs_ >= 10000) {
       lastLogMs_ = nowMs;
-      if (fix) Serial.printf("[gps] fix %.5f, %.5f, %u satelliti\n", parser_.fix().latE7 / 1e7, parser_.fix().lonE7 / 1e7, static_cast<unsigned>(parser_.fix().sats));
+      // con il fix non si scrive piu' niente ogni 10 s (21/12/2026: riempiva il registro senza dire nulla di nuovo): restano la riga di FIX preso e quella di fix perso; il fix si vede sull'OLED e con `GPS`
+      if (fix) {}
       else if (charsRead_ == 0) Serial.println("[gps] nessun dato dalla seriale: controlla l'alimentazione del GPS (ALDO3) e il cavo");
       else { Serial.printf("[gps] nessun fix (satelliti %u, frasi lette %u, errori %u, caratteri %u a %u baud; primi byte: %s): serve il cielo aperto, il primo fix puo' richiedere alcuni minuti\n",
                          static_cast<unsigned>(parser_.fix().sats), static_cast<unsigned>(parser_.sentences()), static_cast<unsigned>(parser_.checksumErrors()), static_cast<unsigned>(charsRead_), static_cast<unsigned>(baud()), probe_.firstBytesHex()); }
