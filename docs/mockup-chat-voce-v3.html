@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mockup chat vocale VoLoRa V3</title>
+<title>Mockup chat VoLoRa V3: voce, immagini, file</title>
 <style>
 :root{--bg:#e9edf2;--ph:#fff;--ink:#1c2430;--mut:#6b7785;--line:#e3e8ee;--out:#d9f2d0;--in:#f1f3f6;--acc:#1f7ae0;--ok:#2e9f4f;--warn:#d98400;--bad:#d03b3b;--top:#14304f;--topInk:#fff;--chip:#eef2f7}
 @media (prefers-color-scheme:dark){:root{--bg:#10151c;--ph:#161d27;--ink:#e8edf3;--mut:#93a1b1;--line:#263140;--out:#1e4a33;--in:#222c39;--acc:#5aa2ff;--ok:#5fd07f;--warn:#f0a73a;--bad:#ff7070;--top:#0c2238;--chip:#1e2937}}
@@ -57,11 +57,34 @@ h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 18px;max-width
 .rec .est{background:var(--chip);border-radius:10px;padding:6px 9px;font-size:12px;color:var(--mut);margin-top:8px}
 .notes{max-width:340px;font-size:13px}.notes h2{font-size:15px;margin:0 0 6px}.notes ul{margin:0;padding-left:18px}.notes li{margin:4px 0}
 .fine{color:var(--mut);font-size:12px;margin-top:20px;max-width:60rem}
+
+.chat{justify-content:flex-end}
+.img{width:216px;height:82px;border-radius:9px;position:relative;overflow:hidden;background:linear-gradient(#9fd0ff 0%,#cfe8ff 38%,#6aa84f 39%,#3f7a35 70%,#2f5d28 100%)}
+.img:before{content:"";position:absolute;left:30px;top:38px;width:90px;height:60px;background:#5e8f4a;border-radius:50% 50% 0 0}
+.img:after{content:"";position:absolute;left:120px;top:28px;width:110px;height:80px;background:#4b7a3c;border-radius:50% 50% 0 0}
+.img.blur{filter:blur(5px)}
+.imgwrap{position:relative;width:216px}
+.imgwrap .lv{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:8px;font-size:11px;padding:1px 7px}
+.imgwrap .dim{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:8px;font-size:11px;padding:1px 7px}
+.file{display:flex;gap:9px;align-items:center;min-width:210px}
+.fi{width:38px;height:44px;border-radius:6px;background:var(--chip);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--mut);flex:none}
+.fn{font-size:14px;font-weight:600;word-break:break-all}.fs{font-size:12px;color:var(--mut)}
+.q{opacity:.7;border:1px dashed var(--mut)}
+.sheet{padding:10px 12px;display:flex;flex-direction:column;gap:9px;flex:1}
+.prev{height:150px;border-radius:10px;position:relative;overflow:hidden;background:linear-gradient(#9fd0ff 0%,#cfe8ff 38%,#6aa84f 39%,#3f7a35 70%,#2f5d28 100%)}
+.prev:before{content:"";position:absolute;left:40px;top:50px;width:120px;height:80px;background:#5e8f4a;border-radius:50% 50% 0 0}
+.prev:after{content:"";position:absolute;left:150px;top:36px;width:150px;height:110px;background:#4b7a3c;border-radius:50% 50% 0 0}
+.opt{border:2px solid var(--line);border-radius:12px;padding:8px 11px;display:flex;justify-content:space-between;align-items:center}
+.opt.sel{border-color:var(--acc);background:var(--chip)}.opt b{font-size:15px}.opt small{display:block;color:var(--mut);font-size:12px}.opt .tt{font-size:17px;font-weight:700}
+.btns{display:flex;gap:10px;margin-top:auto;margin-bottom:18px}.btns div{flex:1;text-align:center;border-radius:10px;padding:10px;font-weight:700}
+.btns .a{background:var(--chip);color:var(--mut)}.btns .s{background:var(--acc);color:#fff}
+.note2{font-size:12px;color:var(--mut)}
+.att{display:flex;gap:14px;padding:6px 12px 2px;font-size:12px;color:var(--mut)}.att b{color:var(--ink)}
 </style>
 </head>
 <body>
-<h1>Chat dei messaggi vocali: mockup</h1>
-<p class="sub">Per capire se ho capito. Dati inventati, nessun codice scritto, niente provato. Tre schermate del telefono (app / pagina): elenco delle chat, una conversazione, la registrazione di un messaggio vocale.</p>
+<h1>Chat VoLoRa: voce, immagini e file (mockup)</h1>
+<p class="sub">Dati inventati, nessun codice scritto, niente provato. Quattro schermate: elenco delle chat, una conversazione con vocali, immagini e file, la scelta della dimensione di un'immagine con il tempo stimato, la registrazione di un vocale.</p>
 
 <div class="row">
 
@@ -82,24 +105,41 @@ h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 18px;max-width
 </div></div>
 
 <!-- 2. CONVERSAZIONE -->
-<div class="col"><p class="cap">2. Una conversazione</p>
+<div class="col"><p class="cap">2. Una conversazione: voce, immagini, file</p>
 <div class="phone">
   <div class="sb"><span>10:48</span><span>VoLoRa V3</span></div>
   <div class="top"><span>&#8592;</span><div class="av">IZ</div><div style="flex:1"><b>IZ5FSN</b><small>Firenze &middot; 8,1 km &middot; sentito 2 min fa</small></div><span>&#8942;</span></div>
   <div class="chat">
     <div class="day">Oggi</div>
-    <div class="b in"><div class="vm"><div class="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="0"></div><div class="dur">0:18</div></div><div class="meta"><span>R7 &middot; &minus;118 dBm &middot; SNR 6</span><span>10:42</span></div></div>
-    <div class="b out"><div class="vm"><div class="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="9"></div><div class="dur">0:25</div></div><div class="meta"><span>3,7 kB &middot; Codec2 1200</span><span>10:44 <span class="tick">&#10003;&#10003;</span></span></div></div>
-    <div class="b in"><div class="vm"><div class="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="0"></div><div class="dur">0:14</div></div><div class="meta"><span class="warn">&#9888; incompleto: 14 s su 22 s</span><span>10:45</span></div><div class="meta"><span>ripetizione in corso &middot; 64%</span></div></div>
+    <div class="b in"><div class="imgwrap"><div class="img blur"></div><span class="lv">livello 1 di 3 &middot; sfocata</span></div><div class="meta"><span>immagine &middot; 7,8 di 10 kB &middot; si affina</span><span>10:45</span></div></div>
+    <div class="b out"><div class="imgwrap"><div class="img"></div><span class="dim">10 kB</span></div><div class="meta"><span>Media &middot; 10 kB</span><span>10:44 <span class="tick">&#10003;&#10003;</span></span></div></div>
+    <div class="b in"><div class="file"><div class="fi">GPX</div><div><div class="fn">percorso-sabato.gpx</div><div class="fs">12,4 kB &middot; file</div></div></div><div class="meta"><span>R7 &middot; &minus;116 dBm &middot; Salva &middot; Apri</span><span>10:46</span></div></div>
     <div class="b out"><div class="vm"><div class="play" style="background:var(--mut)"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></div><div class="wv" data-n="26" data-p="0"></div><div class="dur">0:30</div></div><div class="prog"><i style="width:62%"></i></div><div class="meta"><span>in invio &middot; R7 &middot; 2,8 di 4,5 kB</span><span class="x">&#10005; annulla</span></div></div>
-    <div class="b out"><div>Arrivo tra 10 minuti</div><div class="meta"><span>testo</span><span>10:47 <span class="tick w">&#10003;</span></span></div></div>
+    <div class="b out q"><div class="file"><div class="fi">PDF</div><div><div class="fn">programma.pdf</div><div class="fs">38 kB &middot; in coda &middot; parte dopo il vocale</div></div></div></div>
   </div>
+  <div class="att"><span>&#128247; <b>Immagine</b></span><span>&#128193; <b>File</b></span></div>
   <div class="via">Invio <b>via nodo IU5SEK/N</b> &#9662; &middot; <span class="chip">diretto</span><span class="chip">CQ</span></div>
   <div class="comp"><div class="inp">Messaggio</div><div class="mic"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/></svg></div></div>
 </div></div>
 
+<!-- 2b. SCELTA DELLA DIMENSIONE DELL'IMMAGINE -->
+<div class="col"><p class="cap">3. Invio di un'immagine: scelgo il tempo</p>
+<div class="phone">
+  <div class="sb"><span>10:49</span><span>VoLoRa V3</span></div>
+  <div class="top"><span>&#8592;</span><div class="av">IZ</div><div style="flex:1"><b>Invia immagine</b><small>a IZ5FSN &middot; via nodo IU5SEK/N</small></div></div>
+  <div class="sheet">
+    <div class="prev"></div>
+    <div class="note2">Gradino attuale <b>R7</b> (&minus;118 dBm). Il tempo e' ideale: in pratica un po' di piu'.</div>
+    <div class="opt"><div><b>Piccola</b><small>5 kB &middot; miniatura</small></div><div class="tt">circa 12 s</div></div>
+    <div class="opt sel"><div><b>Media</b><small>10 kB &middot; consigliata</small></div><div class="tt">circa 25 s</div></div>
+    <div class="opt"><div><b>Grande</b><small>40 kB &middot; piu' dettaglio</small></div><div class="tt">circa 100 s</div></div>
+    <div class="note2">Arriva a livelli: dopo circa un terzo dei byte l'immagine c'e' gia', sfocata; il resto la affina.</div>
+    <div class="btns"><div class="a">Annulla</div><div class="s">Invia</div></div>
+  </div>
+</div></div>
+
 <!-- 3. REGISTRAZIONE -->
-<div class="col"><p class="cap">3. Tengo premuto il microfono</p>
+<div class="col"><p class="cap">4. Tengo premuto il microfono</p>
 <div class="phone">
   <div class="sb"><span>10:49</span><span>VoLoRa V3</span></div>
   <div class="top"><span>&#8592;</span><div class="av">IZ</div><div style="flex:1"><b>IZ5FSN</b><small>Firenze &middot; 8,1 km</small></div><span>&#8942;</span></div>
@@ -118,18 +158,19 @@ h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 18px;max-width
 
 <div class="col notes"><h2>Cosa ho capito</h2>
 <ul>
-<li><b>Una chat per destinatario</b> (un nominativo, un nodo, oppure «CQ · tutti»), come WhatsApp o Telegram: elenco, ultimo messaggio, ora, contatore dei non letti.</li>
-<li><b>Vocale con il tasto del microfono:</b> si registra tenendo premuto (massimo 30 s), si rilascia e parte. Codec2 1200, solo quello.</li>
-<li><b>Messaggi come bolle:</b> vocali con tasto play, forma d'onda e durata; testi come bolle normali; ricevuti a sinistra, inviati a destra.</li>
-<li><b>La cronologia resta sul telefono:</b> quello che arriva e quello che invio, anche a distanza di giorni.</li>
-<li><b>Gli stati sono quelli veri del protocollo:</b> in invio (con avanzamento e gradino), consegnato (&#10003;&#10003;), non consegnato con Riprova, e per i ricevuti «incompleto, ripetizione in corso».</li>
-<li><b>Rapporto di segnale e posizione sempre visibili</b> (gradino, dBm, SNR, distanza), come nel resto del progetto.</li>
-<li><b>Come si invia</b> si sceglie sotto la chat: diretto, via nodo, CQ di gruppo.</li>
+<li><b>Una chat per destinatario</b> (un nominativo, un nodo, oppure «CQ · tutti»): elenco, ultimo messaggio, ora, non letti.</li>
+<li><b>Vocale:</b> tieni premuto il microfono (massimo 30 s), rilasci e parte. Codec2 1200, solo quello.</li>
+<li><b>Immagine:</b> dalla chat scegli l'immagine, poi <b>tre dimensioni con il tempo stimato</b> (Piccola, Media, Grande) al gradino attuale. In arrivo si vede a livelli: prima sfocata, poi si affina.</li>
+<li><b>File:</b> bolla con nome, tipo e dimensione, «Salva» e «Apri»; non si apre mai da solo.</li>
+<li><b>Coda:</b> la scheda manda un oggetto alla volta: gli altri aspettano «in coda» e la coda resta salvata.</li>
+<li><b>Cronologia sul telefono</b>, con esportazione; <b>tutto senza Internet</b>.</li>
+<li><b>Gli stati vengono dal protocollo:</b> in invio con avanzamento e gradino, consegnato, non consegnato con Riprova; segnale e distanza sempre visibili.</li>
+<li><b>Come si invia</b> si sceglie sotto la chat: diretto, via nodo, CQ.</li>
 </ul>
 </div>
 
 </div>
-<p class="fine">Mockup disegnato a mano in HTML: non e' l'app, non c'e' nessuna funzione. I numeri (3,7 kB per 25 s, 4,5 kB per 30 s, 1,8 kB per 12 s) sono quelli del Codec2 1200 a 6 byte per frame da 40 ms (150 byte al secondo); i tempi di trasmissione sono ideali.</p>
+<p class="fine">Mockup disegnato a mano in HTML: non e' l'app, non c'e' nessuna funzione. I numeri del vocale (3,7 kB per 25 s, 4,5 kB per 30 s, 1,8 kB per 12 s) sono quelli del Codec2 1200 a 6 byte per frame da 40 ms (150 byte al secondo). I tempi delle immagini (5, 10, 40 kB: 12, 25, 100 s) sono ideali a R7 (3,2 kbit/s netti, tabella dei gradini), senza perdite ne' ripetizioni. Il livello 1 di 3 del JPEG progressivo e' circa un terzo dei byte.</p>
 <script>
 document.querySelectorAll('.wv').forEach(function(w){
   var n=+w.dataset.n,p=+w.dataset.p,s=7;
