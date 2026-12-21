@@ -252,7 +252,8 @@ public class VoloraChatPlugin extends Plugin {
     // Invio di un testo (3c1): {id, dest, testo}. Risponde subito; l'esito arriva con l'evento «invio» {id, fase, pct, esito, codice, motivo}
     @PluginMethod
     public void invia(final PluginCall call) {
-        final Long id = call.getLong("id"); final String dest = call.getString("dest", ""), testo = call.getString("testo", "");
+        // NON call.getLong: per un numero JSON piccolo (Integer) ritorna null e l'invio veniva rifiutato in silenzio (diario del 21/12/2026: «la pagina non ha mandato l'id del messaggio»)
+        final long idv = call.getData().optLong("id", -1); final Long id = idv >= 0 && call.getData().has("id") ? Long.valueOf(idv) : null; final String dest = call.getString("dest", ""), testo = call.getString("testo", "");
         if (id == null) { ChatBleService.log("invio: la pagina non ha mandato l'id del messaggio"); call.reject("manca id"); return; }
         final ChatBleService sv = ChatBleService.istanza;
         if (sv == null) { ChatBleService.log("invio: il servizio del Bluetooth non e' attivo (istanza nulla)"); call.reject("il servizio del Bluetooth non e' attivo"); return; }
