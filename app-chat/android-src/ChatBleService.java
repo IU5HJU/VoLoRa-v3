@@ -289,7 +289,20 @@ public class ChatBleService extends Service {
                     imposta("saluto", "abbinamento: inserisci il codice a 6 cifre che la scheda mostra sullo schermo");
                     if (!g.getDevice().createBond()) { attesaBond = false; log("createBond rifiutato dal telefono"); imposta("saluto", "abbinamento non partito"); return; }
                     final BluetoothGatt gg = g;
-                    main.postDelayed(new Runnable() { @Override public void run() { if (attesaBond && gatt == gg) { attesaBond = false; imposta("saluto", "abbinamento non completato dopo 90 s"); } } }, 90000L);
+                    final long t0 = SystemClock.elapsedRealtime();
+                    // Si guarda lo stato dell'abbinamento anche ogni 0,5 s (come la vecchia app): la notifica di sistema da sola non e' comparsa nel diario del 21/12/2026
+                    main.postDelayed(new Runnable() {
+                        int ultimo = -1;
+                        @Override public void run() {
+                            if (!attesaBond || gatt != gg) return;
+                            int b;
+                            try { b = gg.getDevice().getBondState(); } catch (SecurityException e) { attesaBond = false; return; }
+                            if (b != ultimo) { ultimo = b; log("stato abbinamento: " + (b == BluetoothDevice.BOND_BONDED ? "abbinata" : b == BluetoothDevice.BOND_BONDING ? "in corso (finestra del codice)" : "non abbinata")); }
+                            if (b == BluetoothDevice.BOND_BONDED) { attesaBond = false; try { saluta(gg); } catch (SecurityException e) { imposta("perso", "permesso Bluetooth mancante"); } return; }
+                            if (SystemClock.elapsedRealtime() - t0 > 90000L) { attesaBond = false; imposta("saluto", "abbinamento non completato dopo 90 s"); return; }
+                            main.postDelayed(this, 500L);
+                        }
+                    }, 500L);
                     return;
                 }
                 saluta(g);
