@@ -100,7 +100,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await page.click('#m-btns button:has-text("Chiudi")');
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(String(e)));
   await p2.addInitScript(() => {
-    let st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
+    let ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
     const fire = () => ls.forEach(f => f(Object.assign({}, st)));
     const P = {
       stato: async () => Object.assign({}, st),
@@ -109,12 +109,15 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
       esci: async () => { window.__esci = true; },
+      versione: async () => ({ nome: 'v-prova', codice: 123 }),
+      aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
-      addListener: (n, f) => { if (n === 'stato') ls.push(f); }
+      addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); }
     };
     window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
   });
   await p2.goto('file://' + path.join(root, 'web', 'index.html')); await p2.waitForSelector('#list .empty, #list .it');
+  check((await p2.textContent('#ver')).includes('versione v-prova'), 'l\'elenco mostra «versione» e il numero dato dal plugin');
   check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');
   check((await p2.textContent('#m-body')).includes('nessuna scheda scelta'), 'la finestra dice che nessuna scheda e\' scelta');
@@ -127,6 +130,12 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.evaluate(() => { window.__copiato = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true }); });
   await p2.click('#m-body button:has-text("Copia il diario")'); await p2.waitForTimeout(200);
   check((await p2.evaluate(() => window.__copiato) || '').includes('10:00:01 pronto'), 'il pulsante «Copia il diario» mette il diario negli appunti');
+  await p2.click('#m-btns button:has-text("Chiudi")');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Aggiorna l\'app")');
+  check((await p2.textContent('#m-body')).includes('v-prova') && (await p2.textContent('#m-body')).includes('Serve Internet solo adesso'), 'la finestra «Aggiorna l\'app» mostra la versione e dice che Internet serve solo ora');
+  check(await p2.evaluate(() => !window.__agg), 'aprire l\'app NON avvia l\'aggiornamento da solo');
+  await p2.click('#m-btns button:has-text("Aggiorna ora")'); await p2.waitForFunction(() => document.getElementById('m-body').textContent.includes('40%'));
+  check(await p2.evaluate(() => window.__agg === true), '«Aggiorna ora» chiama il plugin e mostra l\'avanzamento (40%)');
   await p2.click('#m-btns button:has-text("Chiudi")');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Esci dall\'app")'); await p2.waitForTimeout(150);
   check(await p2.evaluate(() => window.__esci === true), 'la voce «Esci dall\'app» chiama il plugin');

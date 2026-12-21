@@ -10,7 +10,7 @@
       else if (c.nativePromise) {
         // Senza il pacchetto core (l'app non usa un bundler) il ponte nativo di Capacitor offre comunque nativePromise e addListener: bastano a chiamare il plugin per nome (21/12/2026: senza questo il telefono diceva «solo nell'app per Android»).
         P = { addListener: function (n, f) { return c.addListener('VoloraChat', n, f); } };
-        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'esci'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
+        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'esci', 'aggiorna', 'versione'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
       }
     }
   } catch (e) { P = null; }
@@ -20,16 +20,18 @@
     disponibile: !!P,
     ultimo: function () { return ultimo; },
     onStato: function (f) { ascoltatori.push(f); },
-    aggiorna: async function () { if (!P) return ultimo; var s = await P.stato(); diffondi(s); return s; },
+    rileggi: async function () { if (!P) return ultimo; var s = await P.stato(); diffondi(s); return s; },
     permessi: function () { return P.permessi(); },
     cerca: async function () { var r = await P.cerca(); return r.schede || []; },
     scegli: async function (addr, nome) { var s = await P.scegli({ addr: addr, nome: nome || '' }); diffondi(s); return s; },
     scollega: async function () { var s = await P.scollega(); diffondi(s); return s; },
     esci: function () { return P.esci(); },
+    versione: async function () { return P.versione(); },
+    aggiorna: function (f) { P.addListener('aggiorna', f); return P.aggiorna(); },
     diario: async function () { var r = await P.diario(); return r.testo || ''; }
   };
   if (P) {
     P.addListener('stato', diffondi);
-    window.VLBle.aggiorna().catch(function () { /* servizio non ancora pronto */ });
+    window.VLBle.rileggi().catch(function () { /* servizio non ancora pronto */ });
   }
 })();

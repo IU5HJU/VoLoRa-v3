@@ -17,7 +17,11 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,8 +50,51 @@ public class VoloraChatPlugin extends Plugin {
     private final Handler main = new Handler(Looper.getMainLooper());
     private ScanCallback scansione = null;
 
+    private final BroadcastReceiver esitoInstalla = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+            String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            ChatBleService.log("installazione: stato " + st + (m == null ? "" : " " + m));
+            if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent conf = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (conf != null) { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try { c.startActivity(conf); } catch (RuntimeException x) { evento("errore", 0, "non riesco ad aprire la conferma di Android: " + x.getMessage()); return; } }
+                evento("conferma", 100, "conferma l'installazione nella finestra di Android");
+            } else if (st == PackageInstaller.STATUS_SUCCESS) evento("fatto", 100, "installata");
+            else evento("errore", 0, "Android ha rifiutato l'installazione (stato " + st + (m == null ? "" : ": " + m) + ")");
+        }
+    };
+
+    private void evento(String fase, int percento, String msg) {
+        JSObject o = new JSObject(); o.put("fase", fase); o.put("percento", percento); o.put("messaggio", msg);
+        notifyListeners("aggiorna", o);
+    }
+
+    @PluginMethod
+    public void aggiorna(PluginCall call) {
+        call.resolve();
+        AggiornaApp.avvia(getContext(), new AggiornaApp.Esito() { @Override public void fase(String f, int p, String m) { evento(f, p, m); } });
+    }
+
+    @PluginMethod
+    public void versione(PluginCall call) {
+        JSObject o = new JSObject();
+        try {
+            PackageInfo pi = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            o.put("nome", pi.versionName); o.put("codice", android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Exception e) { o.put("nome", "?"); o.put("codice", 0); }
+        call.resolve(o);
+    }
+
     @Override
     public void load() {
+        IntentFilter fi = new IntentFilter(AggiornaApp.ACT_ESITO);
+        if (android.os.Build.VERSION.SDK_INT >= 33) getContext().registerReceiver(esitoInstalla, fi, Context.RECEIVER_NOT_EXPORTED); else getContext().registerReceiver(esitoInstalla, fi);
+        // Ricollegamento automatico (richiesta dell'autore, 21/12/2026): se l'ultima volta si era collegata una scheda e non si e' premuto «Scollega», all'apertura dell'app il servizio la ricollega da solo
+        SharedPreferences sp = getContext().getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE);
+        if (sp.getBoolean(ChatBleService.K_VOGLIO, false) && !sp.getString(ChatBleService.K_ADDR, "").isEmpty() && getPermissionState("bluetooth") == PermissionState.GRANTED) {
+            ChatBleService.log("apertura dell'app: ricollego l'ultima scheda " + sp.getString(ChatBleService.K_ADDR, ""));
+            try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { ChatBleService.log("ricollegamento automatico non partito: " + e.getMessage()); }
+        }
         ChatBleService.ascolto = new ChatBleService.Ascolto() {
             @Override public void stato() { notifyListeners("stato", statoObj()); }
         };

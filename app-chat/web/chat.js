@@ -163,6 +163,7 @@
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
+    if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Aggiorna l\'app', 'scarica l\'ultima versione e la installa sopra questa', aggiornaApp));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Esci dall\'app', 'ferma il collegamento e chiude l\'app del tutto', function () { window.VLBle.esci().catch(function () { /* l'app si sta chiudendo */ }); }));
     body.appendChild(item('Cancella tutto', 'tutti i messaggi, dal telefono', function () { confirmBox('Cancellare tutto?', 'Si cancellano tutte le chat e i messaggi dal telefono. Non si puo\' annullare: se vuoi tenerli, prima esportali.', 'Cancella tutto', async function () { await S.deleteAll(); await renderList(); }); }, 'bad'));
     modal('Menu', body, [{ label: 'Chiudi' }]);
@@ -212,6 +213,22 @@
       { label: 'Cerca schede', cls: 'p', keep: true, fn: cerca }
     ]);
   }
+  // ----- aggiornare l'app (extra: serve Internet solo ora, l'app per lavorare non ne ha bisogno)
+  var aggiornando = false, aggInfo = null;
+  async function aggiornaApp() {
+    var v = {}; try { v = await BT.versione(); } catch (e) { /* senza versione */ }
+    var body = el('div'), info = el('div', 'muted', 'Versione installata: ' + (v.nome || '?') + '. Scarica l\'ultima versione da Internet (circa 4 MB) e la installa sopra questa. Chat, messaggi e scheda scelta restano. Serve Internet solo adesso: l\'app per lavorare non ne ha bisogno.');
+    aggInfo = el('div', 'muted'); aggInfo.style.marginTop = '8px';
+    body.appendChild(info); body.appendChild(aggInfo);
+    modal('Aggiorna l\'app', body, [{ label: 'Chiudi' }, { label: 'Aggiorna ora', cls: 'p', keep: true, fn: function () {
+      if (aggiornando) return; aggiornando = true; aggInfo.textContent = 'Parto...';
+      BT.aggiorna(function (e) {
+        aggInfo.textContent = e.messaggio + (e.fase === 'scarico' && e.percento ? ' \u00b7 ' + e.percento + '%' : '');
+        if (e.fase === 'errore' || e.fase === 'fatto') aggiornando = false;
+        if (e.fase === 'errore') aggInfo.textContent += '. Se Android lo chiede, consenti a VoLoRa Chat di installare app, poi riprova.';
+      }).catch(function (x) { aggiornando = false; aggInfo.textContent = 'Non riuscito: ' + (x && x.message || x); });
+    } }]);
+  }
   async function exportAll() { var t = await S.exportAll(); var d = new Date(); download('volora-chat-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json', 'application/json', new TextEncoder().encode(t).buffer); toast('Esportazione pronta'); }
   $('imp').addEventListener('change', async function () {
     var f = $('imp').files[0]; $('imp').value = ''; if (!f) return;
@@ -244,6 +261,7 @@
 
   (async function init() {
     try { S = await VLStore.open(); S.persist(); } catch (e) { $('list').textContent = ''; var x = el('div', 'empty'); x.appendChild(el('b', '', 'Memoria non disponibile')); x.appendChild(el('div', '', String(e && e.message || e))); $('list').appendChild(x); return; }
+    if (window.VLBle && window.VLBle.disponibile) { try { var vv = await window.VLBle.versione(); $('ver').textContent = 'versione ' + vv.nome; } catch (e) { /* senza versione */ } } else $('ver').textContent = 'anteprima';
     window.VLCHAT = { store: S, openChat: openChat, renderList: renderList };
     await renderList();
   })();

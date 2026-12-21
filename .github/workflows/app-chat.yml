@@ -47,9 +47,11 @@ jobs:
           node scripts/build-www.js
           npx cap add android
           python3 scripts/patch-android.py android/app/src/main/AndroidManifest.xml
-          VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-          CODE=$(git rev-list --count HEAD)
-          sed -i "s/versionCode 1/versionCode $CODE/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          # Numero di versione PROGRESSIVO scelto a mano in app-chat/versione.txt (richiesta dell'autore, 21/12/2026): l'app lo mostra, cosi' si sa quale APK c'e' sul telefono.
+          # versionCode = 1000 + numero (sopra i codici vecchi, che erano il numero dei commit, cosi' Android accetta l'aggiornamento).
+          N=$(tr -d '[:space:]' < versione.txt)
+          echo "versione $N"
+          sed -i "s/versionCode 1/versionCode $((1000 + N))/; s/versionName \"1.0\"/versionName \"$N\"/" android/app/build.gradle
           npx cap sync android
       - name: Compila l'APK
         working-directory: app-chat/android
@@ -63,6 +65,7 @@ jobs:
           "$AAPT" dump badging app-chat/android/app/build/outputs/apk/debug/app-debug.apk | tee badging.txt | head -3
           grep -q "package: name='it.iu5hju.volora3chat'" badging.txt
           grep -q "application-label:'VoLoRa Chat'" badging.txt
+          grep -q "versionName='$(tr -d '[:space:]' < app-chat/versione.txt)'" badging.txt || { echo "versione dell'APK diversa da versione.txt"; exit 1; }
       - name: Prepara il file
         run: |
           mkdir -p dist-apk
@@ -80,4 +83,4 @@ jobs:
         run: |
           gh release view chat-dev >/dev/null 2>&1 || gh release create chat-dev --target "$GITHUB_SHA" --prerelease --title "VoLoRa Chat (sviluppo)" --notes "APK di sviluppo dell'app VoLoRa Chat: si aggiorna a ogni compilazione. NON e' l'app VoLoRa V3 esistente."
           gh release upload chat-dev dist-apk/VoLoRa-Chat.apk dist-apk/SHA256SUMS --clobber
-          gh release edit chat-dev --target "$GITHUB_SHA" --notes "APK di sviluppo dell'app VoLoRa Chat (commit ${GITHUB_SHA::7}). NON e' l'app VoLoRa V3 esistente."
+          gh release edit chat-dev --target "$GITHUB_SHA" --notes "APK di sviluppo dell'app VoLoRa Chat, versione $(tr -d '[:space:]' < app-chat/versione.txt) (commit ${GITHUB_SHA::7}). NON e' l'app VoLoRa V3 esistente."

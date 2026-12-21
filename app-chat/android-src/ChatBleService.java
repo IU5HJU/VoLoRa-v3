@@ -117,7 +117,8 @@ public class ChatBleService extends Service {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         String act = intent == null ? ACT_AVVIA : intent.getAction();      // intent nullo = riavvio da parte di Android
         if (ACT_FERMA.equals(act) || ACT_ESCI.equals(act)) {
-            voglio = false; sp.edit().putBoolean(K_VOGLIO, false).apply();
+            voglio = false;
+            if (!ACT_ESCI.equals(act)) sp.edit().putBoolean(K_VOGLIO, false).apply();       // «Esci» NON dimentica la scheda: alla riapertura l'app la ricollega; «Scollega» si
             avviaInPrimoPiano();
             chiudi();
             imposta("spento", "scollegata dall'utente");
