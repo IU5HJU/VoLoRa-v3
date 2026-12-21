@@ -6,6 +6,7 @@ package it.iu5hju.volora3chat;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
 
@@ -38,6 +39,13 @@ public class AggiornaApp {
     }
 
     private static void fai(Context ctx, Esito e) throws Exception {
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            // Senza questo permesso Android non installa: si apre la pagina giusta delle impostazioni invece di scaricare per niente
+            ChatBleService.log("aggiornamento: manca il permesso di installare app da questa app");
+            try { ctx.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException x) { /* impostazioni non apribili */ }
+            e.fase("errore", 0, "Android non ha ancora il permesso: consenti a VoLoRa Chat di installare app, poi torna qui e premi di nuovo «Aggiorna ora»");
+            return;
+        }
         e.fase("scarico", 0, "mi collego a Internet");
         File dir = new File(ctx.getCacheDir(), "aggiorna");
         dir.mkdirs();
@@ -47,7 +55,7 @@ public class AggiornaApp {
         boolean ok = false;
         for (int i = 0; i < 6 && !ok; i++) {                       // i rilasci di GitHub rimandano a un altro indirizzo
             c = (HttpURLConnection) new URL(u).openConnection();
-            c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(30000);
+            c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache");
             int code = c.getResponseCode();
             if (code >= 300 && code < 400) { u = new URL(new URL(u), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
             if (code != 200) throw new IOException("risposta " + code + " dal sito");
@@ -68,7 +76,15 @@ public class AggiornaApp {
         } finally { out.close(); in.close(); c.disconnect(); }
         if (fatti < 100000) throw new IOException("file troppo piccolo (" + fatti + " byte)");
         ChatBleService.log("aggiornamento: scaricati " + fatti + " byte");
-        e.fase("installo", 100, "scaricati " + (fatti / 1024) + " kB: chiedo ad Android di installare");
+        // Che versione e' il file scaricato? (21/12/2026: l'autore doveva premere due volte; si sospetta una copia vecchia in cache)
+        PackageInfo nuovo = ctx.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+        PackageInfo vecchio = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+        if (nuovo == null) throw new IOException("il file scaricato non e' un APK valido");
+        long cn = Build.VERSION.SDK_INT >= 28 ? nuovo.getLongVersionCode() : nuovo.versionCode, cv = Build.VERSION.SDK_INT >= 28 ? vecchio.getLongVersionCode() : vecchio.versionCode;
+        String conf = "scaricata la versione " + nuovo.versionName + ", installata la " + vecchio.versionName;
+        ChatBleService.log("aggiornamento: " + conf + " (codici " + cn + " e " + cv + ")");
+        if (cn <= cv) { e.fase("fatto", 100, "Nessun aggiornamento: " + conf + ". Se hai appena pubblicato, riprova fra qualche minuto"); return; }
+        e.fase("installo", 100, conf + ": chiedo ad Android di installare");
         installa(ctx, f);
     }
 
