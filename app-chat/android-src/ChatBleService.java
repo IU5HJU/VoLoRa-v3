@@ -41,7 +41,7 @@ public class ChatBleService extends Service {
     public static final UUID SERVIZIO = UUID.fromString("c49a1433-9f1b-4af8-9826-951953e47edb");
     public static final UUID CMD = UUID.fromString("c49a1434-9f1b-4af8-9826-951953e47edb"), EVT = UUID.fromString("c49a1436-9f1b-4af8-9826-951953e47edb"), DATA_OUT = UUID.fromString("c49a1437-9f1b-4af8-9826-951953e47edb");
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
-    public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA", ACT_ESCI = "it.iu5hju.volora3chat.ESCI";
+    public static final String ACT_AVVIA = "it.iu5hju.volora3chat.AVVIA", ACT_FERMA = "it.iu5hju.volora3chat.FERMA", ACT_ESCI = "it.iu5hju.volora3chat.ESCI", ACT_PAUSA = "it.iu5hju.volora3chat.PAUSA";
     static final String PREFS = "volora_chat_ble", K_ADDR = "addr", K_NOME = "nome", K_VOGLIO = "voglio";
     private static final String CANALE = "volora_chat_scheda";
     private static final int ID = 3301;
@@ -66,6 +66,8 @@ public class ChatBleService extends Service {
         if (crashLogInstallato) return;
         crashLogInstallato = true;
         final Context app = ctx.getApplicationContext();
+        ctxDiario = app;
+        try { log("=== avvio dell'app, versione " + app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName + " ==="); } catch (Exception e) { log("=== avvio dell'app ==="); }
         final Thread.UncaughtExceptionHandler prec = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override public void uncaughtException(Thread t, Throwable e) {
@@ -81,12 +83,30 @@ public class ChatBleService extends Service {
 
     public static String ultimoCrash(Context ctx) { return ctx.getApplicationContext().getSharedPreferences(PREFS, MODE_PRIVATE).getString("crash", ""); }
 
+    private static Context ctxDiario = null;
+    private static java.io.File fileDiario() { return ctxDiario == null ? null : new java.io.File(ctxDiario.getFilesDir(), "diario.txt"); }
+
+    // Il diario sta anche su FILE (21/12/2026: con il riavvio dell'app la copia in memoria si azzerava e le righe dell'aggiornamento andavano perse). Si tengono circa gli ultimi 60 kB.
     public static synchronized void log(String s) {
-        diario.addLast(FMT.format(new Date()) + " " + s);
+        String riga = FMT.format(new Date()) + " " + s;
+        diario.addLast(riga);
         while (diario.size() > 300) diario.removeFirst();
+        java.io.File f = fileDiario();
+        if (f == null) return;
+        try {
+            if (f.length() > 60000) {
+                byte[] tutto = new byte[(int) f.length()]; java.io.FileInputStream in = new java.io.FileInputStream(f); int o = 0, k; while (o < tutto.length && (k = in.read(tutto, o, tutto.length - o)) > 0) o += k; in.close();
+                java.io.FileOutputStream out = new java.io.FileOutputStream(f, false); out.write(tutto, tutto.length / 2, tutto.length - tutto.length / 2); out.close();
+            }
+            java.io.FileOutputStream w = new java.io.FileOutputStream(f, true); w.write((riga + "\n").getBytes("UTF-8")); w.close();
+        } catch (Exception e) { /* il diario su file non e' essenziale */ }
     }
 
     public static synchronized String diarioTesto() {
+        java.io.File f = fileDiario();
+        if (f != null && f.exists()) {
+            try { byte[] b = new byte[(int) f.length()]; java.io.FileInputStream in = new java.io.FileInputStream(f); int o = 0, k; while (o < b.length && (k = in.read(b, o, b.length - o)) > 0) o += k; in.close(); return new String(b, "UTF-8"); } catch (Exception e) { /* si ripiega sulla memoria */ }
+        }
         StringBuilder b = new StringBuilder();
         for (String r : diario) b.append(r).append('\n');
         return b.toString();
@@ -122,12 +142,12 @@ public class ChatBleService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         String act = intent == null ? ACT_AVVIA : intent.getAction();      // intent nullo = riavvio da parte di Android
-        if (ACT_FERMA.equals(act) || ACT_ESCI.equals(act)) {
+        if (ACT_FERMA.equals(act) || ACT_ESCI.equals(act) || ACT_PAUSA.equals(act)) {
             voglio = false;
-            if (!ACT_ESCI.equals(act)) sp.edit().putBoolean(K_VOGLIO, false).apply();       // «Esci» NON dimentica la scheda: alla riapertura l'app la ricollega; «Scollega» si
+            if (ACT_FERMA.equals(act)) sp.edit().putBoolean(K_VOGLIO, false).apply();       // «Esci» NON dimentica la scheda: alla riapertura l'app la ricollega; «Scollega» si
             avviaInPrimoPiano();
             chiudi();
-            imposta("spento", "scollegata dall'utente");
+            imposta("spento", ACT_PAUSA.equals(act) ? "fermo per l'aggiornamento dell'app" : "scollegata dall'utente");
             stopForeground(true); stopSelf();
             if (ACT_ESCI.equals(act)) { log("esco dall'app: processo chiuso"); android.os.Process.killProcess(android.os.Process.myPid()); }
             return START_NOT_STICKY;

@@ -62,7 +62,11 @@ public class VoloraChatPlugin extends Plugin {
                 if (conf != null) { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try { c.startActivity(conf); } catch (RuntimeException x) { evento("errore", 0, "non riesco ad aprire la conferma di Android: " + x.getMessage()); return; } }
                 evento("conferma", 100, "conferma l'installazione nella finestra di Android");
             } else if (st == PackageInstaller.STATUS_SUCCESS) evento("fatto", 100, "installata");
-            else evento("errore", 0, "Android ha rifiutato l'installazione (stato " + st + (m == null ? "" : ": " + m) + ")");
+            else {
+                evento("errore", 0, "Android non ha installato (stato " + st + (m == null ? "" : ": " + m) + ")");
+                ChatBleService.log("installazione non riuscita o annullata: riprendo il Bluetooth");
+                try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException x) { /* app in secondo piano */ }
+            }
         }
     };
 
@@ -98,7 +102,16 @@ public class VoloraChatPlugin extends Plugin {
     @PluginMethod
     public void aggiorna(PluginCall call) {
         call.resolve();
-        AggiornaApp.avvia(getContext(), new AggiornaApp.Esito() { @Override public void fase(String f, int p, String m) { evento(f, p, m); } });
+        // Prima si ferma ogni servizio attivo (collegamento con la scheda, notifica, wake lock): richiesta dell'autore, 21/12/2026 («se ci sono servizi attivi l'app non si aggiorna»). La scheda NON si dimentica:
+        // se l'aggiornamento non parte il servizio riprende, e dopo l'aggiornamento l'app si ricollega da sola all'apertura.
+        ChatBleService.log("aggiornamento: fermo il servizio del Bluetooth");
+        avvia(ChatBleService.ACT_PAUSA);
+        main.postDelayed(new Runnable() { @Override public void run() {
+            AggiornaApp.avvia(getContext(), new AggiornaApp.Esito() { @Override public void fase(String f, int p, String m) {
+                evento(f, p, m);
+                if ("errore".equals(f) || "fatto".equals(f)) { ChatBleService.log("aggiornamento: finito senza installare, riprendo il Bluetooth"); main.post(new Runnable() { @Override public void run() { try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { /* app in secondo piano */ } } }); }
+            } });
+        } }, 800L);
     }
 
     @PluginMethod
