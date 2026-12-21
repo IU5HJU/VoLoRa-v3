@@ -134,7 +134,7 @@ public class ChatBleService extends Service {
     public interface InvioAscolto { void ev(long id, String fase, int pct, int esito, int codice, int motivo); }
     public static volatile InvioAscolto invioAscolto = null;
     public static volatile ChatBleService istanza = null;
-    private static class Tx { long id; int obj; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false; }
+    private static class Tx { long id; int obj; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false, asking = false; byte[] begin; }
     private Tx tx = null;
     private Runnable watchdogTx = null;
     // Posizione (3c2, come la vecchia app: docs/app-sfondo-gps-v3.md): GPS del telefono letto dal servizio (ogni 3 s); alla scheda C_POSITION se ci si e' mossi di 25 m o sono passati 60 s; se il GPS tace da 30 s, il locatore scritto nell'app (riserva), ogni 60 s
@@ -561,6 +561,7 @@ public class ChatBleService extends Service {
         b[o++] = 0;                                                                   // nessun livello
         b[o++] = (byte) d.length; System.arraycopy(d, 0, b, o, d.length); o += d.length;
         b[o++] = 0;                                                                   // nessun nome
+        t.begin = b;
         posTick(true);
         tx = t;
         log("INVIO " + t.id + ": oggetto " + t.obj + ", " + testo.length + " byte a " + dest + ", CRC " + Long.toHexString(crc));
@@ -624,7 +625,14 @@ public class ChatBleService extends Service {
             log("la scheda dice ABORT: motivo " + (v.length > 3 ? (v[3] & 255) : -1));
         } else if (tipo == 0x82 && v.length >= 4) {     // E_ERR: il codice 11 non e' un errore (la scheda sta chiamando il nodo)
             int code = v[3] & 255;
-            if (code == 11) { log("la scheda sta chiamando il nodo (non e' un errore)"); return; }
+            if (code == 11) { t.asking = true; log("la scheda sta chiamando il nodo (non e' un errore): aspetto il SI"); return; }
+            if (code == 14 && t.asking) {       // il nodo ha detto SI: si rimanda lo STESSO C_BEGIN, che stavolta parte (come la pagina del telefono)
+                t.asking = false;
+                log("il nodo ha accettato: rimando il C_BEGIN");
+                final Tx tt = t;
+                main.postDelayed(new Runnable() { @Override public void run() { if (tx == tt) { posTick(true); accoda(tt.begin); armaWatchdogTx(30000L, "la scheda non risponde al comando di invio"); } } }, 400L);
+                return;
+            }
             fineTx(3, code, 0, "rifiutato dalla scheda");
         } else if (tipo == 0x86 && v.length >= 4) {     // E_DONE: 0 consegnato, 1 fallito, 2 annullato
             fineTx(v[3] & 255, 0, 0, "");
