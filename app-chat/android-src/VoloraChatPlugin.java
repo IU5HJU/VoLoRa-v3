@@ -46,7 +46,8 @@ import java.util.Map;
 
 @CapacitorPlugin(name = "VoloraChat", permissions = {
     @Permission(alias = "bluetooth", strings = { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" }),
-    @Permission(alias = "notifiche", strings = { "android.permission.POST_NOTIFICATIONS" })
+    @Permission(alias = "notifiche", strings = { "android.permission.POST_NOTIFICATIONS" }),
+    @Permission(alias = "posizione", strings = { "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION" })
 })
 public class VoloraChatPlugin extends Plugin {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -164,6 +165,9 @@ public class VoloraChatPlugin extends Plugin {
         o.put("schedaChip", ChatBleService.schedaChip);
         o.put("eventi", ChatBleService.nEvt);
         o.put("ricevuti", ChatBleService.nRicevuti);
+        o.put("posSorgente", ChatBleService.posSorgente);
+        o.put("posLoc", ChatBleService.posLoc);
+        o.put("posPermesso", getPermissionState("posizione") == PermissionState.GRANTED);
         o.put("crcErrati", ChatBleService.nCrcErrati);
         o.put("etaS", ChatBleService.dal == 0 ? 0 : (SystemClock.elapsedRealtime() - ChatBleService.dal) / 1000);
         return o;
@@ -171,17 +175,23 @@ public class VoloraChatPlugin extends Plugin {
 
     @PluginMethod
     public void permessi(PluginCall call) {
-        if (getPermissionState("bluetooth") == PermissionState.GRANTED && getPermissionState("notifiche") == PermissionState.GRANTED) { risposta(call); return; }
-        requestPermissionForAliases(new String[] { "bluetooth", "notifiche" }, call, "dopoPermessi");
+        if (getPermissionState("bluetooth") == PermissionState.GRANTED && getPermissionState("notifiche") == PermissionState.GRANTED && getPermissionState("posizione") == PermissionState.GRANTED) { risposta(call); return; }
+        requestPermissionForAliases(new String[] { "bluetooth", "notifiche", "posizione" }, call, "dopoPermessi");
     }
 
     @PermissionCallback
-    private void dopoPermessi(PluginCall call) { risposta(call); }
+    private void dopoPermessi(PluginCall call) {
+        risposta(call);
+        // con il permesso di posizione appena dato il servizio riparte per leggere il GPS (e prendere il tipo «posizione»)
+        SharedPreferences sp = getContext().getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE);
+        if (getPermissionState("posizione") == PermissionState.GRANTED && sp.getBoolean(ChatBleService.K_VOGLIO, false) && !sp.getString(ChatBleService.K_ADDR, "").isEmpty()) { try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { /* app in secondo piano */ } }
+    }
 
     private void risposta(PluginCall call) {
         JSObject o = new JSObject();
         o.put("bluetooth", getPermissionState("bluetooth") == PermissionState.GRANTED);
         o.put("notifiche", getPermissionState("notifiche") == PermissionState.GRANTED);
+        o.put("posizione", getPermissionState("posizione") == PermissionState.GRANTED);
         call.resolve(o);
     }
 
@@ -262,6 +272,19 @@ public class VoloraChatPlugin extends Plugin {
             try { e = sv.invia(id, dest == null ? "" : dest.toUpperCase(), (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (RuntimeException x) { e = "errore: " + x; }
             if (e == null) call.resolve(); else call.reject(e);
         } });
+    }
+
+    // Locatore di riserva (6 caratteri, per esempio JN53ml): si salva nelle impostazioni e il servizio lo manda alla scheda quando il GPS del telefono non da' un fix
+    @PluginMethod
+    public void locatore(PluginCall call) {
+        String l = call.getString("loc", "");
+        l = l == null ? "" : l.trim();
+        if (!l.isEmpty() && !l.matches("[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")) { call.reject("locatore non valido: due lettere, due cifre, due lettere (per esempio JN53ml)"); return; }
+        if (!l.isEmpty()) l = l.substring(0, 2).toUpperCase() + l.substring(2, 4) + l.substring(4).toLowerCase();
+        getContext().getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE).edit().putString("loc", l).commit();
+        ChatBleService.posLoc = l;
+        ChatBleService.log("locatore di riserva: " + (l.isEmpty() ? "tolto" : l));
+        call.resolve(statoObj());
     }
 
     @PluginMethod

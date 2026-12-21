@@ -23,8 +23,13 @@ import android.content.Context;
 import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -57,6 +62,7 @@ public class ChatBleService extends Service {
     public static volatile int ricolleghi = 0;
     public static volatile String schedaCall = "", schedaChip = "";     // dal E_INFO della scheda (3b1)
     public static volatile int schedaVersione = 0, nEvt = 0, nDati = 0;
+    public static volatile String posSorgente = "nessuna", posLoc = "";      // da dove viene la posizione mandata alla scheda: gps / locatore / nessuna
     public static volatile Ascolto ascolto = null;
     private static final ArrayDeque<String> diario = new ArrayDeque<String>();
     private static final SimpleDateFormat FMT = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -131,6 +137,13 @@ public class ChatBleService extends Service {
     private static class Tx { long id; int obj; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false; }
     private Tx tx = null;
     private Runnable watchdogTx = null;
+    // Posizione (3c2, come la vecchia app: docs/app-sfondo-gps-v3.md): GPS del telefono letto dal servizio (ogni 3 s); alla scheda C_POSITION se ci si e' mossi di 25 m o sono passati 60 s; se il GPS tace da 30 s, il locatore scritto nell'app (riserva), ogni 60 s
+    private LocationManager lm = null;
+    private boolean gpsAttivo = false, posAny = false;
+    private double fixLat = 0, fixLon = 0, posLat = 0, posLon = 0;
+    private long fixMs = 0, posMs = 0;
+    private String posSorg = "";
+    private Runnable posLoop = null;
     private boolean scritturaInCorso = false;
     public static volatile int nRicevuti = 0, nCrcErrati = 0;
     private boolean infoRicevuto = false, scritturaConfermata = false, attesaBond = false;
@@ -160,6 +173,7 @@ public class ChatBleService extends Service {
             voglio = false;
             if (ACT_FERMA.equals(act)) sp.edit().putBoolean(K_VOGLIO, false).apply();       // «Esci» NON dimentica la scheda: alla riapertura l'app la ricollega; «Scollega» si
             avviaInPrimoPiano();
+            fermaGps();
             chiudi();
             imposta("spento", ACT_PAUSA.equals(act) ? "fermo per l'aggiornamento dell'app" : "scollegata dall'utente");
             stopForeground(true); stopSelf();
@@ -177,6 +191,11 @@ public class ChatBleService extends Service {
                 if (pm != null) { wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "volorachat:scheda"); wl.setReferenceCounted(false); wl.acquire(); }
             } catch (RuntimeException e) { wl = null; }
         }
+        avviaGps();
+        if (posLoop == null) {
+            posLoop = new Runnable() { @Override public void run() { if (!voglio) { posLoop = null; return; } posTick(false); main.postDelayed(this, 5000L); } };
+            main.postDelayed(posLoop, 5000L);
+        }
         if (gatt == null) collega();
         return START_STICKY;
     }
@@ -184,7 +203,11 @@ public class ChatBleService extends Service {
     private void avviaInPrimoPiano() {
         Notification n = notifica();
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            if (Build.VERSION.SDK_INT >= 29) {
+                int tipo = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+                if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) tipo |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;       // il tipo «posizione» solo con il permesso (Android 14 altrimenti rifiuta)
+                startForeground(ID, n, tipo);
+            }
             else startForeground(ID, n);
         } catch (RuntimeException e) {
             log("servizio in primo piano non partito: " + e.getMessage());
@@ -441,6 +464,75 @@ public class ChatBleService extends Service {
 
 
 
+
+    // ---- posizione (3c2)
+    private static long quant(double v, double lo, double span) { long q = Math.round((v - lo) / span * 16777216.0); return q < 0 ? 0 : q > 16777215L ? 16777215L : q; }
+
+    private static double distanzaM(double la1, double lo1, double la2, double lo2) {
+        double r = 6371000.0, k = Math.PI / 180.0, dla = (la2 - la1) * k, dlo = (lo2 - lo1) * k;
+        double h = Math.sin(dla / 2) * Math.sin(dla / 2) + Math.cos(la1 * k) * Math.cos(la2 * k) * Math.sin(dlo / 2) * Math.sin(dlo / 2);
+        return 2 * r * Math.asin(Math.min(1.0, Math.sqrt(h)));
+    }
+
+    private final LocationListener ascoltoGps = new LocationListener() {
+        @Override public void onLocationChanged(Location l) {
+            boolean primo = fixMs == 0;
+            fixLat = l.getLatitude(); fixLon = l.getLongitude(); fixMs = SystemClock.elapsedRealtime();
+            if (primo) log("GPS del telefono: primo fix");
+            posTick(false);
+        }
+        @Override public void onProviderEnabled(String p) { }
+        @Override public void onProviderDisabled(String p) { }
+        @Override public void onStatusChanged(String p, int st, Bundle e) { }
+    };
+
+    private void avviaGps() {
+        if (gpsAttivo) return;
+        try {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { log("GPS del telefono: manca il permesso di posizione (menu Posizione)"); return; }
+            lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+            if (lm == null || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) { log("GPS del telefono spento: uso il locatore se c'e'"); return; }
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 3000L, 0f, ascoltoGps, Looper.getMainLooper());
+            gpsAttivo = true; log("GPS del telefono acceso");
+        } catch (SecurityException e) { log("GPS del telefono: permesso negato"); }
+        catch (RuntimeException e) { log("GPS del telefono non avviato: " + e); }
+    }
+
+    private void fermaGps() {
+        if (lm != null && gpsAttivo) { try { lm.removeUpdates(ascoltoGps); } catch (RuntimeException e) { /* gia' tolto */ } }
+        gpsAttivo = false; lm = null; fixMs = 0;
+    }
+
+    // Decide che cosa mandare alla scheda (C_POSITION 0x02 + 7 byte). forza = manda comunque (collegamento appena pronto, prima di un invio).
+    private void posTick(boolean forza) {
+        long now = SystemClock.elapsedRealtime();
+        boolean gps = fixMs != 0 && now - fixMs < 30000;
+        String loc = getSharedPreferences(PREFS, MODE_PRIVATE).getString("loc", "");
+        String sorg = gps ? "gps" : (loc.isEmpty() ? "nessuna" : "locatore");
+        if (!sorg.equals(posSorgente)) { posSorgente = sorg; posLoc = loc; log("posizione da: " + sorg); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+        posLoc = loc;
+        if (!voglio || gatt == null || !infoRicevuto) return;
+        byte[] blocco = null;
+        if (gps) {
+            boolean mosso = !posAny || !"gps".equals(posSorg) || distanzaM(posLat, posLon, fixLat, fixLon) >= 25.0;
+            if (forza || mosso || now - posMs >= 60000L) {
+                long a = quant(fixLat, -90.0, 180.0), o = quant(fixLon, -180.0, 360.0);
+                blocco = new byte[] { 1, (byte) (a >> 16), (byte) (a >> 8), (byte) a, (byte) (o >> 16), (byte) (o >> 8), (byte) o };
+            }
+        } else if (!loc.isEmpty()) {
+            if (forza || !"locatore".equals(posSorg) || now - posMs >= 60000L) {
+                blocco = new byte[7]; blocco[0] = 0;
+                byte[] c = loc.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                System.arraycopy(c, 0, blocco, 1, Math.min(6, c.length));
+            }
+        }
+        if (blocco == null) return;
+        byte[] cmd = new byte[8]; cmd[0] = 0x02; System.arraycopy(blocco, 0, cmd, 1, 7);
+        posAny = true; posMs = now; posSorg = sorg; posLat = fixLat; posLon = fixLon;
+        log("posizione alla scheda: " + (gps ? String.format(Locale.US, "GPS %.5f, %.5f", fixLat, fixLon) : "locatore " + loc));
+        accoda(cmd);
+    }
+
     // ---- invio (3c1): C_BEGIN, poi la scheda chiede i byte con E_PULL e li scriviamo su data_in; avanzamento e E_DONE. Formati come la pagina del telefono (site/telefono.html).
     private static long crc32(byte[] b) { java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(b); return c.getValue(); }
 
@@ -469,6 +561,7 @@ public class ChatBleService extends Service {
         b[o++] = 0;                                                                   // nessun livello
         b[o++] = (byte) d.length; System.arraycopy(d, 0, b, o, d.length); o += d.length;
         b[o++] = 0;                                                                   // nessun nome
+        posTick(true);
         tx = t;
         log("INVIO " + t.id + ": oggetto " + t.obj + ", " + testo.length + " byte a " + dest + ", CRC " + Long.toHexString(crc));
         accoda(b);
@@ -641,6 +734,7 @@ public class ChatBleService extends Service {
             schedaCall = new String(v, 13, v[12] & 255, java.nio.charset.StandardCharsets.US_ASCII);
             infoRicevuto = true;
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
+            posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
         } else if (tipo == 0x81 || tipo == 0x82 || tipo == 0x85 || tipo == 0x86 || tipo == 0x89 || tipo == 0x8A || tipo == 0x96) {
             eventoInvio(tipo, v);
         } else if (tipo == 0x87) {
@@ -655,6 +749,7 @@ public class ChatBleService extends Service {
     @Override
     public void onDestroy() {
         voglio = false;
+        fermaGps();
         if (istanza == this) istanza = null;
         try { unregisterReceiver(bondRx); } catch (RuntimeException e) { /* non registrato */ }
         chiudi();

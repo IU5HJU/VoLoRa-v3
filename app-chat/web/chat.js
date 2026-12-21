@@ -207,6 +207,7 @@
     body.appendChild(item('Nuova chat', 'scrivi a un nominativo', newChat));
     body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
+    body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Aggiorna l\'app', 'scarica l\'ultima versione e la installa sopra questa', aggiornaApp));
@@ -231,6 +232,21 @@
       toast('Non riesco a copiare: il testo e\' selezionato, usa Copia del telefono');
     }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(testo).then(function () { toast('Diario copiato: incollalo in un messaggio'); }, ripiego); else ripiego();
+  }
+  // ----- posizione (3c2): GPS del telefono (principale) e locatore (riserva), come la vecchia app
+  async function posizioneDlg() {
+    if (!BT.disponibile) { modal('Posizione', el('div', 'muted', 'La posizione per la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }
+    var body = el('div'), st = el('div', 'muted'), inp = document.createElement('input'), err = el('div', 'err');
+    inp.placeholder = 'Locatore di riserva (per esempio JN53ml)'; inp.maxLength = 6; inp.autocapitalize = 'off'; inp.spellcheck = false; inp.style.marginTop = '10px';
+    function nomeSorg(x) { return x === 'gps' ? 'GPS del telefono' : x === 'locatore' ? 'locatore di riserva' : 'nessuna (scrivi il locatore o consenti il GPS)'; }
+    function mostra() { var s = BT.ultimo(); st.textContent = 'Alla scheda va: ' + nomeSorg(s.posSorgente || 'nessuna') + '. Permesso di posizione: ' + (s.posPermesso ? 'dato' : 'non dato') + '. Il GPS e\' la fonte principale: se non da\' un fix da 30 secondi si usa il locatore. Si manda un nuovo punto se ci si muove di 25 m o dopo 60 secondi.'; if (document.activeElement !== inp && inp.value === '') inp.value = s.posLoc || ''; }
+    BT.onStato(mostra); mostra();
+    body.appendChild(st); body.appendChild(inp); body.appendChild(err);
+    modal('Posizione', body, [
+      { label: 'Chiudi' },
+      { label: 'Consenti il GPS', keep: true, fn: async function () { try { var p = await BT.permessi(); await BT.rileggi(); err.textContent = p.posizione ? '' : 'Permesso di posizione non dato.'; } catch (e) { err.textContent = String(e && e.message || e); } } },
+      { label: 'Salva locatore', cls: 'p', keep: true, fn: async function () { try { await BT.locatore(inp.value); err.textContent = ''; toast(inp.value.trim() ? 'Locatore salvato' : 'Locatore tolto'); } catch (e) { err.textContent = String(e && e.message || e); } } }
+    ]);
   }
   async function schedaBt() {
     if (!BT.disponibile) { modal('Scheda Bluetooth', el('div', 'muted', 'Il collegamento con la scheda funziona solo nell\'app per Android. Qui (anteprima nel browser) non c\'e\'.'), [{ label: 'Chiudi' }]); return; }

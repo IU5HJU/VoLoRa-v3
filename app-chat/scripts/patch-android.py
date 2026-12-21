@@ -28,9 +28,13 @@ def bluetooth():
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- «Aggiorna l'app» (AggiornaApp): installare il nuovo APK sopra questo; Internet serve solo quando si preme il pulsante -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Posizione del telefono mandata alla scheda dal servizio (3c2) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 """
-        servizio = '    <service android:name=".ChatBleService" android:exported="false" android:foregroundServiceType="connectedDevice" />\n'
+        servizio = '    <service android:name=".ChatBleService" android:exported="false" android:foregroundServiceType="connectedDevice|location" />\n'
         xml, n = re.subn(r"(</manifest>)", add + r"\1", xml, count=1)
         assert n == 1, "manifest senza </manifest>"
         xml, n = re.subn(r"(</application>)", servizio + r"    \1", xml, count=1)

@@ -109,6 +109,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
       esci: async () => { window.__esci = true; },
+      locatore: async o => { st = Object.assign({}, st, { posLoc: o.loc, posSorgente: o.loc ? 'locatore' : 'nessuna' }); window.__loc = o.loc; fire(); return Object.assign({}, st); },
       invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), 250); },
       inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
@@ -153,6 +154,11 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   check(await p2.evaluate(() => !window.__agg), 'aprire l\'app NON avvia l\'aggiornamento da solo');
   await p2.click('#m-btns button:has-text("Aggiorna ora")'); await p2.waitForFunction(() => document.getElementById('m-body').textContent.includes('40%'));
   check(await p2.evaluate(() => window.__agg === true), '«Aggiorna ora» chiama il plugin e mostra l\'avanzamento (40%)');
+  await p2.click('#m-btns button:has-text("Chiudi")');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Posizione")');
+  check((await p2.textContent('#m-body')).includes('Alla scheda va: nessuna'), 'la finestra Posizione dice che per ora non c\'e\' nessuna posizione');
+  await p2.fill('#m-body input', 'jn53ML'); await p2.click('#m-btns button:has-text("Salva locatore")'); await p2.waitForTimeout(200);
+  check(await p2.evaluate(() => window.__loc) === 'jn53ML' && (await p2.textContent('#m-body')).includes('locatore di riserva'), 'il locatore si salva e la finestra dice che alla scheda va il locatore');
   await p2.click('#m-btns button:has-text("Chiudi")');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Esci dall\'app")'); await p2.waitForTimeout(150);
   check(await p2.evaluate(() => window.__esci === true), 'la voce «Esci dall\'app» chiama il plugin');
