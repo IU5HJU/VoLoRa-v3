@@ -76,7 +76,7 @@ public class ChatBleService extends Service {
     private PowerManager.WakeLock wl = null;
     private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null;
     private int passo = 0, tentativiHello = 0;
-    private boolean infoRicevuto = false;
+    private boolean infoRicevuto = false, scritturaConfermata = false;
 
     private void imposta(String nuovo, String det) {
         stato = nuovo; dettaglio = det; dal = SystemClock.elapsedRealtime();
@@ -255,6 +255,7 @@ public class ChatBleService extends Service {
         public void onCharacteristicWrite(final BluetoothGatt g, final BluetoothGattCharacteristic c, final int st) {
             main.post(new Runnable() { @Override public void run() {
                 if (g != gatt) return;
+                scritturaConfermata = true;
                 log("HELLO scritto: stato " + st + (st == 0 ? "" : " (se Android chiede il codice a 6 cifre della scheda, inseriscilo)"));
                 if (st != BluetoothGatt.GATT_SUCCESS && !infoRicevuto) riprovaHello(g);
             } });
@@ -299,7 +300,17 @@ public class ChatBleService extends Service {
         boolean ok;
         if (Build.VERSION.SDK_INT >= 33) ok = g.writeCharacteristic(cCmd, hello, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0;
         else { cCmd.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); cCmd.setValue(hello); ok = g.writeCharacteristic(cCmd); }
-        log("HELLO inviato (tentativo " + tentativiHello + (ok ? ")" : ", rifiutato dal telefono)"));
+        String bond;
+        try { int b = g.getDevice().getBondState(); bond = b == BluetoothDevice.BOND_BONDED ? "abbinata" : b == BluetoothDevice.BOND_BONDING ? "abbinamento in corso" : "NON abbinata"; } catch (SecurityException e) { bond = "?"; }
+        log("HELLO inviato (tentativo " + tentativiHello + (ok ? "" : ", rifiutato dal telefono") + "), scheda " + bond);
+        scritturaConfermata = false;
+        final int n = tentativiHello;
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (!voglio || g != gatt || scritturaConfermata || infoRicevuto || n != tentativiHello) return;
+            String b2;
+            try { int b = g.getDevice().getBondState(); b2 = b == BluetoothDevice.BOND_BONDED ? "abbinata" : b == BluetoothDevice.BOND_BONDING ? "abbinamento in corso" : "NON abbinata"; } catch (SecurityException e) { b2 = "?"; }
+            log("nessuna conferma della scrittura dopo 8 s (tentativo " + n + "), scheda " + b2);
+        } }, 8000L);
         if (!ok) riprovaHello(g);
     }
 
