@@ -669,9 +669,10 @@ public class ChatBleService extends Service {
             log("la scheda dice ABORT: motivo " + (v.length > 3 ? (v[3] & 255) : -1));
         } else if (tipo == 0x82 && v.length >= 4) {     // E_ERR: il codice 11 non e' un errore (la scheda sta chiamando il nodo)
             int code = v[3] & 255;
-            if (code == 11) { t.asking = true; log("la scheda sta chiamando il nodo (non e' un errore): aspetto il SI"); return; }
+            if (code == 11) { if (!t.asking) avviso(t, "chiedo", 0, -1, 0); t.asking = true; log("la scheda sta chiamando il nodo (non e' un errore): aspetto il SI"); return; }
             if (code == 14 && t.asking) {       // il nodo ha detto SI: si rimanda lo STESSO C_BEGIN, che stavolta parte (come la pagina del telefono)
                 t.asking = false;
+                avviso(t, "si", 0, -1, 0);
                 log("il nodo ha accettato: rimando il C_BEGIN");
                 final Tx tt = t;
                 main.postDelayed(new Runnable() { @Override public void run() { if (tx == tt) { posTick(true); accoda(tt.begin); armaWatchdogTx(30000L, "la scheda non risponde al comando di invio"); } } }, 400L);

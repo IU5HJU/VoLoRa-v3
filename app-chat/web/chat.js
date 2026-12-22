@@ -42,9 +42,23 @@
       default: return '';
     }
   }
+  function faseOra(e, r) {
+    var cq = r.dest === 'CQ';
+    switch (e.phase) {
+      case 1: return cq ? 'Cerco le stazioni in ascolto (HELLO a R' + e.cur + ' ' + rungKind(e.cur) + '). Il CQ di gruppo aspetta anche altre risposte: puo\' volerci circa un minuto.' : 'Cerco il destinatario (HELLO a R' + e.cur + ' ' + rungKind(e.cur) + '): risponde quando e\' in ascolto, di solito pochi secondi.';
+      case 2: return 'Misuro il livello del collegamento' + (e.level ? ' (' + e.level + ' dBm)' : '') + ' per scegliere il gradino';
+      case 3: return 'Passo a R' + e.target + ' ' + rungKind(e.target) + ' (' + rungDet(e.target) + ')';
+      case 4: return 'Provo R' + e.target + ' ' + rungKind(e.target) + ': mando 8 pacchetti di prova' + (e.fresh && e.exp > 0 ? ' (' + e.rec + ' su ' + e.exp + ' ricevuti)' : '');
+      case 5: return 'Invio i dati a R' + e.cur + ' ' + rungKind(e.cur) + ' (' + rungDet(e.cur) + ')';
+      case 6: return 'Risincronizzo il collegamento';
+      default: return '';
+    }
+  }
   var radio = {};      // per messaggio in invio: { rung, eta, t0, righe: [{t, txt}] }  (a fine invio si salva in meta.radio)
   function radioDi(id) { return radio[id] || (radio[id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }); }
   function radioRiga2(r, txt) { r.righe.push({ t: Date.now(), txt: txt }); }
+  // «cosa sta facendo la scheda adesso» (richiesta dell'autore, 22/12/2026: l'avviso a R5 e la ricerca del CQ restano, ma l'operatore deve capire in cosa consiste l'attesa)
+  function radioOra(id, txt) { var r = radioDi(id); r.ora = txt; r.oraDa = Date.now(); }
   function radioRiga(id, txt) { var r = radioDi(id); r.righe.push({ t: Date.now(), txt: txt }); while (r.righe.length > 16) r.righe.shift(); }
   function radioRow(m, rd) {
     var row = el('div', 'rl'), r = rd.rung, lento = (rd.eta > 120) || (r >= 9);
@@ -53,6 +67,7 @@
     if (m.state === 'sending' && rd.eta) row.appendChild(el('span', lento ? 'lento' : '', (lento ? 'lento \u00b7 ' : '') + 'circa ' + (rd.eta > 120 ? Math.round(rd.eta / 6) / 10 + ' min' : rd.eta + ' s')));
     if (m.state !== 'sending' && rd.durataS) row.appendChild(el('span', '', 'in ' + (rd.durataS > 120 ? Math.round(rd.durataS / 6) / 10 + ' min' : rd.durataS + ' s')));
     row.appendChild(el('span', 'det', 'dettaglio \u203a'));
+    if (m.state === 'sending' && rd.ora) { var nw = el('div', 'now'); nw.dataset.da = rd.oraDa; nw.appendChild(el('span', 'tx', '\u25b8 ' + rd.ora)); nw.appendChild(el('span', 'sec', ' \u00b7 da ' + Math.max(0, Math.round((Date.now() - rd.oraDa) / 1000)) + ' s')); row.appendChild(nw); }
     row.addEventListener('click', function (ev) { ev.stopPropagation(); dettaglioRadio(m, rd); });
     return row;
   }
@@ -68,6 +83,7 @@
     if (m.state === 'sending' && window.VLBle && window.VLBle.disponibile) bt.unshift({ label: 'Annulla l\'invio', cls: 'bad', fn: function () { window.VLBle.annulla().catch(function () { /* nessun invio */ }); } });
     modal('Radio \u00b7 invio a ' + (m.to === 'CQ' ? 'tutti (CQ)' : m.to), body, bt);
   }
+  setInterval(function () { var l = document.querySelectorAll('#msgs .now'); for (var i = 0; i < l.length; i++) { var da = parseInt(l[i].dataset.da, 10), sp = l[i].querySelector('.sec'); if (sp && da) sp.textContent = ' \u00b7 da ' + Math.max(0, Math.round((Date.now() - da) / 1000)) + ' s'; } }, 1000);
   var progress = {};      // percentuale dell'invio in corso, per messaggio (non si salva)
   function stateText(m) {
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
@@ -293,6 +309,7 @@
       }
       if (!oldest) return;
       sendingId = oldest.id; await S.updateMessage(oldest.id, { state: 'sending' }); await refreshOpen();
+      radioDi(oldest.id).dest = oldest.to;
       try {
         if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
         else await window.VLBle.invia(oldest.id, oldest.to, oldest.text);
@@ -317,14 +334,16 @@
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
       if (e.fase === 'fine') { fineInvio(e); return; }
-      if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); }
+      if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); radioOra(e.id, 'Chiedo alla scheda di partire'); refreshOpen(); }
+      if (e.fase === 'chiedo') { var cq = false; radioRiga(e.id, 'Avviso a R5: chiedo di aprire i dati e aspetto il SI'); radioOra(e.id, 'Avviso a R5: chiedo al destinatario (o al nodo) di aprire i dati. Aspetto il SI per al massimo 10 s (20 s per un CQ); se e\' gia\' in Dati non risponde e si parte comunque.'); refreshOpen(); }
+      if (e.fase === 'si') { radioRiga(e.id, 'Avviso concluso: passo ai dati'); radioOra(e.id, 'Avviso concluso: riapro la radio sui dati e rimando la richiesta'); refreshOpen(); }
       if (e.fase === 'invio') { progress[e.id] = { pct: 0, eta: e.eta || 0 }; var rr = radioDi(e.id); rr.eta = e.eta || 0; if (e.rung >= 0) rr.rung = e.rung; radioRiga(e.id, 'La scheda e\' pronta: gradino R' + e.rung + ' ' + rungKind(e.rung) + ' (' + rungDet(e.rung) + '), tempo stimato ' + (e.eta || '?') + ' s'); refreshOpen(); }
       if (e.fase === 'avanza') { progress[e.id] = { pct: e.pct, eta: (progress[e.id] || {}).eta || 0 }; refreshOpen(); }
     });
     window.VLBle.onFase(function (e) {
       var t = faseTxt(e); if (!t) return;
       var r = radioDi(e.id); if (e.phase === 5) r.rung = e.cur; else if ((e.phase === 3 || e.phase === 4) && e.target >= 0) r.rung = e.target;
-      radioRiga(e.id, t); refreshOpen();
+      radioRiga(e.id, t); radioOra(e.id, faseOra(e, r)); refreshOpen();
     });
     window.VLBle.onStato(function () { nextSend(); });
     window.VLBle.onRiproduzione(function () { fineSuono(); });
