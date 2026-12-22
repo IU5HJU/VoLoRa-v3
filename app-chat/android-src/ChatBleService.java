@@ -111,6 +111,13 @@ public class ChatBleService extends Service {
         } catch (Exception e) { /* il diario su file non e' essenziale */ }
     }
 
+    public static synchronized void svuotaDiario() {
+        diario.clear();
+        java.io.File f = fileDiario();
+        if (f != null) f.delete();
+        log("=== diario svuotato ===");
+    }
+
     public static synchronized String diarioTesto() {
         java.io.File f = fileDiario();
         if (f != null && f.exists()) {

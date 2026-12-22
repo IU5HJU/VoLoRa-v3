@@ -209,6 +209,7 @@
     body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
+    body.appendChild(item('Diario', 'che cosa ha fatto l\'app: scheda, invii, posizione, aggiornamenti', diarioDlg));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Aggiorna l\'app', 'scarica l\'ultima versione e la installa sopra questa', aggiornaApp));
@@ -234,6 +235,22 @@
     }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(testo).then(function () { toast('Diario copiato: incollalo in un messaggio'); }, ripiego); else ripiego();
   }
+  // ----- diario dell'app (22/12/2026: non e' piu' solo del Bluetooth, ha una voce sua nel menu)
+  async function diarioDlg() {
+    if (!BT.disponibile) { modal('Diario', el('div', 'muted', 'Il diario c\'e\' solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }
+    var body = el('div'), pre = el('pre', 'log', ''), testo = '';
+    pre.style.cssText = 'max-height:52vh;overflow:auto;font-size:11px;white-space:pre-wrap;text-align:left;user-select:text;-webkit-user-select:text';
+    async function carica() { try { testo = await BT.diario(); } catch (e) { testo = 'diario non leggibile: ' + (e && e.message || e); } pre.textContent = testo || '(vuoto)'; pre.scrollTop = pre.scrollHeight; }
+    body.appendChild(el('div', 'muted', 'Le ultime righe in fondo. Il diario resta anche se l\'app si riavvia (circa gli ultimi 60 kB).'));
+    body.appendChild(pre); await carica();
+    modal('Diario', body, [
+      { label: 'Chiudi' },
+      { label: 'Svuota', keep: true, fn: async function () { try { await BT.diarioSvuota(); } catch (e) { /* niente da svuotare */ } await carica(); } },
+      { label: 'Aggiorna', keep: true, fn: carica },
+      { label: 'Copia ultime 150', cls: 'p', keep: true, fn: function () { copia(testo.split('\n').slice(-150).join('\n'), pre); } }
+    ]);
+  }
+
   // ----- posizione (3c2): GPS del telefono (principale) e locatore (riserva), come la vecchia app
   async function posizioneDlg() {
     if (!BT.disponibile) { modal('Posizione', el('div', 'muted', 'La posizione per la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }
@@ -270,10 +287,6 @@
     modal('Scheda Bluetooth', body, [
       { label: 'Chiudi' },
       { label: 'Scollega', keep: false, fn: async function () { try { await BT.scollega(); } catch (e) { toast(String(e && e.message || e)); } } },
-      { label: 'Diario', keep: true, fn: async function () { var d = await BT.diario(); lista.textContent = ''; var pre = el('pre', 'log', d || '(vuoto)'); pre.style.cssText = 'max-height:40vh;overflow:auto;font-size:11px;white-space:pre-wrap;text-align:left;user-select:text;-webkit-user-select:text';
-        var cp = el('button', 'p', 'Copia le ultime 150 righe'); cp.style.cssText = 'margin:6px 0;padding:8px 14px';
-        cp.addEventListener('click', function () { var righe = d.split('\n'); copia(righe.slice(-150).join('\n'), pre); });
-        lista.appendChild(cp); lista.appendChild(pre); } },
       { label: 'Cerca schede', cls: 'p', keep: true, fn: cerca }
     ]);
   }

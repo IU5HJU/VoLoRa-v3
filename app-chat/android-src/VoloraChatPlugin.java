@@ -200,6 +200,9 @@ public class VoloraChatPlugin extends Plugin {
     public void stato(PluginCall call) { call.resolve(statoObj()); }
 
     @PluginMethod
+    public void diarioSvuota(PluginCall call) { ChatBleService.svuotaDiario(); call.resolve(); }
+
+    @PluginMethod
     public void diario(PluginCall call) {
         JSObject o = new JSObject();
         String cr = ChatBleService.ultimoCrash(getContext());

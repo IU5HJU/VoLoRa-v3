@@ -143,10 +143,10 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.evaluate(() => { window.__inv = null; });
   const mem = await p2.evaluate(async () => (await window.VLCHAT.store.listChats()).length);
   check(mem > 0, 'la memoria ha le chat dopo l\'invio');
-  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")'); await p2.click('#m-btns button:has-text("Diario")');
-  check((await p2.textContent('#m-body')).includes('10:00:01 pronto') && (await p2.textContent('#m-body')).includes('MTU 247'), 'il diario e lo stato (MTU 247) si vedono');
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Diario")');
+  check((await p2.textContent('#m-body')).includes('10:00:01 pronto'), 'il diario ha una voce sua nel menu e si vede');
   await p2.evaluate(() => { window.__copiato = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true }); });
-  await p2.click('#m-body button:has-text("Copia le ultime 150 righe")'); await p2.waitForTimeout(200);
+  await p2.click('#m-btns button:has-text("Copia ultime 150")'); await p2.waitForTimeout(200);
   check((await p2.evaluate(() => window.__copiato) || '').includes('10:00:01 pronto'), 'il pulsante «Copia il diario» mette il diario negli appunti');
   await p2.click('#m-btns button:has-text("Chiudi")');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Aggiorna l\'app")');
