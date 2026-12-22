@@ -83,6 +83,7 @@ class LiveBridge : public img::ObjectSource {
   void setTextSender(TextSendFn send, void* ctx) { textSend_ = send; textCtx_ = ctx; }
   // Messaggi di testo della chat (22/12/2026): il motore (msg_engine.h) e' attaccato alla Station; il ponte porta i comandi del telefono (C_MSG_SEND) e gli eventi (E_MSG_ID, E_MSG_STATE, E_MSG_RX).
   void setMsgEngine(msg::Engine* e) { msg_ = e; }
+  void setMsgEnabled(bool on) { msgOn_ = on; }              // false = la scheda e' in un modo che non li porta (voce diretta): errore 10
   void setGps(const uint8_t* block7) { haveGps_ = block7 != nullptr; if (block7) memcpy(gpsPos_, block7, 7); refreshPos(); }
   const uint8_t* positionBlock() const { return pos_; }
   // "JN53ab" (locatore) o "GPS" (posizione assoluta) in out (almeno 7 byte)
@@ -166,7 +167,7 @@ class LiveBridge : public img::ObjectSource {
     char to[9]; memcpy(to, b + 3, dl); to[dl] = 0;
     uint8_t d6[6];
     if (!mesh::packCall(to, d6)) return false;
-    if (!objectsOn_) { err(0, ERR_MODE); return true; }
+    if (!msgOn_) { err(0, ERR_MODE); return true; }
     if (!havePos_) { err(0, ERR_NO_POSITION); return true; }
     if (msg_->queueFull()) { err(0, ERR_BUSY); return true; }
     msg_->setPosition(pos_);
@@ -588,6 +589,7 @@ class LiveBridge : public img::ObjectSource {
   uint16_t askObj_ = 0;
   TextSendFn textSend_ = nullptr;
   msg::Engine* msg_ = nullptr;
+  bool msgOn_ = true;
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
   char dest_[13] = "";

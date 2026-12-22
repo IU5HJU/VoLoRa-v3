@@ -13,6 +13,7 @@
 #include "settings.h"                          // lcr::kDefaultVolume e lcr::kDefaultMicFloorDb (impostazioni dell'audio)
 #include "frames.h"
 #include "mesh_group.h"
+#include "msg_engine.h"
 #include "mobile_wake.h"
 #include "voice_direct.h"
 #include "voice_std.h"
@@ -155,6 +156,11 @@ class Board {
     Serial.printf("[posizione] uscita a R10 per il BEACON di posizione: %s, ritorno a R%d\n", ok ? "trasmesso" : "NON PARTITO", back);
     return ok;
   }
+  // ----- messaggi di testo della chat in VOCE STANDARD (22/12/2026, docs/messaggi-testo-v3.md): solo sul PC non si puo' provare, MAI provato su una scheda -----
+  // Il motore (msg_engine.h) usa la radio solo a voce ferma (niente PTT, ascolto, sveglia, testi in coda): per un gradino diverso da R5 la radio ESCE a quel gradino (R10, R11), aspetta kMsgSwitchMs
+  // (misura dai log ~25-30 ms: qui 100 ms di sicurezza) e ci resta ad ascoltare l'ACK finche' il motore non chiama rest() o il PTT/la voce la riprendono. La trasmissione e' bloccante come quella del BEACON.
+  msg::Air* msgAir() { return &msgAir_; }
+  void attachMsg(msg::Engine* e) { msg_ = e; }
   double relayedAgoS(double now) const { return wake_.relayedAgoS(now); }
   uint32_t announced() const { return announced_; }             // annunci di ricerca trasmessi
   uint32_t announceBusy() const { return announceBusy_; }       // annunci rimandati per canale occupato
@@ -163,6 +169,8 @@ class Board {
   // Un giro del ciclo principale. pttDown: il tasto PTT e' premuto.
   void loop(uint32_t ms, double now, bool pttDown) {
     if (!ok_) return;
+    msgNow_ = now; msgPtt_ = pttDown;
+    if (msgHold_ && (pttDown || pttPending_ || busy())) msgRest();      // la voce vince: la radio torna subito al gradino della voce
     audio_->loop(ms);
     // 1) quello che la sessione ha da trasmettere (chiamata, risposta, conferma, uscita); il gradino cambia DOPO la trasmissione
     vd::Out o;
@@ -189,7 +197,11 @@ class Board {
         if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
         else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
       }
-      if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
+      if (msg_ && sub_ == kSubStd && n >= 2 && (buf[0] >> 4) == mesh::kVersion && (buf[0] & 15) == mesh::kTMesh && (buf[1] == mesh::kSubMsg || buf[1] == mesh::kSubMsgAck)) {
+        const int code = rung_ == 5 ? 0 : rung_ == 10 ? 1 : rung_ == 11 ? 2 : -1;               // un messaggio di testo o il suo ACK: non e' voce
+        if (code >= 0) msg_->onFrame(buf, n, static_cast<uint8_t>(code), static_cast<int>(rssi), static_cast<int>(snr), now);
+      }
+      else if (timeSink_ && timeSink_->onBeaconFrame(buf, n, rung_)) {}                // un BEACON del nodo con l'ora: non e' voce, la sessione non lo vede
       else if (timeSink_ && timeSink_->onTextFrame(buf, n, rung_)) {}              // un TESTO V3 (l'avviso del nodo): non e' voce
       else {
         sess_.onFrame(buf, n, rssi, snr, rung_, now);
@@ -208,9 +220,32 @@ class Board {
     handlePtt(pttDown, now);
     // 5) la voce ricevuta
     playback(now);
+    if (msg_ && sub_ == kSubStd) msg_->tick(now);                                  // 6) i messaggi di testo (usano la radio solo a voce ferma)
   }
 
  private:
+  struct MsgAir : msg::Air {
+    explicit MsgAir(Board* b) : bd(b) {}
+    Board* bd;
+    bool send(const uint8_t* f, size_t n, uint8_t rung) override { return bd->msgSend(f, n, rung); }
+    void listen(uint8_t rung) override { bd->msgListen(rung); }
+    void rest() override { bd->msgRest(); }
+  };
+  static constexpr uint32_t kMsgSwitchMs = 100;                                   // tempo di sicurezza dopo ogni cambio di gradino (misurati ~25-30 ms)
+  bool msgFree() const { return ok_ && sub_ == kSubStd && !(msgPtt_ || busy() || pttPending_ || pttHeld_ || wakeMicOff_ || txtLeft_ > 0 || lastPending_ || (parDue_ > 0 && msgNow_ < parDue_ + 1.0)); }
+  void msgSwitch(int target) { if (rung_ != target) { radio_->benchSetRung(target); rung_ = target; msgHold_ = true; msgReadyMs_ = millis() + kMsgSwitchMs; } }
+  bool msgSend(const uint8_t* f, size_t n, uint8_t rung) {
+    if (rung > mesh::kMsgRungR11 || !msgFree()) return false;
+    msgSwitch(msg::kRungId[rung]);
+    if (static_cast<int32_t>(millis() - msgReadyMs_) < 0) return false;            // il modem si sta riconfigurando: il motore riprova al giro dopo
+    if (radio_->channelBusyV2()) return false;
+    return radio_->benchSend(f, n);
+  }
+  void msgListen(uint8_t rung) { if (rung <= mesh::kMsgRungR11 && msgFree()) msgSwitch(msg::kRungId[rung]); }
+  void msgRest() { if (!msgHold_) return; msgHold_ = false; const int back = sess_.rungNow(); radio_->benchSetRung(back); rung_ = back; }
+  msg::Engine* msg_ = nullptr;
+  MsgAir msgAir_{this};
+  bool msgHold_ = false, msgPtt_ = false; uint32_t msgReadyMs_ = 0; double msgNow_ = 0;
   void pumpText(double now) {
     if (txtLeft_ <= 0 || now < txtDue_ || busy() || radio_->channelBusyV2()) return;
     radio_->benchSend(txtBuf_, txtLen_); txtLeft_--; txtDue_ = now + 1.0;
@@ -235,6 +270,7 @@ class Board {
     if (st == vd::State::Connected && sess_.peerLeft() && !cuePeerLeft_) { cuePeerLeft_ = true; audio_->beep(tones_.hz[1], 80); delay(60); audio_->beep(tones_.hz[0], 80); }
   }
   void applyRung() {
+    if (msgHold_) return;                                                          // la radio e' fuori dal gradino della voce per un messaggio
     const int r = sess_.rungNow();
     if (r != rung_) {
       const bool ok = radio_->benchSetRung(r);

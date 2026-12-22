@@ -314,6 +314,11 @@ static void rebuild() {
   msgEngine = new v3::msg::Engine(call, station->msgAir());
   station->attachMsg(msgEngine);
   bridge->setMsgEngine(msgEngine);
+  Serial.printf("[avvio] heap libero dopo il motore dei messaggi (%u byte): %u byte\n", static_cast<unsigned>(sizeof(v3::msg::Engine)), static_cast<unsigned>(ESP.getFreeHeap()));
+#if defined(VL3_VOICE_V2)
+  if (hub && hub->ok() && curMode == kVoiceStd) { msgEngine->setAir(hub->msgAir()); hub->attachMsg(msgEngine); }      // rebuild() dopo l'avvio della voce: il motore torna sull'hub
+#endif
+  bridge->setMsgEnabled(curMode == 0 || curMode == kVoiceStd);                    // dati e voce standard; la voce diretta no (errore 10)
   bridge->setClock(&utcClock);
   if (rxCap > 0) bridge->setDirectAskHook(directAsk, nullptr);          // modo Dati: invio diretto (CQ o nominativo): avviso a R5 per chi e' in voce
   if (rxCap > 0) bridge->setViaAskHook(viaAskNode, nullptr);            // modo Dati: con VIA si chiede al nodo di aprire i dati (TESTO V3 a R5, senza riavvio)
@@ -1570,6 +1575,7 @@ void setup() {
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
       if (ok) hub->onWake = wakeNotice;
+      if (ok && msgEngine && curMode == kVoiceStd) { msgEngine->setAir(hub->msgAir()); hub->attachMsg(msgEngine); }      // i messaggi di testo in voce standard (22/12/2026, mai provati su schede)
       if (ok) { const String vb = prefs.getString("vbip3", ""); int v[8]; if (vb.length() && sscanf(vb.c_str(), "%d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8) { auto& t = hub->tones(); t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.guardMs = v[4]; t.settleMs = v[5]; t.lowHz = v[6]; t.lowMs = v[7]; } }
       if (ok) { const uint8_t via = prefs.getUChar("vvia", 2); hub->setVia(via == 0 ? v3::mobile::VoiceVia::Local : via == 1 ? v3::mobile::VoiceVia::RadioOnly : v3::mobile::VoiceVia::Net); }
       if (ok) hub->session().setRadioOnly(!prefs.getBool("vnet", true));          // «voce via rete» (VRETE): spento = i nodi ripetono solo in aria

@@ -50,6 +50,7 @@ struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t h
 class Engine {
  public:
   Engine(const char* me, Air* air) : air_(air) { snprintf(me_, sizeof me_, "%.8s", me); for (char* p = me_; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p))); memset(pos_, 0, sizeof pos_); }
+  void setAir(Air* a) { air_ = a; }                       // la radio da usare (Station in modo Dati, hub della voce in Voce standard)
   void setPosition(const uint8_t pos7[7]) { memcpy(pos_, pos7, 7); }
 
   // Mette un messaggio in coda. Restituisce l'identificativo (0-255) o -1 se non valido o la coda e' piena.

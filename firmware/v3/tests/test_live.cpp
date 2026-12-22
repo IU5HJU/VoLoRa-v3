@@ -652,9 +652,9 @@ int main() {
     CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_NO_POSITION && r.pA.msgIds.empty(), "senza posizione: errore 4");
     r.pA.errs.clear();
     r.position(r.brA); r.position(r.brB);
-    r.brA.setObjectsEnabled(false); r.brA.onCommand(c1.data(), c1.size());
-    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_MODE, "in modo Voce: errore 10");
-    r.pA.errs.clear(); r.brA.setObjectsEnabled(true);
+    r.brA.setMsgEnabled(false); r.brA.onCommand(c1.data(), c1.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_MODE, "in voce diretta: errore 10");
+    r.pA.errs.clear(); r.brA.setMsgEnabled(true);
     auto bad = c1; bad.pop_back(); r.brA.onCommand(bad.data(), bad.size());
     CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_BAD_FRAME, "comando troncato: errore 5");
     r.pA.errs.clear();
