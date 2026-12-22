@@ -68,6 +68,7 @@ class Engine {
   }
 
   bool busy() const { return nq_ > 0; }
+  bool queueFull() const { return nq_ >= kQueueMax; }
   // la radio serve: un messaggio da mandare o un ACK da dare
   bool wantsAir() const { if (nq_ > 0) return true; for (const auto& p : pend_) if (p.due > 0) return true; return false; }
   // istante del prossimo tick utile (0 = nessuno)

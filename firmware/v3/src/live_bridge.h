@@ -9,6 +9,7 @@
 
 #include "ble_bridge.h"
 #include "medium.h"
+#include "msg_engine.h"
 
 namespace v3 {
 namespace ble {
@@ -80,6 +81,8 @@ class LiveBridge : public img::ObjectSource {
   // Risposta E_TEXT [esito (1 = invio partito)]. I testi ricevuti dalla radio arrivano come E_TEXT_RX.
   typedef bool (*TextSendFn)(const char* text, size_t len, void* ctx);
   void setTextSender(TextSendFn send, void* ctx) { textSend_ = send; textCtx_ = ctx; }
+  // Messaggi di testo della chat (22/12/2026): il motore (msg_engine.h) e' attaccato alla Station; il ponte porta i comandi del telefono (C_MSG_SEND) e gli eventi (E_MSG_ID, E_MSG_STATE, E_MSG_RX).
+  void setMsgEngine(msg::Engine* e) { msg_ = e; }
   void setGps(const uint8_t* block7) { haveGps_ = block7 != nullptr; if (block7) memcpy(gpsPos_, block7, 7); refreshPos(); }
   const uint8_t* positionBlock() const { return pos_; }
   // "JN53ab" (locatore) o "GPS" (posizione assoluta) in out (almeno 7 byte)
@@ -126,6 +129,8 @@ class LiveBridge : public img::ObjectSource {
         if (ok) notify(o, 5);
       } else if (c == C_TEXT_SEND) {
         ok = textCommand(b, n);
+      } else if (c == C_MSG_SEND) {
+        ok = msgCommand(b, n);
       } else if (c == C_POSITION) {
         if (n != 8 || (b[1] != 0 && b[1] != 1) || (b[1] == 0 && !detail::ascii(b + 2, 6))) ok = false;
         else { memcpy(phonePos_, b + 1, 7); havePhone_ = true; refreshPos(); }
@@ -150,6 +155,44 @@ class LiveBridge : public img::ObjectSource {
     const uint8_t o[2] = {E_TEXT, static_cast<uint8_t>(sent ? 1 : 0)};
     notify(o, 2);
     return true;
+  }
+  // C_MSG_SEND [flag, lunghezza destinatario, destinatario, lunghezza testo, testo]. Risposta E_MSG_ID [identificativo] o E_ERR.
+  bool msgCommand(const uint8_t* b, size_t n) {
+    if (!msg_ || n < 5) return false;
+    const size_t dl = b[2];
+    if (dl < 1 || dl > 8 || n < 4 + dl) return false;
+    const size_t tl = b[3 + dl];
+    if (n != 4 + dl + tl) return false;
+    char to[9]; memcpy(to, b + 3, dl); to[dl] = 0;
+    uint8_t d6[6];
+    if (!mesh::packCall(to, d6)) return false;
+    if (!objectsOn_) { err(0, ERR_MODE); return true; }
+    if (!havePos_) { err(0, ERR_NO_POSITION); return true; }
+    if (msg_->queueFull()) { err(0, ERR_BUSY); return true; }
+    msg_->setPosition(pos_);
+    const int id = msg_->submit(to, b + 4 + dl, tl, (b[1] & 1) != 0, now_);
+    if (id < 0) return false;
+    const uint8_t o[2] = {E_MSG_ID, static_cast<uint8_t>(id)};
+    notify(o, 2);
+    return true;
+  }
+  // gli eventi del motore verso il telefono (solo a telefono collegato: altrimenti restano nelle code del motore)
+  void pollMsg() {
+    if (!msg_ || !connected_) return;
+    msg::Status s;
+    while (msg_->takeStatus(&s)) { const uint8_t o[7] = {E_MSG_STATE, s.ident, static_cast<uint8_t>(s.kind), s.heard, static_cast<uint8_t>(static_cast<int8_t>(s.rssi)), static_cast<uint8_t>(static_cast<int8_t>(s.snr)), static_cast<uint8_t>(s.attempts)}; notify(o, 7); }
+    msg::Incoming in;
+    while (msg_->takeIncoming(&in)) {
+      uint8_t o[210]; size_t p = 0;
+      const size_t fl = strlen(in.frm), tl = strlen(in.to);
+      o[p++] = E_MSG_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.rssi)); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.snr)); o[p++] = in.rung;
+      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0)); o[p++] = in.ident;
+      o[p++] = static_cast<uint8_t>(fl); memcpy(o + p, in.frm, fl); p += fl;
+      o[p++] = static_cast<uint8_t>(tl); memcpy(o + p, in.to, tl); p += tl;
+      memcpy(o + p, in.pos, 7); p += 7;
+      o[p++] = static_cast<uint8_t>(in.len); memcpy(o + p, in.text, in.len); p += in.len;
+      notify(o, p);
+    }
   }
   // un testo arrivato dalla radio: E_TEXT_RX [rssi, snr, lunghezza nominativo, nominativo, posizione (7), identificativo, lunghezza, testo]
   void pollText() {
@@ -186,6 +229,7 @@ class LiveBridge : public img::ObjectSource {
   // il tempo passa (chiamare spesso)
   void poll(double now) {
     pollText();
+    pollMsg();
     if (radioOn_ && radioDirty_ && connected_) { const uint8_t o[4] = {E_RADIO, radio_[0], radio_[1], radio_[2]}; radioDirty_ = false; notify(o, 4); }
     now_ = now;
     pumpRx();
@@ -543,6 +587,7 @@ class LiveBridge : public img::ObjectSource {
   void* askCtx_ = nullptr;
   uint16_t askObj_ = 0;
   TextSendFn textSend_ = nullptr;
+  msg::Engine* msg_ = nullptr;
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
   char dest_[13] = "";

@@ -170,6 +170,7 @@ static RamStore store;
 static BoardRadio radio;
 static bool radioOk = false;
 static Station* station = nullptr;
+static v3::msg::Engine* msgEngine = nullptr;      // messaggi di testo della chat (22/12/2026): solo modo Dati; mai provato su una scheda
 static ble::LiveBridge* bridge = nullptr;
 static Preferences prefs;
 static OledDisplay oled;
@@ -304,11 +305,15 @@ static void benchBack();
 static void rebuild() {
   if (!call[0]) return;
   delete bridge;
+  delete msgEngine; msgEngine = nullptr;
   delete station;
   station = new Station(reinterpret_cast<const uint8_t*>(call), strlen(call), kBoardSx1262, kTcxo, &radio, &store, kWindowFrames, true,
                         kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());     // R3 (LoRa 500/SF6) sull'SX1278 vuole l'intestazione implicita: il driver non lo fa
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
+  msgEngine = new v3::msg::Engine(call, station->msgAir());
+  station->attachMsg(msgEngine);
+  bridge->setMsgEngine(msgEngine);
   bridge->setClock(&utcClock);
   if (rxCap > 0) bridge->setDirectAskHook(directAsk, nullptr);          // modo Dati: invio diretto (CQ o nominativo): avviso a R5 per chi e' in voce
   if (rxCap > 0) bridge->setViaAskHook(viaAskNode, nullptr);            // modo Dati: con VIA si chiede al nodo di aprire i dati (TESTO V3 a R5, senza riavvio)
@@ -830,7 +835,7 @@ static void logChanges(double now) {
     rung = station->link().rung;
     if (station->sending() && station->negPeerKnown()) tlog.addf(now, "gradino R%d (%s), livello stimato %s%.0f dBm", rung, kRungs[rung].lora ? "LoRa" : "FSK", station->negHasLevel() ? "" : "non ancora ", station->negHasLevel() ? station->negLevel() : 0.0);
     else tlog.addf(now, "gradino R%d (%s)", rung, kRungs[rung].lora ? "LoRa" : "FSK");
-    Serial.printf("[gradino] R%d (%s)%s\n", rung, kRungs[rung].lora ? "LoRa" : "FSK", station->sending() ? ", invio in corso" : "");          // anche sulla seriale: si vede quando un invio scende di gradino durante il trasferimento
+    Serial.printf("[gradino] R%d (%s)%s, modem riconfigurato in %lu ms\n", rung, kRungs[rung].lora ? "LoRa" : "FSK", station->sending() ? ", invio in corso" : "", static_cast<unsigned long>(radio.lastSwitchUs() / 1000));          // anche sulla seriale: si vede quando un invio scende di gradino durante il trasferimento
   }
   { static bool seenNeg = false;                                // all'inizio di ogni invio: i gradini che le due schede hanno in comune e il piu' veloce che il livello permette (docs/negoziazione-fsk.md)
     if (!station->sending()) seenNeg = false;

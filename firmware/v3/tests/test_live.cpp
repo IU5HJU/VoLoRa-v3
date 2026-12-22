@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../src/live_bridge.h"
+#include "../src/msg_engine.h"
 #include "../src/position.h"
 #include "sim_world.h"
 
@@ -36,6 +37,7 @@ struct Phone : LiveSink {
   std::vector<std::vector<uint8_t>> retries;     // E_RETRY ricevuti (CQ di gruppo: stazioni da ritentare)
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
   std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
+  std::vector<std::vector<uint8_t>> msgIds, msgStates, msgRx;   // E_MSG_ID, E_MSG_STATE ed E_MSG_RX (messaggi di testo della chat, 22/12/2026)
   std::vector<std::vector<uint8_t>> texts, rxTexts;   // E_TEXT (risposte ai comandi dei testi) ed E_TEXT_RX (testi arrivati dalla radio)
   std::vector<uint8_t> rx;
   uint16_t rxObj = 0; uint8_t rxKind = 0; uint32_t rxSize = 0, rxCrc = 0; std::string rxFrom, rxDest; bool rxHasDest = false;
@@ -62,6 +64,9 @@ struct Phone : LiveSink {
       }
     } else if (d[0] == E_TEXT) texts.emplace_back(d, d + n);
     else if (d[0] == E_TEXT_RX) rxTexts.emplace_back(d, d + n);
+    else if (d[0] == E_MSG_ID) msgIds.emplace_back(d, d + n);
+    else if (d[0] == E_MSG_STATE) msgStates.emplace_back(d, d + n);
+    else if (d[0] == E_MSG_RX) msgRx.emplace_back(d, d + n);
     else if (d[0] == E_BEGIN_OK) beginOk++;
     else if (d[0] == E_DONE) done = d[3];
     else if (d[0] == E_ERR) errs.push_back(d[3]);
@@ -635,6 +640,39 @@ int main() {
     const std::vector<uint8_t> o1 = randomBytes(100, 131);
     r.send(31, kKindText, o1, {100});
     CHECK(r.pA.beginOk == 1 && r.pA.errs.empty(), "con il solo GPS BEGIN non da NO_POSITION");
+  }
+  // 10e. messaggi di testo della chat (22/12/2026): C_MSG_SEND dal telefono A, E_MSG_ID, trasmesso/consegnato (E_MSG_STATE) e E_MSG_RX al telefono B; errori
+  {
+    Rig r(19, -100.0);
+    msg::Engine eA("IU5HJU", r.a.msgAir()), eB("IK5XYZ", r.b.msgAir());
+    r.a.attachMsg(&eA); r.b.attachMsg(&eB); r.brA.setMsgEngine(&eA); r.brB.setMsgEngine(&eB);
+    auto mk = [](uint8_t flag, const char* to, const char* text) { std::vector<uint8_t> v = {C_MSG_SEND, flag, static_cast<uint8_t>(strlen(to))}; v.insert(v.end(), to, to + strlen(to)); v.push_back(static_cast<uint8_t>(strlen(text))); v.insert(v.end(), text, text + strlen(text)); return v; };
+    auto c1 = mk(0, "IK5XYZ", "Ciao dal telefono");
+    r.brA.onCommand(c1.data(), c1.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_NO_POSITION && r.pA.msgIds.empty(), "senza posizione: errore 4");
+    r.pA.errs.clear();
+    r.position(r.brA); r.position(r.brB);
+    r.brA.setObjectsEnabled(false); r.brA.onCommand(c1.data(), c1.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_MODE, "in modo Voce: errore 10");
+    r.pA.errs.clear(); r.brA.setObjectsEnabled(true);
+    auto bad = c1; bad.pop_back(); r.brA.onCommand(bad.data(), bad.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_BAD_FRAME, "comando troncato: errore 5");
+    r.pA.errs.clear();
+    auto mc = mk(1, "CQ", "ciao \xc3\xa8"); r.brA.onCommand(mc.data(), mc.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_BAD_FRAME && r.pA.msgIds.empty(), "MeshCom con accento rifiutato");
+    r.pA.errs.clear();
+    r.brA.onCommand(c1.data(), c1.size());
+    CHECK(r.pA.msgIds.size() == 1 && r.pA.errs.empty(), "messaggio accettato: E_MSG_ID");
+    g_cond = [&r] { return r.pA.msgStates.size() >= 2 && !r.pB.msgRx.empty(); };
+    r.w.run(120.0, condStop);
+    CHECK(r.pB.msgRx.size() == 1, "E_MSG_RX al telefono B (%zu)", r.pB.msgRx.size());
+    if (!r.pB.msgRx.empty()) {
+      const auto& e = r.pB.msgRx[0];
+      const size_t fl = e[6];
+      CHECK(std::string(e.begin() + 7, e.begin() + 7 + fl) == "IU5HJU" && (e[4] & 1) == 0 && e[5] == r.pA.msgIds[0][1] && std::string(e.end() - 17, e.end()) == "Ciao dal telefono", "contenuto, mittente, flag, identificativo");
+    }
+    CHECK(r.pA.msgStates.size() >= 2 && r.pA.msgStates[0][2] == 0 && r.pA.msgStates[1][2] == 1 && r.pA.msgStates[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
+    CHECK(r.pA.msgStates.size() >= 2 && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
   }
   std::printf("firmware/v3 ponte collegato al mezzo: %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;

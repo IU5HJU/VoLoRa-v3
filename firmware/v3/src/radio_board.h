@@ -295,7 +295,16 @@ class BoardRadio : public Radio {
     for (int i = 0; i < 21; i++) if (t[i] >= want) return t[i];
     return t[20];
   }
+  // Durata dell'ULTIMA riconfigurazione del modem (begin + CRC + ... + startReceive, bloccante), in microsecondi: la stampa il log [gradino] (22/12/2026, misura chiesta dall'autore).
+  uint32_t lastSwitchUs() const { return lastSwitchUs_; }
   bool setRungImpl(int rung) {
+    const uint32_t t0us = micros();
+    const bool ok = setRungImpl2(rung);
+    lastSwitchUs_ = micros() - t0us;
+    return ok;
+  }
+  uint32_t lastSwitchUs_ = 0;
+  bool setRungImpl2(int rung) {
     const Rung& r = kRungs[rung];
     int st;
     if (r.lora) {
