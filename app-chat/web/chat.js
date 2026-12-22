@@ -61,10 +61,10 @@
   function radioOra(id, txt) { var r = radioDi(id); r.ora = txt; r.oraDa = Date.now(); }
   function radioRiga(id, txt) { var r = radioDi(id); r.righe.push({ t: Date.now(), txt: txt }); while (r.righe.length > 16) r.righe.shift(); }
   function radioRow(m, rd) {
-    var row = el('div', 'rl'), r = rd.rung, lento = (rd.eta > 120) || (r >= 9);
+    var row = el('div', 'rl'), r = rd.rung, lento = rd.eta > 120;       // «lento» solo se il tempo stimato dei DATI e' lungo (il gradino da solo non basta: R10 puo' voler dire 5 s per un testo)
     if (r >= 0) { var g = el('span', 'rg' + (r < 3 ? ' fsk' : lento ? ' slow' : ''), 'R' + r); row.appendChild(g); row.appendChild(el('span', '', rungKind(r) + ' ' + rungDet(r))); }
     else row.appendChild(el('span', '', 'radio: in attesa della scheda'));
-    if (m.state === 'sending' && rd.eta) row.appendChild(el('span', lento ? 'lento' : '', (lento ? 'lento \u00b7 ' : '') + 'circa ' + (rd.eta > 120 ? Math.round(rd.eta / 6) / 10 + ' min' : rd.eta + ' s')));
+    if (m.state === 'sending' && rd.eta) row.appendChild(el('span', lento ? 'lento' : '', (lento ? 'lento \u00b7 ' : '') + 'dati: circa ' + (rd.eta > 120 ? Math.round(rd.eta / 6) / 10 + ' min' : rd.eta + ' s')));
     if (m.state !== 'sending' && rd.durataS) row.appendChild(el('span', '', 'in ' + (rd.durataS > 120 ? Math.round(rd.durataS / 6) / 10 + ' min' : rd.durataS + ' s')));
     row.appendChild(el('span', 'det', 'dettaglio \u203a'));
     if (m.state === 'sending' && rd.ora) { var nw = el('div', 'now'); nw.dataset.da = rd.oraDa; nw.appendChild(el('span', 'tx', '\u25b8 ' + rd.ora)); nw.appendChild(el('span', 'sec', ' \u00b7 da ' + Math.max(0, Math.round((Date.now() - rd.oraDa) / 1000)) + ' s')); row.appendChild(nw); }
@@ -77,17 +77,18 @@
     (rd.righe || []).forEach(function (x) { var tr = el('tr'); tr.appendChild(el('td', '', hms(x.t))); tr.appendChild(el('td', '', x.txt)); tb.appendChild(tr); });
     if (!(rd.righe || []).length) { var tr0 = el('tr'); tr0.appendChild(el('td', '', '-')); tr0.appendChild(el('td', '', 'Nessuna notizia dalla radio.')); tb.appendChild(tr0); }
     body.appendChild(tb);
-    var lento = (rd.eta > 120) || (rd.rung >= 9);
+    var lento = rd.eta > 120;
+    if (m.state === 'sending') body.appendChild(el('div', 'warnbox', 'Il tempo che vedi e\' soprattutto ATTESA, non trasmissione. Tempi misurati a banco: avviso a R5 10 s (20 s per un CQ), ricerca del destinatario 3 s (diretto) o da 50 a 100 s (CQ di gruppo), prove del gradino 5 s; i dati veri di un testo durano 1-2 s, un\'immagine da 9 kB circa 12 s.'));
     if (lento && m.state === 'sending') body.appendChild(el('div', 'warnbox', 'Invio lungo: a R' + rd.rung + ' ci vogliono circa ' + (rd.eta > 120 ? Math.round(rd.eta / 6) / 10 + ' minuti' : rd.eta + ' secondi') + '. Puoi annullare e mandare qualcosa di piu\' piccolo.'));
     var bt = [{ label: 'Chiudi' }];
     if (m.state === 'sending' && window.VLBle && window.VLBle.disponibile) bt.unshift({ label: 'Annulla l\'invio', cls: 'bad', fn: function () { window.VLBle.annulla().catch(function () { /* nessun invio */ }); } });
     modal('Radio \u00b7 invio a ' + (m.to === 'CQ' ? 'tutti (CQ)' : m.to), body, bt);
   }
-  setInterval(function () { var l = document.querySelectorAll('#msgs .now'); for (var i = 0; i < l.length; i++) { var da = parseInt(l[i].dataset.da, 10), sp = l[i].querySelector('.sec'); if (sp && da) sp.textContent = ' \u00b7 da ' + Math.max(0, Math.round((Date.now() - da) / 1000)) + ' s'; } }, 1000);
+  setInterval(function () { var sd = document.querySelectorAll('#msgs .sdur'); for (var k = 0; k < sd.length; k++) { var t0 = parseInt(sd[k].dataset.t0, 10); if (t0) sd[k].textContent = sd[k].textContent.replace(/da \d+ s/, 'da ' + Math.max(0, Math.round((Date.now() - t0) / 1000)) + ' s'); } var l = document.querySelectorAll('#msgs .now'); for (var i = 0; i < l.length; i++) { var da = parseInt(l[i].dataset.da, 10), sp = l[i].querySelector('.sec'); if (sp && da) sp.textContent = ' \u00b7 da ' + Math.max(0, Math.round((Date.now() - da) / 1000)) + ' s'; } }, 1000);
   var progress = {};      // percentuale dell'invio in corso, per messaggio (non si salva)
   function stateText(m) {
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
-    if (m.state === 'sending') { var pr = progress[m.id] || {}; return 'in invio' + (pr.pct ? ' ' + pr.pct + '%' : '') + (pr.eta ? ' \u00b7 circa ' + pr.eta + ' s' : ''); }
+    if (m.state === 'sending') { var pr = progress[m.id] || {}, t0 = (radio[m.id] || {}).t0; return 'in invio' + (pr.pct ? ' ' + pr.pct + '%' : '') + (t0 ? ' \u00b7 da ' + Math.round((Date.now() - t0) / 1000) + ' s' : ''); }
     if (m.state === 'failed' && m.meta && m.meta.err) return 'non consegnato: ' + m.meta.err;
     return { queued: 'in coda', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
@@ -158,7 +159,7 @@
     if (m.dir === 'in' && m.meta) { if (m.meta.rung != null) bits.push('R' + m.meta.rung); if (m.meta.rssi != null) bits.push(m.meta.rssi + ' dBm'); if (m.meta.snr != null) bits.push('SNR ' + m.meta.snr); if (m.meta.distKm != null) bits.push(m.meta.distKm + ' km'); if (m.meta.levels) bits.push('livello ' + m.meta.levels.got + ' di ' + m.meta.levels.total); }
     if (m.kind !== 'text' && m.dir === 'out') bits.push(kb(m.size || 0) + (m.kind === 'voice' ? ' \u00b7 Codec2 1200' : ''));
     var st = stateText(m); if (st) bits.push(st);
-    left.textContent = bits.join(' \u00b7 ');
+    left.textContent = bits.join(' \u00b7 '); if (m.dir === 'out' && m.state === 'sending' && radio[m.id]) { left.className = 'sdur'; left.dataset.t0 = radio[m.id].t0; }
     if (m.state === 'failed' || m.state === 'interrupted') { var rt = el('span', 'lnk', ' Riprova'); rt.addEventListener('click', async function () { await S.updateMessage(m.id, { state: 'queued' }); renderChat(); }); left.appendChild(rt); }
     if (m.state === 'partial') left.className = 'warn';
     right.textContent = hhmm(m.ts) + ' '; var tk = tickOf(m); if (tk) right.appendChild(el('span', tk[1], tk[0]));
