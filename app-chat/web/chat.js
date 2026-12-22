@@ -142,7 +142,7 @@
   var PRESET = [{ nome: 'Piccola', byte: 5000 }, { nome: 'Media', byte: 10000 }, { nome: 'Grande', byte: 40000 }];
   var RATE_BPS_IMG = 3200;                     // velocita' netta ideale di R7 (docs/scala-modi.md): i secondi sono una STIMA; il vero tempo lo dice la scheda a invio iniziato
   function stimaS(byte) { return Math.max(1, Math.floor(byte * 8 / RATE_BPS_IMG)); }
-  function stimaTxt(sec) { return sec < 90 ? sec + ' s' : Math.round(sec / 60 * 10) / 10 + ' min'; }
+  function stimaTxt(sec) { return sec <= 120 ? sec + ' s' : String(Math.round(sec / 60 * 10) / 10).replace('.', ',') + ' min'; }
   async function comprimiImg(file, target) {
     var bmp = await createImageBitmap(file), cv = document.createElement('canvas'), cx = cv.getContext('2d'), lati = [320, 256, 192, 160, 128, 96, 64, 48, 32], qs = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15];
     for (var a = 0; a < lati.length; a++) {
