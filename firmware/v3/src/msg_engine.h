@@ -1,0 +1,231 @@
+// MOTORE DEI MESSAGGI DI TESTO della chat (STUDIO del 22/12/2026, docs/messaggi-testo-v3.md): invio e ricezione dei frame MSG / MSG_ACK come PACCHETTI AUTONOMI, senza sessione dati.
+// Solo la logica, senza radio: l'«aria» (trasmettere a un gradino, mettersi in ascolto, durata di un frame) e' un'interfaccia (Air), cosi' si prova sul PC con una radio simulata (tests/test_msg_engine.cpp).
+// MAI provato su una scheda; il collegamento con la Station, con il BLE e con l'app non c'e' ancora.
+//
+// Regole (decisioni dell'autore, 22/12/2026):
+//  - CQ: nessun ACK, due copie per gradino e basta. Diretto: ACK obbligatorio e ritentativi a scalare (subito, +10 s, +30 s, +2 min, +10 min), poi «non consegnato».
+//  - Ogni tentativo manda DUE copie (a una pausa di 1 s dopo la fine della prima) a ciascun gradino del piano: R5 (mobile in Voce, nodo in voce), R10 (mobile in Dati, nodo a riposo) e, dal terzo tentativo, anche
+//    R11 (una mobile in Dati e' fuori da R10 il 25 % del tempo). Dopo le copie di un gradino ci si mette in ascolto dell'ACK su QUEL gradino.
+//  - Memoria «come ti ho sentito» (10 minuti per corrispondente): se l'ACK (o un frame ricevuto) dice che si e' sentiti a R5, il primo tentativo dei messaggi successivi usa solo R5.
+//  - In ricezione: consegna UNA volta (scarto delle copie e dei ritentativi per 15 minuti: la finestra di 60 s del frame TESTO non basta con i ritentativi fino a +10 min), ACK a ogni messaggio diretto
+//    con la richiesta (anche a una copia gia' consegnata, se il mittente ritenta), sul gradino su cui e' stata sentita la copia.
+#pragma once
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "estimate.h"
+#include "mesh_group.h"
+
+namespace v3 {
+namespace msg {
+
+constexpr double kCopyGapS = 1.0;            // pausa fra la fine della prima copia e la seconda
+constexpr double kAckGuardS = 0.8;           // margine, oltre l'aria dell'ACK, in cui si aspetta l'ACK
+constexpr double kAckDelayS = 0.4;           // il ricevente risponde dopo un attimo
+constexpr double kReAckGapS = 3.0;           // una copia arrivata meno di 3 s dopo l'ultimo ACK non ne provoca un altro
+constexpr double kRetryDelayS[] = {10.0, 30.0, 120.0, 600.0};   // fra l'inizio di un tentativo e l'inizio del successivo
+constexpr int kAttempts = 5;
+constexpr double kPeerTtlS = 600.0;          // memoria «come ti ho sentito»
+constexpr double kDedupeS = 900.0;           // finestra di scarto delle copie e dei ritentativi
+constexpr int kQueueMax = 4, kPeers = 8, kInbox = 6, kStatusQ = 12, kDedupeN = 24, kAckQ = 4;
+constexpr int kRungId[3] = {5, 10, 11};      // codice del gradino nel frame -> gradino R5 / R10 / R11 (estimate.h)
+
+// La radio vista dal motore.
+class Air {
+ public:
+  virtual ~Air() = default;
+  virtual bool send(const uint8_t* f, size_t n, uint8_t rung) = 0;   // comincia a trasmettere a quel gradino; false = canale occupato o radio non pronta: si riprova al giro dopo
+  virtual void listen(uint8_t rung) = 0;                              // il motore vuole sentire su questo gradino (finestra dell'ACK)
+  virtual void rest() = 0;                                            // il motore non ha piu' bisogno della radio: torni al suo gradino di riposo
+  virtual double airtimeS(size_t n, uint8_t rung) const { return frameAirtimeS(kRungId[rung], static_cast<int>(n)); }
+};
+
+struct Incoming { char frm[9], to[9]; uint8_t ident = 0; bool cq = false, meshcom = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
+enum class StatusKind : uint8_t { Sent, Delivered, Failed };
+struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
+
+class Engine {
+ public:
+  Engine(const char* me, Air* air) : air_(air) { snprintf(me_, sizeof me_, "%.8s", me); for (char* p = me_; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p))); memset(pos_, 0, sizeof pos_); }
+  void setPosition(const uint8_t pos7[7]) { memcpy(pos_, pos7, 7); }
+
+  // Mette un messaggio in coda. Restituisce l'identificativo (0-255) o -1 se non valido o la coda e' piena.
+  int submit(const char* to, const uint8_t* text, size_t n, bool meshcom, double now) {
+    (void)now;
+    if (nq_ >= kQueueMax) return -1;
+    Out& o = q_[nq_];
+    memset(&o, 0, sizeof o);
+    snprintf(o.to, sizeof o.to, "%.8s", to); for (char* p = o.to; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
+    uint8_t probe[200];
+    if (mesh::encMsg(probe, sizeof probe, me_, o.to, pos_, 0, text, n, !mesh::isCqCall(o.to), mesh::kMsgRungR10, nullptr, meshcom) == 0) return -1;
+    o.cq = mesh::isCqCall(o.to); o.ack = !o.cq; o.meshcom = meshcom; o.len = n; memcpy(o.text, text, n); memcpy(o.pos, pos_, 7);
+    o.ident = ident_++;
+    nq_++;
+    return o.ident;
+  }
+
+  bool busy() const { return nq_ > 0; }
+
+  void tick(double now) {
+    sendAcks(now);
+    if (nq_ == 0) return;
+    Out& o = q_[0];
+    switch (ph_) {
+      case Ph::Idle: start(now); break;
+      case Ph::WaitAttempt: if (now >= t_) { plan(now); ph_ = Ph::SendA; } break;
+      case Ph::SendA: if (now >= t_ && sendCopy(o, now)) { t_ = now + airS_ + kCopyGapS; ph_ = Ph::SendB; } break;
+      case Ph::SendB: if (now >= t_ && sendCopy(o, now)) { t_ = now + airS_; ph_ = o.ack ? Ph::ListenStart : Ph::NextRung; } break;
+      case Ph::ListenStart: if (now >= t_) { air_->listen(plan_[pi_]); t_ = now + air_->airtimeS(18, plan_[pi_]) + kAckGuardS; ph_ = Ph::Listen; } break;
+      case Ph::Listen: if (now >= t_) nextRung(now); break;
+      case Ph::NextRung: if (now >= t_) nextRung(now); break;
+    }
+  }
+
+  void onFrame(const uint8_t* f, size_t n, uint8_t rung, int rssi, int snr, double now) {
+    if (rung > mesh::kMsgRungR11) return;
+    mesh::MsgAck a;
+    if (mesh::decodeMsgAck(f, n, &a)) { onAck(a, rung, rssi, snr, now); return; }
+    mesh::Msg m;
+    if (mesh::decodeMsg(f, n, &m)) onMsg(m, rung, rssi, snr, now);
+  }
+
+  bool takeIncoming(Incoming* o) { if (!nin_) return false; *o = in_[0]; for (int i = 1; i < nin_; i++) in_[i - 1] = in_[i]; nin_--; return true; }
+  bool takeStatus(Status* s) { if (!nst_) return false; *s = st_[0]; for (int i = 1; i < nst_; i++) st_[i - 1] = st_[i]; nst_--; return true; }
+  uint8_t peerHeard(const char* call, double now) const { const Peer* p = findPeer(call); return p && now - p->t <= kPeerTtlS ? p->heard : 0; }
+
+ private:
+  enum class Ph : uint8_t { Idle, WaitAttempt, SendA, SendB, ListenStart, Listen, NextRung };
+  struct Out { char to[9]; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
+  struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
+  struct Seen { char frm[9]; uint8_t ident; double t, lastAck; uint8_t mask; bool used; };
+  struct PendAck { char to[9]; uint8_t ident, heard, rung; double due; int rssi, snr; };
+
+  static void up(char* d, const char* s) { size_t i = 0; for (; s[i] && i < 8; i++) d[i] = static_cast<char>(toupper(static_cast<unsigned char>(s[i]))); d[i] = 0; }
+  Peer* findPeer(const char* call) { char c[9]; up(c, call); for (auto& p : peers_) if (p.used && !strcmp(p.call, c)) return &p; return nullptr; }
+  const Peer* findPeer(const char* call) const { char c[9]; up(c, call); for (const auto& p : peers_) if (p.used && !strcmp(p.call, c)) return &p; return nullptr; }
+  void notePeer(const char* call, uint8_t mask, int rssi, int snr, double now) {
+    Peer* p = findPeer(call);
+    if (!p) { Peer* old = &peers_[0]; for (auto& q : peers_) { if (!q.used) { old = &q; break; } if (q.t < old->t) old = &q; } p = old; *p = Peer(); p->used = true; up(p->call, call); }
+    if (now - p->t > kPeerTtlS) p->heard = 0;
+    p->heard |= mask; p->t = now; p->rssi = rssi; p->snr = snr;
+  }
+  void pushStatus(uint8_t ident, StatusKind k, uint8_t heard, int rssi, int snr, int attempts) {
+    if (nst_ >= kStatusQ) { for (int i = 1; i < nst_; i++) st_[i - 1] = st_[i]; nst_--; }
+    Status& s = st_[nst_++]; s.ident = ident; s.kind = k; s.heard = heard; s.rssi = rssi; s.snr = snr; s.attempts = attempts;
+  }
+
+  // ---- invio
+  void start(double now) {
+    Out& o = q_[0];
+    attempt_ = 0; t0_ = now; t_ = now; sentEmitted_ = false;
+    (void)o;
+    ph_ = Ph::WaitAttempt;
+  }
+  void plan(double now) {
+    Out& o = q_[0];
+    np_ = 0; pi_ = 0; copy_ = 0;
+    if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5)) { plan_[np_++] = mesh::kMsgRungR5; }                // «si puo' andare piu' veloci»
+    else if (attempt_ < 2) { plan_[np_++] = mesh::kMsgRungR5; plan_[np_++] = mesh::kMsgRungR10; }
+    else { plan_[np_++] = mesh::kMsgRungR5; plan_[np_++] = mesh::kMsgRungR10; plan_[np_++] = mesh::kMsgRungR11; }
+    t_ = now; airS_ = 0;
+  }
+  bool sendCopy(Out& o, double now) {
+    uint8_t buf[256];
+    const uint8_t rung = plan_[pi_];
+    const size_t n = mesh::encMsg(buf, sizeof buf, me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, nullptr, o.meshcom);
+    if (!n || !air_->send(buf, n, rung)) return false;
+    airS_ = air_->airtimeS(n, rung);
+    if (!sentEmitted_) { sentEmitted_ = true; pushStatus(o.ident, StatusKind::Sent, 0, 0, 0, 1); }
+    (void)now;
+    return true;
+  }
+  void nextRung(double now) {
+    pi_++;
+    if (pi_ < np_) { ph_ = Ph::SendA; t_ = now; return; }
+    attemptDone(now);
+  }
+  void attemptDone(double now) {
+    Out& o = q_[0];
+    attempt_++;
+    if (!o.ack) { finish(now); return; }                                    // CQ: due copie per gradino e basta
+    if (attempt_ >= kAttempts) { pushStatus(o.ident, StatusKind::Failed, 0, 0, 0, attempt_); finish(now); return; }
+    double at = t0_; for (int i = 0; i < attempt_; i++) at += kRetryDelayS[i];
+    t_ = at > now ? at : now;
+    air_->rest();
+    ph_ = Ph::WaitAttempt;
+  }
+  void finish(double now) {
+    (void)now;
+    for (int i = 1; i < nq_; i++) q_[i - 1] = q_[i];
+    nq_--;
+    ph_ = Ph::Idle;
+    air_->rest();
+  }
+
+  // ---- ricezione
+  void onAck(const mesh::MsgAck& a, uint8_t rung, int rssi, int snr, double now) {
+    if (strcasecmp(a.to, me_) != 0) return;
+    notePeer(a.frm, a.heard, rssi, snr, now);
+    if (nq_ == 0) return;
+    Out& o = q_[0];
+    if (o.cq || o.ident != a.ident || strcasecmp(a.frm, o.to) != 0) return;
+    (void)rung;
+    pushStatus(o.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, attempt_ + (ph_ == Ph::WaitAttempt || ph_ == Ph::Idle ? 0 : 1));
+    finish(now);
+  }
+  void onMsg(const mesh::Msg& m, uint8_t rung, int rssi, int snr, double now) {
+    const bool forMe = strcasecmp(m.to, me_) == 0, cq = mesh::isCqCall(m.to);
+    if (!forMe && !cq) return;                                              // per un altro (i nodi lo ripeteranno: non qui)
+    if (strcasecmp(m.frm, me_) == 0) return;                                // il nostro stesso messaggio ripetuto da un nodo
+    const uint8_t bit = static_cast<uint8_t>(1u << rung);
+    notePeer(m.frm, bit, rssi, snr, now);
+    Seen* s = nullptr;
+    for (auto& e : seen_) if (e.used && e.ident == m.ident && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) { s = &e; break; }
+    if (!s) {
+      Seen* old = &seen_[0];
+      for (auto& e : seen_) { if (!e.used || now - e.t > kDedupeS) { old = &e; break; } if (e.t < old->t) old = &e; }
+      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->t = now; s->lastAck = -1e9; s->mask = 0;
+      if (nin_ < kInbox) {
+        Incoming& in = in_[nin_++];
+        in = Incoming();
+        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.rung = rung; in.rssi = rssi; in.snr = snr;
+        memcpy(in.pos, m.pos, 7); memcpy(in.text, m.text, m.len); in.text[m.len] = 0; in.len = m.len;
+      }
+    }
+    s->mask |= bit;
+    if (forMe && m.ack && now - s->lastAck > kReAckGapS) {
+      for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm)) { p.heard |= bit; return; }       // ACK gia' in programma: si aggiunge il gradino
+      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.to, sizeof p.to, "%s", m.frm); p.ident = m.ident; p.heard = s->mask; p.rung = rung; p.rssi = rssi; p.snr = snr; p.due = now + kAckDelayS; return; }
+    }
+  }
+  void sendAcks(double now) {
+    for (auto& p : pend_) {
+      if (p.due <= 0 || now < p.due) continue;
+      uint8_t b[32];
+      const size_t n = mesh::encMsgAck(b, sizeof b, me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr));
+      if (n && air_->send(b, n, p.rung)) {
+        for (auto& e : seen_) if (e.used && e.ident == p.ident && !strcasecmp(e.frm, p.to)) e.lastAck = now;
+        p.due = 0;
+      }
+    }
+  }
+
+  Air* air_;
+  char me_[9];
+  uint8_t pos_[7];
+  uint8_t ident_ = 0;
+  Out q_[kQueueMax]; int nq_ = 0;
+  Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0; bool sentEmitted_ = false;
+  uint8_t plan_[3]; int np_ = 0, pi_ = 0, copy_ = 0;
+  Peer peers_[kPeers];
+  Seen seen_[kDedupeN] = {};
+  PendAck pend_[kAckQ] = {};
+  Incoming in_[kInbox]; int nin_ = 0;
+  Status st_[kStatusQ]; int nst_ = 0;
+};
+
+}  // namespace msg
+}  // namespace v3
