@@ -15,13 +15,15 @@ struct WorldN;
 struct NRadio : Radio {
   WorldN* w = nullptr;
   int id = 0, rung = kRendezvous;
-  void setRung(int r) override { rung = r; }
+  double switchAt = -1, minSwitchToTx = 1e9;                            // istante dell'ultimo cambio di gradino e minimo fra un cambio e la trasmissione che lo segue
+  double deafUntil = -1;                                              // cambio di gradino non istantaneo (solo se WorldN::switchS > 0): fino ad allora non si sente nulla
+  void setRung(int r) override;
   bool transmit(const uint8_t* f, size_t n) override;
   double random() override;
 };
 
 struct WorldN {
-  double t = 0, captureDb = 6.0;
+  double t = 0, captureDb = 6.0, switchS = 0.0;     // switchS: tempo di riconfigurazione del modem (0 = istantaneo come prima)
   std::mt19937_64 rng;
   int n;
   std::vector<NRadio> radio;
@@ -38,7 +40,7 @@ struct WorldN {
   void deliver(const Ev& e) {
     for (int i = 0; i < n; i++) {
       if (i == e.from || prx[e.from][i] < -190) continue;
-      if (radio[i].rung != e.rung) { framesLost++; continue; }
+      if (radio[i].rung != e.rung || e.t0 < radio[i].deafUntil) { framesLost++; continue; }
       bool busy = false; double worst = -1e9;
       for (const Tx& o : txs) {
         if (o.from == e.from && o.t0 == e.t0) continue;
@@ -76,7 +78,9 @@ struct WorldN {
     }
   }
 };
+void NRadio::setRung(int r) { if (r != rung) { deafUntil = w->t + w->switchS; switchAt = w->t; } rung = r; }
 bool NRadio::transmit(const uint8_t* f, size_t n) {
+  if (switchAt >= 0) { minSwitchToTx = std::min(minSwitchToTx, w->t - switchAt); switchAt = -1; }
   const double air = n ? frameAirtimeS(rung, static_cast<int>(n)) : 0.0;
   w->txs.push_back({id, w->t, w->t + air, rung});
   w->q.insert({w->t + air, WorldN::Ev{0, id, std::vector<uint8_t>(f, f + n), rung, w->t}});

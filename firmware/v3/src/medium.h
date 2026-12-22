@@ -230,7 +230,7 @@ class Station {
 
   // ----- eventi -----
   void onRx(const uint8_t* f, size_t n, double rssi, double snr, double now) {
-    lastRssi_ = rssi; lastSnr_ = snr; lastRxAt_ = now; rxFrames_++;
+    lastRssi_ = rssi; lastSnr_ = snr; lastRxAt_ = now; rxFrames_++; lastNow_ = now;
     if (ppRole_ != Pp::None) { ppOnRx(f, n, now); return; }
     if (su_ != Su::None && suOnRx(f, n, now)) return;
     if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
@@ -308,6 +308,7 @@ class Station {
   }
   // il tempo passa (chiamare spesso: almeno ogni `nextWake`)
   void poll(double now) {
+    lastNow_ = now;
     if (ppRole_ != Pp::None) { ppPoll(now); return; }
     linkTick(now);
     if (txBusy_) return;
@@ -327,7 +328,7 @@ class Station {
     auto min = [&](double t) { if (t > 0 && t < w) w = t; };
     if (reply_.pending) min(reply_.at);
     if (textLeft_ > 0) min(textAt_);
-    if (msg_) min(msg_->nextWake(now));
+    if (msg_) { double mw = msg_->nextWake(now); if (mw > 0) { if (msgReadyAt_ > mw) mw = msgReadyAt_; min(mw); } }
     if (su_ != Su::None) min(suAt_ > 0 ? suAt_ : now + 0.05);
     if (beaconOn_) min(beaconAt_);
     if (ex_.st == Exec::WaitReply || ex_.st == Exec::Timer || ex_.st == Exec::GCollect) min(ex_.deadline);
@@ -345,14 +346,22 @@ class Station {
     void rest() override { st->msgRest(); }
   };
   bool msgFree() const { return !(txBusy_ || sending() || ppRole_ != Pp::None || su_ != Su::None || textLeft_ > 0 || reply_.pending || ex_.st != Exec::Idle || rx_.receiving()); }
+  // Cambio di gradino del modem (misurato dai log dell'autore, 22/12/2026: ~25-30 ms bloccanti, la radio non ascolta): dopo ogni cambio si aspetta kMsgSwitchGuardS (tempo di sicurezza, ~3 volte la misura)
+  // prima di trasmettere, cosi' il modem e' di sicuro pronto. Il motore riprova al giro dopo (send() = false).
+  static constexpr double kMsgSwitchGuardS = 0.10;
+  void msgSwitchTo(int rungNo) {
+    const int cur = msgRung_ >= 0 ? msg::kRungId[msgRung_] : link_.rung;
+    if (cur != rungNo) { radio_->setRung(rungNo); msgReadyAt_ = lastNow_ + kMsgSwitchGuardS; }
+  }
   bool msgSend(const uint8_t* f, size_t n, uint8_t rung) {
     if (!msgFree() || rung > mesh::kMsgRungR11) return false;
-    msgRung_ = rung; radio_->setRung(msg::kRungId[rung]);
+    msgSwitchTo(msg::kRungId[rung]); msgRung_ = rung;
+    if (lastNow_ < msgReadyAt_) return false;                                      // il modem si sta riconfigurando
     startTx(f, n, Tx::Text);
     return txBusy_;
   }
-  void msgListen(uint8_t rung) { if (rung > mesh::kMsgRungR11) return; if (msgRung_ != rung) { msgRung_ = rung; radio_->setRung(msg::kRungId[rung]); } }
-  void msgRest() { if (msgRung_ >= 0) { msgRung_ = -1; radio_->setRung(link_.rung); } }
+  void msgListen(uint8_t rung) { if (rung > mesh::kMsgRungR11) return; msgSwitchTo(msg::kRungId[rung]); msgRung_ = rung; }
+  void msgRest() { if (msgRung_ >= 0) { msgSwitchTo(link_.rung); msgRung_ = -1; } }
   void onMsgFrame(const uint8_t* f, size_t n, double now, double rssi, double snr) {
     if (!msg_) return;
     const int cur = msgRung_ >= 0 ? msg::kRungId[msgRung_] : link_.rung;                  // il gradino su cui la radio sta ascoltando adesso
@@ -362,6 +371,7 @@ class Station {
   }
   msg::Engine* msg_ = nullptr;
   int msgRung_ = -1;
+  double msgReadyAt_ = -1, lastNow_ = 0;
   MsgAir msgAir_{this};
   int forcedRung_ = -1;
   double burstGapS_ = 0.0;

@@ -20,7 +20,7 @@ struct Rig {
     const uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'k', 't'};
     for (int i = 0; i < n; i++) {
       st.emplace_back(new Station(reinterpret_cast<const uint8_t*>(calls[i]), strlen(calls[i]), false, false, &w.radio[i], &stores[i], kWindowFrames, true));
-      w.st[i] = st[i].get();
+      w.st[i] = st[i].get(); w.switchS = 0.060;       // cambio di gradino 60 ms: il doppio della misura (25-30 ms dai log dell autore, 22/12/2026)
       eng.emplace_back(new msg::Engine(calls[i], st[i]->msgAir()));
       eng[i]->setPosition(pos);
       st[i]->attachMsg(eng[i].get());
@@ -44,6 +44,7 @@ int main() {
     CHECK(got == 1, "una consegna (%d)", got);
     CHECK(r.eng[2]->takeIncoming(&in) == false, "il terzo non riceve un diretto non suo");
     msg::Status s; CHECK(r.count(0, msg::StatusKind::Delivered, &s) == 1 && (s.heard & mesh::kHeardR10), "ACK ricevuto con il gradino R10 (sentito 0x%x)", s.heard);
+    CHECK(r.w.radio[0].minSwitchToTx >= 0.0999 && r.w.radio[0].minSwitchToTx < 1e8, "fra il cambio di gradino e la trasmissione passa almeno il tempo di sicurezza (%.3f s)", r.w.radio[0].minSwitchToTx);
     CHECK(r.st[0]->msgRung() == -1 && r.w.radio[0].rung == 10 && r.w.radio[1].rung == 10, "a fine invio la radio torna al gradino del collegamento (%d, %d)", r.w.radio[0].rung, r.w.radio[1].rung);
     CHECK(!r.st[0]->wantsRadio(r.w.t) && !r.st[1]->wantsRadio(r.w.t), "nessuna richiesta di radio a fine lavoro");
   }
