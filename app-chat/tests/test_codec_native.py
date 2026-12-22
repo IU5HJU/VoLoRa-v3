@@ -68,10 +68,8 @@ en_out = sum(x * x for x in flat) / len(flat)
 check(len(flat) == N, "il decodificato dura come l'originale (%d campioni)" % len(flat))
 check(en_out > 0.02 * en_in, "il decodificato ha energia (%.0f contro %.0f)" % (en_out, en_in))
 digest = hashlib.sha256(enc).hexdigest()
-GOLD = os.path.join(os.path.dirname(__file__), "vettori_codec_native.sha256")
-if os.path.exists(GOLD):
-    check(open(GOLD).read().strip() == digest, "l'impronta dei 450 byte coincide con quella di riferimento (%s...)" % digest[:12])
-else:
-    open(GOLD, "w").write(digest + "\n"); print("scritta l'impronta di riferimento: " + digest)
+# L'impronta dei byte NON si impone: la codifica usa virgola mobile e fra compilatori e processori (il PC, il runner della CI, le schede, il telefono) puo' cambiare qualche bit senza che l'ascolto cambi
+# (a parita' di sorgenti l'impronta del 22/12/2026 era diversa fra questo PC e la CI). Si stampa solo, per confronto.
+print("impronta dei 450 byte (solo informativa): " + digest)
 print("TUTTE LE PROVE PASSATE" if not fails else "FALLITE: %d" % fails)
 sys.exit(1 if fails else 0)
