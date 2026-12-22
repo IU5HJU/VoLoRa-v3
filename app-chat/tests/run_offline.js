@@ -103,7 +103,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await page.click('#m-btns button:has-text("Chiudi")');
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(String(e)));
   await p2.addInitScript(() => {
-    let ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
+    let ls4 = [], ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
     const fire = () => ls.forEach(f => f(Object.assign({}, st)));
     const P = {
       stato: async () => Object.assign({}, st),
@@ -118,14 +118,14 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       riproduci: async o => { window.__riprod = o.b64.length; },
       fermaRiproduci: async () => { window.__fermaRiprod = true; },
       locatore: async o => { st = Object.assign({}, st, { posLoc: o.loc, posSorgente: o.loc ? 'locatore' : 'nessuna' }); window.__loc = o.loc; fire(); return Object.assign({}, st); },
-      invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), 250); },
+      invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'inizio', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 5); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'invio', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 200, rung: 7 })), 20); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 1, cur: 10, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 30); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 4, cur: 10, target: 7, rec: 8, exp: 8, level: -112, fresh: 1 })), 40); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 5, cur: 7, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 50); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), 250); },
       inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
       inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
-      addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); if (n === 'invio') ls3.push(f); }
+      addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); if (n === 'invio') ls3.push(f); if (n === 'fase') ls4.push(f); }
     };
     window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', a: '', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5 }, { n: 8, tipo: 'text', da: 'IK5PWR', a: 'CQ', ts: Date.now() + 1, size: 14, crc: 100, rssi: -95, snr: 3 }];
     window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
@@ -202,6 +202,14 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForTimeout(500);
   check(await p2.locator('#msgs .pic').count() >= 1, 'nella chat compare la bolla con l\'immagine');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
+  // la radio nella bolla (mockup C): riga con gradino, dettaglio al tocco
+  await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on'); await p2.waitForSelector('#msgs .rl');
+  const rl = await p2.locator('#msgs .rl').last().textContent();
+  check(/R7/.test(rl) && /LoRa 250 kHz SF9/.test(rl) && /dettaglio/.test(rl), 'la bolla porta la riga radio con il gradino (' + rl.replace(/\s+/g, ' ').trim() + ')');
+  await p2.locator('#msgs .rl').last().click(); await p2.waitForSelector('#m-body .rtab');
+  const dt = await p2.textContent('#m-body');
+  check(/Cerco il destinatario/.test(dt) && /8 su 8 ricevute.*regge/.test(dt) && /Invio a R7 LoRa/.test(dt) && /Consegnato/.test(dt), 'toccando la riga si apre il dettaglio con le fasi della negoziazione');
+  await p2.click('#m-btns button:has-text("Chiudi")'); await p2.click('#back'); await p2.waitForSelector('#s-list.on');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Esci dall\'app")'); await p2.waitForTimeout(150);
   check(await p2.evaluate(() => window.__esci === true), 'la voce «Esci dall\'app» chiama il plugin');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');

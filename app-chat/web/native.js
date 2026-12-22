@@ -50,6 +50,7 @@
     },
     invia: function (id, dest, testo) { return P.invia({ id: id, dest: dest, testo: testo }); },
     onInvio: function (f) { if (P) P.addListener('invio', f); },
+    onFase: function (f) { if (P) P.addListener('fase', f); },
     versione: async function () { return P.versione(); },
     aggiorna: function (f) { P.addListener('aggiorna', f); return P.aggiorna(); },
     diarioSvuota: function () { return P.diarioSvuota(); },

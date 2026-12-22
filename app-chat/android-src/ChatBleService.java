@@ -140,10 +140,12 @@ public class ChatBleService extends Service {
     private final java.util.LinkedHashMap<Integer, Rx> inArrivo = new java.util.LinkedHashMap<Integer, Rx>();
     private final java.util.ArrayDeque<byte[]> codaCmd = new java.util.ArrayDeque<byte[]>(), codaDati = new java.util.ArrayDeque<byte[]>();
     // Invio (3c1): un solo oggetto alla volta. Eventi verso la pagina: fase "inizio" | "invio" | "avanza" | "fine" (esito 0 consegnato, 1 fallito, 2 annullato, 3 errore della scheda con codice)
-    public interface InvioAscolto { void ev(long id, String fase, int pct, int esito, int codice, int motivo, int eta); }
+    public interface InvioAscolto { void ev(long id, String fase, int pct, int esito, int codice, int motivo, int eta, int rung); }
+    public interface FaseAscolto { void fase(long id, int fase, int cur, int target, int rec, int exp, int livello, int fresco); }
+    public static volatile FaseAscolto faseAscolto = null;
     public static volatile InvioAscolto invioAscolto = null;
     public static volatile ChatBleService istanza = null;
-    private static class Tx { long id; int obj, eta = 0; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false, asking = false; byte[] begin; }
+    private static class Tx { long id; int obj, eta = 0, rung = -1; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false, asking = false; byte[] begin; }
     private Tx tx = null;
     private Runnable watchdogTx = null;
     private int fallimentiDiFila = 0;      // collegamenti falliti uno dopo l'altro: dopo 5 il diario non si riempie piu' (una riga ogni 20), dopo 3 si usa il collegamento automatico di Android
@@ -608,7 +610,7 @@ public class ChatBleService extends Service {
 
     private void avviso(Tx t, String fase, int pct, int esito, int codice) {
         InvioAscolto a = invioAscolto;
-        if (a != null) { try { a.ev(t.id, fase, pct, esito, codice, t.motivo, t.eta); } catch (RuntimeException e) { /* pagina non pronta */ } }
+        if (a != null) { try { a.ev(t.id, fase, pct, esito, codice, t.motivo, t.eta, t.rung); } catch (RuntimeException e) { /* pagina non pronta */ } }
     }
 
     private void armaWatchdogTx(long ms, final String perche) {
@@ -642,7 +644,7 @@ public class ChatBleService extends Service {
         armaWatchdogTx(660000L, "nessuna notizia dalla scheda per 11 minuti");
         if (tipo == 0x81 && v.length >= 9) {            // E_BEGIN_OK: tempo stimato (3), gradino, blocco
             t.eraBeginOk = true;
-            t.eta = (int) rd(v, 3, 3);
+            t.eta = (int) rd(v, 3, 3); t.rung = v[6] & 255;
             log("scheda pronta: tempo di radio stimato " + rd(v, 3, 3) + " s, gradino R" + (v[6] & 255) + ", blocco " + rd(v, 7, 2));
             avviso(t, "invio", 0, -1, 0);
         } else if (tipo == 0x89 && v.length >= 8) {     // E_PULL: offset (3), lunghezza (2)
@@ -793,7 +795,11 @@ public class ChatBleService extends Service {
         } else if (tipo == 0x8D) {
             testoRx(v);
         } else {
-            if (tx != null && (tipo == 0x92 || tipo == 0x94 || tipo == 0x8E)) armaWatchdogTx(660000L, "nessuna notizia dalla scheda per 11 minuti");       // le fasi della negoziazione sono notizie: la scheda sta lavorando
+            if (tx != null && (tipo == 0x92 || tipo == 0x94 || tipo == 0x8E)) armaWatchdogTx(660000L, "nessuna notizia dalla scheda per 11 minuti");
+            if (tx != null && tipo == 0x92 && v.length >= 8) {        // E_PHASE: fase, gradino attuale, gradino provato (255 = nessuno), ricevuti, attesi, livello (con segno), fresco
+                FaseAscolto fa = faseAscolto;
+                if (fa != null) { try { fa.fase(tx.id, v[1] & 255, v[2] & 255, (v[3] & 255) == 255 ? -1 : (v[3] & 255), v[4] & 255, v[5] & 255, v[6], v[7] & 255); } catch (RuntimeException e) { /* pagina non pronta */ } }
+            }       // le fasi della negoziazione sono notizie: la scheda sta lavorando
             log("evento 0x" + String.format(Locale.US, "%02X", tipo) + " (" + v.length + " byte): " + hex(v, 24));
         }
     }

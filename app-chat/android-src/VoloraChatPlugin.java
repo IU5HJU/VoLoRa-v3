@@ -182,9 +182,15 @@ public class VoloraChatPlugin extends Plugin {
             ChatBleService.log("apertura dell'app: ricollego l'ultima scheda " + sp.getString(ChatBleService.K_ADDR, ""));
             try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { ChatBleService.log("ricollegamento automatico non partito: " + e.getMessage()); }
         }
+        ChatBleService.faseAscolto = new ChatBleService.FaseAscolto() {
+            @Override public void fase(long id, int fase, int cur, int target, int rec, int exp, int livello, int fresco) {
+                JSObject o = new JSObject(); o.put("id", id); o.put("phase", fase); o.put("cur", cur); o.put("target", target); o.put("rec", rec); o.put("exp", exp); o.put("level", livello); o.put("fresh", fresco);
+                notifyListeners("fase", o);
+            }
+        };
         ChatBleService.invioAscolto = new ChatBleService.InvioAscolto() {
-            @Override public void ev(long id, String fase, int pct, int esito, int codice, int motivo, int eta) {
-                JSObject o = new JSObject(); o.put("eta", eta); o.put("id", id); o.put("fase", fase); o.put("pct", pct); o.put("esito", esito); o.put("codice", codice); o.put("motivo", motivo);
+            @Override public void ev(long id, String fase, int pct, int esito, int codice, int motivo, int eta, int rung) {
+                JSObject o = new JSObject(); o.put("eta", eta); o.put("rung", rung); o.put("id", id); o.put("fase", fase); o.put("pct", pct); o.put("esito", esito); o.put("codice", codice); o.put("motivo", motivo);
                 notifyListeners("invio", o);
             }
         };

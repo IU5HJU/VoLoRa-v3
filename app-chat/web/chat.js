@@ -26,6 +26,48 @@
     if (m.state === 'failed' || m.state === 'interrupted') return ['!', 'tick x'];
     return null;
   }
+  // ----- la radio nella bolla (22/12/2026, mockup C): gradino e fase, dettaglio al tocco. Dati: E_BEGIN_OK (gradino, tempo) e E_PHASE (negoziazione), come la pagina del telefono.
+  var RUNGS = [[150, 50], [100, 50], [50, 25], [500, 6], [500, 7], [250, 7], [250, 8], [250, 9], [125, 9], [125, 10], [125, 12], [62.5, 12], [31.25, 12], [15.6, 12], [7.8, 12]];
+  function rungKind(r) { return r >= 0 && r < 3 ? 'FSK' : 'LoRa'; }
+  function rungDet(r) { return RUNGS[r] ? (r < 3 ? RUNGS[r][0] + ' kbit/s' : RUNGS[r][0] + ' kHz SF' + RUNGS[r][1]) : ''; }
+  function faseTxt(e) {
+    var k = rungKind(e.cur), kt = rungKind(e.target), lv = e.level ? ', livello ' + e.level + ' dBm' : '';
+    switch (e.phase) {
+      case 1: return 'Cerco il destinatario (HELLO a R' + e.cur + ', ' + k + ')';
+      case 2: return 'Misuro il livello del collegamento' + lv;
+      case 3: return 'Passo a R' + e.target + ' ' + kt + ' (' + rungDet(e.target) + ')';
+      case 4: return e.fresh ? (e.exp > 0 ? 'Prova a R' + e.target + ' ' + kt + ': ' + e.rec + ' su ' + e.exp + ' ricevute' + lv + ' - ' + (e.rec >= 0.9 * e.exp ? 'regge' : 'non regge, scendo') : 'Prova a R' + e.target + ' ' + kt + ': nessuna risposta, scendo al gradino piu\' lento') : 'Provo R' + e.target + ' ' + kt + ' (' + rungDet(e.target) + ')';
+      case 5: return 'Invio a R' + e.cur + ' ' + k + ' (' + rungDet(e.cur) + ')';
+      case 6: return 'Risincronizzo il collegamento';
+      default: return '';
+    }
+  }
+  var radio = {};      // per messaggio in invio: { rung, eta, t0, righe: [{t, txt}] }  (a fine invio si salva in meta.radio)
+  function radioDi(id) { return radio[id] || (radio[id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }); }
+  function radioRiga2(r, txt) { r.righe.push({ t: Date.now(), txt: txt }); }
+  function radioRiga(id, txt) { var r = radioDi(id); r.righe.push({ t: Date.now(), txt: txt }); while (r.righe.length > 16) r.righe.shift(); }
+  function radioRow(m, rd) {
+    var row = el('div', 'rl'), r = rd.rung, lento = (rd.eta > 120) || (r >= 9);
+    if (r >= 0) { var g = el('span', 'rg' + (r < 3 ? ' fsk' : lento ? ' slow' : ''), 'R' + r); row.appendChild(g); row.appendChild(el('span', '', rungKind(r) + ' ' + rungDet(r))); }
+    else row.appendChild(el('span', '', 'radio: in attesa della scheda'));
+    if (m.state === 'sending' && rd.eta) row.appendChild(el('span', lento ? 'lento' : '', (lento ? 'lento \u00b7 ' : '') + 'circa ' + (rd.eta > 120 ? Math.round(rd.eta / 6) / 10 + ' min' : rd.eta + ' s')));
+    if (m.state !== 'sending' && rd.durataS) row.appendChild(el('span', '', 'in ' + (rd.durataS > 120 ? Math.round(rd.durataS / 6) / 10 + ' min' : rd.durataS + ' s')));
+    row.appendChild(el('span', 'det', 'dettaglio \u203a'));
+    row.addEventListener('click', function (ev) { ev.stopPropagation(); dettaglioRadio(m, rd); });
+    return row;
+  }
+  function hms(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+  function dettaglioRadio(m, rd) {
+    var body = el('div'), tb = el('table', 'rtab');
+    (rd.righe || []).forEach(function (x) { var tr = el('tr'); tr.appendChild(el('td', '', hms(x.t))); tr.appendChild(el('td', '', x.txt)); tb.appendChild(tr); });
+    if (!(rd.righe || []).length) { var tr0 = el('tr'); tr0.appendChild(el('td', '', '-')); tr0.appendChild(el('td', '', 'Nessuna notizia dalla radio.')); tb.appendChild(tr0); }
+    body.appendChild(tb);
+    var lento = (rd.eta > 120) || (rd.rung >= 9);
+    if (lento && m.state === 'sending') body.appendChild(el('div', 'warnbox', 'Invio lungo: a R' + rd.rung + ' ci vogliono circa ' + (rd.eta > 120 ? Math.round(rd.eta / 6) / 10 + ' minuti' : rd.eta + ' secondi') + '. Puoi annullare e mandare qualcosa di piu\' piccolo.'));
+    var bt = [{ label: 'Chiudi' }];
+    if (m.state === 'sending' && window.VLBle && window.VLBle.disponibile) bt.unshift({ label: 'Annulla l\'invio', cls: 'bad', fn: function () { window.VLBle.annulla().catch(function () { /* nessun invio */ }); } });
+    modal('Radio \u00b7 invio a ' + (m.to === 'CQ' ? 'tutti (CQ)' : m.to), body, bt);
+  }
   var progress = {};      // percentuale dell'invio in corso, per messaggio (non si salva)
   function stateText(m) {
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
@@ -104,6 +146,7 @@
     if (m.state === 'partial') left.className = 'warn';
     right.textContent = hhmm(m.ts) + ' '; var tk = tickOf(m); if (tk) right.appendChild(el('span', tk[1], tk[0]));
     meta.appendChild(left); meta.appendChild(right); b.appendChild(meta);
+    if (m.dir === 'out') { var rd0 = m.state === 'sending' ? radio[m.id] : (m.meta && m.meta.radio); if (rd0 && (rd0.rung >= 0 || (rd0.righe || []).length)) b.appendChild(radioRow(m, rd0)); }
     if (m.kind === 'file') { var sv = el('span', 'lnk', 'Salva'); sv.addEventListener('click', function () { saveFile(m); }); meta.insertBefore(sv, right); }
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); msgMenu(m); });
     var pressT = null; b.addEventListener('pointerdown', function () { pressT = setTimeout(function () { msgMenu(m); }, 650); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(pressT); }); });
@@ -235,6 +278,8 @@
     delete progress[e.id];
     if (e.esito === 0) st = m.to === 'CQ' ? 'sent' : 'delivered';
     else { st = 'failed'; meta.err = e.esito === 2 ? 'annullato' : (e.codice && ERRORI[e.codice]) || (e.motivo && DIAG[e.motivo]) || 'trasmissione radio fallita'; }
+    var rd = radio[e.id]; delete radio[e.id];
+    if (rd) { radioRiga2(rd, e.esito === 0 ? 'Consegnato' : e.esito === 2 ? 'Annullato' : 'Fallito' + (meta.err ? ': ' + meta.err : '')); meta.radio = { rung: rd.rung, eta: rd.eta, durataS: Math.round((Date.now() - rd.t0) / 1000), righe: rd.righe.slice(-16) }; }
     await S.updateMessage(e.id, { state: st, meta: meta });
     if (sendingId === e.id) sendingId = null;
     await refreshOpen(); nextSend();
@@ -242,8 +287,14 @@
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
       if (e.fase === 'fine') { fineInvio(e); return; }
-      if (e.fase === 'invio') { progress[e.id] = { pct: 0, eta: e.eta || 0 }; refreshOpen(); }
+      if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); }
+      if (e.fase === 'invio') { progress[e.id] = { pct: 0, eta: e.eta || 0 }; var rr = radioDi(e.id); rr.eta = e.eta || 0; if (e.rung >= 0) rr.rung = e.rung; radioRiga(e.id, 'La scheda e\' pronta: gradino R' + e.rung + ' ' + rungKind(e.rung) + ' (' + rungDet(e.rung) + '), tempo stimato ' + (e.eta || '?') + ' s'); refreshOpen(); }
       if (e.fase === 'avanza') { progress[e.id] = { pct: e.pct, eta: (progress[e.id] || {}).eta || 0 }; refreshOpen(); }
+    });
+    window.VLBle.onFase(function (e) {
+      var t = faseTxt(e); if (!t) return;
+      var r = radioDi(e.id); if (e.phase === 5) r.rung = e.cur; else if ((e.phase === 3 || e.phase === 4) && e.target >= 0) r.rung = e.target;
+      radioRiga(e.id, t); refreshOpen();
     });
     window.VLBle.onStato(function () { nextSend(); });
     window.VLBle.onRiproduzione(function () { fineSuono(); });
