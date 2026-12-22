@@ -28,6 +28,8 @@ def bluetooth():
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- «Aggiorna l'app» (AggiornaApp): installare il nuovo APK sopra questo; Internet serve solo quando si preme il pulsante -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Vocale: registrazione dal microfono (passo 4) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Posizione del telefono mandata alla scheda dal servizio (3c2) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -44,12 +46,49 @@ def bluetooth():
     dest = os.path.join(app_dir, "src", "main", "java", "it", "iu5hju", "volora3chat")
     assert os.path.isdir(dest), "cartella dei sorgenti Java non trovata: " + dest
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "android-src")
-    for nome in ("MainActivity.java", "ChatBleService.java", "VoloraChatPlugin.java", "AggiornaApp.java", "ChatInbox.java"):
+    for nome in ("MainActivity.java", "ChatBleService.java", "VoloraChatPlugin.java", "AggiornaApp.java", "ChatInbox.java", "Codec2Jni.java", "VoceNativa.java"):
         shutil.copyfile(os.path.join(src, nome), os.path.join(dest, nome))
     print("sorgenti Java copiati in " + dest)
 
 
+def nativo():
+    """Libreria nativa del vocale (passo 4): copia native/ e i sorgenti di Codec2 (stessi delle schede) in app/src/main/cpp e aggiunge la compilazione CMake a build.gradle."""
+    base = os.path.join(app_dir, "src", "main", "cpp")
+    os.makedirs(base, exist_ok=True)
+    qui = os.path.dirname(os.path.abspath(__file__))
+    nat = os.path.join(qui, "..", "native")
+    for nome in os.listdir(nat):
+        if nome.endswith((".c", ".h", ".txt")):
+            shutil.copyfile(os.path.join(nat, nome), os.path.join(base, nome))
+    c2 = os.path.normpath(os.path.join(qui, "..", "..", "third_party", "VoLoRa-v2", "third_party", "esp32_codec2-1.0.7", "src"))
+    assert os.path.isdir(c2), "sorgenti di Codec2 non trovati (git submodule update --init): " + c2
+    dst = os.path.join(base, "codec2")
+    shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(dst)
+    for nome in os.listdir(c2):
+        if nome.endswith((".c", ".h")):
+            shutil.copyfile(os.path.join(c2, nome), os.path.join(dst, nome))
+    gradle = os.path.join(app_dir, "build.gradle")
+    g = open(gradle, encoding="utf-8").read()
+    if "externalNativeBuild" not in g:
+        g += """
+
+// Libreria nativa del vocale (scripts/patch-android.py): Codec2 1200 + ponte JNI
+android {
+    defaultConfig {
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    externalNativeBuild {
+        cmake { path "src/main/cpp/CMakeLists.txt" }
+    }
+}
+"""
+        open(gradle, "w", encoding="utf-8").write(g)
+    print("libreria nativa Codec2 preparata in " + base)
+
+
 bluetooth()
+nativo()
 gradle = os.path.join(app_dir, "build.gradle")
 assert os.path.exists(gradle), "build.gradle non trovato: " + gradle
 g = open(gradle, encoding="utf-8").read()

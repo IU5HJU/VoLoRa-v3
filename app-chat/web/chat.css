@@ -54,3 +54,5 @@ body{background:var(--ph);color:var(--ink);font:15px/1.35 system-ui,-apple-syste
 
 .att{width:40px;height:44px;background:none;border:0;flex:none;display:flex;align-items:center;justify-content:center}.att svg{width:26px;height:26px;fill:var(--mut)}
 .pre{display:block;max-width:100%;max-height:34vh;margin:6px auto;border-radius:8px}.preset{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;margin:6px 0;border:1px solid var(--line);border-radius:10px;cursor:pointer}.preset.on{border-color:var(--acc);background:#eaf2ff}.preset small{color:var(--mut)}.warn2{color:var(--warn);font-size:13px;margin-top:6px}
+
+.rec.annulla .slide{color:var(--bad);font-weight:700}.rec.annulla .tm .dot{background:#999}

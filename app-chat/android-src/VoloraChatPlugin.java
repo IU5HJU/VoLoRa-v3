@@ -47,6 +47,7 @@ import java.util.Map;
 @CapacitorPlugin(name = "VoloraChat", permissions = {
     @Permission(alias = "bluetooth", strings = { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" }),
     @Permission(alias = "notifiche", strings = { "android.permission.POST_NOTIFICATIONS" }),
+    @Permission(alias = "microfono", strings = { "android.permission.RECORD_AUDIO" }),
     @Permission(alias = "posizione", strings = { "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION" })
 })
 public class VoloraChatPlugin extends Plugin {
@@ -81,6 +82,46 @@ public class VoloraChatPlugin extends Plugin {
         JSObject o = new JSObject(); o.put("fase", fase); o.put("percento", percento); o.put("messaggio", msg);
         notifyListeners("aggiorna", o);
     }
+
+    // ---- vocale (passo 4a): registrazione e riproduzione native, Codec2 1200 (VoceNativa)
+    @PluginMethod
+    public void microfono(PluginCall call) {
+        if (getPermissionState("microfono") == PermissionState.GRANTED) { JSObject o = new JSObject(); o.put("microfono", true); call.resolve(o); return; }
+        requestPermissionForAliases(new String[] { "microfono" }, call, "dopoMic");
+    }
+
+    @PermissionCallback
+    private void dopoMic(PluginCall call) { JSObject o = new JSObject(); o.put("microfono", getPermissionState("microfono") == PermissionState.GRANTED); call.resolve(o); }
+
+    @PluginMethod
+    public void registra(PluginCall call) {
+        if (getPermissionState("microfono") != PermissionState.GRANTED) { call.reject("permesso del microfono mancante"); return; }
+        String e = VoceNativa.inizia(new VoceNativa.Livello() { @Override public void peak(double p) { JSObject o = new JSObject(); o.put("peak", p); notifyListeners("livello", o); } });
+        if (e != null) { ChatBleService.log("registrazione non partita: " + e); call.reject(e); return; }
+        ChatBleService.log("registrazione vocale avviata");
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void fermaRegistra(PluginCall call) {
+        boolean annulla = Boolean.TRUE.equals(call.getBoolean("annulla", false));
+        VoceNativa.Risultato r = VoceNativa.ferma(annulla);
+        if (r == null) { ChatBleService.log("registrazione vocale " + (annulla ? "annullata" : "vuota o troppo breve")); JSObject o = new JSObject(); o.put("vuoto", true); call.resolve(o); return; }
+        ChatBleService.log("registrazione vocale: " + r.frames + " quadri, " + r.bits.length + " byte, " + (r.ms / 1000.0) + " s");
+        JSObject o = new JSObject(); o.put("b64", android.util.Base64.encodeToString(r.bits, android.util.Base64.NO_WRAP)); o.put("frames", r.frames); o.put("ms", r.ms); o.put("vuoto", false);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void riproduci(PluginCall call) {
+        String b64 = call.getString("b64", "");
+        String e = VoceNativa.riproduci(android.util.Base64.decode(b64 == null ? "" : b64, android.util.Base64.DEFAULT), new VoceNativa.Fine() { @Override public void fine(String esito) { JSObject o = new JSObject(); o.put("esito", esito); notifyListeners("riproduzione", o); } });
+        if (e != null) { ChatBleService.log("riproduzione non partita: " + e); call.reject(e); return; }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void fermaRiproduci(PluginCall call) { VoceNativa.fermaRiproduci(); call.resolve(); }
 
     // Cassetta degli arrivi (ChatInbox): la pagina li legge, li scrive nella memoria delle chat e poi li toglie
     @PluginMethod

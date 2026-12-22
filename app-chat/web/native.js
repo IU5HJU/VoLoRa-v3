@@ -10,7 +10,7 @@
       else if (c.nativePromise) {
         // Senza il pacchetto core (l'app non usa un bundler) il ponte nativo di Capacitor offre comunque nativePromise e addListener: bastano a chiamare il plugin per nome (21/12/2026: senza questo il telefono diceva «solo nell'app per Android»).
         P = { addListener: function (n, f) { return c.addListener('VoloraChat', n, f); } };
-        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'diarioSvuota', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia', 'locatore', 'annulla'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
+        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'diarioSvuota', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia', 'locatore', 'annulla', 'microfono', 'registra', 'fermaRegistra', 'riproduci', 'fermaRiproduci'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
       }
     }
   } catch (e) { P = null; }
@@ -34,6 +34,14 @@
     onArrivo: function (f) { if (P) P.addListener('arrivo', f); },
     // invio di un testo (3c1): invia(id, destinatario, testo) risponde subito (o rifiuta); l'esito arriva con onInvio({id, fase, pct, esito, codice, motivo})
     annulla: function () { return P.annulla(); },
+    // vocale nativo (passo 4a): registra() / fermaRegistra(annulla) -> {vuoto, ms, frames, dati: ArrayBuffer}; riproduci(ArrayBuffer); eventi di livello e di fine riproduzione
+    microfono: function () { return P.microfono(); },
+    registra: function () { return P.registra(); },
+    fermaRegistra: async function (annulla) { var r = await P.fermaRegistra({ annulla: !!annulla }); if (r.vuoto) return { vuoto: true }; var s = atob(r.b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return { vuoto: false, ms: r.ms, frames: r.frames, dati: u.buffer }; },
+    riproduci: function (ab) { var u = new Uint8Array(ab), bin = ''; for (var i = 0; i < u.length; i += 8192) bin += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return P.riproduci({ b64: btoa(bin) }); },
+    fermaRiproduci: function () { return P.fermaRiproduci(); },
+    onLivello: function (f) { if (P) P.addListener('livello', f); },
+    onRiproduzione: function (f) { if (P) P.addListener('riproduzione', f); },
     // oggetto binario (immagine): dati come ArrayBuffer, meta {w, h, ends}
     inviaOggetto: function (id, dest, kind, ab, meta) {
       var u = new Uint8Array(ab), bin = '';

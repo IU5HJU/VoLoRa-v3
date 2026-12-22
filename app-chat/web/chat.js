@@ -34,6 +34,15 @@
     return { queued: 'in coda', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
 
+  var PLAY_SVG = '<svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg>', STOP_SVG = '<svg viewBox="0 0 10 12"><path d="M1 1h8v10H1z"/></svg>', suonando = null;
+  function fineSuono() { if (suonando) { suonando.btn.innerHTML = PLAY_SVG; suonando = null; } }
+  async function suonaVocale(m, btn) {
+    if (suonando && suonando.id === m.id) { try { await window.VLBle.fermaRiproduci(); } catch (e) { /* gia' fermo */ } fineSuono(); return; }
+    if (suonando) { fineSuono(); }
+    var ab = await S.getData(m.id); if (!ab) { toast('Vocale non disponibile'); return; }
+    try { await window.VLBle.riproduci(ab); suonando = { id: m.id, btn: btn }; btn.innerHTML = STOP_SVG; } catch (e) { toast('Non riesco a riprodurre: ' + (e && e.message || e)); }
+  }
+
   // ----- modale
   function modal(title, bodyNode, buttons) {
     $('m-title').textContent = title; var b = $('m-body'); b.textContent = ''; if (bodyNode) b.appendChild(bodyNode);
@@ -75,7 +84,8 @@
     if (m.dir === 'in' && cur === 'CQ' && m.from) b.appendChild(el('div', 'meta', m.from));
     if (m.kind === 'text') { b.appendChild(el('div', 'txt', m.text || '')); }
     else if (m.kind === 'voice') {
-      var vm = el('div', 'vm'), p = el('button', 'play'); p.innerHTML = '<svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg>'; p.disabled = true; p.title = 'Il codec Codec2 arriva con il passo 4';
+      var vm = el('div', 'vm'), p = el('button', 'play'); p.innerHTML = PLAY_SVG; p.disabled = !(window.VLBle && window.VLBle.disponibile); p.title = p.disabled ? 'Si ascolta solo nell\'app per Android' : 'Ascolta';
+      (function (btn, msg) { btn.addEventListener('click', function () { suonaVocale(msg, btn); }); })(p, m);
       var w = el('div', 'wv'); wave(w, 26, 0, m.id * 7 + 3);
       vm.appendChild(p); vm.appendChild(w); vm.appendChild(el('div', 'dur', mmss(m.dur))); b.appendChild(vm);
     } else if (m.kind === 'image') {
@@ -236,6 +246,7 @@
       if (e.fase === 'avanza') { progress[e.id] = { pct: e.pct, eta: (progress[e.id] || {}).eta || 0 }; refreshOpen(); }
     });
     window.VLBle.onStato(function () { nextSend(); });
+    window.VLBle.onRiproduzione(function () { fineSuono(); });
     setInterval(nextSend, 5000);
   }
   $('send').addEventListener('click', sendText);
@@ -248,9 +259,39 @@
     $('rec-t').textContent = mmss(s); wave($('rec-wv'), 34, Math.min(34, Math.round(s)), Math.round(s * 11) + 5);
     var bytes = Math.round(s * VOICE_BPS); $('rec-est').textContent = 'Codec2 1200: circa ' + kb(bytes) + ' \u00b7 a R7 si trasmette in circa ' + Math.max(1, Math.round(bytes * 8 / RATE_BPS)) + ' s (ideale)';
   }
-  function recStart(e) { if (rec || !cur) return; e.preventDefault(); rec = { t0: Date.now() }; try { $('mic').setPointerCapture(e.pointerId); } catch (x) { /* anteprima */ } $('mic').classList.add('on'); $('rec').hidden = false; $('txt').style.visibility = 'hidden'; recUpdate(); rec.iv = setInterval(recUpdate, 200); }
-  function recStop() { if (!rec) return; clearInterval(rec.iv); var s = (Date.now() - rec.t0) / 1000; rec = null; $('mic').classList.remove('on'); $('rec').hidden = true; $('txt').style.visibility = ''; if (s >= 0.5) toast('Il vocale arriva con il passo 4 (Codec2): per ora non si salva niente'); }
-  $('mic').addEventListener('pointerdown', recStart); $('mic').addEventListener('pointerup', recStop); $('mic').addEventListener('pointercancel', recStop);
+  // Registrazione nativa (passo 4a): tieni premuto, rilascia per salvare, scorri a sinistra per annullare. Senza l'app per Android (anteprima nel browser) resta solo l'aspetto.
+  var NATIVO = function () { return !!(window.VLBle && window.VLBle.disponibile); };
+  async function recStart(e) {
+    if (rec || !cur) return; e.preventDefault();
+    var pid = e.pointerId, x0 = e.clientX;
+    rec = { t0: Date.now(), x0: x0, annulla: false };
+    try { $('mic').setPointerCapture(pid); } catch (x) { /* anteprima */ }
+    if (NATIVO()) {
+      try { await window.VLBle.registra(); }
+      catch (er) {
+        rec = null;
+        var msg = String(er && er.message || er);
+        if (/permesso/.test(msg)) { try { var p = await window.VLBle.microfono(); toast(p.microfono ? 'Microfono consentito: tieni premuto di nuovo' : 'Senza il microfono non si registra'); } catch (e2) { toast('Permesso del microfono non dato'); } }
+        else toast('Registrazione non partita: ' + msg);
+        return;
+      }
+    }
+    $('mic').classList.add('on'); $('rec').hidden = false; $('txt').style.visibility = 'hidden'; recUpdate(); rec.iv = setInterval(recUpdate, 200);
+  }
+  function recMove(e) { if (!rec) return; var annulla = e.clientX - rec.x0 < -80; if (annulla !== rec.annulla) { rec.annulla = annulla; $('rec').classList.toggle('annulla', annulla); } }
+  async function recStop(e) {
+    if (!rec) return; clearInterval(rec.iv);
+    var annulla = rec.annulla || (e && e.type === 'pointercancel'), s = (Date.now() - rec.t0) / 1000; rec = null;
+    $('mic').classList.remove('on'); $('rec').hidden = true; $('rec').classList.remove('annulla'); $('txt').style.visibility = '';
+    if (!NATIVO()) { if (s >= 0.5) toast('Il vocale si registra solo nell\'app per Android'); return; }
+    var r;
+    try { r = await window.VLBle.fermaRegistra(annulla || s < 0.5); } catch (er) { toast('Registrazione non riuscita: ' + (er && er.message || er)); return; }
+    if (annulla) { toast('Vocale annullato'); return; }
+    if (r.vuoto) { if (s >= 0.5) toast('Niente da salvare'); return; }
+    await S.addMessage({ dir: 'out', kind: 'voice', to: cur === 'CQ' ? 'CQ' : cur, dur: Math.round(r.ms / 1000), state: 'queued', meta: { frames: r.frames } }, r.dati);
+    await renderChat();
+  }
+  $('mic').addEventListener('pointerdown', recStart); $('mic').addEventListener('pointermove', recMove); $('mic').addEventListener('pointerup', recStop); $('mic').addEventListener('pointercancel', recStop);
   window.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('#mic')) e.preventDefault(); });
 
   // ----- salvare un file ricevuto / esportare: su Android servira' una piccola parte nativa (punto aperto); intanto lo scarico del browser

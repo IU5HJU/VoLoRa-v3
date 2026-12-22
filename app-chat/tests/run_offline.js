@@ -112,6 +112,11 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
       esci: async () => { window.__esci = true; },
+      microfono: async () => ({ microfono: true }),
+      registra: async () => { window.__reg = (window.__reg || 0) + 1; },
+      fermaRegistra: async o => { window.__fermaReg = o; return { vuoto: false, b64: btoa('\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c'), frames: 2, ms: 80 }; },
+      riproduci: async o => { window.__riprod = o.b64.length; },
+      fermaRiproduci: async () => { window.__fermaRiprod = true; },
       locatore: async o => { st = Object.assign({}, st, { posLoc: o.loc, posSorgente: o.loc ? 'locatore' : 'nessuna' }); window.__loc = o.loc; fire(); return Object.assign({}, st); },
       invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), 250); },
       inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
@@ -163,6 +168,23 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.fill('#m-body input', 'jn53ML'); await p2.click('#m-btns button:has-text("Salva locatore")'); await p2.waitForTimeout(200);
   check(await p2.evaluate(() => window.__loc) === 'jn53ML' && (await p2.textContent('#m-body')).includes('locatore di riserva'), 'il locatore si salva e la finestra dice che alla scheda va il locatore');
   await p2.click('#m-btns button:has-text("Chiudi")');
+  // vocale nativo (4a): tieni premuto, rilascia, il vocale si salva con i suoi byte; il tasto play chiama il plugin
+  await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on');
+  const nV0 = await p2.locator('#msgs .vm').count();
+  const mic2 = await p2.locator('#mic').boundingBox();
+  await p2.mouse.move(mic2.x + mic2.width / 2, mic2.y + mic2.height / 2); await p2.mouse.down(); await p2.waitForTimeout(900);
+  check(await p2.isVisible('#rec') && await p2.evaluate(() => window.__reg === 1), 'tenendo premuto il microfono parte la registrazione nativa');
+  await p2.mouse.up(); await p2.waitForFunction(() => window.__fermaReg, null, { timeout: 5000 }); await p2.waitForTimeout(400);
+  check(await p2.evaluate(() => window.__fermaReg.annulla === false) && await p2.locator('#msgs .vm').count() === nV0 + 1, 'rilasciando il vocale si salva nella chat');
+  const play = p2.locator('#msgs .vm .play').last();
+  check(await play.isEnabled(), 'il tasto play e\' attivo nell\'app');
+  await play.click(); await p2.waitForTimeout(200);
+  check(await p2.evaluate(() => window.__riprod === 16), 'play: il plugin riceve i 12 byte del vocale (16 caratteri base64)');
+  await p2.evaluate(() => { window.__fermaReg = null; });
+  await p2.mouse.move(mic2.x + mic2.width / 2, mic2.y + mic2.height / 2); await p2.mouse.down(); await p2.waitForTimeout(700);
+  await p2.mouse.move(mic2.x - 150, mic2.y + mic2.height / 2); await p2.mouse.up(); await p2.waitForFunction(() => window.__fermaReg, null, { timeout: 5000 });
+  check(await p2.evaluate(() => window.__fermaReg.annulla === true) && await p2.locator('#msgs .vm').count() === nV0 + 1, 'scorrendo a sinistra il vocale si annulla e non si salva');
+  await p2.click('#back'); await p2.waitForSelector('#s-list.on');
   // immagini (3d): allegare, preset con tempo stimato, compressione a JPEG progressivo, invio
   await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on');
   const png = Buffer.from((await p2.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 480; const x = c.getContext('2d'); for (let i = 0; i < 40; i++) { x.fillStyle = 'hsl(' + (i * 9) + ',70%,50%)'; x.fillRect(i * 16, (i * 37) % 400, 90, 70); } return c.toDataURL('image/png'); })).split(',')[1], 'base64');

@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          submodules: true            # third_party/VoLoRa-v2: i sorgenti di Codec2 delle schede (esp32_codec2 1.0.7) per il vocale nativo
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -41,6 +42,8 @@ jobs:
           test -x /opt/google/chrome/chrome || { echo "Chrome non trovato sul runner"; exit 1; }
           node app-chat/tests/run_offline.js
           node app-chat/tests/run_store_browser.js
+      - name: Codec2 nativo, prova sul PC (stessi sorgenti delle schede)
+        run: python3 app-chat/tests/test_codec_native.py
       - name: Pagina (www) e progetto Android (Capacitor)
         working-directory: app-chat
         run: |
