@@ -139,6 +139,7 @@ public class ChatBleService extends Service {
     private static class Tx { long id; int obj; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false, asking = false; byte[] begin; }
     private Tx tx = null;
     private Runnable watchdogTx = null;
+    private int fallimentiDiFila = 0;      // collegamenti falliti uno dopo l'altro: dopo 5 il diario non si riempie piu' (una riga ogni 20), dopo 3 si usa il collegamento automatico di Android
     // Posizione (3c2, come la vecchia app: docs/app-sfondo-gps-v3.md): GPS del telefono letto dal servizio (ogni 3 s); alla scheda C_POSITION se ci si e' mossi di 25 m o sono passati 60 s; se il GPS tace da 30 s, il locatore scritto nell'app (riserva), ogni 60 s
     private LocationManager lm = null;
     private boolean gpsAttivo = false, posAny = false;
@@ -152,7 +153,8 @@ public class ChatBleService extends Service {
 
     private void imposta(String nuovo, String det) {
         stato = nuovo; dettaglio = det; dal = SystemClock.elapsedRealtime();
-        log(nuovo + (det.isEmpty() ? "" : ": " + det));
+        boolean muto = ("collego".equals(nuovo) || "perso".equals(nuovo)) && fallimentiDiFila > 5 && fallimentiDiFila % 20 != 0;
+        if (!muto) log(nuovo + (det.isEmpty() ? "" : ": " + det) + (fallimentiDiFila > 5 ? " [" + fallimentiDiFila + " tentativi falliti di fila]" : ""));
         aggiornaNotifica();
         Ascolto a = ascolto;
         if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } }
@@ -260,7 +262,12 @@ public class ChatBleService extends Service {
             if (ad == null || !ad.isEnabled()) { imposta("perso", "Bluetooth spento"); riprova(); return; }
             BluetoothDevice dev = ad.getRemoteDevice(addr);
             imposta("collego", addr);
-            gatt = dev.connectGatt(this, false, cb, BluetoothDevice.TRANSPORT_LE);
+            boolean auto = fallimentiDiFila >= 3;        // dopo 3 fallimenti si lascia fare ad Android (collegamento automatico, senza i 30 s di ogni tentativo)
+            gatt = dev.connectGatt(this, auto, cb, BluetoothDevice.TRANSPORT_LE);
+            final BluetoothGatt gg = gatt;
+            main.postDelayed(new Runnable() { @Override public void run() {
+                if (voglio && gatt == gg && gg != null && "collego".equals(stato)) { fallimentiDiFila++; chiudi(); imposta("perso", "nessun collegamento dopo 120 s"); riprova(); }
+            } }, 120000L);
             if (gatt == null) { imposta("perso", "connectGatt senza risposta"); riprova(); }
         } catch (SecurityException e) {
             imposta("perso", "permesso Bluetooth mancante"); riprova();
@@ -280,7 +287,7 @@ public class ChatBleService extends Service {
         ritentoInCorso = true;
         final int ms = ritardoMs;
         ritardoMs = Math.min(ritardoMs * 2, 30000);        // 3, 6, 12, 24, 30 s
-        log("riprovo fra " + (ms / 1000) + " s");
+        if (fallimentiDiFila <= 5 || fallimentiDiFila % 20 == 0) log("riprovo fra " + (ms / 1000) + " s");
         main.postDelayed(new Runnable() {
             @Override public void run() { ritentoInCorso = false; if (voglio && gatt == null) { ricolleghi++; collega(); } }
         }, ms);
@@ -297,6 +304,7 @@ public class ChatBleService extends Service {
                         if (!g.requestMtu(MTU_VOLUTO)) { log("requestMtu rifiutata: cerco subito i servizi"); g.discoverServices(); }
                     } catch (SecurityException e) { imposta("perso", "permesso Bluetooth mancante"); }
                 } else {
+                    fallimentiDiFila++;
                     chiudi();
                     imposta("perso", "scollegata (stato " + st + ")");
                     riprova();
@@ -575,6 +583,16 @@ public class ChatBleService extends Service {
         return null;
     }
 
+    // L'utente annulla l'invio in corso (C_CANCEL 0x12 + oggetto). Restituisce false se non c'e' niente da annullare.
+    public boolean annulla() {
+        Tx t = tx;
+        if (t == null) return false;
+        if (gatt != null && infoRicevuto) { codaCmd.addLast(new byte[] { 0x12, (byte) (t.obj >> 8), (byte) t.obj }); pompaCmd(gatt); }
+        log("INVIO " + t.id + " annullato dall'utente: mando C_CANCEL");
+        fineTx(2, 0, 0, "annullato");
+        return true;
+    }
+
     private void avviso(Tx t, String fase, int pct, int esito, int codice) {
         InvioAscolto a = invioAscolto;
         if (a != null) { try { a.ev(t.id, fase, pct, esito, codice, t.motivo); } catch (RuntimeException e) { /* pagina non pronta */ } }
@@ -583,7 +601,13 @@ public class ChatBleService extends Service {
     private void armaWatchdogTx(long ms, final String perche) {
         if (watchdogTx != null) main.removeCallbacks(watchdogTx);
         final Tx t = tx;
-        watchdogTx = new Runnable() { @Override public void run() { if (tx == t && t != null) fineTx(1, 0, 0, perche); } };
+        watchdogTx = new Runnable() { @Override public void run() {
+            if (tx == t && t != null) {
+                // L'app rinuncia: dice anche alla scheda di smettere (C_CANCEL 0x12 + oggetto), altrimenti resta a cercare il destinatario
+                if (gatt != null && infoRicevuto) { codaCmd.addLast(new byte[] { 0x12, (byte) (t.obj >> 8), (byte) t.obj }); pompaCmd(gatt); log("invio abbandonato: mando C_CANCEL alla scheda"); }
+                fineTx(1, 0, 0, perche);
+            }
+        } };
         main.postDelayed(watchdogTx, ms);
     }
 
@@ -602,7 +626,7 @@ public class ChatBleService extends Service {
         int obj = (int) rd(v, 1, 2);
         Tx t = tx;
         if (t == null || obj != t.obj) { if (tipo != 0x8A) log("evento 0x" + String.format(Locale.US, "%02X", tipo) + " per l'oggetto " + obj + ": nessun invio in corso con quel numero"); return; }
-        armaWatchdogTx(180000L, "nessuna notizia dalla scheda per 180 s");
+        armaWatchdogTx(660000L, "nessuna notizia dalla scheda per 11 minuti");
         if (tipo == 0x81 && v.length >= 9) {            // E_BEGIN_OK: tempo stimato (3), gradino, blocco
             t.eraBeginOk = true;
             log("scheda pronta: tempo di radio stimato " + rd(v, 3, 3) + " s, gradino R" + (v[6] & 255) + ", blocco " + rd(v, 7, 2));
@@ -746,6 +770,7 @@ public class ChatBleService extends Service {
             schedaCall = new String(v, 13, v[12] & 255, java.nio.charset.StandardCharsets.US_ASCII);
             infoRicevuto = true;
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
+            fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
         } else if (tipo == 0x81 || tipo == 0x82 || tipo == 0x85 || tipo == 0x86 || tipo == 0x89 || tipo == 0x8A || tipo == 0x96) {
             eventoInvio(tipo, v);
@@ -754,6 +779,7 @@ public class ChatBleService extends Service {
         } else if (tipo == 0x8D) {
             testoRx(v);
         } else {
+            if (tx != null && (tipo == 0x92 || tipo == 0x94 || tipo == 0x8E)) armaWatchdogTx(660000L, "nessuna notizia dalla scheda per 11 minuti");       // le fasi della negoziazione sono notizie: la scheda sta lavorando
             log("evento 0x" + String.format(Locale.US, "%02X", tipo) + " (" + v.length + " byte): " + hex(v, 24));
         }
     }

@@ -99,7 +99,8 @@
     var pressT = null; b.addEventListener('pointerdown', function () { pressT = setTimeout(function () { msgMenu(m); }, 650); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(pressT); }); });
     return b;
   }
-  function msgMenu(m) { var body = el('div'); var d = el('div', 'mi bad', 'Cancella questo messaggio'); d.addEventListener('click', function () { closeModal(); confirmBox('Cancellare il messaggio?', 'Si cancella solo dal telefono.', 'Cancella', async function () { await S.deleteMessage(m.id); renderChat(); }); }); body.appendChild(d); modal('Messaggio', body, [{ label: 'Chiudi' }]); }
+  function msgMenu(m) { var body = el('div'); var d = el('div', 'mi bad', 'Cancella questo messaggio'); d.addEventListener('click', function () { closeModal(); confirmBox('Cancellare il messaggio?', 'Si cancella solo dal telefono.', 'Cancella', async function () { await S.deleteMessage(m.id); renderChat(); }); }); if (m.dir === 'out' && m.state === 'sending' && window.VLBle && window.VLBle.disponibile) { var an = el('div', 'mi', 'Annulla l\'invio'); an.addEventListener('click', function () { closeModal(); window.VLBle.annulla().catch(function () { /* nessun invio */ }); }); body.appendChild(an); }
+    body.appendChild(d); modal('Messaggio', body, [{ label: 'Chiudi' }]); }
   var shownUrls = [];
   async function renderChat() {
     var box = $('msgs'); shownUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* gia' libero */ } }); shownUrls = [];
@@ -270,8 +271,8 @@
       { label: 'Chiudi' },
       { label: 'Scollega', keep: false, fn: async function () { try { await BT.scollega(); } catch (e) { toast(String(e && e.message || e)); } } },
       { label: 'Diario', keep: true, fn: async function () { var d = await BT.diario(); lista.textContent = ''; var pre = el('pre', 'log', d || '(vuoto)'); pre.style.cssText = 'max-height:40vh;overflow:auto;font-size:11px;white-space:pre-wrap;text-align:left;user-select:text;-webkit-user-select:text';
-        var cp = el('button', 'p', 'Copia il diario'); cp.style.cssText = 'margin:6px 0;padding:8px 14px';
-        cp.addEventListener('click', function () { copia(d, pre); });
+        var cp = el('button', 'p', 'Copia le ultime 150 righe'); cp.style.cssText = 'margin:6px 0;padding:8px 14px';
+        cp.addEventListener('click', function () { var righe = d.split('\n'); copia(righe.slice(-150).join('\n'), pre); });
         lista.appendChild(cp); lista.appendChild(pre); } },
       { label: 'Cerca schede', cls: 'p', keep: true, fn: cerca }
     ]);

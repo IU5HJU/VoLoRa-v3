@@ -289,6 +289,13 @@ public class VoloraChatPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void annulla(final PluginCall call) {
+        final ChatBleService sv = ChatBleService.istanza;
+        if (sv == null) { call.resolve(); return; }
+        main.post(new Runnable() { @Override public void run() { try { sv.annulla(); } catch (RuntimeException e) { /* niente da annullare */ } call.resolve(); } });
+    }
+
+    @PluginMethod
     public void scollega(PluginCall call) {
         avvia(ChatBleService.ACT_FERMA);
         call.resolve(statoObj());
