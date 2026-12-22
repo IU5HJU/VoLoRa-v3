@@ -8,6 +8,9 @@ const root = path.resolve(__dirname, '..');
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
 
+// 0) il convertitore JPEG dell'app e' lo STESSO della pagina del telefono (site/jpeg_prog.js)
+check(fs.readFileSync(path.join(__dirname, '..', 'web', 'jpeg_prog.js'), 'utf8') === fs.readFileSync(path.join(__dirname, '..', '..', 'site', 'jpeg_prog.js'), 'utf8'), 'web/jpeg_prog.js e\' identico a site/jpeg_prog.js');
+
 // 1) nessun indirizzo di rete scritto nel codice
 const web = path.join(root, 'web');
 const bad = [];
@@ -160,6 +163,23 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.fill('#m-body input', 'jn53ML'); await p2.click('#m-btns button:has-text("Salva locatore")'); await p2.waitForTimeout(200);
   check(await p2.evaluate(() => window.__loc) === 'jn53ML' && (await p2.textContent('#m-body')).includes('locatore di riserva'), 'il locatore si salva e la finestra dice che alla scheda va il locatore');
   await p2.click('#m-btns button:has-text("Chiudi")');
+  // immagini (3d): allegare, preset con tempo stimato, compressione a JPEG progressivo, invio
+  await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on');
+  const png = Buffer.from((await p2.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 480; const x = c.getContext('2d'); for (let i = 0; i < 40; i++) { x.fillStyle = 'hsl(' + (i * 9) + ',70%,50%)'; x.fillRect(i * 16, (i * 37) % 400, 90, 70); } return c.toDataURL('image/png'); })).split(',')[1], 'base64');
+  await p2.evaluate(() => { window.__inv = null; });
+  await p2.setInputFiles('#imgin', { name: 'foto.png', mimeType: 'image/png', buffer: png });
+  await p2.waitForSelector('#m-body .preset');
+  check(await p2.locator('#m-body .preset').count() === 3 && (await p2.textContent('#m-body')).includes('circa 12 s a R7') && (await p2.textContent('#m-body')).includes('circa 25 s a R7') && (await p2.textContent('#m-body')).includes('circa 100 s a R7'), 'tre preset con il tempo stimato (12 s, 25 s, 100 s a R7)');
+  await p2.waitForFunction(() => /livell/.test(document.getElementById('m-body').textContent), null, { timeout: 15000 });
+  const infoImg = await p2.textContent('#m-body');
+  check(/3 livelli/.test(infoImg), 'l\'immagine e\' un JPEG progressivo a 3 livelli (' + (infoImg.match(/\d+×\d+ pixel[^.]*/) || [''])[0] + ')');
+  await p2.click('#m-btns button:has-text("Invia")');
+  await p2.waitForFunction(() => window.__inv && window.__inv.kind === 2, null, { timeout: 8000 });
+  const oi = await p2.evaluate(() => window.__inv);
+  check(oi.kind === 2 && oi.dest === 'IZ5FSN' && oi.ends.length === 3 && oi.w > 0 && oi.h > 0 && oi.b64.length > 500, 'l\'invio passa al plugin: tipo immagine, 3 livelli, ' + oi.w + 'x' + oi.h + ', ' + Math.round(oi.b64.length * 0.75) + ' byte');
+  await p2.waitForTimeout(500);
+  check(await p2.locator('#msgs .pic').count() >= 1, 'nella chat compare la bolla con l\'immagine');
+  await p2.click('#back'); await p2.waitForSelector('#s-list.on');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Esci dall\'app")'); await p2.waitForTimeout(150);
   check(await p2.evaluate(() => window.__esci === true), 'la voce «Esci dall\'app» chiama il plugin');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');

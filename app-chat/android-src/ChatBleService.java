@@ -140,10 +140,10 @@ public class ChatBleService extends Service {
     private final java.util.LinkedHashMap<Integer, Rx> inArrivo = new java.util.LinkedHashMap<Integer, Rx>();
     private final java.util.ArrayDeque<byte[]> codaCmd = new java.util.ArrayDeque<byte[]>(), codaDati = new java.util.ArrayDeque<byte[]>();
     // Invio (3c1): un solo oggetto alla volta. Eventi verso la pagina: fase "inizio" | "invio" | "avanza" | "fine" (esito 0 consegnato, 1 fallito, 2 annullato, 3 errore della scheda con codice)
-    public interface InvioAscolto { void ev(long id, String fase, int pct, int esito, int codice, int motivo); }
+    public interface InvioAscolto { void ev(long id, String fase, int pct, int esito, int codice, int motivo, int eta); }
     public static volatile InvioAscolto invioAscolto = null;
     public static volatile ChatBleService istanza = null;
-    private static class Tx { long id; int obj; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false, asking = false; byte[] begin; }
+    private static class Tx { long id; int obj, eta = 0; byte[] dati; String dest; int motivo = 0; boolean eraBeginOk = false, asking = false; byte[] begin; }
     private Tx tx = null;
     private Runnable watchdogTx = null;
     private int fallimentiDiFila = 0;      // collegamenti falliti uno dopo l'altro: dopo 5 il diario non si riempie piu' (una riga ogni 20), dopo 3 si usa il collegamento automatico di Android
@@ -556,34 +556,40 @@ public class ChatBleService extends Service {
     private static long crc32(byte[] b) { java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(b); return c.getValue(); }
 
     // Dalla pagina (plugin). Restituisce null se l'invio parte, altrimenti il motivo per cui non puo' partire.
-    public String invia(long id, String dest, byte[] testo) {
-        log("invio richiesto dalla pagina: messaggio " + id + ", a '" + dest + "', " + testo.length + " byte (stato " + stato + ", info " + infoRicevuto + ")");
-        String no = invia2(id, dest, testo);
+    public String invia(long id, String dest, byte[] testo) { return inviaOggetto(id, dest, 0, testo, 0, 0, new int[0]); }
+
+    // kind: 0 testo, 1 file, 2 immagine. ends: fine di ogni livello (JPEG progressivo), al massimo 8.
+    public String inviaOggetto(long id, String dest, int kind, byte[] dati, int w, int h, int[] ends) {
+        log("invio richiesto dalla pagina: messaggio " + id + ", a '" + dest + "', tipo " + kind + ", " + dati.length + " byte (stato " + stato + ", info " + infoRicevuto + ")");
+        String no = invia2(id, dest, kind, dati, w, h, ends);
         if (no != null) log("invio NON partito: " + no);
         return no;
     }
 
-    private String invia2(long id, String dest, byte[] testo) {
+    private String invia2(long id, String dest, int kind, byte[] testo, int w, int h, int[] ends) {
         if (!"pronto".equals(stato) || !infoRicevuto || gatt == null) return "la scheda non e' collegata";
         if (tx != null) return "un altro invio e' in corso";
-        if (testo.length == 0 || testo.length > 1024) return "testo vuoto o oltre 1 kB";
+        if (testo.length == 0 || testo.length > (kind == 0 ? 1024 : 65536)) return kind == 0 ? "testo vuoto o oltre 1 kB" : "oggetto vuoto o oltre 64 kB";
+        if (kind < 0 || kind > 2 || ends.length > 8) return "tipo o livelli non validi";
         byte[] d = dest.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         if (d.length == 0 || d.length > 12) return "destinatario non valido";
         Tx t = new Tx(); t.id = id; t.dati = testo; t.dest = dest; t.obj = 1 + (int) (Math.random() * 65534);
-        byte[] b = new byte[1 + 2 + 1 + 3 + 4 + 2 + 2 + 1 + 1 + d.length + 1];       // C_BEGIN: obj, tipo 0 testo, dimensione, CRC32, larghezza 0, altezza 0, 0 livelli, destinatario, nome vuoto
+        // C_BEGIN: obj(2), tipo, dimensione(3), CRC32(4), larghezza(2), altezza(2), livelli(1), fine di ogni livello(3 ciascuno), destinatario, nome (vuoto)
+        byte[] b = new byte[1 + 2 + 1 + 3 + 4 + 2 + 2 + 1 + 3 * ends.length + 1 + d.length + 1];
         int o = 0;
-        b[o++] = 0x10; b[o++] = (byte) (t.obj >> 8); b[o++] = (byte) t.obj; b[o++] = 0;
+        b[o++] = 0x10; b[o++] = (byte) (t.obj >> 8); b[o++] = (byte) t.obj; b[o++] = (byte) kind;
         b[o++] = (byte) (testo.length >> 16); b[o++] = (byte) (testo.length >> 8); b[o++] = (byte) testo.length;
         long crc = crc32(testo);
         b[o++] = (byte) (crc >> 24); b[o++] = (byte) (crc >> 16); b[o++] = (byte) (crc >> 8); b[o++] = (byte) crc;
-        o += 4;                                                                       // larghezza e altezza 0
-        b[o++] = 0;                                                                   // nessun livello
+        b[o++] = (byte) (w >> 8); b[o++] = (byte) w; b[o++] = (byte) (h >> 8); b[o++] = (byte) h;
+        b[o++] = (byte) ends.length;
+        for (int e : ends) { b[o++] = (byte) (e >> 16); b[o++] = (byte) (e >> 8); b[o++] = (byte) e; }
         b[o++] = (byte) d.length; System.arraycopy(d, 0, b, o, d.length); o += d.length;
         b[o++] = 0;                                                                   // nessun nome
         t.begin = b;
         posTick(true);
         tx = t;
-        log("INVIO " + t.id + ": oggetto " + t.obj + ", " + testo.length + " byte a " + dest + ", CRC " + Long.toHexString(crc));
+        log("INVIO " + t.id + ": oggetto " + t.obj + ", tipo " + kind + ", " + testo.length + " byte a " + dest + ", " + ends.length + " livelli, CRC " + Long.toHexString(crc));
         accoda(b);
         avviso(t, "inizio", 0, -1, 0);
         armaWatchdogTx(30000L, "la scheda non risponde al comando di invio");
@@ -602,7 +608,7 @@ public class ChatBleService extends Service {
 
     private void avviso(Tx t, String fase, int pct, int esito, int codice) {
         InvioAscolto a = invioAscolto;
-        if (a != null) { try { a.ev(t.id, fase, pct, esito, codice, t.motivo); } catch (RuntimeException e) { /* pagina non pronta */ } }
+        if (a != null) { try { a.ev(t.id, fase, pct, esito, codice, t.motivo, t.eta); } catch (RuntimeException e) { /* pagina non pronta */ } }
     }
 
     private void armaWatchdogTx(long ms, final String perche) {
@@ -636,6 +642,7 @@ public class ChatBleService extends Service {
         armaWatchdogTx(660000L, "nessuna notizia dalla scheda per 11 minuti");
         if (tipo == 0x81 && v.length >= 9) {            // E_BEGIN_OK: tempo stimato (3), gradino, blocco
             t.eraBeginOk = true;
+            t.eta = (int) rd(v, 3, 3);
             log("scheda pronta: tempo di radio stimato " + rd(v, 3, 3) + " s, gradino R" + (v[6] & 255) + ", blocco " + rd(v, 7, 2));
             avviso(t, "invio", 0, -1, 0);
         } else if (tipo == 0x89 && v.length >= 8) {     // E_PULL: offset (3), lunghezza (2)

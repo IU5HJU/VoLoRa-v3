@@ -34,6 +34,12 @@
     onArrivo: function (f) { if (P) P.addListener('arrivo', f); },
     // invio di un testo (3c1): invia(id, destinatario, testo) risponde subito (o rifiuta); l'esito arriva con onInvio({id, fase, pct, esito, codice, motivo})
     annulla: function () { return P.annulla(); },
+    // oggetto binario (immagine): dati come ArrayBuffer, meta {w, h, ends}
+    inviaOggetto: function (id, dest, kind, ab, meta) {
+      var u = new Uint8Array(ab), bin = '';
+      for (var i = 0; i < u.length; i += 8192) bin += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      return P.invia({ id: id, dest: dest, kind: kind, b64: btoa(bin), w: meta.w || 0, h: meta.h || 0, ends: meta.ends || [], nome: '' });
+    },
     invia: function (id, dest, testo) { return P.invia({ id: id, dest: dest, testo: testo }); },
     onInvio: function (f) { if (P) P.addListener('invio', f); },
     versione: async function () { return P.versione(); },

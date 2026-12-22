@@ -29,17 +29,19 @@
       <div id="rec-est" class="est"></div>
     </div>
     <div class="via" id="via">Invio <b id="via-b">diretto</b> &middot; <span class="muted">i testi partono da soli appena la scheda e' pronta</span></div>
-    <div class="comp"><input id="txt" class="inp" placeholder="Messaggio" autocomplete="off"><button id="send" class="mic" aria-label="Invia" hidden><svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></button><button id="mic" class="mic" aria-label="Tieni premuto per registrare"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/></svg></button></div>
+    <div class="comp"><button id="att" class="att" aria-label="Allega un'immagine"><svg viewBox="0 0 24 24"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5l3.5-4.5z"/></svg></button><input id="txt" class="inp" placeholder="Messaggio" autocomplete="off"><button id="send" class="mic" aria-label="Invia" hidden><svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></button><button id="mic" class="mic" aria-label="Tieni premuto per registrare"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/></svg></button></div>
   </section>
 </div>
 
 <!-- finestra di dialogo (menu, conferme, nuova chat) -->
 <div id="modal" class="modal" hidden><div class="sheet"><div id="m-title" class="mt"></div><div id="m-body"></div><div id="m-btns" class="mb"></div></div></div>
+<input id="imgin" type="file" accept="image/*" hidden>
 <input id="imp" type="file" accept=".json,application/json" hidden>
 <div id="toast" class="toast" hidden></div>
 <div class="banner">IN SVILUPPO: testi si, vocale, immagini e file no</div>
 <script src="routing.js"></script>
 <script src="store.js"></script>
+<script src="jpeg_prog.js"></script>
 <script src="native.js"></script>
 <script src="chat.js"></script>
 </body>

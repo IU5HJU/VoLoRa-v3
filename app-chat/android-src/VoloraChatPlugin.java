@@ -142,8 +142,8 @@ public class VoloraChatPlugin extends Plugin {
             try { avvia(ChatBleService.ACT_AVVIA); } catch (RuntimeException e) { ChatBleService.log("ricollegamento automatico non partito: " + e.getMessage()); }
         }
         ChatBleService.invioAscolto = new ChatBleService.InvioAscolto() {
-            @Override public void ev(long id, String fase, int pct, int esito, int codice, int motivo) {
-                JSObject o = new JSObject(); o.put("id", id); o.put("fase", fase); o.put("pct", pct); o.put("esito", esito); o.put("codice", codice); o.put("motivo", motivo);
+            @Override public void ev(long id, String fase, int pct, int esito, int codice, int motivo, int eta) {
+                JSObject o = new JSObject(); o.put("eta", eta); o.put("id", id); o.put("fase", fase); o.put("pct", pct); o.put("esito", esito); o.put("codice", codice); o.put("motivo", motivo);
                 notifyListeners("invio", o);
             }
         };
@@ -269,11 +269,23 @@ public class VoloraChatPlugin extends Plugin {
         // NON call.getLong: per un numero JSON piccolo (Integer) ritorna null e l'invio veniva rifiutato in silenzio (diario del 21/12/2026: «la pagina non ha mandato l'id del messaggio»)
         final long idv = call.getData().optLong("id", -1); final Long id = idv >= 0 && call.getData().has("id") ? Long.valueOf(idv) : null; final String dest = call.getString("dest", ""), testo = call.getString("testo", "");
         if (id == null) { ChatBleService.log("invio: la pagina non ha mandato l'id del messaggio"); call.reject("manca id"); return; }
+        final String b64 = call.getString("b64", ""); final int kind = call.getInt("kind", 0), w = call.getInt("w", 0), h = call.getInt("h", 0);
+        final int[] ends;
+        {
+            JSArray ar = call.getArray("ends");
+            int n = ar == null ? 0 : Math.min(8, ar.length());
+            ends = new int[n];
+            for (int i = 0; i < n; i++) { try { ends[i] = ar.getInt(i); } catch (Exception x) { ends[i] = 0; } }
+        }
         final ChatBleService sv = ChatBleService.istanza;
         if (sv == null) { ChatBleService.log("invio: il servizio del Bluetooth non e' attivo (istanza nulla)"); call.reject("il servizio del Bluetooth non e' attivo"); return; }
         main.post(new Runnable() { @Override public void run() {
             String e;
-            try { e = sv.invia(id, dest == null ? "" : dest.toUpperCase(), (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (RuntimeException x) { e = "errore: " + x; }
+            try {
+                String d2 = dest == null ? "" : dest.toUpperCase();
+                if (b64 != null && !b64.isEmpty()) e = sv.inviaOggetto(id, d2, kind, android.util.Base64.decode(b64, android.util.Base64.DEFAULT), w, h, ends);
+                else e = sv.invia(id, d2, (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (RuntimeException x) { e = "errore: " + x; }
             if (e == null) call.resolve(); else call.reject(e);
         } });
     }

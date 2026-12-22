@@ -29,7 +29,7 @@
   var progress = {};      // percentuale dell'invio in corso, per messaggio (non si salva)
   function stateText(m) {
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
-    if (m.state === 'sending') return 'in invio' + (progress[m.id] ? ' ' + progress[m.id] + '%' : '');
+    if (m.state === 'sending') { var pr = progress[m.id] || {}; return 'in invio' + (pr.pct ? ' ' + pr.pct + '%' : '') + (pr.eta ? ' \u00b7 circa ' + pr.eta + ' s' : ''); }
     if (m.state === 'failed' && m.meta && m.meta.err) return 'non consegnato: ' + m.meta.err;
     return { queued: 'in coda', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
@@ -138,6 +138,62 @@
     nextSend();
   }
 
+  // ----- immagini (3d): scelta, tre preset con il tempo stimato, JPEG progressivo a tre livelli (jpeg_prog.js, come la pagina del telefono)
+  var PRESET = [{ nome: 'Piccola', byte: 5000 }, { nome: 'Media', byte: 10000 }, { nome: 'Grande', byte: 40000 }];
+  var RATE_BPS_IMG = 3200;                     // velocita' netta ideale di R7 (docs/scala-modi.md): i secondi sono una STIMA; il vero tempo lo dice la scheda a invio iniziato
+  function stimaS(byte) { return Math.max(1, Math.floor(byte * 8 / RATE_BPS_IMG)); }
+  function stimaTxt(sec) { return sec < 90 ? sec + ' s' : Math.round(sec / 60 * 10) / 10 + ' min'; }
+  async function comprimiImg(file, target) {
+    var bmp = await createImageBitmap(file), cv = document.createElement('canvas'), cx = cv.getContext('2d'), lati = [320, 256, 192, 160, 128, 96, 64, 48, 32], qs = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15];
+    for (var a = 0; a < lati.length; a++) {
+      var sc = Math.min(1, lati[a] / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * sc)), h = Math.max(1, Math.round(bmp.height * sc));
+      cv.width = w; cv.height = h; cx.drawImage(bmp, 0, 0, w, h);
+      for (var b = 0; b < qs.length; b++) {
+        var blob = await new Promise(function (r) { cv.toBlob(r, 'image/jpeg', qs[b]); });
+        if (!blob) continue;
+        var base = new Uint8Array(await blob.arrayBuffer()), prog;
+        try { prog = window.JpegProg.transcode(base); } catch (e) { prog = { data: base, ends: [base.length] }; }       // se non riesce resta un livello solo
+        if (prog.data.length <= target) return { data: prog.data, ends: prog.ends, w: w, h: h };
+      }
+    }
+    return null;
+  }
+  $('att').addEventListener('click', function () { if (!cur) return; $('imgin').value = ''; $('imgin').click(); });
+  $('imgin').addEventListener('change', async function () {
+    var f = $('imgin').files[0]; $('imgin').value = ''; if (!f || !cur) return;
+    var dest = cur, scelto = 1, ris = null, body = el('div'), img = el('img', 'pre'), lista = el('div'), info = el('div', 'muted'), av = el('div', 'warn2'), occupato = false;
+    body.appendChild(img);
+    PRESET.forEach(function (p, i) {
+      var row = el('div', 'preset' + (i === scelto ? ' on' : '')), l = el('span', '', p.nome), r = el('small', '', 'fino a ' + kb(p.byte) + ' \u00b7 circa ' + stimaTxt(stimaS(p.byte)) + ' a R7');
+      row.appendChild(l); row.appendChild(r); row.dataset.i = i;
+      row.addEventListener('click', function () { scelto = i; Array.prototype.forEach.call(lista.children, function (c, k) { c.classList.toggle('on', k === i); }); fai(); });
+      lista.appendChild(row);
+    });
+    body.appendChild(lista); body.appendChild(info); body.appendChild(av);
+    var url = null;
+    async function fai() {
+      occupato = true; info.className = 'muted'; info.textContent = 'Comprimo...'; av.textContent = ''; ris = null;
+      try { ris = await comprimiImg(f, PRESET[scelto].byte); } catch (e) { ris = null; }
+      occupato = false;
+      if (!ris) { info.className = 'err'; info.textContent = 'Immagine non leggibile o troppo grande per questa dimensione: scegli un limite piu\' alto.'; return; }
+      if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([ris.data], { type: 'image/jpeg' })); img.src = url;
+      var sec = stimaS(ris.data.length), pct = ris.ends.map(function (e) { return Math.round(100 * e / ris.data.length) + '%'; }).join(', ');
+      info.className = 'muted'; info.textContent = ris.w + '\u00d7' + ris.h + ' pixel, ' + kb(ris.data.length) + ', ' + ris.ends.length + ' ' + (ris.ends.length > 1 ? 'livelli (' + pct + ' cumulati)' : 'livello') + ' \u00b7 a R7 circa ' + stimaTxt(sec) + ' (stima).';
+      if (sec > 120) av.textContent = 'Occhio: a R7 servono piu\' di 2 minuti. Con un gradino piu\' lento anche molto di piu\'.';
+    }
+    modal('Invia un\'immagine a ' + (dest === 'CQ' ? 'tutti (CQ)' : dest), body, [
+      { label: 'Annulla', fn: function () { if (url) URL.revokeObjectURL(url); } },
+      { label: 'Invia', cls: 'p', fn: async function () {
+        if (!ris || occupato) { toast('Aspetta la compressione'); return; }
+        var nome = (f.name || 'immagine').replace(/\.[^.]*$/, '') + '.jpg';
+        await S.addMessage({ dir: 'out', kind: 'image', to: dest, state: 'queued', name: nome, meta: { w: ris.w, h: ris.h, ends: ris.ends } }, ris.data);
+        if (url) URL.revokeObjectURL(url);
+        if (cur === dest) await renderChat(); nextSend();
+      } }
+    ]);
+    await fai();
+  });
+
   // ----- invio dalla coda (3c1): un testo alla volta, il piu' vecchio «in coda», quando la scheda e' pronta
   var ERRORI = { 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
   var DIAG = { 1: 'nessuna risposta al primo contatto', 2: 'negoziazione del gradino fallita', 3: 'offerta non accettata', 4: 'tempo massimo scaduto', 5: 'nessun progresso', 6: 'collegamento perso', 7: 'conferma finale non arrivata', 8: 'CQ: nessun partecipante', 100: 'telefono sparito', 101: 'annullato', 102: 'il destinatario ha detto NO', 103: 'il destinatario non ha risposto' };
@@ -150,11 +206,14 @@
       var oldest = null, chats = await S.listChats();
       for (var i = 0; i < chats.length; i++) {
         var ms = await S.listMessages(chats[i].id, { limit: 500 });
-        ms.forEach(function (m) { if (m.dir === 'out' && m.kind === 'text' && m.state === 'queued' && (!oldest || m.ts < oldest.ts)) oldest = m; });
+        ms.forEach(function (m) { if (m.dir === 'out' && (m.kind === 'text' || m.kind === 'image') && m.state === 'queued' && (!oldest || m.ts < oldest.ts)) oldest = m; });
       }
       if (!oldest) return;
       sendingId = oldest.id; await S.updateMessage(oldest.id, { state: 'sending' }); await refreshOpen();
-      try { await window.VLBle.invia(oldest.id, oldest.to, oldest.text); }
+      try {
+        if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
+        else await window.VLBle.invia(oldest.id, oldest.to, oldest.text);
+      }
       catch (e) { sendingId = null; lastSendErr = String(e && e.message || e); $('via').lastChild.textContent = 'invio non partito: ' + lastSendErr; await S.updateMessage(oldest.id, { state: 'queued' }); await refreshOpen(); }
     } catch (e0) { $('via').lastChild.textContent = 'invio: errore ' + (e0 && e0.message || e0); }
     finally { sendBusy = false; }
@@ -173,7 +232,8 @@
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
       if (e.fase === 'fine') { fineInvio(e); return; }
-      if (e.fase === 'avanza') { progress[e.id] = e.pct; refreshOpen(); }
+      if (e.fase === 'invio') { progress[e.id] = { pct: 0, eta: e.eta || 0 }; refreshOpen(); }
+      if (e.fase === 'avanza') { progress[e.id] = { pct: e.pct, eta: (progress[e.id] || {}).eta || 0 }; refreshOpen(); }
     });
     window.VLBle.onStato(function () { nextSend(); });
     setInterval(nextSend, 5000);
