@@ -83,7 +83,7 @@ Con il tempo massimo di **10 minuti** per oggetto (budget del protocollo), il gr
 | il massimo del protocollo | 66 kB | **R8** (LoRa 125/SF9) | 6 min |
 
 - Il protocollo manda le immagini **a livelli** (JPEG progressivo, tre livelli): il primo livello è circa un terzo dei byte ed è già un'immagine intera, ma sfocata. Se il tempo non basta, **arriva solo il primo livello** invece di niente.
-- **Il testo** (fino a 1 kB) passa in pochi secondi anche ai gradini più lenti, a parte i tempi di incontro.
+- **Il testo** (fino a 1 kB) passa in pochi secondi anche ai gradini più lenti, a parte i tempi di incontro. *(Dal 22/12/2026 i testi corti della chat, fino a 140 byte, non seguono questo percorso: sono messaggi autonomi con conferma, senza incontro né negoziazione; vedi `docs/messaggi-testo-v3.md`.)*
 - **Un'immagine da 10 kB** richiede un gradino da 125 kHz / SF10 (R9) o più veloce; sotto, si consegnano solo i primi livelli.
 - I tempi **non** includono il tempo per trovare l'altra stazione (l'HELLO a R10) né i cambi di gradino.
 
