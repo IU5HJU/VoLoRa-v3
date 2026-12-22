@@ -62,3 +62,5 @@ body{background:var(--ph);color:var(--ink);font:15px/1.35 system-ui,-apple-syste
 .rl .lento{color:var(--warn);font-weight:700}.rl .det{color:var(--acc);margin-left:auto}
 .rtab{width:100%;border-collapse:collapse;font-size:12px}.rtab td{padding:3px 4px;border-top:1px solid var(--line);vertical-align:top}.rtab td:first-child{color:var(--mut);white-space:nowrap}.rtab tr:last-child td{font-weight:700}
 .warnbox{background:#fff3df;color:#6a4300;border-radius:8px;padding:6px 8px;font-size:12px;margin-top:8px}
+
+.fwd{font-size:11px;color:var(--mut);margin-bottom:3px}

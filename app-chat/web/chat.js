@@ -124,6 +124,7 @@
   function bubble(m, urls) {
     var b = el('div', 'b ' + m.dir);
     if (m.dir === 'in' && cur === 'CQ' && m.from) b.appendChild(el('div', 'meta', m.from));
+    if (m.meta && m.meta.fwd) b.appendChild(el('div', 'fwd', '\u21aa inoltrato' + (m.meta.fwd === '?' ? '' : ' (da ' + m.meta.fwd + ')')));
     if (m.kind === 'text') { b.appendChild(el('div', 'txt', m.text || '')); }
     else if (m.kind === 'voice') {
       var vm = el('div', 'vm'), p = el('button', 'play'); p.innerHTML = PLAY_SVG; p.disabled = !(window.VLBle && window.VLBle.disponibile); p.title = p.disabled ? 'Si ascolta solo nell\'app per Android' : 'Ascolta';
@@ -153,7 +154,34 @@
     return b;
   }
   function msgMenu(m) { var body = el('div'); var d = el('div', 'mi bad', 'Cancella questo messaggio'); d.addEventListener('click', function () { closeModal(); confirmBox('Cancellare il messaggio?', 'Si cancella solo dal telefono.', 'Cancella', async function () { await S.deleteMessage(m.id); renderChat(); }); }); if (m.dir === 'out' && m.state === 'sending' && window.VLBle && window.VLBle.disponibile) { var an = el('div', 'mi', 'Annulla l\'invio'); an.addEventListener('click', function () { closeModal(); window.VLBle.annulla().catch(function () { /* nessun invio */ }); }); body.appendChild(an); }
+    if ((m.kind === 'text' || m.kind === 'image') && (m.state !== 'sending')) { var fw = el('div', 'mi', 'Inoltra a un altro radioamatore'); fw.addEventListener('click', function () { closeModal(); inoltraDlg(m); }); body.appendChild(fw); }
     body.appendChild(d); modal('Messaggio', body, [{ label: 'Chiudi' }]); }
+  // ----- inoltro (22/12/2026): copia del testo o dell'immagine, a un'altra chat, in coda come ogni invio. Un'immagine ricevuta si rimanda tale e quale (livelli e dimensioni riletti dal JPEG).
+  async function inoltraDlg(m) {
+    var body = el('div'), chats = await S.listChats(), inp = document.createElement('input'), err = el('div', 'err');
+    var gia = {};
+    async function manda(dest) {
+      dest = R.norm(dest); if (!dest) return;
+      var ab = m.kind === 'image' ? await S.getData(m.id) : null, meta = { fwd: (m.dir === 'in' ? (m.from || '?') : 'io') };
+      if (m.kind === 'image') {
+        if (!ab) { toast('Immagine non disponibile'); return; }
+        try { var info = window.JpegInfo.read(new Uint8Array(ab)); meta.w = info.w; meta.h = info.h; meta.ends = info.ends; } catch (e) { toast('Immagine non rimandabile: ' + e.message); return; }
+      }
+      await S.ensureChat(dest);
+      await S.addMessage({ dir: 'out', kind: m.kind, to: dest, text: m.kind === 'text' ? m.text : undefined, name: m.name, state: 'queued', meta: meta }, ab);
+      toast('Inoltrato a ' + (dest === 'CQ' ? 'tutti (CQ)' : dest) + ': parte appena la scheda e\' pronta');
+      nextSend(); await renderList();
+    }
+    body.appendChild(el('div', 'muted', (m.kind === 'image' ? 'L\'immagine' : 'Il testo') + ' parte cosi\' com\'e\', in coda, verso la chat scelta.'));
+    chats.forEach(function (c) { if (c.id === cur || gia[c.id]) return; gia[c.id] = 1; var it = el('div', 'mi', c.name || c.id); it.addEventListener('click', function () { closeModal(); manda(c.id); }); body.appendChild(it); });
+    if (!gia.CQ && cur !== 'CQ') { var cq = el('div', 'mi', 'CQ \u00b7 tutti'); cq.addEventListener('click', function () { closeModal(); manda('CQ'); }); body.appendChild(cq); }
+    inp.placeholder = 'Altro nominativo (per esempio IK5PWR)'; inp.maxLength = 12; inp.autocapitalize = 'characters'; inp.spellcheck = false; inp.style.marginTop = '10px';
+    body.appendChild(inp); body.appendChild(err);
+    modal('Inoltra a...', body, [{ label: 'Annulla' }, { label: 'Inoltra', cls: 'p', keep: true, fn: function () {
+      var k = R.norm(inp.value); if (!/^[A-Z0-9]{1,3}[0-9][A-Z0-9/]{1,8}$/.test(k)) { err.textContent = 'Scegli una chat dall\'elenco o scrivi un nominativo valido.'; return; }
+      closeModal(); manda(k);
+    } }]);
+  }
   var shownUrls = [];
   async function renderChat() {
     var box = $('msgs'); shownUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* gia' libero */ } }); shownUrls = [];

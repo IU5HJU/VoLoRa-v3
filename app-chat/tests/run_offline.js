@@ -202,6 +202,25 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForTimeout(500);
   check(await p2.locator('#msgs .pic').count() >= 1, 'nella chat compare la bolla con l\'immagine');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
+  // jpeg_info.js rilegge i livelli di un JPEG progressivo fatto dall'app (serve all'inoltro delle immagini ricevute)
+  const jv = await p2.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 200; c.height = 150; const x = c.getContext('2d'); for (let i = 0; i < 30; i++) { x.fillStyle = 'hsl(' + (i * 12) + ',70%,50%)'; x.fillRect(i * 7, (i * 29) % 120, 60, 40); }
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.7)); const pr = window.JpegProg.transcode(new Uint8Array(await blob.arrayBuffer())); const rd = window.JpegInfo.read(pr.data);
+    return { a: pr.ends, b: rd.ends, w: rd.w, h: rd.h };
+  });
+  check(JSON.stringify(jv.a) === JSON.stringify(jv.b) && jv.w === 200 && jv.h === 150, 'JpegInfo rilegge larghezza, altezza e i 3 livelli di un JPEG progressivo (' + jv.b.join(',') + ')');
+  // inoltro: dal menu del messaggio si rimanda l'immagine ad un'altra stazione, tale e quale (stessi livelli)
+  await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on #msgs .pic'); await p2.evaluate(() => { window.__inv = null; });
+  await p2.locator('#msgs .b:has(.pic)').last().dispatchEvent('contextmenu');
+  await p2.click('#modal .mi:has-text("Inoltra")'); await p2.waitForSelector('#m-body input');
+  await p2.fill('#m-body input', 'ik5pwr'); await p2.click('#m-btns button:has-text("Inoltra")');
+  await p2.waitForFunction(() => window.__inv && window.__inv.kind === 2, null, { timeout: 8000 });
+  const fi = await p2.evaluate(() => window.__inv);
+  check(fi.dest === 'IK5PWR' && fi.ends.length === 3 && fi.w === 320 && fi.h === 240, 'inoltro: l\'immagine parte verso IK5PWR con i 3 livelli e la stessa dimensione (' + fi.w + 'x' + fi.h + ')');
+  await p2.waitForTimeout(500);
+  await p2.click('#back'); await p2.waitForSelector('#s-list.on'); await p2.click('#list .it:has-text("IK5PWR")'); await p2.waitForSelector('#s-chat.on');
+  check((await p2.textContent('#msgs')).includes('inoltrato'), 'la bolla inoltrata porta l\'etichetta «inoltrato»');
+  await p2.click('#back'); await p2.waitForSelector('#s-list.on');
   // la radio nella bolla (mockup C): riga con gradino, dettaglio al tocco
   await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on'); await p2.waitForSelector('#msgs .rl');
   await p2.waitForTimeout(500);
