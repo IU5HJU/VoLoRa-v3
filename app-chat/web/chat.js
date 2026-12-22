@@ -238,9 +238,10 @@
     if (!BT.disponibile) { modal('Posizione', el('div', 'muted', 'La posizione per la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }
     var body = el('div'), st = el('div', 'muted'), inp = document.createElement('input'), err = el('div', 'err');
     inp.placeholder = 'Locatore di riserva (per esempio JN53ml)'; inp.maxLength = 6; inp.autocapitalize = 'off'; inp.spellcheck = false; inp.style.marginTop = '10px';
-    function nomeSorg(x) { return x === 'gps' ? 'GPS del telefono' : x === 'locatore' ? 'locatore di riserva' : 'nessuna (scrivi il locatore o consenti il GPS)'; }
-    function mostra() { var s = BT.ultimo(); st.textContent = 'Alla scheda va: ' + nomeSorg(s.posSorgente || 'nessuna') + '. Permesso di posizione: ' + (s.posPermesso ? 'dato' : 'non dato') + '. Il GPS e\' la fonte principale: se non da\' un fix da 30 secondi si usa il locatore. Si manda un nuovo punto se ci si muove di 25 m o dopo 60 secondi.'; if (document.activeElement !== inp && inp.value === '') inp.value = s.posLoc || ''; }
-    BT.onStato(mostra); mostra();
+    function etaTxt(sec) { return sec < 90 ? sec + ' s' : Math.round(sec / 60) + ' min'; }
+    function nomeSorg(x, eta) { return x === 'gps' ? 'GPS del telefono' : x === 'gps_vecchio' ? 'ultimo punto GPS di ' + etaTxt(eta) + ' fa (il GPS non da\' un fix nuovo: la scheda tiene questo punto, niente locatore)' : x === 'locatore' ? 'locatore di riserva (non c\'e\' ancora stato un fix GPS)' : 'nessuna (scrivi il locatore o consenti il GPS)'; }
+    function mostra() { var s = BT.ultimo(); st.textContent = 'Alla scheda va: ' + nomeSorg(s.posSorgente || 'nessuna', s.posEtaS) + '. Permesso di posizione: ' + (s.posPermesso ? 'dato' : 'non dato') + '. Il GPS e\' la fonte: se perde il fix si manda l\'ultimo punto vero (mai il centro del locatore, che farebbe saltare la traccia sulla mappa). Il locatore serve solo se dall\'apertura dell\'app non c\'e\' mai stato un fix. Nuovo punto se ci si muove di 25 m, rinfrescato ogni 60 s.'; if (document.activeElement !== inp && inp.value === '') inp.value = s.posLoc || ''; }
+    BT.onStato(mostra); try { await BT.rileggi(); } catch (e) { /* senza stato aggiornato */ } mostra();
     body.appendChild(st); body.appendChild(inp); body.appendChild(err);
     modal('Posizione', body, [
       { label: 'Chiudi' },

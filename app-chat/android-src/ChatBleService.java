@@ -62,6 +62,8 @@ public class ChatBleService extends Service {
     public static volatile int ricolleghi = 0;
     public static volatile String schedaCall = "", schedaChip = "";     // dal E_INFO della scheda (3b1)
     public static volatile int schedaVersione = 0, nEvt = 0, nDati = 0;
+    public static volatile double ultLat = 0, ultLon = 0;       // ultimo punto GPS vero (resta finche' vive il processo: se il GPS perde il fix si manda questo, mai il centro del locatore)
+    public static volatile long ultMs = 0;                       // quando (tempo monotono); 0 = nessun fix da quando l'app e' aperta
     public static volatile String posSorgente = "nessuna", posLoc = "";      // da dove viene la posizione mandata alla scheda: gps / locatore / nessuna
     public static volatile Ascolto ascolto = null;
     private static final ArrayDeque<String> diario = new ArrayDeque<String>();
@@ -140,8 +142,8 @@ public class ChatBleService extends Service {
     // Posizione (3c2, come la vecchia app: docs/app-sfondo-gps-v3.md): GPS del telefono letto dal servizio (ogni 3 s); alla scheda C_POSITION se ci si e' mossi di 25 m o sono passati 60 s; se il GPS tace da 30 s, il locatore scritto nell'app (riserva), ogni 60 s
     private LocationManager lm = null;
     private boolean gpsAttivo = false, posAny = false;
-    private double fixLat = 0, fixLon = 0, posLat = 0, posLon = 0;
-    private long fixMs = 0, posMs = 0;
+    private double posLat = 0, posLon = 0;
+    private long posMs = 0;
     private String posSorg = "";
     private Runnable posLoop = null;
     private boolean scritturaInCorso = false;
@@ -476,8 +478,8 @@ public class ChatBleService extends Service {
 
     private final LocationListener ascoltoGps = new LocationListener() {
         @Override public void onLocationChanged(Location l) {
-            boolean primo = fixMs == 0;
-            fixLat = l.getLatitude(); fixLon = l.getLongitude(); fixMs = SystemClock.elapsedRealtime();
+            boolean primo = ultMs == 0;
+            ultLat = l.getLatitude(); ultLon = l.getLongitude(); ultMs = SystemClock.elapsedRealtime();
             if (primo) log("GPS del telefono: primo fix");
             posTick(false);
         }
@@ -500,23 +502,25 @@ public class ChatBleService extends Service {
 
     private void fermaGps() {
         if (lm != null && gpsAttivo) { try { lm.removeUpdates(ascoltoGps); } catch (RuntimeException e) { /* gia' tolto */ } }
-        gpsAttivo = false; lm = null; fixMs = 0;
+        gpsAttivo = false; lm = null;
     }
 
     // Decide che cosa mandare alla scheda (C_POSITION 0x02 + 7 byte). forza = manda comunque (collegamento appena pronto, prima di un invio).
+    // Regola (22/12/2026, dopo le righe dritte sulla mappa): se c'e' mai stato un fix GPS si manda SEMPRE l'ultimo punto GPS vero (rinfrescato ogni 60 s, perche' la scheda dimentica la posizione del telefono dopo 5 min),
+    // anche se il GPS ha perso il fix; il locatore serve solo se NON c'e' mai stato un fix da quando l'app e' aperta. Nessun passaggio avanti e indietro fra GPS e locatore.
     private void posTick(boolean forza) {
         long now = SystemClock.elapsedRealtime();
-        boolean gps = fixMs != 0 && now - fixMs < 30000;
+        boolean haFix = ultMs != 0, fresco = haFix && now - ultMs < 30000;
         String loc = getSharedPreferences(PREFS, MODE_PRIVATE).getString("loc", "");
-        String sorg = gps ? "gps" : (loc.isEmpty() ? "nessuna" : "locatore");
-        if (!sorg.equals(posSorgente)) { posSorgente = sorg; posLoc = loc; log("posizione da: " + sorg); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+        String sorg = haFix ? (fresco ? "gps" : "gps_vecchio") : (loc.isEmpty() ? "nessuna" : "locatore");
+        if (!sorg.equals(posSorgente)) { posSorgente = sorg; log("posizione da: " + sorg); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
         posLoc = loc;
         if (!voglio || gatt == null || !infoRicevuto) return;
         byte[] blocco = null;
-        if (gps) {
-            boolean mosso = !posAny || !"gps".equals(posSorg) || distanzaM(posLat, posLon, fixLat, fixLon) >= 25.0;
-            if (forza || mosso || now - posMs >= 60000L) {
-                long a = quant(fixLat, -90.0, 180.0), o = quant(fixLon, -180.0, 360.0);
+        if (haFix) {
+            boolean mosso = !posAny || !"gps".equals(posSorg) || distanzaM(posLat, posLon, ultLat, ultLon) >= 25.0;
+            if (forza || (fresco && mosso) || now - posMs >= 60000L) {
+                long a = quant(ultLat, -90.0, 180.0), o = quant(ultLon, -180.0, 360.0);
                 blocco = new byte[] { 1, (byte) (a >> 16), (byte) (a >> 8), (byte) a, (byte) (o >> 16), (byte) (o >> 8), (byte) o };
             }
         } else if (!loc.isEmpty()) {
@@ -528,8 +532,8 @@ public class ChatBleService extends Service {
         }
         if (blocco == null) return;
         byte[] cmd = new byte[8]; cmd[0] = 0x02; System.arraycopy(blocco, 0, cmd, 1, 7);
-        posAny = true; posMs = now; posSorg = sorg; posLat = fixLat; posLon = fixLon;
-        log("posizione alla scheda: " + (gps ? String.format(Locale.US, "GPS %.5f, %.5f", fixLat, fixLon) : "locatore " + loc));
+        posAny = true; posMs = now; posSorg = haFix ? "gps" : "locatore"; posLat = ultLat; posLon = ultLon;
+        log("posizione alla scheda: " + (haFix ? String.format(Locale.US, "GPS %.5f, %.5f%s", ultLat, ultLon, fresco ? "" : " (ultimo punto, " + ((now - ultMs) / 1000) + " s fa)") : "locatore " + loc));
         accoda(cmd);
     }
 

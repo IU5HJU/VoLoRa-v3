@@ -167,6 +167,7 @@ public class VoloraChatPlugin extends Plugin {
         o.put("ricevuti", ChatBleService.nRicevuti);
         o.put("posSorgente", ChatBleService.posSorgente);
         o.put("posLoc", ChatBleService.posLoc);
+        o.put("posEtaS", ChatBleService.ultMs == 0 ? -1 : (SystemClock.elapsedRealtime() - ChatBleService.ultMs) / 1000);
         o.put("posPermesso", getPermissionState("posizione") == PermissionState.GRANTED);
         o.put("crcErrati", ChatBleService.nCrcErrati);
         o.put("etaS", ChatBleService.dal == 0 ? 0 : (SystemClock.elapsedRealtime() - ChatBleService.dal) / 1000);
