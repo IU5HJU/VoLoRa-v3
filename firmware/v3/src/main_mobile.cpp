@@ -128,13 +128,16 @@ static void setNotice(const char* t) { snprintf(noticeText, sizeof(noticeText), 
 #if defined(VL3_VOICE_V2)
 static void soundArrival();                              // il segnale di un oggetto che arriva dalla radio (definito piu' sotto)
 #endif
+// Il «SI» del nodo (ERR_ASK_GO) e' una tappa NORMALE dell'invio via richiesta in voce, non un errore: prima cadeva nel ramo generico e l'OLED scriveva «ERRORE DEL TELEFONO» anche se l'invio poi partiva (log dell'autore, 22/12/2026).
+// Gli altri codici sconosciuti ora dicono il numero, per capire di che errore si tratta.
+static const char* errNoticeText(uint8_t code) { static char b[24]; snprintf(b, sizeof(b), "ERRORE TEL. %u", static_cast<unsigned>(code)); return b; }
 struct PhoneSink : ble::LiveSink {
   void evt(const uint8_t* d, size_t n) override {
 #if defined(VL3_VOICE_V2)
     if (n >= 1 && d[0] == ble::E_RX) soundArrival();                                  // un oggetto sta arrivando dalla radio: lo si sente (anche con il telefono in tasca)
 #endif
     if (n >= 4 && d[0] == ble::E_DONE) setNotice(d[3] == ble::DONE_DELIVERED ? "CONSEGNATO" : d[3] == ble::DONE_CANCELLED ? "ANNULLATO" : "INVIO FALLITO");
-    else if (n >= 4 && d[0] == ble::E_ERR) setNotice(d[3] == ble::ERR_NO_POSITION ? "MANCA LA POSIZIONE" : d[3] == ble::ERR_NO_CALL ? "IMPOSTA NOMINATIVO" : d[3] == ble::ERR_BUSY ? "OCCUPATO" : d[3] == ble::ERR_ASKING ? "CHIEDO IN VOCE..." : d[3] == ble::ERR_ASK_NO ? "RIFIUTATO" : d[3] == ble::ERR_ASK_TIMEOUT ? "NESSUNA RISPOSTA" : "ERRORE DEL TELEFONO");
+    else if (n >= 4 && d[0] == ble::E_ERR) setNotice(d[3] == ble::ERR_NO_POSITION ? "MANCA LA POSIZIONE" : d[3] == ble::ERR_NO_CALL ? "IMPOSTA NOMINATIVO" : d[3] == ble::ERR_BUSY ? "OCCUPATO" : d[3] == ble::ERR_ASKING ? "CHIEDO IN VOCE..." : d[3] == ble::ERR_ASK_NO ? "RIFIUTATO" : d[3] == ble::ERR_ASK_TIMEOUT ? "NESSUNA RISPOSTA" : d[3] == ble::ERR_ASK_GO ? "NODO: SI, INVIO..." : d[3] == ble::ERR_MODE ? "SCHEDA IN VOCE" : errNoticeText(d[3]));
     if (!bleConnected) return;
     linkEvt(d, n);
   }
