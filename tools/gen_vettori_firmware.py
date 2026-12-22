@@ -587,6 +587,75 @@ def genera_testo(out):
         f.write("\n".join(L) + "\n")
 
 
+def genera_msg(out):
+    """msgframe.txt: i frame MSG (14/15) e MSG_ACK (14/16), la validita' del testo UTF-8 (STUDIO del 22/12/2026, docs/messaggi-testo-v3.md). Porta in C++ in firmware/v3/src/mesh_group.h."""
+    import frame_mesh as fmesh
+    r = random.Random(20261222)
+    L = []
+    pool = [chr(c) for c in range(0x20, 0x7F)] + ["\xe0", "\xe8", "\xe9", "\xf9", "\u20ac", "\U0001F600", "\n", "\x07", "\x7f", "\x85", "\t"]
+    def rnd_bytes():
+        k = r.random()
+        if k < 0.25:                                                                       # UTF-8 malformato di proposito
+            return bytes(r.choice([[0xC0, 0x80], [0xE0, 0x80, 0x80], [0xED, 0xA0, 0x80], [0xF4, 0x90, 0x80, 0x80], [0xC3], [0xE2, 0x82], [0x80], [0xFF], [0xF0, 0x9F, 0x98]]))
+        n = r.choice([1, 2, 10, 60, 139, 140, 141, 0])
+        t = "".join(r.choice(pool) for _ in range(n))
+        return t.encode("utf-8")
+    for i in range(120):
+        b = rnd_bytes()
+        L.append("MSGVAL %d %s = %d" % (i, b.hex() or "-", int(fmesh.valid_msg_bytes(b))))
+    calls = ["IU5HJU", "IK5XYZ", "A", "I0ABC/P", "IU5SEK/N"]
+    for i in range(110):
+        frm, to = r.choice(calls), r.choice(calls + ["CQ", "CQ"])
+        pos = {"loc": r.choice(["JN53ml", "JN54aa"])} if r.random() < 0.5 else {"lat": r.uniform(-80, 80), "lon": r.uniform(-170, 170)}
+        ident = r.randrange(256)
+        t = "".join(r.choice(pool[:95] + pool[95:100] + ["\n"]) for _ in range(r.choice([1, 8, 40, 100, 140])))
+        while len(t.encode("utf-8")) > 140:
+            t = t[:-1]
+        ack = r.random() < 0.5
+        rung = r.choice(["R5", "R10", "R11"])
+        via = r.choice(calls) if r.random() < 0.3 else None
+        mc = r.random() < 0.3                                                           # modo compatibile MeshCom: ASCII, 150 caratteri, senza graffe
+        if mc and r.random() < 0.6:
+            t = "".join(r.choice(pool[:95]).replace("{", "(").replace("}", ")") for _ in range(r.choice([1, 20, 149, 150, 151])))
+        try:
+            raw = fmesh.enc_msg(frm, to, pos, ident, t, ack=ack, rung=rung, via=via, meshcom=mc)
+        except ValueError:
+            L.append("MSGENC %d %s %s %s %d %d %s %s %d %s = -" % (i, frm, to, fmesh.pack_pos(pos).hex(), ident, int(ack), rung, via or "-", int(mc), t.encode("utf-8").hex()))
+            continue
+        L.append("MSGENC %d %s %s %s %d %d %s %s %d %s = %s" % (i, frm, to, fmesh.pack_pos(pos).hex(), ident, int(ack), rung, via or "-", int(mc), t.encode("utf-8").hex(), raw.hex()))
+        for k in range(4):
+            b = bytearray(raw)
+            if k == 1 and len(b) > 3:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[r.randrange(0, len(b))] ^= 1 << r.randrange(8)
+            elif k == 3:
+                b[22] ^= 1 << r.randrange(8)                                              # flag: bit di riserva, gradino 3, via senza nodo, MeshCom con testo non ASCII...
+            d = fmesh.decode(bytes(b))
+            if d and d.get("nome") == "MSG":
+                L.append("MSGDEC %d.%d %s = 1 %s %s %d %d %s %s %d %s" % (i, k, bytes(b).hex(), d["frm"], d["to"], d["ident"], int(d["ack"]), d["rung"], d["via"] or "-", int(d["meshcom"]), d["text"].encode("utf-8").hex()))
+            else:
+                L.append("MSGDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    for i in range(60):
+        frm, to = r.choice(calls), r.choice(calls)
+        ident, heard, rssi, snr = r.randrange(256), r.randrange(1, 8), r.randrange(-128, 128), r.randrange(-128, 128)
+        raw = fmesh.enc_msg_ack(frm, to, ident, heard, rssi, snr)
+        L.append("ACKENC %d %s %s %d %d %d %d = %s" % (i, frm, to, ident, heard, rssi, snr, raw.hex()))
+        for k in range(3):
+            b = bytearray(raw)
+            if k == 1:
+                b = b[:r.randrange(2, len(b))]
+            elif k == 2:
+                b[r.randrange(0, len(b))] ^= 1 << r.randrange(8)
+            d = fmesh.decode(bytes(b))
+            if d and d.get("nome") == "MSG_ACK":
+                L.append("ACKDEC %d.%d %s = 1 %s %s %d %d %d %d" % (i, k, bytes(b).hex(), d["frm"], d["to"], d["ident"], d["heard"], d["rssi"], d["snr"]))
+            else:
+                L.append("ACKDEC %d.%d %s = 0" % (i, k, bytes(b).hex()))
+    with open(os.path.join(out, "msgframe.txt"), "w") as f:
+        f.write("\n".join(L) + "\n")
+
+
 def genera_voce_diretta(out):
     """vocediretta.txt: frame VOCE (14/13) e VOCE_SESS (14/14), impacchettamento del 700C, scelta del modo (tools/voce_diretta.py, tools/frame_mesh.py). Porta in C++ in firmware/v3/src/voice_direct.h."""
     import frame_mesh as fmesh
@@ -903,11 +972,12 @@ def genera(out):
     genera_pingpong(out)
     genera_beacon(out)
     genera_testo(out)
+    genera_msg(out)
     genera_voce(out)
     genera_voce_diretta(out)
     genera_voce_standard(out)
     genera_ota(out)
-    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "voce", "vocediretta", "vocestandard", "ota"] + genera_frames(out)
+    return sorted(tutti) + ["estimate", "livello", "mesh", "rxgruppo", "gruppotx", "pingpong", "beacon", "testoframe", "msgframe", "voce", "vocediretta", "vocestandard", "ota"] + genera_frames(out)
 
 
 def genera_ota(out):

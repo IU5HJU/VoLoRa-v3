@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(VOCE_SESS=14, VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(MSG_ACK=16, MSG=15, VOCE_SESS=14, VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -398,6 +398,56 @@ def enc_testo(call, pos, ident, text):
     return _mesh("TESTO", pack_call(call) + pack_pos(pos) + bytes([ident, len(text)]) + text.encode("ascii"))
 
 
+# ---------------------------------------------------------------------------------------------------------------- MSG e MSG_ACK (STUDIO del 22/12/2026: docs/messaggi-testo-v3.md)
+# Messaggio di testo della chat come PACCHETTO AUTONOMO (non sessione dati): destinatario («CQ» = a tutti), UTF-8, richiesta di ACK, copia a R5/R10/R11, «via nodo». Niente provato su schede.
+MSG_TEXT_MAX = 140                      # byte UTF-8 del testo
+MSG_F_ACK, MSG_F_VIA, MSG_RUNG_SHIFT, MSG_F_MESHCOM = 1, 2, 2, 16   # flag: bit 0 ACK richiesto, bit 1 via nodo (segue il nominativo del nodo), bit 2-3 gradino di questa copia (0 R5, 1 R10, 2 R11), bit 4 MODO COMPATIBILE MESHCOM (testo ASCII, 150 caratteri, senza graffe: puo' andare anche sulla rete MeshCom), bit 5-7 a zero
+MSG_RUNGS = {"R5": 0, "R10": 1, "R11": 2}
+MSG_HEARD = {"R5": 1, "R10": 2, "R11": 4}        # maschera «gradini sentiti» dell'ACK
+
+
+def valid_msg_text(t):
+    """Testo del messaggio: 1-140 byte UTF-8, senza caratteri di controllo (ammesso solo l'a capo \\n), senza i controlli C1 (0x80-0x9F) e senza DEL."""
+    if not isinstance(t, str) or not t:
+        return False
+    try:
+        b = t.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return len(b) <= MSG_TEXT_MAX and all(not (ord(c) < 0x20 and c != "\n") and not (0x7F <= ord(c) <= 0x9F) for c in t)
+
+
+def valid_msg_bytes(b):
+    """Come valid_msg_text ma sui byte: un UTF-8 malformato (sovrapposizioni, surrogati, oltre U+10FFFF) non e' valido."""
+    try:
+        return valid_msg_text(bytes(b).decode("utf-8", "strict"))
+    except UnicodeDecodeError:
+        return False
+
+
+def enc_msg(frm, to, pos, ident, text, ack=False, rung="R10", via=None, meshcom=False):
+    """MSG (14/15): mittente (6), destinatario (6; «CQ» = a tutti, senza ACK), posizione (7, sempre), identificativo (1), flag (1), [nodo (6) se via], lunghezza (1), testo UTF-8 (con meshcom=True: ASCII, fino a 150 caratteri)."""
+    if meshcom:
+        if not valid_text(text):          # modo compatibile MeshCom (22/12/2026): le regole del testo della v2 / di MeshCom: 1-150 caratteri ASCII stampabili, senza graffe (docs/meshcom-v3.md)
+            raise ValueError("testo non compatibile MeshCom (1-150 caratteri ASCII stampabili, senza graffe)")
+    elif not valid_msg_text(text):
+        raise ValueError("testo non valido (1-140 byte UTF-8, niente caratteri di controllo)")
+    if not 0 <= ident <= 255 or rung not in MSG_RUNGS:
+        raise ValueError("identificativo 0-255, gradino R5, R10 o R11")
+    if to.upper() == "CQ" and (ack or via):
+        raise ValueError("un CQ non ha ACK ne' via nodo")
+    flags = (MSG_F_ACK if ack else 0) | (MSG_F_VIA if via else 0) | (MSG_F_MESHCOM if meshcom else 0) | (MSG_RUNGS[rung] << MSG_RUNG_SHIFT)
+    tb = text.encode("utf-8")
+    return _mesh("MSG", pack_call(frm) + pack_call(to) + pack_pos(pos) + bytes([ident, flags]) + (pack_call(via) if via else b"") + bytes([len(tb)]) + tb)
+
+
+def enc_msg_ack(frm, to, ident, heard, rssi, snr):
+    """MSG_ACK (14/16, 18 byte): chi conferma (6), a chi (6), identificativo (1), gradini sentiti (1: bit 0 R5, 1 R10, 2 R11), RSSI e SNR (con segno)."""
+    if not 0 <= ident <= 255 or not 1 <= heard <= 7:
+        raise ValueError("identificativo 0-255, gradini sentiti 1-7")
+    return _mesh("MSG_ACK", pack_call(frm) + pack_call(to) + bytes([ident, heard]) + _s8(rssi) + _s8(snr))
+
+
 GRAFO_SENDER, GRAFO_DEST = 254, 255      # posizioni riservate nella GRAFO: il mittente e il destinatario (i ripetitori hanno la posizione dell'elenco, 0-63)
 
 
@@ -643,6 +693,32 @@ def decode(b):
             if not valid_text(txt):
                 return None
             d.update(call=unpack_call(x[0:6]), pos=unpack_pos(x[6:13]), ident=x[13], text=txt)
+        elif n == "MSG":
+            if len(x) < 22:
+                return None
+            fl = x[20]
+            via = bool(fl & MSG_F_VIA)
+            base = 21 + (6 if via else 0)
+            if fl & 0xE0 or (fl >> MSG_RUNG_SHIFT) & 3 == 3 or len(x) < base + 1 or len(x) != base + 1 + x[base]:
+                return None
+            tb = bytes(x[base + 1:])
+            mc = bool(fl & MSG_F_MESHCOM)
+            if mc:
+                if not tb.isascii() or not valid_text(tb.decode("ascii")):
+                    return None
+            elif not valid_msg_bytes(tb):
+                return None
+            frm, to = unpack_call(x[0:6]), unpack_call(x[6:12])
+            if not frm or not to or (to == "CQ" and fl & (MSG_F_ACK | MSG_F_VIA)):
+                return None
+            d.update(frm=frm, to=to, pos=unpack_pos(x[12:19]), ident=x[19], ack=bool(fl & MSG_F_ACK), rung=("R5", "R10", "R11")[(fl >> MSG_RUNG_SHIFT) & 3], meshcom=mc, via=unpack_call(x[21:27]) if via else None, text=tb.decode("utf-8"))
+        elif n == "MSG_ACK":
+            if len(x) != 16 or not 1 <= x[13] <= 7:
+                return None
+            frm, to = unpack_call(x[0:6]), unpack_call(x[6:12])
+            if not frm or not to:
+                return None
+            d.update(frm=frm, to=to, ident=x[12], heard=x[13], rssi=struct.unpack("b", x[14:15])[0], snr=struct.unpack("b", x[15:16])[0])
         elif n == "POLL":
             d.update(caller=unpack_call(x[0:6]), target=unpack_call(x[6:12]))
         elif n == "POLL_REPLY":

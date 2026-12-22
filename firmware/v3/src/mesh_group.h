@@ -199,6 +199,86 @@ inline bool decodeTesto(const uint8_t* b, size_t len, Testo* t) {
   return true;
 }
 
+// ------------------------------------------------------------------------------------------------ MSG 14/15 e MSG_ACK 14/16 (STUDIO del 22/12/2026, docs/messaggi-testo-v3.md; stesso formato di tools/frame_mesh.py enc_msg / enc_msg_ack)
+// Messaggio di testo della chat come pacchetto AUTONOMO: destinatario («CQ» = a tutti), testo UTF-8 fino a 140 byte, ACK richiesto, gradino di questa copia, «via nodo». Niente provato su schede.
+constexpr uint8_t kSubMsg = 15, kSubMsgAck = 16;
+constexpr size_t kMsgTextMax = 140;
+constexpr uint8_t kMsgFAck = 1, kMsgFVia = 2, kMsgFMeshcom = 16;   // flag: bit 0 ACK richiesto, bit 1 via nodo; bit 2-3 gradino della copia; bit 4 MODO COMPATIBILE MESHCOM (testo ASCII, 150 caratteri, senza graffe); bit 5-7 a zero
+constexpr int kMsgRungShift = 2;
+constexpr uint8_t kMsgRungR5 = 0, kMsgRungR10 = 1, kMsgRungR11 = 2;
+constexpr uint8_t kHeardR5 = 1, kHeardR10 = 2, kHeardR11 = 4;   // maschera «gradini sentiti» dell'ACK
+// Testo valido: UTF-8 ben formato (niente sovrapposizioni, surrogati o oltre U+10FFFF), 1-140 byte, senza caratteri di controllo (ammesso solo l'a capo), senza DEL e senza i controlli C1.
+inline bool isValidMsgText(const uint8_t* s, size_t n) {
+  if (n < 1 || n > kMsgTextMax) return false;
+  size_t i = 0;
+  while (i < n) {
+    const uint8_t c = s[i];
+    if (c < 0x80) { if ((c < 0x20 && c != 0x0A) || c == 0x7F) return false; i++; continue; }
+    size_t need; uint8_t lo = 0x80, hi = 0xBF;
+    if (c >= 0xC2 && c <= 0xDF) need = 1;
+    else if (c >= 0xE0 && c <= 0xEF) { need = 2; if (c == 0xE0) lo = 0xA0; if (c == 0xED) hi = 0x9F; }
+    else if (c >= 0xF0 && c <= 0xF4) { need = 3; if (c == 0xF0) lo = 0x90; if (c == 0xF4) hi = 0x8F; }
+    else return false;
+    if (i + need >= n) return false;                                           // sequenza troncata
+    if (s[i + 1] < lo || s[i + 1] > hi) return false;
+    for (size_t k = 2; k <= need; k++) if ((s[i + k] & 0xC0) != 0x80) return false;
+    if (c == 0xC2 && s[i + 1] <= 0x9F) return false;                           // controlli C1 (U+0080-U+009F)
+    i += need + 1;
+  }
+  return true;
+}
+inline bool isCqCall(const char* c) { return (c[0] == 'C' || c[0] == 'c') && (c[1] == 'Q' || c[1] == 'q') && c[2] == 0; }
+struct Msg { char frm[9], to[9], via[9]; uint8_t pos[7]; uint8_t ident = 0; bool ack = false, hasVia = false, meshcom = false; uint8_t rung = 1; uint8_t text[kTextMax + 1]; size_t len = 0; };
+// via = nullptr se non c'e'. rung: kMsgRungR5/R10/R11. Restituisce la lunghezza del frame (0 = non valido).
+inline size_t encMsg(uint8_t* out, size_t cap, const char* frm, const char* to, const uint8_t* pos7, uint8_t ident, const uint8_t* text, size_t n, bool ack, uint8_t rung, const char* via, bool meshcom = false) {
+  uint8_t f[6], t[6], v[6];
+  if (!(meshcom ? isValidText(reinterpret_cast<const char*>(text), n) : isValidMsgText(text, n)) || rung > kMsgRungR11 || !packCall(frm, f) || !packCall(to, t)) return 0;
+  if (isCqCall(to) && (ack || via)) return 0;
+  if (via && !packCall(via, v)) return 0;
+  const size_t base = 21 + (via ? 6 : 0);
+  if (cap < base + 1 + n) return 0;
+  out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubMsg;
+  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); memcpy(out + 14, pos7, 7); out[21] = ident;
+  out[22] = static_cast<uint8_t>((ack ? kMsgFAck : 0) | (via ? kMsgFVia : 0) | (meshcom ? kMsgFMeshcom : 0) | (rung << kMsgRungShift));
+  size_t o = 23;
+  if (via) { memcpy(out + o, v, 6); o += 6; }
+  out[o++] = static_cast<uint8_t>(n); memcpy(out + o, text, n);
+  return o + n;
+}
+inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
+  if (len < 24 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubMsg) return false;
+  const uint8_t fl = b[22];
+  const bool via = (fl & kMsgFVia) != 0;
+  const size_t base = 23 + (via ? 6 : 0);
+  if ((fl & 0xE0) || ((fl >> kMsgRungShift) & 3) == 3 || len < base + 1 || len != base + 1 + b[base]) return false;
+  const size_t n = b[base];
+  const bool mc = (fl & kMsgFMeshcom) != 0;
+  if (!(mc ? isValidText(reinterpret_cast<const char*>(b + base + 1), n) : isValidMsgText(b + base + 1, n))) return false;
+  if (!unpackCall(b + 2, m->frm) || !unpackCall(b + 8, m->to) || !m->frm[0] || !m->to[0]) return false;
+  if (isCqCall(m->to) && (fl & (kMsgFAck | kMsgFVia))) return false;
+  if (b[14] > 1) return false;                                                   // tipo di posizione: 0 locatore, 1 GPS
+  if (b[14] == 0) for (int i = 15; i < 21; i++) if (b[i] > 0x7F) return false;   // il locatore e' ASCII
+  m->hasVia = via; m->meshcom = mc; m->via[0] = 0;
+  if (via && !unpackCall(b + 23, m->via)) return false;
+  memcpy(m->pos, b + 14, 7); m->ident = b[21]; m->ack = (fl & kMsgFAck) != 0; m->rung = static_cast<uint8_t>((fl >> kMsgRungShift) & 3);
+  memcpy(m->text, b + base + 1, n); m->text[n] = 0; m->len = n;
+  return true;
+}
+struct MsgAck { char frm[9], to[9]; uint8_t ident = 0, heard = 0; int8_t rssi = 0, snr = 0; };
+inline size_t encMsgAck(uint8_t* out, size_t cap, const char* frm, const char* to, uint8_t ident, uint8_t heard, int8_t rssi, int8_t snr) {
+  uint8_t f[6], t[6];
+  if (cap < 18 || heard < 1 || heard > 7 || !packCall(frm, f) || !packCall(to, t)) return 0;
+  out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubMsgAck;
+  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); out[14] = ident; out[15] = heard; out[16] = static_cast<uint8_t>(rssi); out[17] = static_cast<uint8_t>(snr);
+  return 18;
+}
+inline bool decodeMsgAck(const uint8_t* b, size_t len, MsgAck* a) {
+  if (len != 18 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubMsgAck || b[15] < 1 || b[15] > 7) return false;
+  if (!unpackCall(b + 2, a->frm) || !unpackCall(b + 8, a->to) || !a->frm[0] || !a->to[0]) return false;
+  a->ident = b[14]; a->heard = b[15]; a->rssi = static_cast<int8_t>(b[16]); a->snr = static_cast<int8_t>(b[17]);
+  return true;
+}
+
 // ------------------------------------------------------------------------------------------------ NODO 14/8 (identificazione di un nodo fisso, 14 byte: stesso formato di tools/frame_mesh.py enc_node_info)
 constexpr uint8_t kSubNodeInfo = 8;
 struct NodeInfoFrame { char call[9]; uint8_t nodeId = 0; uint32_t serviceKhz = 0; uint8_t caps = 0; };
