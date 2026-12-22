@@ -48,6 +48,7 @@ class BoardRadio : public Radio {
     return true;
   }
   double frequencyKhz() const { return freqKhz_; }
+  uint32_t lastSwitchUs() const { return lastSwitchUs_; }       // durata dell'ultima riconfigurazione del modem (22/12/2026)
   void setRung(int r) override { rung_ = r; if (v2_) return; ok_ = setRungImpl(r); }      // in modo V2 il gradino si ricorda ma la radio non si tocca (setV3() lo applica)
   bool transmit(const uint8_t* f, size_t n) override {
     if (!ok_) return false;
@@ -296,7 +297,6 @@ class BoardRadio : public Radio {
     return t[20];
   }
   // Durata dell'ULTIMA riconfigurazione del modem (begin + CRC + ... + startReceive, bloccante), in microsecondi: la stampa il log [gradino] (22/12/2026, misura chiesta dall'autore).
-  uint32_t lastSwitchUs() const { return lastSwitchUs_; }
   bool setRungImpl(int rung) {
     const uint32_t t0us = micros();
     const bool ok = setRungImpl2(rung);
