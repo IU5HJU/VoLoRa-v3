@@ -316,6 +316,7 @@ public class VoloraChatPlugin extends Plugin {
         // NON call.getLong: per un numero JSON piccolo (Integer) ritorna null e l'invio veniva rifiutato in silenzio (diario del 21/12/2026: «la pagina non ha mandato l'id del messaggio»)
         final long idv = call.getData().optLong("id", -1); final Long id = idv >= 0 && call.getData().has("id") ? Long.valueOf(idv) : null; final String dest = call.getString("dest", ""), testo = call.getString("testo", "");
         if (id == null) { ChatBleService.log("invio: la pagina non ha mandato l'id del messaggio"); call.reject("manca id"); return; }
+        final boolean msgFlag = call.getBoolean("msg", false), mc = call.getBoolean("meshcom", false);      // msg: messaggio corto (C_MSG_SEND); meshcom: modo compatibile MeshCom
         final String b64 = call.getString("b64", ""); final int kind = call.getInt("kind", 0), w = call.getInt("w", 0), h = call.getInt("h", 0);
         final int[] ends;
         {
@@ -331,6 +332,7 @@ public class VoloraChatPlugin extends Plugin {
             try {
                 String d2 = dest == null ? "" : dest.toUpperCase();
                 if (b64 != null && !b64.isEmpty()) e = sv.inviaOggetto(id, d2, kind, android.util.Base64.decode(b64, android.util.Base64.DEFAULT), w, h, ends);
+                else if (msgFlag) e = sv.inviaMsg(id, d2, (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8), mc);
                 else e = sv.invia(id, d2, (testo == null ? "" : testo).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             } catch (RuntimeException x) { e = "errore: " + x; }
             if (e == null) call.resolve(); else call.reject(e);

@@ -233,7 +233,9 @@
     var t = $('txt').value.trim(); if (!t || !cur) return; $('txt').value = ''; updateSend(); await S.setDraft(cur, '');
     // il messaggio nasce «in coda»; parte da solo appena la scheda e' pronta (nextSend)
     if (new TextEncoder().encode(t).length > 1024) { toast('Testo troppo lungo: al massimo 1 kB'); $('txt').value = t; updateSend(); return; }
-    await S.addMessage({ dir: 'out', kind: 'text', to: cur === 'CQ' ? 'CQ' : cur, text: t, state: 'queued' });
+    var mc = $('mc') && $('mc').checked;
+    if (mc && !/^[\x20-\x7E]{1,150}$/.test(t)) { toast('Compatibile MeshCom: solo lettere ASCII senza accenti, al massimo 150 caratteri'); $('txt').value = t; updateSend(); return; }
+    await S.addMessage({ dir: 'out', kind: 'text', to: cur === 'CQ' ? 'CQ' : cur, text: t, state: 'queued', meta: mc ? { meshcom: true } : undefined });
     await renderChat();
     nextSend();
   }
@@ -295,7 +297,7 @@
   });
 
   // ----- invio dalla coda (3c1): un testo alla volta, il piu' vecchio «in coda», quando la scheda e' pronta
-  var ERRORI = { 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
+  var ERRORI = { 100: 'nessuna conferma dopo 5 tentativi', 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
   var DIAG = { 1: 'nessuna risposta al primo contatto', 2: 'negoziazione del gradino fallita', 3: 'offerta non accettata', 4: 'tempo massimo scaduto', 5: 'nessun progresso', 6: 'collegamento perso', 7: 'conferma finale non arrivata', 8: 'CQ: nessun partecipante', 100: 'telefono sparito', 101: 'annullato', 102: 'il destinatario ha detto NO', 103: 'il destinatario non ha risposto' };
   var sendingId = null, sendBusy = false, lastSendErr = '';
   async function nextSend() {
@@ -313,6 +315,7 @@
       radioDi(oldest.id).dest = oldest.to;
       try {
         if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
+        else if (new TextEncoder().encode(oldest.text).length <= ((oldest.meta || {}).meshcom ? 150 : 140)) await window.VLBle.inviaMsg(oldest.id, oldest.to, oldest.text, !!(oldest.meta || {}).meshcom);      // messaggio corto: pacchetto autonomo con ACK
         else await window.VLBle.invia(oldest.id, oldest.to, oldest.text);
       }
       catch (e) { sendingId = null; lastSendErr = String(e && e.message || e); $('via').lastChild.textContent = 'invio non partito: ' + lastSendErr; await S.updateMessage(oldest.id, { state: 'queued' }); await refreshOpen(); }
@@ -335,6 +338,10 @@
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
       if (e.fase === 'fine') { fineInvio(e); return; }
+      if (e.fase === 'trasmesso') {                         // messaggio corto trasmesso: «inviato»; la conferma (ACK) arriva dopo e la coda puo' proseguire
+        radioRiga(e.id, 'Trasmesso: aspetto la conferma (ACK) del destinatario'); radioOra(e.id, 'Trasmesso a R5 e R10: aspetto l\'ACK; se non arriva la scheda ritenta dopo 10 s, 30 s, 2 min e 10 min');
+        S.updateMessage(e.id, { state: 'sent' }).then(function () { if (sendingId === e.id) sendingId = null; refreshOpen(); nextSend(); }); return;
+      }
       if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); radioOra(e.id, 'Chiedo alla scheda di partire'); refreshOpen(); }
       if (e.fase === 'chiedo') { var cq = false; radioRiga(e.id, 'Avviso a R5: chiedo di aprire i dati e aspetto il SI'); radioOra(e.id, 'Avviso a R5: chiedo al destinatario (o al nodo) di aprire i dati. Aspetto il SI per al massimo 10 s (20 s per un CQ); se e\' gia\' in Dati non risponde e si parte comunque.'); refreshOpen(); }
       if (e.fase === 'si') { radioRiga(e.id, 'Avviso concluso: passo ai dati'); radioOra(e.id, 'Avviso concluso: riapro la radio sui dati e rimando la richiesta'); refreshOpen(); }

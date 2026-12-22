@@ -31,6 +31,8 @@ body{background:var(--ph);color:var(--ink);font:15px/1.35 system-ui,-apple-syste
 .tick{color:var(--ok);font-weight:700}.tick.w{color:var(--warn)}.tick.x{color:var(--bad)}.warn{color:var(--warn);font-weight:700}.x{color:var(--bad);font-weight:700}
 .prog{height:5px;border-radius:3px;background:var(--line);margin:6px 0 2px;overflow:hidden}.prog i{display:block;height:100%;background:var(--acc)}
 .via{font-size:12px;color:var(--mut);padding:4px 12px 0}.via b{color:var(--ink)}
+.mc{margin-left:10px;white-space:nowrap}
+.mc input{vertical-align:middle;margin-right:4px}
 .comp{border-top:1px solid var(--line);padding:8px;display:flex;gap:8px;align-items:center;margin-bottom:18px}
 .inp{flex:1;border:1px solid var(--line);border-radius:20px;padding:9px 12px;background:var(--ph);color:var(--ink);font-size:15px}
 .mic{width:44px;height:44px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center;flex:none;border:0;touch-action:none;user-select:none}.mic svg{width:20px;height:20px;fill:#fff}.mic.on{background:var(--bad);box-shadow:0 0 0 8px rgba(208,59,59,.2)}

@@ -49,6 +49,8 @@
       return P.invia({ id: id, dest: dest, kind: kind, b64: btoa(bin), w: meta.w || 0, h: meta.h || 0, ends: meta.ends || [], nome: '' });
     },
     invia: function (id, dest, testo) { return P.invia({ id: id, dest: dest, testo: testo }); },
+    // messaggio corto come pacchetto autonomo con ACK (C_MSG_SEND, 22/12/2026); meshcom = modo compatibile (ASCII, 150 caratteri)
+    inviaMsg: function (id, dest, testo, meshcom) { return P.invia({ id: id, dest: dest, testo: testo, msg: true, meshcom: !!meshcom }); },
     onInvio: function (f) { if (P) P.addListener('invio', f); },
     onFase: function (f) { if (P) P.addListener('fase', f); },
     versione: async function () { return P.versione(); },

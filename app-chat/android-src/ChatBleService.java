@@ -598,6 +598,97 @@ public class ChatBleService extends Service {
         return null;
     }
 
+    // ---- messaggi di testo (22/12/2026, docs/messaggi-testo-v3.md): C_MSG_SEND 0x23 e gli eventi E_MSG_ID 0x98, E_MSG_STATE 0x99, E_MSG_RX 0x97. Non occupano `tx`: la scheda tiene una coda (4) e
+    // il messaggio resta «inviato» finche' non arriva l'ACK; piu' messaggi possono essere in attesa insieme. MAI provato con una scheda.
+    private static final class Msg { long id; String dest; byte[] testo; boolean mc, provatoOggetto; int ident = -1, rung = -1; long t; }
+    private final java.util.ArrayDeque<Msg> msgAttesa = new java.util.ArrayDeque<>();            // mandati, in attesa di E_MSG_ID (la risposta e' nello stesso ordine)
+    private final java.util.HashMap<Integer, Msg> msgInCorso = new java.util.HashMap<>();        // con identificativo, in attesa di trasmesso / consegnato / non consegnato
+
+    /** Un messaggio corto (fino a 140 byte UTF-8; con mc ASCII fino a 150, senza graffe). Restituisce null se e' partito il comando, altrimenti il motivo. */
+    public String inviaMsg(final long id, String dest, byte[] testo, boolean mc) {
+        log("messaggio " + id + " richiesto dalla pagina: a '" + dest + "', " + testo.length + " byte" + (mc ? ", compatibile MeshCom" : "") + " (stato " + stato + ")");
+        if (!"pronto".equals(stato) || !infoRicevuto || gatt == null) return "la scheda non e' collegata";
+        byte[] d = dest.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        if (d.length == 0 || d.length > 8) return "destinatario non valido";
+        if (testo.length == 0 || testo.length > (mc ? 150 : 140)) return "testo vuoto o troppo lungo (al massimo " + (mc ? 150 : 140) + " byte)";
+        if (msgAttesa.size() + msgInCorso.size() >= 8) return "troppi messaggi in attesa di conferma";
+        final Msg m = new Msg(); m.id = id; m.dest = dest; m.testo = testo; m.mc = mc; m.t = SystemClock.elapsedRealtime();
+        byte[] b = new byte[4 + d.length + testo.length];
+        b[0] = 0x23; b[1] = (byte) (mc ? 1 : 0); b[2] = (byte) d.length; System.arraycopy(d, 0, b, 3, d.length);
+        b[3 + d.length] = (byte) testo.length; System.arraycopy(testo, 0, b, 4 + d.length, testo.length);
+        posTick(true);
+        msgAttesa.addLast(m);
+        accoda(b);
+        avvisoMsg(m, "inizio", 0, -1, 0, 0);
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (msgAttesa.remove(m)) { log("messaggio " + m.id + ": la scheda non ha risposto al comando"); avvisoMsg(m, "fine", 100, 1, 0, 0); }
+        } }, 15000L);
+        return null;
+    }
+
+    private void avvisoMsg(Msg m, String fase, int pct, int esito, int codice, int motivo) {
+        InvioAscolto a = invioAscolto;
+        if (a != null) { try { a.ev(m.id, fase, pct, esito, codice, motivo, 0, m.rung); } catch (RuntimeException e) { /* pagina non pronta */ } }
+    }
+
+    // E_MSG_ID 0x98: [0x98, identificativo]: la scheda ha preso in carico il primo messaggio in attesa
+    private void msgId(byte[] v) {
+        Msg m = msgAttesa.pollFirst();
+        if (m == null || v.length < 2) { log("E_MSG_ID senza messaggio in attesa"); return; }
+        m.ident = v[1] & 255;
+        long adesso = SystemClock.elapsedRealtime();
+        for (java.util.Iterator<Msg> it = msgInCorso.values().iterator(); it.hasNext(); ) { if (adesso - it.next().t > 1800000L) it.remove(); }
+        msgInCorso.put(m.ident, m);
+        log("messaggio " + m.id + ": la scheda lo ha preso in carico (identificativo " + m.ident + ")");
+    }
+
+    // E_ERR con oggetto 0 mentre un comando di messaggio e' in attesa: errore del comando. Il codice 5 (comando non valido) e' anche la risposta di un firmware vecchio: si ripiega sull'invio come oggetto.
+    private boolean msgErr(byte[] v) {
+        if (msgAttesa.isEmpty() || v.length < 4 || v[1] != 0 || v[2] != 0) return false;
+        Msg m = msgAttesa.pollFirst();
+        int codice = v[3] & 255;
+        log("messaggio " + m.id + ": errore della scheda " + codice);
+        if (codice == 5 && !m.mc && !m.provatoOggetto && tx == null) {
+            m.provatoOggetto = true;
+            String no = invia2(m.id, m.dest, 0, m.testo, 0, 0, new int[0]);
+            if (no == null) { log("messaggio " + m.id + ": firmware senza messaggi, rimandato come oggetto"); return true; }
+        }
+        avvisoMsg(m, "fine", 100, 1, codice, 0);
+        return true;
+    }
+
+    // E_MSG_STATE 0x99: [0x99, identificativo, 0 trasmesso / 1 consegnato / 2 non consegnato, gradini sentiti, rssi, snr, tentativi]
+    private void msgStato(byte[] v) {
+        if (v.length < 7) return;
+        Msg m = msgInCorso.get(v[1] & 255);
+        if (m == null) { log("E_MSG_STATE per un messaggio sconosciuto (" + (v[1] & 255) + ")"); return; }
+        int kind = v[2] & 255, heard = v[3] & 255;
+        log("messaggio " + m.id + ": " + (kind == 0 ? "trasmesso" : kind == 1 ? "CONSEGNATO (ACK, gradini sentiti " + heard + ", RSSI " + v[4] + ", SNR " + v[5] + ")" : "NON consegnato dopo " + (v[6] & 255) + " tentativi"));
+        if (kind == 0) {
+            if ("CQ".equals(m.dest)) { msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, 0); }        // un CQ non ha ACK: finito
+            else avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
+        } else if (kind == 1) {
+            m.rung = (heard & 1) != 0 ? 5 : (heard & 2) != 0 ? 10 : 11;
+            msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, 0);
+        } else { msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 1, 100, 0); }
+    }
+
+    // E_MSG_RX 0x97: [0x97, rssi, snr, gradino, flag, identificativo, lunghezza mittente, mittente, lunghezza destinatario, destinatario, posizione(7), lunghezza testo, testo]
+    private void msgRx(byte[] v) {
+        try {
+            int p = 6; if (v.length < p + 1) throw new RuntimeException();
+            int fl = v[p] & 255; p++; String da = new String(v, p, fl, java.nio.charset.StandardCharsets.US_ASCII); p += fl;
+            int tl = v[p] & 255; p++; String a = new String(v, p, tl, java.nio.charset.StandardCharsets.US_ASCII); p += tl + 7;
+            int n = v[p] & 255; p++;
+            if (p + n != v.length) throw new RuntimeException();
+            byte[] testo = java.util.Arrays.copyOfRange(v, p, p + n);
+            java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(testo);
+            nRicevuti++;
+            int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true);
+            log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));
+        } catch (RuntimeException e) { log("E_MSG_RX malformato (" + v.length + " byte)"); }
+    }
+
     // L'utente annulla l'invio in corso (C_CANCEL 0x12 + oggetto). Restituisce false se non c'e' niente da annullare.
     public boolean annulla() {
         Tx t = tx;
@@ -789,6 +880,14 @@ public class ChatBleService extends Service {
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
+        } else if (tipo == 0x98) {
+            msgId(v);
+        } else if (tipo == 0x99) {
+            msgStato(v);
+        } else if (tipo == 0x97) {
+            msgRx(v);
+        } else if (tipo == 0x82 && msgErr(v)) {
+            // errore di un comando di messaggio: gia' gestito
         } else if (tipo == 0x81 || tipo == 0x82 || tipo == 0x85 || tipo == 0x86 || tipo == 0x89 || tipo == 0x8A || tipo == 0x96) {
             eventoInvio(tipo, v);
         } else if (tipo == 0x87) {

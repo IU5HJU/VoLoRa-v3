@@ -52,6 +52,9 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await enter('#list .it >> nth=0');
   check((await page.textContent('#msgs')).includes('Prova senza rete'), 'e il testo scritto e\' ancora li\'');
 
+  await page.fill('#txt', 'Ciao \u00e8 tutto ok'); await page.check('#mc'); await page.click('#send'); await page.waitForTimeout(150);
+  check(await page.inputValue('#txt') === 'Ciao \u00e8 tutto ok', 'compatibile MeshCom: un testo con l\'accento non parte e resta nella casella');
+  await page.uncheck('#mc'); await page.fill('#txt', '');
   await page.fill('#txt', 'bozza non inviata'); await page.click('#back'); await page.waitForSelector('#s-list.on #list .it');
   await enter('#list .it >> nth=0');
   check(await page.inputValue('#txt') === 'bozza non inviata', 'la bozza si salva uscendo dalla chat e torna riaprendola');
@@ -145,6 +148,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForFunction(() => window.__inv, null, { timeout: 8000 });
   const inv = await p2.evaluate(() => window.__inv);
   check(inv && inv.id > 0 && /^[A-Z0-9\/]{2,12}$/.test(inv.dest) && inv.testo.length > 0, 'scheda pronta: parte da solo il primo testo in coda (' + inv.dest + ': «' + inv.testo + '»)');
+  check(inv.msg === true, 'un testo corto parte come messaggio autonomo (C_MSG_SEND), non come oggetto');
   await p2.waitForTimeout(600);
   const stFin = await p2.evaluate(async id => (await window.VLCHAT.store.getMessage(id)).state, inv.id);
   check(stFin === (inv.dest === 'CQ' ? 'sent' : 'delivered'), 'a fine invio il messaggio diventa «' + stFin + '» (consegnato per un diretto, inviato per un CQ)');
