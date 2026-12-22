@@ -45,7 +45,7 @@
   function faseOra(e, r) {
     var cq = r.dest === 'CQ';
     switch (e.phase) {
-      case 1: return cq ? 'Cerco le stazioni in ascolto (HELLO a R' + e.cur + ' ' + rungKind(e.cur) + '). Il CQ di gruppo aspetta anche altre risposte: puo\' volerci circa un minuto.' : 'Cerco il destinatario (HELLO a R' + e.cur + ' ' + rungKind(e.cur) + '): risponde quando e\' in ascolto, di solito pochi secondi.';
+      case 1: return cq ? 'Cerco le stazioni in ascolto (HELLO a R' + e.cur + ' ' + rungKind(e.cur) + '). Il CQ di gruppo apre 8 slot di risposta e ripete i giri finche\' non ci sono novita\': di solito da 50 a 80 secondi, anche con una sola stazione in ascolto.' : 'Cerco il destinatario (HELLO a R' + e.cur + ' ' + rungKind(e.cur) + '): risponde quando e\' in ascolto, di solito pochi secondi.';
       case 2: return 'Misuro il livello del collegamento' + (e.level ? ' (' + e.level + ' dBm)' : '') + ' per scegliere il gradino';
       case 3: return 'Passo a R' + e.target + ' ' + rungKind(e.target) + ' (' + rungDet(e.target) + ')';
       case 4: return 'Provo R' + e.target + ' ' + rungKind(e.target) + ': mando 8 pacchetti di prova' + (e.fresh && e.exp > 0 ? ' (' + e.rec + ' su ' + e.exp + ' ricevuti)' : '');
