@@ -157,12 +157,14 @@
   var shownUrls = [];
   async function renderChat() {
     var box = $('msgs'); shownUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* gia' libero */ } }); shownUrls = [];
+    // si resta in fondo se ci si era gia' (o se si e' appena entrati nella chat); chi ha scorso verso l'alto a leggere non viene riportato giu' a ogni avanzamento dell'invio
+    var inFondo = box.dataset.chat !== cur || (box.scrollHeight - box.scrollTop - box.clientHeight) < 80; box.dataset.chat = cur;
     var ms = await S.listMessages(cur), urls = []; box.textContent = '';
     var lastDay = null;
     ms.forEach(function (m) { var d = dayStart(m.ts); if (d !== lastDay) { lastDay = d; box.appendChild(el('div', 'day', dayLabel(m.ts))); } box.appendChild(bubble(m, urls)); });
     if (!ms.length) box.appendChild(el('div', 'empty', 'Nessun messaggio. Scrivi il primo.'));
-    for (var i = 0; i < urls.length; i++) { var ab = await S.getData(urls[i].id); if (ab) { var u = URL.createObjectURL(new Blob([ab], { type: 'image/jpeg' })); shownUrls.push(u); urls[i].img.src = u; } }
-    box.scrollTop = box.scrollHeight;
+    for (var i = 0; i < urls.length; i++) { var ab = await S.getData(urls[i].id); if (ab) { var u = URL.createObjectURL(new Blob([ab], { type: 'image/jpeg' })); shownUrls.push(u); if (inFondo) urls[i].img.addEventListener('load', function () { box.scrollTop = box.scrollHeight; }); urls[i].img.src = u; } }
+    if (inFondo) box.scrollTop = box.scrollHeight;
   }
   function show(id) { ['s-list', 's-chat'].forEach(function (s) { $(s).classList.toggle('on', s === id); }); }
   async function openChat(key) {
@@ -192,7 +194,7 @@
   }
 
   // ----- immagini (3d): scelta, tre preset con il tempo stimato, JPEG progressivo a tre livelli (jpeg_prog.js, come la pagina del telefono)
-  var PRESET = [{ nome: 'Piccola', byte: 5000 }, { nome: 'Media', byte: 10000 }, { nome: 'Grande', byte: 40000 }];
+  var PRESET = [{ nome: 'Piccola', byte: 5000 }, { nome: 'Media', byte: 10000 }, { nome: 'Grande', byte: 40000 }, { nome: 'Massima', byte: 64000 }];      // 64 kB = il massimo dell'oggetto, come la vecchia pagina
   var RATE_BPS_IMG = 3200;                     // velocita' netta ideale di R7 (docs/scala-modi.md): i secondi sono una STIMA; il vero tempo lo dice la scheda a invio iniziato
   function stimaS(byte) { return Math.max(1, Math.floor(byte * 8 / RATE_BPS_IMG)); }
   function stimaTxt(sec) { return sec <= 120 ? sec + ' s' : String(Math.round(sec / 60 * 10) / 10).replace('.', ',') + ' min'; }

@@ -191,7 +191,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.evaluate(() => { window.__inv = null; });
   await p2.setInputFiles('#imgin', { name: 'foto.png', mimeType: 'image/png', buffer: png });
   await p2.waitForSelector('#m-body .preset');
-  check(await p2.locator('#m-body .preset').count() === 3 && (await p2.textContent('#m-body')).includes('circa 12 s a R7') && (await p2.textContent('#m-body')).includes('circa 25 s a R7') && (await p2.textContent('#m-body')).includes('circa 100 s a R7'), 'tre preset con il tempo stimato (12 s, 25 s, 100 s a R7)');
+  check(await p2.locator('#m-body .preset').count() === 4 && (await p2.textContent('#m-body')).includes('circa 12 s a R7') && (await p2.textContent('#m-body')).includes('circa 25 s a R7') && (await p2.textContent('#m-body')).includes('circa 100 s a R7'), 'quattro preset con il tempo stimato (12 s, 25 s, 100 s a R7, e il massimo di 64 kB)');
   await p2.waitForFunction(() => /livell/.test(document.getElementById('m-body').textContent), null, { timeout: 15000 });
   const infoImg = await p2.textContent('#m-body');
   check(/3 livelli/.test(infoImg), 'l\'immagine e\' un JPEG progressivo a 3 livelli (' + (infoImg.match(/\d+×\d+ pixel[^.]*/) || [''])[0] + ')');
@@ -204,6 +204,8 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
   // la radio nella bolla (mockup C): riga con gradino, dettaglio al tocco
   await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#s-chat.on'); await p2.waitForSelector('#msgs .rl');
+  await p2.waitForTimeout(500);
+  check(await p2.evaluate(() => { const b = document.getElementById('msgs'); return b.scrollHeight - b.scrollTop - b.clientHeight < 5; }), 'aperta la chat si resta in fondo: l\'ultima bolla e la riga radio si vedono intere');
   const rl = await p2.locator('#msgs .rl').last().textContent();
   check(/R7/.test(rl) && /LoRa 250 kHz SF9/.test(rl) && /dettaglio/.test(rl), 'la bolla porta la riga radio con il gradino (' + rl.replace(/\s+/g, ' ').trim() + ')');
   await p2.locator('#msgs .rl').last().click(); await p2.waitForSelector('#m-body .rtab');
