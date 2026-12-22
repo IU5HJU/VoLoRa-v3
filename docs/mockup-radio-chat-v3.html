@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup chat VoLoRa V3: la radio si vede (negoziazione e gradino)</title>
+<style>
+:root{--bg:#e9edf2;--ph:#fff;--ink:#1c2430;--mut:#6b7785;--line:#e3e8ee;--out:#d9f2d0;--in:#f1f3f6;--acc:#1f7ae0;--ok:#2e9f4f;--warn:#d98400;--bad:#d03b3b;--top:#14304f;--chip:#eef2f7;--fsk:#7b5cc4}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--ph:#161d27;--ink:#e8edf3;--mut:#93a1b1;--line:#263140;--out:#1e4a33;--in:#222c39;--acc:#5aa2ff;--ok:#5fd07f;--warn:#f0a73a;--bad:#ff7070;--top:#0c2238;--chip:#1e2937;--fsk:#b79cff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px 16px 40px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 18px;max-width:62rem}
+.row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.col{width:340px}.cap{font-weight:700;margin:0 0 2px}.cap2{color:var(--mut);font-size:13px;margin:0 0 8px;min-height:54px}
+.phone{width:340px;height:640px;background:var(--ph);border-radius:26px;box-shadow:0 8px 30px rgba(0,0,0,.18);overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--line)}
+.top{background:var(--top);color:#fff;padding:10px 12px;display:flex;align-items:center;gap:10px}.top b{font-size:16px}.top small{opacity:.8;display:block;font-size:12px}
+.av{width:36px;height:36px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
+.chat{flex:1;overflow:hidden;padding:10px;display:flex;flex-direction:column;gap:7px}
+.day{align-self:center;background:var(--chip);color:var(--mut);font-size:11px;border-radius:10px;padding:2px 9px}
+.b{max-width:88%;border-radius:12px;padding:7px 9px 5px}.b.out{background:var(--out);align-self:flex-end;border-top-right-radius:4px}.b.in{background:var(--in);align-self:flex-start;border-top-left-radius:4px}
+.pic{width:150px;height:100px;border-radius:8px;background:linear-gradient(135deg,#7aa6d6,#c7d9b5 55%,#e0c59a);display:block;filter:blur(2.2px)}
+.meta{font-size:11px;color:var(--mut);margin-top:3px;display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.prog{height:5px;border-radius:3px;background:var(--line);margin:6px 0 2px;overflow:hidden}.prog i{display:block;height:100%;background:var(--acc)}
+.x{color:var(--bad);font-weight:700}.retry{color:var(--acc);font-weight:700}
+/* idea A: la riga della radio dentro la bolla */
+.rl{margin-top:5px;padding:4px 7px;border-radius:8px;background:rgba(0,0,0,.06);font-size:11.5px;line-height:1.3;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+@media (prefers-color-scheme:dark){.rl{background:rgba(255,255,255,.08)}}
+.rg{display:inline-block;border-radius:6px;padding:0 6px;font-weight:700;background:var(--acc);color:#fff}.rg.fsk{background:var(--fsk)}.rg.slow{background:var(--warn)}
+.lad{display:flex;gap:2px;align-items:center}.lad i{width:7px;height:7px;border-radius:50%;background:var(--line);display:block}.lad i.on{background:var(--acc)}.lad i.tr{background:var(--warn)}
+/* idea B: barra radio fissa sopra il campo di testo */
+.radio{border-top:1px solid var(--line);background:var(--chip);padding:6px 10px;font-size:12px}
+.radio .h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.radio .h b{font-size:12px}.radio .st{color:var(--mut)}
+.radio ol{margin:5px 0 0;padding:0 0 0 18px;max-height:92px;overflow:hidden;color:var(--mut)}.radio ol li{margin:1px 0}.radio ol li:last-child{color:var(--ink);font-weight:600}.radio ol li.fsk{color:var(--fsk)}
+.comp{display:flex;gap:8px;padding:8px;border-top:1px solid var(--line);align-items:center}.inp{flex:1;border:1px solid var(--line);border-radius:20px;padding:8px 12px;color:var(--mut)}
+.mic{width:40px;height:40px;border-radius:50%;background:var(--acc);flex:none}
+.banner{background:var(--warn);color:#000;font-size:11px;text-align:center;padding:2px}
+/* idea C: foglio di dettaglio */
+.sheet{position:relative;flex:1}.shade{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+.sh{position:absolute;left:0;right:0;bottom:0;background:var(--ph);border-radius:18px 18px 0 0;padding:12px 14px 14px;max-height:78%;box-shadow:0 -6px 24px rgba(0,0,0,.25)}
+.sh h3{margin:0 0 6px;font-size:15px}.sh table{width:100%;border-collapse:collapse;font-size:12px}.sh td{padding:3px 4px;border-top:1px solid var(--line);vertical-align:top}.sh td:first-child{color:var(--mut);white-space:nowrap}
+.warnbox{background:#fff3df;color:#6a4300;border-radius:8px;padding:6px 8px;font-size:12px;margin-top:6px}@media (prefers-color-scheme:dark){.warnbox{background:#3b2c10;color:#ffd79a}}
+.note{max-width:62rem;margin-top:22px}.note li{margin:4px 0}
+code{background:var(--chip);padding:0 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>La radio si vede anche nella chat</h1>
+<p class="sub">Mockup con dati inventati: tre modi di far vedere all'operatore che cosa sta facendo la radio durante un invio (negoziazione dei gradini R0-R14, gradino in uso, tempo). I dati veri sono quelli che la scheda gia' manda alla pagina vecchia con l'evento «fasi» (<code>E_PHASE</code>: fase, gradino attuale, gradino provato, pacchetti ricevuti su attesi, livello in dBm) e con <code>E_BEGIN_OK</code> (tempo stimato e gradino).</p>
+<div class="row">
+
+<!-- ===== A: riga dentro la bolla ===== -->
+<div class="col"><p class="cap">A · Una riga dentro la bolla</p><p class="cap2">La bolla che sta partendo porta il gradino e la fase. Compatta, ma c'e' solo mentre c'e' un invio e dice solo l'ultima fase.</p>
+<div class="phone">
+ <div class="top"><div class="av">IK</div><div><b>IK5PWR</b><small>chat diretta</small></div></div>
+ <div class="chat"><div class="day">Oggi</div>
+  <div class="b in">Ciao, mandami la foto del ripetitore<div class="meta"><span></span><span>12:41</span></div></div>
+  <div class="b out"><span class="pic"></span>
+   <div class="prog"><i style="width:38%"></i></div>
+   <div class="meta"><span>10 kB · in invio 38 %</span><span>12:44</span></div>
+   <div class="rl"><span class="rg">R7</span><span>LoRa 250 kHz SF8</span><span class="lad"><i class="on"></i><i class="on"></i><i class="on"></i><i class="tr"></i><i></i></span><span style="width:100%;color:var(--mut)">Invio a R7 · circa 25 s ancora</span></div>
+  </div>
+  <div class="b out">Sto arrivando con la mobile
+   <div class="meta"><span>in coda</span><span>12:45</span></div></div>
+ </div>
+ <div class="comp"><div class="inp">Messaggio</div><div class="mic"></div></div><div class="banner">IN SVILUPPO</div>
+</div></div>
+
+<!-- ===== B: barra radio sopra il campo di testo ===== -->
+<div class="col"><p class="cap">B · Una barra radio sotto la chat</p><p class="cap2">Una striscia fissa sopra il campo di testo, come l'elenco delle fasi della vecchia pagina: le ultime righe della negoziazione, l'ultima in evidenza. Si vede anche in ricezione. Le bolle restano pulite.</p>
+<div class="phone">
+ <div class="top"><div class="av">IK</div><div><b>IK5PWR</b><small>chat diretta</small></div></div>
+ <div class="chat"><div class="day">Oggi</div>
+  <div class="b in">Ciao, mandami la foto del ripetitore<div class="meta"><span></span><span>12:41</span></div></div>
+  <div class="b out"><span class="pic"></span>
+   <div class="prog"><i style="width:38%"></i></div>
+   <div class="meta"><span>10 kB · in invio 38 % · circa 25 s</span><span>12:44</span></div></div>
+ </div>
+ <div class="radio"><div class="h"><b>RADIO · invio a IK5PWR</b><span class="st">R7 · −112 dBm</span></div>
+  <ol><li>Cerco il destinatario (HELLO a R10, LoRa)</li><li>Misuro il livello del collegamento, livello −112 dBm</li><li>Prova a R7 LoRa: 8 su 8 ricevute - regge</li><li class="">Invio a R7 LoRa (banda 250 kHz, SF8)</li></ol></div>
+ <div class="comp"><div class="inp">Messaggio</div><div class="mic"></div></div><div class="banner">IN SVILUPPO</div>
+</div></div>
+
+<!-- ===== C: riga nella bolla + foglio con il dettaglio ===== -->
+<div class="col"><p class="cap">C · Riga nella bolla + dettaglio al tocco (consigliata)</p><p class="cap2">Nella bolla una sola riga (gradino e tempo); toccandola si apre il foglio con tutta la negoziazione, i tempi e l'avviso «invio lungo». Meno rumore, tutto il dettaglio a un tocco.</p>
+<div class="phone">
+ <div class="top"><div class="av">IK</div><div><b>IK5PWR</b><small>chat diretta</small></div></div>
+ <div class="chat" style="flex:.55"><div class="day">Oggi</div>
+  <div class="b out"><span class="pic" style="height:60px"></span>
+   <div class="prog"><i style="width:12%"></i></div>
+   <div class="meta"><span>40 kB · in invio 12 %</span><span>12:44</span></div>
+   <div class="rl"><span class="rg slow">R10</span><span>LoRa 125 kHz SF12</span><span style="color:var(--warn);font-weight:700">lento · circa 3,5 min</span><span style="color:var(--acc);margin-left:auto">dettaglio ›</span></div>
+  </div></div>
+ <div class="sheet"><div class="shade"></div><div class="sh">
+  <h3>Radio · invio a IK5PWR</h3>
+  <table>
+   <tr><td>12:44:02</td><td>Cerco il destinatario (HELLO a R10, LoRa)</td></tr>
+   <tr><td>12:44:21</td><td>Risposta: IK5PWR, −121 dBm, SNR −6</td></tr>
+   <tr><td>12:44:23</td><td>Prova a R7 LoRa: 3 su 8 ricevute - <span class="x">non regge, scendo</span></td></tr>
+   <tr><td>12:44:41</td><td>Prova a R8 LoRa: 5 su 8 - non regge, scendo</td></tr>
+   <tr><td>12:45:02</td><td>Provo R10 LoRa (banda 125 kHz, SF10)</td></tr>
+   <tr><td>12:45:20</td><td><b>Invio a R10 LoRa</b></td></tr>
+  </table>
+  <div class="warnbox"><b>Invio lungo.</b> A R10 la velocita' netta e' circa 170 bit/s: 40 kB richiedono circa 3,5 minuti. Puoi annullare e mandare una immagine piu' piccola.</div>
+  <div class="meta" style="margin-top:8px"><span class="retry">Annulla l'invio</span><span>Chiudi</span></div>
+ </div></div>
+</div></div>
+
+</div>
+<ul class="note">
+<li><b>Cosa serve davvero:</b> l'app Chat deve leggere l'evento delle fasi (<code>E_PHASE 0x92</code>, oggi finisce solo nel diario) e metterlo nel messaggio in invio; il diario li ha gia' (vedi le righe «evento 0x92»). Nessuna modifica al firmware.</li>
+<li><b>Gradino e tempo:</b> l'<code>E_BEGIN_OK</code> dice gradino e tempo stimato; con piu' di 2 minuti l'app puo' dire «invio lungo» e proporre di annullare.</li>
+<li><b>In ricezione</b> la scheda manda poche informazioni (<code>E_RX</code> e <code>E_PEER</code>): la barra B potrebbe mostrare «sto ricevendo da IZ5FSN», con il gradino solo se il firmware lo aggiunge.</li>
+<li>Colori: i gradini FSK (R0-R2) in viola, LoRa in blu, gradini lenti (da R9 in giu) in arancione.</li>
+</ul>
+</body></html>
