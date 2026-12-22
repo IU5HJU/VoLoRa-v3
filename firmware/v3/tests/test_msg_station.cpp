@@ -1,0 +1,88 @@
+// Messaggi di testo (msg_engine.h) attaccati alla Station (medium.h) nel mondo simulato a piu' stazioni: la radio e' quella finta di sim_world_n.h (gradino da accordare per sentire).
+// Solo PC, mai su schede.
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "sim_world_n.h"
+
+static int g_fails = 0, g_checks = 0;
+#define CHECK(c, ...) do { g_checks++; if (!(c)) { g_fails++; std::printf("FALLITO: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+struct Rig {
+  WorldN w;
+  std::vector<MemStore> stores;
+  std::vector<std::unique_ptr<Station>> st;
+  std::vector<std::unique_ptr<msg::Engine>> eng;
+  Rig(uint64_t seed, int n, const char* const* calls) : w(seed, n), stores(n) {
+    const uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'k', 't'};
+    for (int i = 0; i < n; i++) {
+      st.emplace_back(new Station(reinterpret_cast<const uint8_t*>(calls[i]), strlen(calls[i]), false, false, &w.radio[i], &stores[i], kWindowFrames, true));
+      w.st[i] = st[i].get();
+      eng.emplace_back(new msg::Engine(calls[i], st[i]->msgAir()));
+      eng[i]->setPosition(pos);
+      st[i]->attachMsg(eng[i].get());
+    }
+    for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++) w.link(i, j, sensitivityDbm(10) + 25);
+  }
+  int count(int i, msg::StatusKind k, msg::Status* last = nullptr) { int c = 0; msg::Status s; while (eng[i]->takeStatus(&s)) if (s.kind == k) { c++; if (last) *last = s; } return c; }
+};
+static const uint8_t* T(const char* s) { return reinterpret_cast<const uint8_t*>(s); }
+
+int main() {
+  const char* calls[3] = {"IU5HJU", "IK5XYZ", "IZ5FSN"};
+  {   // 1. diretto fra due mobili a riposo a R10: la copia a R5 non si sente, quella a R10 si; ACK e «consegnato»
+    Rig r(5, 3, calls);
+    const int id = r.eng[0]->submit("IK5XYZ", T("Ciao, arrivo alle 18"), 20, false, 0.0);
+    CHECK(id >= 0, "submit");
+    double tDone = -1; r.w.run(80.0, [&]() { if (tDone < 0 && !r.eng[0]->busy()) tDone = r.w.t; return false; });
+    std::printf("  diretto a R10 (copia a R5 persa, poi R10): ACK dopo %.1f s\n", tDone);
+    msg::Incoming in; int got = 0;
+    while (r.eng[1]->takeIncoming(&in)) { got++; CHECK(!strcmp(in.frm, "IU5HJU") && in.rung == 1 && !strcmp((const char*)in.text, "Ciao, arrivo alle 18"), "contenuto e gradino R10"); }
+    CHECK(got == 1, "una consegna (%d)", got);
+    CHECK(r.eng[2]->takeIncoming(&in) == false, "il terzo non riceve un diretto non suo");
+    msg::Status s; CHECK(r.count(0, msg::StatusKind::Delivered, &s) == 1 && (s.heard & mesh::kHeardR10), "ACK ricevuto con il gradino R10 (sentito 0x%x)", s.heard);
+    CHECK(r.st[0]->msgRung() == -1 && r.w.radio[0].rung == 10 && r.w.radio[1].rung == 10, "a fine invio la radio torna al gradino del collegamento (%d, %d)", r.w.radio[0].rung, r.w.radio[1].rung);
+    CHECK(!r.st[0]->wantsRadio(r.w.t) && !r.st[1]->wantsRadio(r.w.t), "nessuna richiesta di radio a fine lavoro");
+  }
+  {   // 2. il destinatario sta a R5 (voce): arriva con la prima copia a R5
+    Rig r(6, 3, calls);
+    r.st[1]->parkAtRung(5);
+    r.eng[0]->submit("IK5XYZ", T("voce"), 4, false, 0.0);
+    r.w.run(60.0, [&]() { return false; });
+    msg::Incoming in; int got = 0; while (r.eng[1]->takeIncoming(&in)) { got++; CHECK(in.rung == 0, "ricevuto a R5"); }
+    CHECK(got == 1 && r.count(0, msg::StatusKind::Delivered) == 1, "consegnato (%d)", got);
+    CHECK(r.eng[0]->peerHeard("IK5XYZ", r.w.t) & mesh::kHeardR5, "memoria: sentito a R5");
+  }
+  {   // 3. CQ: lo sentono tutti e due, nessun ACK, nessuna risposta
+    Rig r(7, 3, calls);
+    r.eng[0]->submit("CQ", T("CQ a tutti"), 10, false, 0.0);
+    r.w.run(60.0, [&]() { return false; });
+    msg::Incoming in; int a = 0, b = 0;
+    while (r.eng[1]->takeIncoming(&in)) { a++; CHECK(in.cq, "CQ"); }
+    while (r.eng[2]->takeIncoming(&in)) b++;
+    CHECK(a == 1 && b == 1, "CQ ricevuto una volta da ciascuno (%d, %d)", a, b);
+    CHECK(!r.eng[0]->busy(), "CQ concluso");
+  }
+  {   // 4. nessuno in ascolto: dopo i ritentativi, non consegnato; la Station non resta bloccata
+    Rig r(8, 3, calls);
+    for (int j = 1; j < 3; j++) r.w.prx[0][j] = r.w.prx[j][0] = -200.0;
+    r.eng[0]->submit("IK5XYZ", T("nessuno"), 7, false, 0.0);
+    r.w.run(1000.0, [&]() { return false; });
+    msg::Status s; CHECK(r.count(0, msg::StatusKind::Failed, &s) == 1 && s.attempts == 5, "non consegnato dopo 5 tentativi");
+    CHECK(r.st[0]->msgRung() == -1 && !r.st[0]->wantsRadio(r.w.t), "radio libera");
+  }
+  {   // 5. risposta: B risponde ad A subito dopo, i due si scambiano messaggi
+    Rig r(9, 3, calls);
+    r.eng[0]->submit("IK5XYZ", T("ping"), 4, false, 0.0);
+    r.w.run(40.0, [&]() { return false; });
+    r.eng[1]->submit("IU5HJU", T("pong"), 4, false, r.w.t);
+    r.w.run(r.w.t + 40.0, [&]() { return false; });
+    msg::Incoming in; int got = 0; while (r.eng[0]->takeIncoming(&in)) { got++; CHECK(!strcmp((const char*)in.text, "pong"), "pong"); }
+    CHECK(got == 1 && r.count(1, msg::StatusKind::Delivered) == 1, "risposta consegnata e confermata (%d)", got);
+  }
+  std::printf("firmware/v3 messaggi nella Station (medium.h, mondo simulato): %d controlli, %d falliti\n", g_checks, g_fails);
+  return g_fails ? 1 : 0;
+}

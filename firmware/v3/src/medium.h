@@ -18,6 +18,7 @@
 #include "beacon_time.h"
 #include "clock.h"
 #include "img_proto.h"
+#include "msg_engine.h"
 #include "pp_engine.h"
 #include "texts.h"
 #include "voice_direct.h"
@@ -65,6 +66,13 @@ class Station {
   }
   uint32_t windowHurried() const { return windowHurry_; }                // HELLO anticipati perche' si e' sentita la finestra dati di un nodo
   bool textSending() const { return textLeft_ > 0; }
+  // ----- messaggi di testo della chat (MSG 14/15 e MSG_ACK 14/16, 22/12/2026, docs/messaggi-testo-v3.md) -----
+  // Il motore (msg_engine.h) decide COSA e QUANDO; la Station gli presta la radio: trasmette solo se e' libera (niente invio dati, ping-pong, risposte in coda, ricezione di una sessione dati),
+  // cambia gradino per la copia o per l'ascolto dell'ACK e, con rest(), torna a quello del collegamento. Uso: msg::Engine e(call, st.msgAir()); st.attachMsg(&e).
+  // Solo sul PC (test_msg_station.cpp): MAI provato su una scheda.
+  msg::Air* msgAir() { return &msgAir_; }
+  void attachMsg(msg::Engine* e) { msg_ = e; }
+  int msgRung() const { return msgRung_; }                             // gradino del messaggio in corso (0 R5, 1 R10, 2 R11) o -1 se la radio sta sul gradino del collegamento
   uint32_t textCount() const { return textCount_; }                       // testi ricevuti (la seconda copia non conta)
   const mesh::Testo& lastText() const { return lastText_; }
   double lastTextRssi() const { return lastTextRssi_; }
@@ -117,7 +125,7 @@ class Station {
   bool pingPongActive() const { return ppRole_ != Pp::None; }
   // La Station ha bisogno della radio sul canale dati V3: invio, avvio del gruppo, ping-pong, testi o risposte in coda, beacon in scadenza.
   bool wantsRadio(double now) const {
-    return sending() || txBusy_ || ppRole_ != Pp::None || su_ != Su::None || textLeft_ > 0 || reply_.pending || ex_.st != Exec::Idle || (beaconOn_ && now >= beaconAt_ - 0.5);
+    return sending() || txBusy_ || ppRole_ != Pp::None || su_ != Su::None || textLeft_ > 0 || reply_.pending || ex_.st != Exec::Idle || (beaconOn_ && now >= beaconAt_ - 0.5) || (msg_ && msg_->wantsAir());
   }
   // D non ha bisogno dell'orologio (risponde dopo il frame di fine finestra); S e i ripetitori si'
   bool pingPongClockOk(double now) const {
@@ -227,6 +235,7 @@ class Station {
     if (su_ != Su::None && suOnRx(f, n, now)) return;
     if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
       if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubTesto) { onText(f, n, now, rssi, snr); return; }
+      if ((f[0] & 15) == mesh::kTMesh && (f[1] == mesh::kSubMsg || f[1] == mesh::kSubMsgAck)) { onMsgFrame(f, n, now, rssi, snr); return; }
       if ((f[0] & 15) == mesh::kTBeacon) { if (n == 15) onBeaconPosition(f, n, now, rssi, snr); else onBeacon(f, n, now); return; }
       if ((f[0] & 15) == mesh::kTMesh && f[1] == vd::kSubSess) { onSessionFrame(f, n, now, rssi, snr); return; }      // chiamata della voce diretta fra due mobili, sentita a R10 (19/12/2026)
     }
@@ -304,6 +313,7 @@ class Station {
     if (txBusy_) return;
     if (su_ != Su::None && suPoll(now)) return;
     if (textLeft_ > 0 && now >= textAt_) { startTx(textBuf_, textLen_, Tx::Text); textLeft_--; textAt_ = now + kTextRepeatGapS; return; }
+    if (msg_) { msg_->tick(now); if (txBusy_) return; }
     if (beaconOn_ && now >= beaconAt_ && !sending()) { sendBeacon(now); return; }
     idleTimers(now);
     if (reply_.pending && now >= reply_.at) { sendReply(now); return; }
@@ -317,6 +327,7 @@ class Station {
     auto min = [&](double t) { if (t > 0 && t < w) w = t; };
     if (reply_.pending) min(reply_.at);
     if (textLeft_ > 0) min(textAt_);
+    if (msg_) min(msg_->nextWake(now));
     if (su_ != Su::None) min(suAt_ > 0 ? suAt_ : now + 0.05);
     if (beaconOn_) min(beaconAt_);
     if (ex_.st == Exec::WaitReply || ex_.st == Exec::Timer || ex_.st == Exec::GCollect) min(ex_.deadline);
@@ -326,6 +337,32 @@ class Station {
   }
 
  private:
+  struct MsgAir : msg::Air {
+    explicit MsgAir(Station* s) : st(s) {}
+    Station* st;
+    bool send(const uint8_t* f, size_t n, uint8_t rung) override { return st->msgSend(f, n, rung); }
+    void listen(uint8_t rung) override { st->msgListen(rung); }
+    void rest() override { st->msgRest(); }
+  };
+  bool msgFree() const { return !(txBusy_ || sending() || ppRole_ != Pp::None || su_ != Su::None || textLeft_ > 0 || reply_.pending || ex_.st != Exec::Idle || rx_.receiving()); }
+  bool msgSend(const uint8_t* f, size_t n, uint8_t rung) {
+    if (!msgFree() || rung > mesh::kMsgRungR11) return false;
+    msgRung_ = rung; radio_->setRung(msg::kRungId[rung]);
+    startTx(f, n, Tx::Text);
+    return txBusy_;
+  }
+  void msgListen(uint8_t rung) { if (rung > mesh::kMsgRungR11) return; if (msgRung_ != rung) { msgRung_ = rung; radio_->setRung(msg::kRungId[rung]); } }
+  void msgRest() { if (msgRung_ >= 0) { msgRung_ = -1; radio_->setRung(link_.rung); } }
+  void onMsgFrame(const uint8_t* f, size_t n, double now, double rssi, double snr) {
+    if (!msg_) return;
+    const int cur = msgRung_ >= 0 ? msg::kRungId[msgRung_] : link_.rung;                  // il gradino su cui la radio sta ascoltando adesso
+    const int code = cur == 5 ? 0 : cur == 10 ? 1 : cur == 11 ? 2 : -1;
+    if (code < 0) return;
+    msg_->onFrame(f, n, static_cast<uint8_t>(code), static_cast<int>(rssi), static_cast<int>(snr), now);
+  }
+  msg::Engine* msg_ = nullptr;
+  int msgRung_ = -1;
+  MsgAir msgAir_{this};
   int forcedRung_ = -1;
   double burstGapS_ = 0.0;
   struct Exec {

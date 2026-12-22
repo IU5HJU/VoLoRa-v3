@@ -68,6 +68,16 @@ class Engine {
   }
 
   bool busy() const { return nq_ > 0; }
+  // la radio serve: un messaggio da mandare o un ACK da dare
+  bool wantsAir() const { if (nq_ > 0) return true; for (const auto& p : pend_) if (p.due > 0) return true; return false; }
+  // istante del prossimo tick utile (0 = nessuno)
+  double nextWake(double now) const {
+    double w = 0;
+    auto min = [&](double t) { if (w == 0 || t < w) w = t; };
+    for (const auto& p : pend_) if (p.due > 0) min(p.due);
+    if (nq_ > 0) min(ph_ == Ph::Idle ? now : t_);
+    return w;
+  }
 
   void tick(double now) {
     sendAcks(now);
@@ -76,9 +86,13 @@ class Engine {
     switch (ph_) {
       case Ph::Idle: start(now); break;
       case Ph::WaitAttempt: if (now >= t_) { plan(now); ph_ = Ph::SendA; } break;
-      case Ph::SendA: if (now >= t_ && sendCopy(o, now)) { t_ = now + airS_ + kCopyGapS; ph_ = Ph::SendB; } break;
+      case Ph::SendA:    // dopo la prima copia di un diretto si ascolta SUBITO l'ACK (la radio e' a meta' duplex: una seconda copia in arrivo coprirebbe l'ACK); la seconda copia parte solo se l'ACK non arriva
+        if (now >= t_ && sendCopy(o, now)) { if (o.ack) { t_ = now + airS_; ph_ = Ph::ListenA; } else { t_ = now + airS_ + kCopyGapS; ph_ = Ph::SendB; } }
+        break;
+      case Ph::ListenA: if (now >= t_) { air_->listen(plan_[pi_]); t_ = now + ackWindowS(); ph_ = Ph::ListenAWait; } break;
+      case Ph::ListenAWait: if (now >= t_) { t_ = now; ph_ = Ph::SendB; } break;
       case Ph::SendB: if (now >= t_ && sendCopy(o, now)) { t_ = now + airS_; ph_ = o.ack ? Ph::ListenStart : Ph::NextRung; } break;
-      case Ph::ListenStart: if (now >= t_) { air_->listen(plan_[pi_]); t_ = now + air_->airtimeS(18, plan_[pi_]) + kAckGuardS; ph_ = Ph::Listen; } break;
+      case Ph::ListenStart: if (now >= t_) { air_->listen(plan_[pi_]); t_ = now + ackWindowS(); ph_ = Ph::Listen; } break;
       case Ph::Listen: if (now >= t_) nextRung(now); break;
       case Ph::NextRung: if (now >= t_) nextRung(now); break;
     }
@@ -97,7 +111,7 @@ class Engine {
   uint8_t peerHeard(const char* call, double now) const { const Peer* p = findPeer(call); return p && now - p->t <= kPeerTtlS ? p->heard : 0; }
 
  private:
-  enum class Ph : uint8_t { Idle, WaitAttempt, SendA, SendB, ListenStart, Listen, NextRung };
+  enum class Ph : uint8_t { Idle, WaitAttempt, SendA, ListenA, ListenAWait, SendB, ListenStart, Listen, NextRung };
   struct Out { char to[9]; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
   struct Seen { char frm[9]; uint8_t ident; double t, lastAck; uint8_t mask; bool used; };
@@ -117,6 +131,7 @@ class Engine {
     Status& s = st_[nst_++]; s.ident = ident; s.kind = k; s.heard = heard; s.rssi = rssi; s.snr = snr; s.attempts = attempts;
   }
 
+  double ackWindowS() const { return kAckDelayS + air_->airtimeS(18, plan_[pi_]) + kAckGuardS; }
   // ---- invio
   void start(double now) {
     Out& o = q_[0];
