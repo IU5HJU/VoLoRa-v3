@@ -1,6 +1,6 @@
 # MeshCom nel V3 (STUDIO, 17/12/2026; modalità della v2 copiate tal quali)
 
-**Stato:** studio aperto su richiesta dell'autore (IU5HJU). **Decisione del 17/12/2026: le modalità di escursione si copiano tal quali dalla v2 (§6); il resto se ne riparla più tardi.** **Nessun codice scritto, niente provato su schede V3.** Tutto ciò che è «provato» è **della v2** (`third_party/VoLoRa-v2/docs/meshcom-testo.md`, provato in aria l'11/11/2026 con una T3 e un nodo MeshCom). La v2 non si modifica: si legge e si riusa il formato.
+**Stato:** studio aperto su richiesta dell'autore (IU5HJU). **Decisione del 17/12/2026: le modalità di escursione si copiano tal quali dalla v2 (§6); il resto se ne riparla più tardi.** **Aggiornamento 22/12/2026: l'obiettivo e' ora legato ai messaggi della chat (§9): il formato del messaggio ha il bit «compatibile MeshCom» e l'app la spunta; l'invio sulla rete resta da fare.** **Nessun codice dell'escursione MeshCom scritto, niente provato su schede V3.** Tutto ciò che è «provato» è **della v2** (`third_party/VoLoRa-v2/docs/meshcom-testo.md`, provato in aria l'11/11/2026 con una T3 e un nodo MeshCom). La v2 non si modifica: si legge e si riusa il formato.
 
 ## 1. Che cosa c'è nella v2 (letto, non riscritto)
 Un'**escursione a tempo** sulla rete di testo a 433,175 MHz. A riposo, dal menu:
@@ -82,5 +82,22 @@ Altre stazioni possono usare lo stesso SSID: se ne sceglie uno proprio.
 
 **Uso della rete (dalla v2):** rete di altri radioamatori; la v2 consiglia di accordarsi con chi la gestisce nella zona, usare il proprio nominativo, pochi messaggi brevi, destinatario preciso; un gruppo o `*` viene ripetuto da molti nodi. La scheda non ripete i frame degli altri e trasmette solo quando si sceglie un testo, o per rispondere a una conferma durante l'ascolto.
 
-## 9. I messaggi della chat verso MeshCom (22/12/2026, richiesta dell'autore: base gia' nel formato)
-Il frame **MSG** della chat (`docs/messaggi-testo-v3.md` §4b) ha il **modo compatibile MeshCom** (flag bit 4): il testo e' **ASCII stampabile, 1-150 caratteri, senza graffe**, le stesse regole del testo della v2 e di MeshCom (§1), controllate da Python e C++ con vettori comuni. Serve a poter mandare un messaggio della chat **anche sulla rete MeshCom con una spunta**, riusando le modalita' di escursione copiate dalla v2 (§6). **Fatto:** il formato e le sue prove. **Non fatto:** la spunta nell'app, l'avvio dell'escursione dal messaggio, la mappa fra destinatari della chat e destinatari MeshCom (gruppo, nominativo-SSID, `*`), la firma automatica (si somma o no ai 150 caratteri?), la ricezione dei testi MeshCom nella chat. Solo testo: la **voce su MeshCom resta nel repository privato** (`CLAUDE.md`).
+## 9. I messaggi della chat verso MeshCom (22/12/2026, richiesta dell'autore: obiettivo futuro, base gia' nel formato)
+**Obiettivo:** poter mandare **lo stesso messaggio della chat anche sulla rete MeshCom con una spunta**, riusando il lavoro della v2 (§1, §6: escursione a tempo a 433,175 MHz, frame MeshCom, firma, ascolto, `ackNNN`). La scelta sul modo di invio dei testi e' in [messaggi-testo-v3.md](messaggi-testo-v3.md) (§6: il testo corto e' un messaggio autonomo, non una sessione dati).
+
+**Fatto (solo PC, mai su schede):**
+- Il frame **MSG** ha il **bit 4 dei flag «modo compatibile MeshCom»**: testo **ASCII stampabile, 1-150 caratteri, senza graffe** (le regole del testo della v2 e di MeshCom), controllato in Python e in C++ con vettori comuni; un frame con la spunta e un accento e' rifiutato.
+- L'**app Chat v24** ha la spunta «compatibile MeshCom» sotto la casella del messaggio: rifiuta in anticipo accenti, a capo, graffe e piu' di 150 caratteri. Il messaggio viaggia in VoLoRa con il bit acceso (chi lo riceve lo vede come testo normale).
+- Il motore dei messaggi (`msg_engine.h`) e il ponte Bluetooth trasportano il flag.
+
+**NON fatto (in quest'ordine, uno alla volta con l'autore):**
+1. Copiare `meshcom_frame.h` e `text_template` dalla v2 nel firmware V3, con le **stesse prove** contro frame veri (la v2 non si tocca).
+2. Un solo meccanismo di **escursione** (cambio parametri a caldo, controllo del canale, un invio, ascolto, **ritorno garantito** al gradino di prima), condiviso con LoRa APRS (`posizione-r10-v3.md` §8). Dai log dell'autore il cambio di modem costa ~25-30 ms (+0,10 s di sicurezza) e a R10 la trasmissione blocca il giro 1,3 s: vale anche qui.
+3. **Chi trasmette** su MeshCom: la mobile (come la v2), il nodo, o tutti e due; in Voce standard la mobile dovrebbe uscire dalla voce come per il BEACON, con le stesse regole «la voce vince».
+4. **Destinatario MeshCom** per un messaggio della chat: nominativo-SSID, gruppo (`22251`, `222`) o `*`; che cosa corrisponde a un CQ.
+5. **Firma** «(Inviato da dispositivo VoLoRa)»: si somma ai 150 caratteri o li include?
+6. **ACK**: nella v2 `ackNNN` e' risposta a una richiesta; il messaggio VoLoRa ha il suo ACK in aria: come si combinano (nessun ACK VoLoRa verso MeshCom?).
+7. **Ricezione** dei testi MeshCom nella chat e nome del mittente.
+8. **Prove su schede** con un nodo MeshCom vero (la v2 l'ha provato l'11/11/2026 con una T3).
+
+**Regole ferme:** solo il TESTO. La **voce su MeshCom resta nel repository privato** `voce-su-meshcom`. L'infrastruttura v2 non si modifica.

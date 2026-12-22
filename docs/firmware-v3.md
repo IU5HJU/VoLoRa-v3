@@ -142,7 +142,7 @@ La mobile **V2** è una radio vocale a turni (Codec2 su LoRa) con PTT, menu a bo
 | **Voce** con Codec2, microfono, altoparlante, PTT | **c'è** nei firmware `mobile_voce_*`: voce standard (3200 bloccato) e voce diretta (3200-700C), [voce-standard-v3.md](voce-standard-v3.md); compilata in CI, mai provata su schede |
 | Configurazione dal Wi-Fi della scheda (`192.168.4.1`) e comandi `CFG` | **manca** (si usano `CALL`, `FREQ`, `BOOST`, `IOF`, `DISPLAY` sulla seriale) |
 | Shift del ripetitore (0-10 MHz) | **manca** |
-| MeshCom (escursione sulle reti di testo a 433,175 MHz) | **manca** (studio aperto il 17/12/2026: [meshcom-v3.md](meshcom-v3.md)) |
+| MeshCom (escursione sulle reti di testo a 433,175 MHz) | **manca** l'invio sulla rete (studio aperto il 17/12/2026: [meshcom-v3.md](meshcom-v3.md)); **dal 22/12/2026** il messaggio della chat ha il bit «compatibile MeshCom» (ASCII, 150 caratteri) in vista di un invio con una spunta ([meshcom-v3.md](meshcom-v3.md) §9) |
 | Prova di collegamento e prova di potenza (frame noti, esito sul display) | **manca** (c'è il banco `bench_*` e il firmware di misura) |
 | Ruoli ripetitore RX/TX, comandi del sysop, nodo Internet e reflector | **manca** (ruoli nodo e ripetitore del V3 non scritti; il reflector V3 è in C++ sul PC) |
 | Identificativo periodico anche in Morse in FM | **manca** |

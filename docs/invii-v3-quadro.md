@@ -6,6 +6,8 @@ Questo documento è il **riferimento unico** per come una mobile, il telefono e 
 
 ---
 
+> **Aggiornamento 22/12/2026 — i testi corti non seguono piu' questo quadro.** Un testo fino a 140 byte UTF-8 (150 ASCII con la spunta «compatibile MeshCom») e' ora un **messaggio autonomo MSG** con ACK per i diretti e senza ACK per il CQ, senza avviso a R5, ricerca HELLO, negoziazione e dati: vedi [messaggi-testo-v3.md](messaggi-testo-v3.md) (tabella §6). **Le sezioni 3, 4 e 5 qui sotto valgono ancora per immagini, file, vocali e testi lunghi (fino a 1 kB)**; i tempi di CQ di testo di 80-132 s citati nel documento sono quelli che hanno portato alla scelta. Il formato e' provato solo sul PC. Obiettivo futuro: lo stesso messaggio anche sulla rete MeshCom con una spunta ([meshcom-v3.md](meshcom-v3.md) §9).
+
 ## 1. Gli attori e i modi
 
 | Attore | Che cos'è | Dove sta l'oggetto |

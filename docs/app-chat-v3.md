@@ -1,6 +1,6 @@
 # App V3: modalita' «Chat» (voce, immagini e piccoli file) — STUDIO del 21/12/2026
 
-**Stato:** studio con l'autore, **nessun codice**. Mockup di partenza: [mockup-chat-voce-v3.html](mockup-chat-voce-v3.html) (confermato dall'autore il 21/12/2026: «e' quello che intendevo»).
+**Stato:** la nota «nessun codice» e' superata: l'app esiste (`app-chat/`, v24 al 22/12/2026, vedi `docs/stato-sessione.md`). **Dalla v24 i testi corti (fino a 140 byte) partono come messaggi autonomi con ACK** (stati «inviato» e «consegnato») e c'e' la spunta **«compatibile MeshCom»** (ASCII, 150 caratteri) in vista dell'invio futuro sulla rete MeshCom: [messaggi-testo-v3.md](messaggi-testo-v3.md). Testo originale dello studio: **nessun codice**. Mockup di partenza: [mockup-chat-voce-v3.html](mockup-chat-voce-v3.html) (confermato dall'autore il 21/12/2026: «e' quello che intendevo»).
 
 ## 1. Idea (dell'autore)
 - La pagina/app di oggi (`site/telefono.html`, 1313 righe, la stessa dentro l'app Capacitor) e' **la parte tecnica**: serviva a sviluppare e provare il modo di trasmissione.

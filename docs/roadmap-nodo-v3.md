@@ -43,6 +43,7 @@ Per chi realizza un nodo: la sintesi operativa è in [guida-nodo-v3.md](guida-no
 - **Richiesta (precisata):** il nodo **invia da solo la propria posizione su APRS.fi**:
   1. **via Wi-Fi** al server **APRS-IS** quando c'è Internet;
   2. **se non è connesso**, **via APRS su LoRa** oppure **via MeshCom**;
+  - *(22/12/2026)* La stessa escursione servirà anche ai **messaggi di testo della chat**: il messaggio ha già il bit «compatibile MeshCom» (ASCII, 150 caratteri) e l'app la spunta; l'invio sulla rete è da fare ([meshcom-v3.md](meshcom-v3.md) §9, [messaggi-testo-v3.md](messaggi-testo-v3.md) §9).
   3. con **cadenza impostabile**;
   4. **poi torna in ascolto su VoLoRa** (la radio ha una sola frequenza alla volta).
 - **Stato di partenza:** la v2 ha già provato in aria (11/11/2026) il **cambio dei parametri radio a caldo** (frequenza, SF, banda, CR, sync word, preambolo) per mandare un testo a una rete **MeshCom a 433,175 MHz** e tornare al profilo di prima (`setMeshcom` / `setParams`, [meshcom-testo.md della v2](../third_party/VoLoRa-v2/docs/meshcom-testo.md)). APRS su LoRa si fa allo stesso modo con i **suoi parametri** (in Europa LoRa APRS usa una frequenza e parametri propri, da configurare: sono valori di partenza, non fissi).

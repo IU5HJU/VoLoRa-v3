@@ -1,6 +1,6 @@
-# Messaggi di testo della chat: messaggio autonomo, non sessione dati (STUDIO del 22/12/2026)
+# Messaggi di testo della chat: messaggio autonomo, non sessione dati (DECISO e scritto il 22/12/2026; MAI provato su schede)
 
-**Stato:** studio. **Dal 22/12/2026 e' scritto il SOLO formato dei frame** (riferimento Python `tools/frame_mesh.py` `enc_msg`/`enc_msg_ack`, C++ `firmware/v3/src/mesh_group.h` `encMsg`/`decodeMsg`, vettori `msgframe.txt`, prove `tests/sim/test_msg_frame.py` e `firmware/v3/tests/test_msg.cpp`): niente radio, niente app, niente provato su schede. Nasce dai log dei CQ del 22/12/2026 (80-132 s per un testo da 8-21 byte: 20 s di avviso a R5, 53-104 s di ricerca del CQ, 4-5 s di negoziazione, 1-2 s di dati) e dalle decisioni dell'autore (IU5HJU) sotto.
+**Stato (22/12/2026, sera): la scelta e' DECISA e realizzata sul PC, non provata su schede.** Il testo corto non e' piu' una sessione dati: e' un **pacchetto autonomo (MSG 14/15)** con ACK (MSG_ACK 14/16) solo per i diretti. Realizzati: formato (Python e C++ con vettori comuni), motore di invio e ricezione (`msg_engine.h`), collegamento alla `Station` (modo Dati) e alla voce standard (modo Voce), ponte Bluetooth (`C_MSG_SEND`, `E_MSG_ID/STATE/RX`), app Chat v24, spunta «compatibile MeshCom». **Cosa e' provato e cosa no: vedi §8.** Nasce dai log dei CQ del 22/12/2026 (80-132 s per un testo da 8-21 byte: 20 s di avviso a R5, 53-104 s di ricerca del CQ, 4-5 s di negoziazione, 1-2 s di dati) e dalle decisioni dell'autore (IU5HJU) sotto.
 
 ## 1. Decisioni dell'autore (22/12/2026)
 1. **CQ: nessun ACK.** Con 1 o 100 ascoltatori gli ACK sarebbero piu' complessi dell'invio. Due copie, e basta.
@@ -20,7 +20,7 @@
 - Frame **TESTO (mesh 14/12)**: intestazione + nominativo (6) + posizione (7) + identificativo (1) + lunghezza (1) + testo; **fino a 167 byte**; due copie a 1 s; chi riceve scarta la seconda (stesso nominativo e identificativo entro 60 s, ultimi 8 invii).
 - **Manca:** il destinatario, la richiesta di ACK, il frame di ACK, il campo «via nodo», gli **accenti** (oggi solo ASCII stampabile, senza graffe, 150 caratteri: «e'» invece di «è» non va per una chat italiana).
 
-## 4. PROPOSTA di formato (da approvare, NON decisa)
+## 4. Formato del frame (DECISO il 22/12/2026, vedi §4b; il testo che segue era la proposta)
 **MSG** (nuovo sottotipo mesh, nome provvisorio): intestazione (2) + mittente (6) + **destinatario (6; tutti zero = CQ)** + posizione (7) + identificativo (1) + **flag (1)**: bit 0 «ACK richiesto» (sempre 0 per CQ), bit 1 «via nodo» (segue il nominativo del nodo, 6 byte), bit 2-3 «gradino di questa copia» (R5 / R10 / R11, per far sapere a chi riceve su quale ha sentito), bit 4 «modo compatibile MeshCom» (testo ASCII, 150 caratteri, senza graffe) + lunghezza (1) + **testo UTF-8** (al massimo circa 140 byte; i testi piu' lunghi restano oggetti). **ACK**: intestazione (2) + da (6) + a (6) + identificativo (1) + **gradini sentiti** (1: bit R5, R10, R11, copia 1/2) + RSSI (1) + SNR (1) = 18 byte.
 
 ## 4b. Decisioni del 22/12/2026 sul formato (risposte dell'autore) e modo compatibile MeshCom
@@ -31,11 +31,42 @@
 - **MODO COMPATIBILE MESHCOM (richiesta dell'autore, 22/12/2026):** bit 4 dei flag. Con il bit acceso il testo deve essere **ASCII stampabile 0x20-0x7E, da 1 a 150 caratteri, senza graffe** (le regole del testo della v2 e di MeshCom, `docs/meshcom-v3.md`): cosi' il messaggio potra' **andare anche sulla rete MeshCom con una spunta**, recuperando il lavoro della v2 (escursione a tempo a 433,175 MHz, frame MeshCom `:`, firma automatica; `third_party/VoLoRa-v2/docs/meshcom-testo.md`). Oggi il bit si codifica, si decodifica e si controlla nelle prove (Python e C++, `msgframe.txt`); l'**invio su MeshCom non c'e' ancora** (decisioni aperte: chi trasmette sulla rete MeshCom, mobile o nodo; destinatario MeshCom per un CQ; la firma si somma ai 150 caratteri?). Riguarda solo il TESTO: la voce su MeshCom resta nel repository privato.
 - Tutti gli altri bit dei flag (5-7) restano a zero e un frame con i bit di riserva accesi e' rifiutato.
 
-## 5. Punti da decidere, uno alla volta
-1. Formato del frame e dell'ACK (sopra).
-2. Calendario dei ritentativi del diretto e quando rinunciare («non consegnato»): per esempio subito 2 copie, poi dopo 10 s, 30 s, 2 min, 10 min; con il telefono che resta in attesa o con la scheda che ritenta da sola.
-3. Durata della memoria «come ti ho sentito» per corrispondente (la rubrica dei sentiti del nodo dura 10 minuti).
-4. Copie a R11: una mobile in Dati e' fuori da R10 il 25 % del tempo (R10-R11-R10-R10): serve una copia a R11 dopo un primo ritentativo senza ACK.
-5. Arbitro voce/dati: un testo in arrivo mentre la scheda trasmette voce o dati.
-6. Che cosa mostra l'app: una spunta = trasmesso, due = ACK del destinatario, «al nodo» per il via nodo; la bolla dice quale gradino e' stato usato e se e' arrivato l'ACK.
-7. Compatibilita': le mobili con il firmware vecchio non capiscono MSG; i testi lunghi o con altro tipo continuano come oggetti.
+## 5. I punti aperti e come sono stati chiusi (22/12/2026)
+| # | Punto | Esito |
+|---|---|---|
+| 1 | Formato di MSG e MSG_ACK | **Deciso e scritto** (§4b, `tools/frame_mesh.py`, `mesh_group.h`). |
+| 2 | Calendario dei ritentativi | **Deciso:** subito 2 copie (a R5 e R10), poi +10 s, +30 s, +2 min, +10 min; poi «non consegnato». Fatto nel motore. |
+| 3 | Memoria «come ti ho sentito» | **Deciso: 10 minuti.** Fatto nel motore. |
+| 4 | Copie a R11 | **Deciso:** dal 3° tentativo. Fatto nel motore. |
+| 5 | Arbitro voce/dati per un testo in arrivo | **Fatto in modo semplice:** in Dati lo gestisce la `Station` (il motore usa la radio solo se e' libera); in Voce standard la radio esce a R10/R11 **solo a voce ferma** e la voce vince sempre (§6). Non c'e' ancora un arbitro con priorita' fra messaggi e BEACON di posizione. |
+| 6 | Cosa mostra l'app | **Fatto in v24:** «inviato» = trasmesso, «consegnato» = ACK; il CQ si ferma a «inviato». «Al nodo» per il via nodo: non fatto. |
+| 7 | Compatibilita' con i firmware vecchi | **Fatto:** l'app, se la scheda risponde «comando non valido», rimanda il testo come oggetto (una volta). I frame MSG non li capisce nessuno dei firmware vecchi. |
+
+## 6. Come cambia la scelta della modalita' di invio (riassunto per chi legge solo questo)
+| Cosa si manda | Prima (fino al 21/12/2026) | Adesso (dal 22/12/2026) |
+|---|---|---|
+| Testo fino a 140 byte UTF-8 (150 ASCII con la spunta MeshCom) | oggetto di tipo 0: avviso a R5, HELLO R10, negoziazione, dati, conferma (23-132 s) | **pacchetto MSG autonomo**: 2 copie a R5 e R10, ACK del destinatario; nessuna sessione |
+| Testo piu' lungo (fino a 1 kB) | oggetto | oggetto (invariato) |
+| Immagini, file, vocali | oggetto | oggetto (invariato) |
+| CQ di testo | CQ di gruppo con ricerca (53-104 s) | **MSG a «CQ»**: 2 copie per gradino, nessun ACK, nessun elenco di partecipanti |
+| Mobile in Voce standard | errore «scheda in voce» o richiesta in voce | **il messaggio parte comunque**: a voce ferma la radio esce a R10/R11, aspetta 0,1 s di sicurezza, trasmette e ascolta l'ACK; il PTT o la voce in arrivo la riportano subito a R5 |
+| Mobile in Voce diretta | errore «scheda in voce» | invariato: errore 10 |
+
+**Chi decide la modalita':** l'app, in base a lunghezza e tipo (`chat.js`, `nextSend`): testo corto → `inviaMsg` (C_MSG_SEND); altrimenti `invia`/`inviaOggetto` (C_BEGIN). Se la scheda e' di un firmware vecchio, ripiego sull'oggetto.
+**Tempi attesi (simulatore, cambio di gradino 60 ms):** diretto con la copia a R5 persa e poi R10: **ACK dopo circa 6,7 s** (contro 23-132 s). Misura vera sulle schede: **da fare**.
+
+## 7. Tempo di cambio gradino e RAM (misure dai log dell'autore e calcolo, 22/12/2026)
+- Riconfigurare il modem SX1278 costa **circa 25-30 ms** (limite superiore dai log `[misura] ciclo`), bloccanti e senza ascolto; il BEACON a R10 blocca il giro per **1273 ms**. Dopo ogni cambio la scheda aspetta **0,10 s di sicurezza** (`kMsgSwitchGuardS` nella `Station`, `kMsgSwitchMs` nella voce). Il log `[gradino]` ora scrive «modem riconfigurato in N ms»: il numero vero arrivera' dalla prossima prova. Dettaglio in `docs/stato-sessione.md`.
+- Il motore pesa **3632 byte**: in Dati 2,7 % dei 134 kB liberi; in Voce standard circa il 5 % dei ~70 kB che restano (stima).
+- Una radio a meta' duplex non sente l'ACK mentre trasmette la seconda copia: per questo, dopo la **prima** copia di un diretto, si ascolta subito l'ACK e la seconda copia parte solo se non arriva (difetto trovato dal simulatore).
+
+## 8. Cosa e' provato e cosa no
+- **Provato sul PC:** formato (Python = C++, 1052 controlli), motore (32), motore dentro la `Station` nel mondo simulato (18), ponte Bluetooth (157 nel file di prova del ponte), pagina dell'app senza Internet (compresa la spunta MeshCom), compilazione di tutti i firmware e dell'APK in CI.
+- **NON provato:** nulla su schede e su telefono: ne' diretto, ne' CQ, ne' voce standard con l'uscita a R10, ne' i tempi veri di cambio gradino, ne' la RAM libera in Voce (il firmware ora stampa la riga per misurarla).
+- **Non fatto:** via nodo e CQ ripetuto dal nodo, arbitro con priorita' fra messaggi e BEACON, destinatario che risponde da un'altra mobile in Voce diretta, **invio sulla rete MeshCom (§9)**.
+
+## 9. Obiettivo futuro: gli stessi messaggi sulla rete MeshCom
+Il messaggio della chat e' stato progettato perche' **la stessa chat possa mandare un testo anche su MeshCom con una spunta**, recuperando il lavoro della v2 (`third_party/VoLoRa-v2/docs/meshcom-testo.md`, provato in aria l'11/11/2026): escursione a tempo a 433,175 MHz, SF11/BW250/CR4-6/sync 0x2B, frame MeshCom `:` con ID a 32 bit, destinatario (gruppo, nominativo-SSID o `*`), testo, FCS a 16 bit, firma automatica, ascolto e risposta `ackNNN`.
+- **Gia' pronto:** il **bit 4 dei flag** di MSG («modo compatibile MeshCom»): il testo e' ASCII stampabile, 1-150 caratteri, senza graffe, cioe' esattamente cio' che MeshCom accetta; l'app ha la spunta e controlla il formato prima dell'invio.
+- **Da fare (nell'ordine suggerito):** (1) copiare `meshcom_frame.h` e `text_template` dalla v2 con le stesse prove contro frame veri; (2) un solo meccanismo di «escursione» (cambio parametri a caldo, controllo canale, un invio, ascolto, **ritorno garantito** a R10/R5), gia' abbozzato per LoRa APRS; (3) decidere chi trasmette su MeshCom (mobile, nodo o entrambi) e il destinatario MeshCom di un CQ (`*`?); (4) la firma («Inviato da dispositivo VoLoRa») si somma ai 150 caratteri o li include?; (5) la ricezione dei testi MeshCom nella chat; (6) prove su schede con un nodo MeshCom vero. Ognuno va deciso con l'autore, uno alla volta.
+- **Regole ferme:** solo il TESTO; la voce su MeshCom resta nel repository privato `voce-su-meshcom`. L'infrastruttura v2 non si modifica. Dettaglio e punti aperti: [meshcom-v3.md](meshcom-v3.md) §9.
