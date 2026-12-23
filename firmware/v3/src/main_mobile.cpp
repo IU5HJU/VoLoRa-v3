@@ -1073,6 +1073,14 @@ static void posTxEvent(uint8_t kind, const uint8_t* blk) {
   v3::Position p; if (!bridge || !v3::positionFromBlock(blk, p) || !p.valid) return;
   bridge->posTx(kind, p.fromGps, p.latE7, p.lonE7);
 }
+// stazione sentita direttamente -> telefono (E_HEARD): kind 0 beacon R10, 1 voce R5; viaNode = solo la copia ripetuta da un nodo (25/12/2026)
+static void heardEvent(uint8_t kind, bool viaNode, const uint8_t* blk, int rssi, int snr, int rung, const char* who) {
+  v3::Position p; if (!bridge || !who || !who[0] || !v3::positionFromBlock(blk, p) || !p.valid || (call[0] && strncmp(who, call, 8) == 0)) return;
+  bridge->heard(kind, viaNode, p.fromGps, p.latE7, p.lonE7, rssi, snr, rung, who);
+}
+#if defined(VL3_VOICE_V2)
+static void heardVoiceHook(const char* who, const uint8_t* pos7, bool relayed, int rssi, int snr, void*) { heardEvent(1, relayed, pos7, rssi, snr, 5, who); }
+#endif
 static void posBeaconTick(double now, bool voice = false) {
   uint8_t b[7]; v3::Position p;
   if (posBlock7(b) && memcmp(b, posLastBlock, 7) != 0) { memcpy(posLastBlock, b, 7); if (v3::positionFromBlock(b, p)) posBeacon.onPosition(p, now); }
@@ -1632,6 +1640,7 @@ void setup() {
       if (hub) hub->setTimeSink(&mobTimeSink);
       uint8_t p7[7]; posBlock7(p7);
       const bool ok = hub && hub->begin(call, p7, &radio, prefs.getInt("vvol", lcr::kDefaultVolume), prefs.getInt("vmic", lcr::kDefaultMicFloorDb), curMode);
+      if (hub) hub->setHeardHook(&heardVoiceHook, nullptr);
       if (ok) hub->onWake = wakeNotice;
       if (ok && msgEngine && curMode == kVoiceStd) { msgEngine->setAir(hub->msgAir()); hub->attachMsg(msgEngine); }      // i messaggi di testo in voce standard (22/12/2026, mai provati su schede)
       if (ok) { const String vb = prefs.getString("vbip3", ""); int v[8]; if (vb.length() && sscanf(vb.c_str(), "%d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8) { auto& t = hub->tones(); t.hz[0] = v[0]; t.hz[1] = v[1]; t.hz[2] = v[2]; t.ms = v[3]; t.guardMs = v[4]; t.settleMs = v[5]; t.lowHz = v[6]; t.lowMs = v[7]; } }
@@ -1747,7 +1756,7 @@ void loop() {
 #endif
   dialogTick(now);                                               // il via al BEGIN dopo il SI, con l'attesa di kGoDelayS
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
-  else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); readyTick(now); }
+  else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); readyTick(now); { v3::PosHeard ph; while (station->takePosition(&ph)) heardEvent(0, false, ph.pos, static_cast<int>(ph.rssi), static_cast<int>(ph.snr), ph.rung, ph.call); } }       // i beacon di posizione sentiti a R10 vanno all'app (prima la coda non veniva mai letta)
   if (rxDirty && bridge) { bridge->setRxState(rxPh, rxVal, rxFrom, rxWhat); rxDirty = false; }
   bridge->poll(now);
   { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) { station->returnToRendezvous(now); loopStatPrint(); } wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte

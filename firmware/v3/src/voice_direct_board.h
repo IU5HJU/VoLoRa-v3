@@ -161,6 +161,9 @@ class Board {
   // (misura dai log ~25-30 ms: qui 100 ms di sicurezza) e ci resta ad ascoltare l'ACK finche' il motore non chiama rest() o il PTT/la voce la riprendono. La trasmissione e' bloccante come quella del BEACON.
   msg::Air* msgAir() { return &msgAir_; }
   void attachMsg(msg::Engine* e) { msg_ = e; }
+  // chi ha sentito: START di una voce standard con nominativo e posizione, e se e' la copia RELAYED di un nodo (mappa dell'app, 25/12/2026)
+  using HeardFn = void (*)(const char* call, const uint8_t* pos7, bool relayed, int rssi, int snr, void* ctx);
+  void setHeardHook(HeardFn f, void* ctx) { heardFn_ = f; heardCtx_ = ctx; }
   double relayedAgoS(double now) const { return wake_.relayedAgoS(now); }
   uint32_t announced() const { return announced_; }             // annunci di ricerca trasmessi
   uint32_t announceBusy() const { return announceBusy_; }       // annunci rimandati per canale occupato
@@ -195,7 +198,8 @@ class Board {
       {                                                                              // il nodo a due stati: il BEACON «torno a R10» (il nodo dorme) e i frame RELAYED (il nodo e' sveglio)
         char bc[9]; uint8_t bh = 0;
         if (mesh::decodeBeaconLeaving(buf, n, bc, &bh)) { wake_.onLeaving(now, bh); Serial.printf("[voce] il nodo %s torna a R10 (tenuta %u s): al prossimo PTT serve la sveglia\n", bc, static_cast<unsigned>(bh)); }
-        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
+        else if (sub_ == kSubStd) { vs::Frame fr; if (vs::dec(buf, n, &fr) && fr.v.start && heardFn_ && fr.v.si.call[0] && strncmp(fr.v.si.call, call_, 8) != 0) heardFn_(fr.v.si.call, fr.v.si.pos, fr.relayed, static_cast<int>(rssi), static_cast<int>(snr), heardCtx_);       // stazione sentita (START con posizione): diretta o solo via nodo (25/12/2026)
+          if (vs::dec(buf, n, &fr) && fr.relayed) { if (!wake_.awake(now)) Serial.println("[voce] il nodo e' SVEGLIO: sentita la copia RELAYED"); wake_.onRelayed(now); if (probe_.waiting() && fr.v.start && fr.v.seq == 0 && strncmp(fr.v.si.call, call_, 8) == 0) probe_.onOwnStartRelayed(); } }
       }
       if (msg_ && sub_ == kSubStd && n >= 2 && (buf[0] >> 4) == mesh::kVersion && (buf[0] & 15) == mesh::kTMesh && (buf[1] == mesh::kSubMsg || buf[1] == mesh::kSubMsgAck)) {
         const int code = rung_ == 5 ? 0 : rung_ == 10 ? 1 : rung_ == 11 ? 2 : -1;               // un messaggio di testo o il suo ACK: non e' voce
@@ -244,6 +248,7 @@ class Board {
   void msgListen(uint8_t rung) { if (rung <= mesh::kMsgRungR11 && msgFree()) msgSwitch(msg::kRungId[rung]); }
   void msgRest() { if (!msgHold_) return; msgHold_ = false; const int back = sess_.rungNow(); radio_->benchSetRung(back); rung_ = back; }
   msg::Engine* msg_ = nullptr;
+  HeardFn heardFn_ = nullptr; void* heardCtx_ = nullptr;
   MsgAir msgAir_{this};
   bool msgHold_ = false, msgPtt_ = false; uint32_t msgReadyMs_ = 0; double msgNow_ = 0;
   void pumpText(double now) {

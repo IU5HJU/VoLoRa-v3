@@ -36,6 +36,7 @@ struct Phone : LiveSink {
   std::vector<int> errs;
   std::vector<std::vector<uint8_t>> retries;     // E_RETRY ricevuti (CQ di gruppo: stazioni da ritentare)
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
+  std::vector<std::vector<uint8_t>> heardEv;     // E_HEARD (stazioni sentite, 25/12/2026)
   std::vector<std::vector<uint8_t>> postx;       // E_POSTX (posizioni realmente trasmesse, 25/12/2026)
   std::vector<std::vector<uint8_t>> rxstates;    // E_RXSTATE (stato della ricezione, 24/12/2026)
   std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
@@ -48,6 +49,7 @@ struct Phone : LiveSink {
     if (d[0] == E_RETRY) retries.emplace_back(d, d + n);
     if (d[0] == E_RXSTATE) rxstates.emplace_back(d, d + n);
     if (d[0] == E_POSTX) postx.emplace_back(d, d + n);
+    if (d[0] == E_HEARD) heardEv.emplace_back(d, d + n);
     if (d[0] == E_PULL) {
       pulls++;
       if (!connected) return;
@@ -764,6 +766,20 @@ int main() {
     r.brB.posTx(1, false, -337000000, -706000000); r.brB.poll(r.w.t);
     const uint8_t* g = r.pB.postx.back().data(); const int32_t lo = static_cast<int32_t>((uint32_t(g[7]) << 24) | (uint32_t(g[8]) << 16) | (uint32_t(g[9]) << 8) | g[10]);
     CHECK(r.pB.postx.size() == 2 && g[1] == 1 && g[2] == 0 && lo == -706000000, "voce a R5, locatore, longitudine negativa (%d)", lo);
+  }
+  // 10k. stazioni sentite verso l'app (E_HEARD, 25/12/2026): una per giro, diretta o solo via nodo
+  {
+    Rig r(72, -100.0); r.position(r.brA); r.position(r.brB);
+    r.brB.heard(0, false, true, 438753300, 110308700, -97, 6, 10, "IZ5FSN");
+    r.brB.heard(1, true, false, 438000000, 110000000, -110, -3, 5, "IK5PWR");
+    r.brB.poll(r.w.t); CHECK(r.pB.heardEv.size() == 1, "una stazione sentita per giro (%zu)", r.pB.heardEv.size());
+    r.brB.poll(r.w.t); CHECK(r.pB.heardEv.size() == 2, "la seconda al giro dopo");
+    const auto& e = r.pB.heardEv[0], &f = r.pB.heardEv[1];
+    CHECK(e[1] == 0 && e[2] == 0 && e[3] == 1 && static_cast<int8_t>(e[12]) == -97 && static_cast<int8_t>(e[13]) == 6 && e[14] == 10 && e[15] == 6 && std::string(e.begin() + 16, e.end()) == "IZ5FSN", "beacon R10 diretto, GPS, RSSI -97, SNR 6, R10, IZ5FSN");
+    CHECK(f[1] == 1 && f[2] == 1 && f[3] == 0 && std::string(f.begin() + 16, f.end()) == "IK5PWR", "voce R5 solo via nodo, locatore, IK5PWR");
+    for (int i = 0; i < 12; i++) r.brB.heard(0, false, true, 1, 2, -100, 0, 10, "AA1AA");
+    int n0 = static_cast<int>(r.pB.heardEv.size()); for (int i = 0; i < 12; i++) r.brB.poll(r.w.t);
+    CHECK(static_cast<int>(r.pB.heardEv.size()) - n0 == 8, "la coda tiene 8 stazioni, le piu' vecchie si perdono (%d)", static_cast<int>(r.pB.heardEv.size()) - n0);
   }
   // 10e2. con l'MTU negoziato i pezzi verso il telefono sono grandi: meno notifiche, stesso oggetto (23/12/2026)
   for (size_t cm : {static_cast<size_t>(48), static_cast<size_t>(172)}) {

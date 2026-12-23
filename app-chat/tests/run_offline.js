@@ -128,6 +128,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
       inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
       puntiTx: async () => ({ testo: (window.__ptx || []).join('\n') }),
+      viste: async () => ({ testo: (window.__viste || []).join('\n') }),
       puntiTxSvuota: async () => { window.__ptx = []; },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
@@ -258,10 +259,17 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   check(await p2.locator('#s-list .rxcard:not([hidden])').count() === 0, 'fase 0: la scheda sparisce');
   // mappa: solo i punti trasmessi (E_POSTX) e il punto di adesso, nessuna scia GPS (v36)
   await p2.evaluate(() => { const n = Date.now(); window.__ptx = [(n - 900000) + ';0;1;438750000;110300000', (n - 300000) + ';0;1;438760000;110310000', (n - 60000) + ';1;1;438770000;110320000']; window.__rx({ stato: 'pronto', lat: 43.878, lon: 11.033, latEtaS: 3 }); });
+  await p2.evaluate(() => { const n = Date.now(); window.__viste = ['IZ5FSN;438772000;110325000;1;' + (n - 120000) + ';0;10;-97;6;' + (n - 120000) + ';0', 'IK5PWR;438700000;110200000;1;' + (n - 600000) + ';1;5;-105;1;0;' + (n - 600000)]; });
   await p2.click('#s-list .nav [data-tab=map]'); await p2.waitForSelector('#s-map.on #m-info b');
   check((await p2.textContent('#m-info')).includes('Ultimo punto trasmesso') && (await p2.textContent('#m-info')).includes('voce a R5'), 'mappa: ultimo punto trasmesso con ora e tipo');
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'mappa: tre punti trasmessi (nessun punto GPS in piu\')');
-  check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('tu ora'), 'mappa: legenda');
+  check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('tu ora') && (await p2.textContent('#m-leg')).includes('solo via nodo'), 'mappa: legenda');
+  check((await p2.textContent('#m-sum')).includes('2 stazioni'), 'mappa: due stazioni sentite');
+  { const bx2 = await p2.locator('#m-cv').boundingBox();
+    const a = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); await p2.mouse.click(bx2.x + a[0], bx2.y + a[1]); await p2.waitForTimeout(150);
+    const t1 = await p2.textContent('#m-info'); check(t1.includes('IZ5FSN') && t1.includes('sentita direttamente') && t1.includes('RSSI -97') && t1.includes('Scrivi a IZ5FSN'), 'toccando una stazione diretta: segnale, qualita\' e «Scrivi»');
+    const bx3 = await p2.locator('#m-cv').boundingBox(); check(Math.abs(bx3.height - bx2.height) < 1, 'la mappa non cambia misura quando compaiono i dettagli'); const b = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')); await p2.mouse.click(bx3.x + b[0], bx3.y + b[1]); await p2.waitForTimeout(150);
+    const t2 = await p2.textContent('#m-info'); check(t2.includes('IK5PWR') && t2.includes('SOLO via nodo') && t2.includes('collegamento diretto'), 'toccando una stazione sentita solo via nodo: lo dice e avverte del collegamento diretto'); }
   const box = await p2.locator('#m-cv').boundingBox(); await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await p2.waitForTimeout(150);
   check((await p2.textContent('#m-info')).length > 10, 'toccando un punto compaiono i dettagli');

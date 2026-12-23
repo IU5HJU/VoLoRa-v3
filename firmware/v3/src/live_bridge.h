@@ -117,6 +117,17 @@ class LiveBridge : public img::ObjectSource {
     for (int i = 0; i < 4; i++) { o[3 + i] = static_cast<uint8_t>(static_cast<uint32_t>(latE7) >> (24 - 8 * i)); o[7 + i] = static_cast<uint8_t>(static_cast<uint32_t>(lonE7) >> (24 - 8 * i)); }
     ptxDirty_ = true;
   }
+  // Stazione SENTITA direttamente dalla scheda (25/12/2026): E_HEARD [tipo 0 beacon di posizione a R10 / 1 voce a R5, via 0 diretta / 1 SOLO via nodo (copia RELAYED), forma 0 locatore / 1 GPS,
+  // lat int32 BE, lon int32 BE, rssi int8, snr int8, gradino, lunghezza nominativo, nominativo]. Coda di 8: a telefono scollegato i piu' vecchi si perdono.
+  void heard(uint8_t kind, bool viaNode, bool gps, int32_t latE7, int32_t lonE7, int rssi, int snr, int rung, const char* call) {
+    uint8_t* o = hq_[hqHead_ % kHq]; if (hqHead_ - hqTail_ >= kHq) hqTail_++;
+    size_t n = 0; o[n++] = E_HEARD; o[n++] = kind; o[n++] = viaNode ? 1 : 0; o[n++] = gps ? 1 : 0;
+    for (int i = 0; i < 4; i++) o[n++] = static_cast<uint8_t>(static_cast<uint32_t>(latE7) >> (24 - 8 * i));
+    for (int i = 0; i < 4; i++) o[n++] = static_cast<uint8_t>(static_cast<uint32_t>(lonE7) >> (24 - 8 * i));
+    o[n++] = static_cast<uint8_t>(static_cast<int8_t>(rssi < -128 ? -128 : rssi > 127 ? 127 : rssi)); o[n++] = static_cast<uint8_t>(static_cast<int8_t>(snr < -128 ? -128 : snr > 127 ? 127 : snr)); o[n++] = static_cast<uint8_t>(rung);
+    const size_t lc = call ? strnlen(call, 8) : 0; o[n++] = static_cast<uint8_t>(lc); if (lc) { memcpy(o + n, call, lc); n += lc; }
+    hqLen_[hqHead_ % kHq] = static_cast<uint8_t>(n); hqHead_++;
+  }
   void setRadio(uint8_t mode, uint8_t sub, uint8_t busy) {
     if (radioOn_ && radio_[0] == mode && radio_[1] == sub && radio_[2] == busy) return;
     radioOn_ = true; radio_[0] = mode; radio_[1] = sub; radio_[2] = busy; radioDirty_ = true;
@@ -270,6 +281,7 @@ class LiveBridge : public img::ObjectSource {
   void poll(double now) {
     pollText();
     pollMsg();
+    if (connected_ && hqTail_ != hqHead_) { notify(hq_[hqTail_ % kHq], hqLen_[hqTail_ % kHq]); hqTail_++; }       // una stazione sentita per giro
     if (ptxDirty_ && connected_) { ptxDirty_ = false; notify(ptx_, 11); }
     if (rxsDirty_ && connected_ && rxsN_ > 0) { rxsDirty_ = false; notify(rxs_, rxsN_); }
     if (radioOn_ && radioDirty_ && connected_) { const uint8_t o[4] = {E_RADIO, radio_[0], radio_[1], radio_[2]}; radioDirty_ = false; notify(o, 4); }
@@ -667,6 +679,7 @@ class LiveBridge : public img::ObjectSource {
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t rxs_[40]; size_t rxsN_ = 0; bool rxsDirty_ = false;
   uint8_t ptx_[11]; bool ptxDirty_ = false;
+  static constexpr uint32_t kHq = 8; uint8_t hq_[kHq][24]; uint8_t hqLen_[kHq]; uint32_t hqHead_ = 0, hqTail_ = 0;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
   uint32_t lastTickMs_ = 0, discAtMs_ = 0;

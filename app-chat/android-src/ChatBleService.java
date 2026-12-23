@@ -742,6 +742,46 @@ public class ChatBleService extends Service {
     }
     public static volatile int nPosTx = 0;
 
+    // E_HEARD 0x9C [tipo 0 beacon R10 / 1 voce R5, via 0 diretta / 1 solo via nodo, forma, lat, lon, rssi, snr, gradino, lung. nominativo, nominativo]: stazione SENTITA dalla scheda (25/12/2026).
+    // Tabella «stazioni viste», una riga per nominativo: nominativo;lat;lon;gps;ts;tipo;gradino;rssi;snr;tsDiretta;tsViaNodo (file viste.txt, al massimo 200 stazioni).
+    private static final java.util.LinkedHashMap<String, String[]> viste = new java.util.LinkedHashMap<String, String[]>();
+    private static boolean visteLette = false;
+    private static java.io.File fileViste() { return ctxDiario == null ? null : new java.io.File(ctxDiario.getFilesDir(), "viste.txt"); }
+    public static synchronized String visteTesto() {
+        leggiViste(); StringBuilder sb = new StringBuilder();
+        for (String[] r : viste.values()) { for (int i = 0; i < r.length; i++) { if (i > 0) sb.append(';'); sb.append(r[i]); } sb.append('\n'); }
+        return sb.toString();
+    }
+    private static void leggiViste() {
+        if (visteLette) return; visteLette = true; java.io.File f = fileViste(); if (f == null || !f.exists()) return;
+        try { byte[] b = new byte[(int) f.length()]; java.io.FileInputStream in = new java.io.FileInputStream(f); int n = 0; while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; } in.close();
+            for (String riga : new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8).split("\n")) { String[] c = riga.split(";"); if (c.length >= 11) viste.put(c[0], c); } } catch (java.io.IOException e) { /* tabella vuota */ }
+    }
+    private void sentita(byte[] v) {
+        if (v.length < 17) return;
+        int kind = v[1] & 255, via = v[2] & 255, gps = v[3] & 255, rung = v[14] & 255, lc = v[15] & 255;
+        if (16 + lc > v.length) return;
+        int lat = ((v[4] & 255) << 24) | ((v[5] & 255) << 16) | ((v[6] & 255) << 8) | (v[7] & 255), lon = ((v[8] & 255) << 24) | ((v[9] & 255) << 16) | ((v[10] & 255) << 8) | (v[11] & 255);
+        int rssi = v[12], snr = v[13];
+        String call = new String(v, 16, lc, java.nio.charset.StandardCharsets.UTF_8).replace(";", "").trim(); if (call.isEmpty()) return;
+        long ora = System.currentTimeMillis();
+        synchronized (ChatBleService.class) {
+            leggiViste(); String[] vecchia = viste.get(call);
+            long tsDir = vecchia != null ? Long.parseLong(vecchia[9]) : 0, tsVia = vecchia != null ? Long.parseLong(vecchia[10]) : 0;
+            if (via == 1) tsVia = ora; else tsDir = ora;
+            String[] r;
+            if (via == 1 && vecchia != null && tsDir > 0) r = new String[] { call, "" + lat, "" + lon, "" + gps, "" + ora, vecchia[5], vecchia[6], vecchia[7], vecchia[8], "" + tsDir, "" + tsVia };      // copia ripetuta: si tengono qualita' e gradino dell'ultima copia diretta
+            else r = new String[] { call, "" + lat, "" + lon, "" + gps, "" + ora, "" + kind, "" + rung, "" + rssi, "" + snr, "" + tsDir, "" + tsVia };
+            viste.remove(call); viste.put(call, r);
+            while (viste.size() > 200) { String k = viste.keySet().iterator().next(); viste.remove(k); }
+            java.io.File f = fileViste();
+            if (f != null) { try { java.io.FileOutputStream out = new java.io.FileOutputStream(f, false); out.write(visteTesto().getBytes(java.nio.charset.StandardCharsets.UTF_8)); out.close(); } catch (java.io.IOException e) { log("stazioni viste: file non scritto: " + e.getMessage()); } }
+        }
+        log("stazione sentita: " + call + (via == 1 ? " SOLO via nodo" : " diretta") + " (" + (kind == 1 ? "voce R5" : "beacon R10") + ", RSSI " + rssi + ", SNR " + snr + ")");
+        nViste++; Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } }
+    }
+    public static volatile int nViste = 0;
+
     // E_RXSTATE 0x9A [fase, valore, lunghezza mittente, mittente, lunghezza descrizione, descrizione]
     private void rxStato(byte[] v) {
         if (v.length < 5) return;
@@ -1015,6 +1055,8 @@ public class ChatBleService extends Service {
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
+        } else if (tipo == 0x9C) {
+            sentita(v);
         } else if (tipo == 0x9B) {
             posTx(v);
         } else if (tipo == 0x9A) {
