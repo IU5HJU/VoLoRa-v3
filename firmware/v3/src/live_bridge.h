@@ -118,6 +118,7 @@ class LiveBridge : public img::ObjectSource {
     if (ok) {
       const uint8_t c = b[0];
       if (c == C_HELLO) {
+        if (radioOn_) radioDirty_ = true;          // l'E_RADIO uscito al collegamento si perdeva (l'app non era ancora abbonata agli eventi): si rimanda dopo il saluto (23/12/2026)
         uint8_t o[32];
         const size_t cl = strlen(call_);
         o[0] = E_INFO; o[1] = kVersion; o[2] = sx1262_ ? 1 : 0;

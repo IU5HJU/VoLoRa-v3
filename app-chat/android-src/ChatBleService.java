@@ -666,7 +666,7 @@ public class ChatBleService extends Service {
         Msg m = msgInCorso.get(v[1] & 255);
         if (m == null) { log("E_MSG_STATE per un messaggio sconosciuto (" + (v[1] & 255) + ")"); return; }
         int kind = v[2] & 255, heard = v[3] & 255;
-        log("messaggio " + m.id + ": " + (kind == 0 ? "trasmesso" : kind == 1 ? "CONSEGNATO (ACK, gradini sentiti " + heard + ", RSSI " + v[4] + ", SNR " + v[5] + ")" : "NON consegnato dopo " + (v[6] & 255) + " tentativi"));
+        if (kind != 3) log("messaggio " + m.id + ": " + (kind == 0 ? "trasmesso" : kind == 1 ? "CONSEGNATO (ACK, gradini sentiti " + heard + ", RSSI " + v[4] + ", SNR " + v[5] + ")" : "NON consegnato dopo " + (v[6] & 255) + " tentativi"));
         if (kind == 3) {                                      // una copia e' uscita: heard = codice del gradino (0 R5, 1 R10, 2 R11), tentativo in v[6]
             m.rung = new int[] { 5, 10, 11 }[Math.min(2, heard)];
             log("messaggio " + m.id + ": copia trasmessa a R" + m.rung + " (tentativo " + (v[6] & 255) + ")");
@@ -705,7 +705,8 @@ public class ChatBleService extends Service {
         if (t.length == 0 || t.length > 100) return "comando non valido";
         byte[] b = new byte[2 + t.length]; b[0] = 0x32; b[1] = (byte) t.length; System.arraycopy(t, 0, b, 2, t.length);
         log("comando alla scheda: " + testo);
-        if (testo.toUpperCase(Locale.US).startsWith("MODO")) riavvioAtteso = true;        // il cambio di modo da/verso i Dati riavvia la scheda: la sua coda di messaggi e gli identificativi ripartono
+        ultimoCmd = testo.trim().toUpperCase(Locale.US);
+        if (ultimoCmd.matches("MODO (DATI|VSTD|VDIR|VOCE|VOCE3)")) riavvioAtteso = true;        // il cambio di modo da/verso i Dati riavvia la scheda: la sua coda di messaggi e gli identificativi ripartono
         accoda(b);
         return null;
     }
@@ -715,12 +716,30 @@ public class ChatBleService extends Service {
     // E_RADIO 0x8E [modo, sotto-modo, occupata]: modo 3 = la scheda e' in Dati (voce spenta). In Voce standard il firmware non lo manda.
     private void radioModo(byte[] v) {
         if (v.length < 4) return;
-        String nuovo = (v[1] & 255) == 3 ? "dati" : "";
-        if (!nuovo.equals(modo)) { modo = nuovo; log("la scheda e' in modo " + ("dati".equals(modo) ? "DATI (voce spenta)" : "Voce")); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+        String nuovo = (v[1] & 255) == 3 ? "dati" : "voce";
+        if (!nuovo.equals(modo)) { modo = nuovo; log("la scheda e' in modo " + ("dati".equals(modo) ? "DATI (voce spenta)" : "Voce") + " (E_RADIO)"); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+    }
+
+    // E_CMD 0x93 [seq, flag (bit 0 = ultimo pezzo), testo]: la risposta a un comando arriva a pezzi. Da qui l'app capisce in che modo e' la scheda anche quando l'E_RADIO non e' arrivato
+    // (la scheda lo manda al collegamento, prima che l'app si sia abbonata agli eventi): «modo DATI (...)» risponde a MODO; «OK sei gia' in questo modo» risponde a MODO DATI / MODO VSTD.
+    private void rispostaCmd(byte[] v) {
+        if (v.length < 3) return;
+        if (cmdTesto.length() > 2000) cmdTesto.setLength(0);
+        cmdTesto.append(new String(v, 3, v.length - 3, java.nio.charset.StandardCharsets.UTF_8));
+        if ((v[2] & 1) == 0) return;
+        String t = cmdTesto.toString().trim(); cmdTesto.setLength(0);
+        log("risposta della scheda a «" + ultimoCmd + "»: " + (t.length() > 160 ? t.substring(0, 160) + "..." : t).replace('\n', ' '));
+        String nuovo = null;
+        if (t.regionMatches(true, 0, "modo DATI", 0, 9)) nuovo = "dati";
+        else if (t.regionMatches(true, 0, "modo VOCE", 0, 9)) nuovo = "voce";
+        else if (t.contains("sei gia' in questo modo")) nuovo = ultimoCmd.equals("MODO DATI") ? "dati" : ultimoCmd.startsWith("MODO V") ? "voce" : null;
+        if (nuovo != null && !nuovo.equals(modo)) { modo = nuovo; log("la scheda e' in modo " + ("dati".equals(modo) ? "DATI" : "Voce") + " (risposta al comando)"); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
     }
 
     // Dopo un riavvio della scheda (cambio di modo) la coda dei messaggi e gli identificativi ripartono da zero: quelli rimasti senza conferma non si possono piu' seguire.
     private boolean riavvioAtteso = false;
+    private String ultimoCmd = "";
+    private final StringBuilder cmdTesto = new StringBuilder();
     private void messaggiPersi() {
         if (!riavvioAtteso) return;                                  // un semplice ricollegamento Bluetooth: la scheda ha ancora la sua coda e le notizie arrivano dopo
         riavvioAtteso = false;
@@ -920,11 +939,14 @@ public class ChatBleService extends Service {
             schedaCall = new String(v, 13, v[12] & 255, java.nio.charset.StandardCharsets.US_ASCII);
             infoRicevuto = true;
             messaggiPersi();
+            main.postDelayed(new Runnable() { @Override public void run() { if ("".equals(modo) && infoRicevuto && gatt != null) comando("MODO"); } }, 2500L);        // se l'E_RADIO non e' arrivato, si chiede il modo alla scheda
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
         } else if (tipo == 0x8E) {
             radioModo(v);
+        } else if (tipo == 0x93) {
+            rispostaCmd(v);
         } else if (tipo == 0x98) {
             msgId(v);
         } else if (tipo == 0x99) {
