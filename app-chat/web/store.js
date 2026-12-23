@@ -142,6 +142,12 @@
         return reqP(t.objectStore('messages').index('chatTs').getAll(rng, o.limit || undefined));
       }).then(function (all) { return all.sort(function (a, b) { return a.ts - b.ts || a.id - b.id; }); });
     };
+    // tutte le immagini e i file di tutte le chat (CQ, dirette, nodi), dal piu' recente (scheda «File e immagini»)
+    S.listMedia = function () {
+      return txP(db, ['messages'], 'readonly', function (t) { return reqP(t.objectStore('messages').getAll()); }).then(function (all) {
+        return all.filter(function (m) { return (m.kind === 'image' || m.kind === 'file') && m.state !== 'queued' && m.state !== 'sending'; }).sort(function (a, b) { return b.ts - a.ts || b.id - a.id; });
+      });
+    };
     S.listChats = function () {
       return txP(db, ['chats', 'messages'], 'readonly', function (t) {
         return reqP(t.objectStore('chats').getAll()).then(function (cs) {

@@ -16,7 +16,22 @@
     <div class="conn"><span id="conn-t"><i>&#9679;</i> scheda non collegata</span><span id="mem">memoria: -</span></div>
     <div id="list" class="list"></div>
     <button id="newchat" class="fab" aria-label="Nuova chat">+</button>
-    <nav class="nav"><div class="on">Chat</div><div>File e immagini</div><div>Mappa</div><div>Scheda</div></nav>
+    <nav class="nav"><div data-tab="chat" class="on">Chat</div><div data-tab="media">File e immagini</div><div data-tab="map">Mappa</div><div data-tab="card">Scheda</div></nav>
+  </section>
+
+  <!-- tutte le immagini e i file ricevuti e inviati -->
+  <section id="s-files" class="screen">
+    <header class="top"><b class="grow">File e immagini <small id="f-sum"></small></b></header>
+    <div class="fbar"><button type="button" data-f="all" class="on">Tutti</button><button type="button" data-f="image">Immagini</button><button type="button" data-f="file">File</button><input id="f-q" type="search" placeholder="Nominativo" autocapitalize="characters" spellcheck="false"></div>
+    <div id="f-grid" class="fgrid"></div>
+    <nav class="nav"><div data-tab="chat">Chat</div><div data-tab="media" class="on">File e immagini</div><div data-tab="map">Mappa</div><div data-tab="card">Scheda</div></nav>
+  </section>
+
+  <!-- immagine a schermo intero -->
+  <section id="s-zoom" class="screen zoom">
+    <header class="top"><button id="z-back" class="ic" aria-label="Chiudi">&#8592;</button><div class="grow"><b id="z-name"></b><small id="z-sub"></small></div></header>
+    <div id="z-stage" class="zstage"><img id="z-img" alt="immagine" draggable="false"></div>
+    <div class="zbar"><button id="z-save" type="button">Salva</button><button id="z-chat" type="button">Vai alla chat</button><button id="z-del" type="button" class="bad">Elimina</button></div>
   </section>
 
   <!-- una conversazione -->

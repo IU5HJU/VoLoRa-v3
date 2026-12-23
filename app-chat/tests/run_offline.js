@@ -227,7 +227,28 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForFunction(() => Array.prototype.every.call(document.querySelectorAll('.modobar'), b => b.hidden), null, { timeout: 5000 });
   check(true, 'tornata in Voce la barra sparisce');
   check(await p2.locator('#msgs .pic').count() >= 1, 'nella chat compare la bolla con l\'immagine');
+  // zoom e scheda File e immagini (v34)
+  await p2.locator('#msgs .pic').last().click(); await p2.waitForSelector('#s-zoom.on');
+  await p2.waitForFunction(() => { const i = document.getElementById('z-img'); return i.complete && i.naturalWidth > 0; });
+  check(await p2.evaluate(() => document.getElementById('z-img').naturalWidth > 0), 'un tocco sull\'immagine la apre a schermo intero');
+  const t1 = await p2.evaluate(() => document.getElementById('z-img').style.transform);
+  const bx = await p2.locator('#z-stage').boundingBox(); const cx = bx.x + bx.width / 2, cy = bx.y + bx.height / 2;
+  await p2.mouse.dblclick(cx, cy);
+  const t2 = await p2.evaluate(() => document.getElementById('z-img').style.transform);
+  check(t1 !== t2 && /scale\(2\.5\)/.test(t2), 'il doppio tocco ingrandisce (2,5x)');
+  await p2.mouse.dblclick(cx, cy);
+  check(/scale\(1\)/.test(await p2.evaluate(() => document.getElementById('z-img').style.transform)), 'un secondo doppio tocco torna a 1x');
+  await p2.click('#z-back'); await p2.waitForSelector('#s-chat.on');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
+  await p2.click('#s-list .nav [data-tab=media]'); await p2.waitForSelector('#s-files.on #f-grid .ft');
+  check(await p2.locator('#f-grid .ft img').count() >= 1 && (await p2.textContent('#f-sum')).includes('immagin'), 'la scheda File e immagini mostra le immagini di tutte le chat con il riepilogo');
+  check((await p2.locator('#f-grid .ft .who').first().textContent()).length > 0, 'ogni miniatura porta il nominativo');
+  await p2.click('.fbar [data-f=file]'); await p2.waitForTimeout(150);
+  check(await p2.locator('#f-grid .ft img').count() === 0, 'il filtro File nasconde le immagini');
+  await p2.click('.fbar [data-f=image]'); await p2.waitForTimeout(150);
+  await p2.locator('#f-grid .ft').first().click(); await p2.waitForSelector('#s-zoom.on');
+  await p2.click('#z-back'); await p2.waitForSelector('#s-files.on');
+  await p2.click('#s-files .nav [data-tab=chat]'); await p2.waitForSelector('#s-list.on');
   // jpeg_info.js rilegge i livelli di un JPEG progressivo fatto dall'app (serve all'inoltro delle immagini ricevute)
   const jv = await p2.evaluate(async () => {
     const c = document.createElement('canvas'); c.width = 200; c.height = 150; const x = c.getContext('2d'); for (let i = 0; i < 30; i++) { x.fillStyle = 'hsl(' + (i * 12) + ',70%,50%)'; x.fillRect(i * 7, (i * 29) % 120, 60, 40); }
