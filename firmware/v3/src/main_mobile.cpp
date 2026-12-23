@@ -1756,7 +1756,7 @@ void loop() {
 #endif
   dialogTick(now);                                               // il via al BEGIN dopo il SI, con l'attesa di kGoDelayS
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
-  else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); readyTick(now); { v3::PosHeard ph; while (station->takePosition(&ph)) heardEvent(0, false, ph.pos, static_cast<int>(ph.rssi), static_cast<int>(ph.snr), ph.rung, ph.call); } }       // i beacon di posizione sentiti a R10 vanno all'app (prima la coda non veniva mai letta)
+  else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); readyTick(now); { PosHeard ph; while (station->takePosition(&ph)) heardEvent(0, false, ph.pos, static_cast<int>(ph.rssi), static_cast<int>(ph.snr), ph.rung, ph.call); } }       // i beacon di posizione sentiti a R10 vanno all'app (prima la coda non veniva mai letta)
   if (rxDirty && bridge) { bridge->setRxState(rxPh, rxVal, rxFrom, rxWhat); rxDirty = false; }
   bridge->poll(now);
   { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) { station->returnToRendezvous(now); loopStatPrint(); } wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte
