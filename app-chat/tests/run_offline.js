@@ -122,7 +122,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       riproduci: async o => { window.__riprod = o.b64.length; },
       fermaRiproduci: async () => { window.__fermaRiprod = true; },
       locatore: async o => { st = Object.assign({}, st, { posLoc: o.loc, posSorgente: o.loc ? 'locatore' : 'nessuna' }); window.__loc = o.loc; fire(); return Object.assign({}, st); },
-      invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'inizio', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 5); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'chiedo', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 8); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'si', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 14); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'invio', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 200, rung: 7 })), 20); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 1, cur: 10, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 30); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 4, cur: 10, target: 7, rec: 8, exp: 8, level: -112, fresh: 1 })), 40); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 5, cur: 7, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 50); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), 250); },
+      invia: async o => { window.__inv = o; setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'inizio', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 5); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'chiedo', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 8); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'si', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 })), 14); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'invio', pct: 0, esito: -1, codice: 0, motivo: 0, eta: 200, rung: 7 })), 20); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 1, cur: 10, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 30); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 4, cur: 10, target: 7, rec: 8, exp: 8, level: -112, fresh: 1 })), 40); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 5, cur: 7, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 50); setTimeout(() => ls4.forEach(f => f({ id: o.id, phase: 5, cur: 1, target: -1, rec: 0, exp: 0, level: 0, fresh: 0 })), 110); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'avanza', pct: 50, esito: -1, codice: 0, motivo: 0 })), 80); setTimeout(() => ls3.forEach(f => f({ id: o.id, fase: 'fine', pct: 100, esito: 0, codice: 0, motivo: 0 })), window.__fineMs || 250); },
       inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
       inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
@@ -200,6 +200,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForFunction(() => /livell/.test(document.getElementById('m-body').textContent), null, { timeout: 15000 });
   const infoImg = await p2.textContent('#m-body');
   check(/3 livelli/.test(infoImg), 'l\'immagine e\' un JPEG progressivo a 3 livelli (' + (infoImg.match(/\d+×\d+ pixel[^.]*/) || [''])[0] + ')');
+  await p2.evaluate(() => { window.__fineMs = 900; });          // la fine arriva dopo un po': cosi' si guarda la bolla durante l'invio
   await p2.click('#m-btns button:has-text("Invia")');
   // la scheda e' in Voce (nessun «modo Dati» dalla scheda): prima dell'immagine l'app chiede di passare ai Dati e manda MODO DATI
   await p2.waitForSelector('#m-title:has-text("Passo ai Dati")', { timeout: 8000 });
@@ -208,6 +209,10 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForFunction(() => (window.__cmd || []).includes('MODO DATI'), null, { timeout: 8000 });
   check(true, 'dopo il «si» l\'app manda alla scheda il comando MODO DATI');
   await p2.waitForFunction(() => window.__inv && window.__inv.kind === 2, null, { timeout: 12000 });
+  { const t = await p2.evaluate(() => new Promise(res => { const t0 = Date.now(); (function g() { const rr = document.querySelectorAll('#msgs .rl'); const r = rr[rr.length - 1]; const x = r ? r.textContent : ''; if (/R1\b/.test(x) && /dati: circa/.test(x)) return res(x); if (Date.now() - t0 > 2000) return res(x); setTimeout(g, 10); })(); }));
+    check(/R1\b/.test(t) && /dati: circa \d+ s/.test(t) && !/lento/.test(t), 'a R1 FSK la bolla NON dice «lento»: il tempo dei dati si ricalcola per il gradino in uso (' + t.replace(/\s+/g, ' ').slice(0, 90) + ')'); }
+  await p2.evaluate(() => { window.__fineMs = 250; });
+  await p2.waitForTimeout(900);
   check(await p2.locator('.modobar:visible').count() >= 1, 'la scheda e\' in Dati: compare la barra «Torna in Voce standard»');
   check(await p2.evaluate(() => { try { return localStorage.getItem('vl_dati_ok') === '1'; } catch (e) { return false; } }), 'la scelta di passare ai Dati si ricorda');
   const oi = await p2.evaluate(() => window.__inv);
@@ -247,7 +252,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.waitForTimeout(500);
   check(await p2.evaluate(() => { const b = document.getElementById('msgs'); return b.scrollHeight - b.scrollTop - b.clientHeight < 5; }), 'aperta la chat si resta in fondo: l\'ultima bolla e la riga radio si vedono intere');
   const rl = await p2.locator('#msgs .rl').last().textContent();
-  check(/R7/.test(rl) && /LoRa 250 kHz SF9/.test(rl) && /dettaglio/.test(rl), 'la bolla porta la riga radio con il gradino (' + rl.replace(/\s+/g, ' ').trim() + ')');
+  check(/R1/.test(rl) && /FSK 100 kbit/.test(rl) && /dettaglio/.test(rl), 'la bolla porta la riga radio con il gradino finale R1 FSK (' + rl.replace(/\s+/g, ' ').trim() + ')');
   await p2.locator('#msgs .rl').last().click(); await p2.waitForSelector('#m-body .rtab');
   const dt = await p2.textContent('#m-body');
   check(/Avviso a R5/.test(dt) && /Avviso concluso/.test(dt) && /Cerco il destinatario/.test(dt) && /8 su 8 ricevute.*regge/.test(dt) && /Invio a R7 LoRa/.test(dt) && /Consegnato/.test(dt), 'toccando la riga si apre il dettaglio con le fasi della negoziazione');
