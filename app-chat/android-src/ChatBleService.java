@@ -153,7 +153,7 @@ public class ChatBleService extends Service {
     private LocationManager lm = null;
     private boolean gpsAttivo = false, posAny = false;
     private double posLat = 0, posLon = 0;
-    private long posMs = 0;
+    private long posMs = 0, posLogMs = 0;       // il diario scrive la posizione al massimo una volta al minuto (con il telefono in movimento erano 3 righe ogni 3 s e coprivano tutto il resto)
     private String posSorg = "";
     private Runnable posLoop = null;
     private boolean scritturaInCorso = false;
@@ -362,7 +362,7 @@ public class ChatBleService extends Service {
             main.post(new Runnable() { @Override public void run() {
                 if (g != gatt) return;
                 scritturaConfermata = true; scritturaInCorso = false;
-                log((infoRicevuto ? "comando scritto: stato " : "HELLO scritto: stato ") + st + (st == 0 || infoRicevuto ? "" : " (se Android chiede il codice a 6 cifre della scheda, inseriscilo)"));
+                if (st != 0 || !infoRicevuto) log((infoRicevuto ? "comando scritto: stato " : "HELLO scritto: stato ") + st + (st == 0 || infoRicevuto ? "" : " (se Android chiede il codice a 6 cifre della scheda, inseriscilo)"));
                 if (st != BluetoothGatt.GATT_SUCCESS && !infoRicevuto) riprovaHello(g);
                 pompaCmd(g);
             } });
@@ -550,7 +550,7 @@ public class ChatBleService extends Service {
         if (blocco == null) return;
         byte[] cmd = new byte[8]; cmd[0] = 0x02; System.arraycopy(blocco, 0, cmd, 1, 7);
         posAny = true; posMs = now; posSorg = haFix ? "gps" : "locatore"; posLat = ultLat; posLon = ultLon;
-        log("posizione alla scheda: " + (haFix ? String.format(Locale.US, "GPS %.5f, %.5f%s", ultLat, ultLon, fresco ? "" : " (ultimo punto, " + ((now - ultMs) / 1000) + " s fa)") : "locatore " + loc));
+        if (forza || now - posLogMs >= 60000L) { posLogMs = now; log("posizione alla scheda: " + (haFix ? String.format(Locale.US, "GPS %.5f, %.5f%s", ultLat, ultLon, fresco ? "" : " (ultimo punto, " + ((now - ultMs) / 1000) + " s fa)") : "locatore " + loc)); }
         accoda(cmd);
     }
 
@@ -858,7 +858,7 @@ public class ChatBleService extends Service {
         if (ok) {
             if (dati) codaDati.removeFirst(); else codaCmd.removeFirst();
             scritturaInCorso = true;
-            if (!dati) log("inviato comando 0x" + String.format(Locale.US, "%02X", d[0] & 255));
+            if (!dati && (d[0] & 255) != 0x02) log("inviato comando 0x" + String.format(Locale.US, "%02X", d[0] & 255));
             else main.postDelayed(new Runnable() { @Override public void run() { if (scritturaInCorso && gatt != null) { scritturaInCorso = false; pompaCmd(gatt); } } }, 400L);       // se Android non conferma una scrittura senza risposta, si va avanti lo stesso
         } else {
             log("scrittura 0x" + String.format(Locale.US, "%02X", d[0] & 255) + " rifiutata dal telefono: riprovo fra 1 s");
