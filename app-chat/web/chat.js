@@ -120,7 +120,7 @@
     var chats = (await S.listChats()).filter(function (c) { return c.lastTs > 0; }), box = $('list'); box.textContent = '';      // una chat senza messaggi non compare (come WhatsApp)
     var u = await S.usage(); $('mem').textContent = 'memoria: ' + u.messages + ' messaggi, ' + kb(u.bytes);
     if (!chats.length) {
-      var e = el('div', 'empty'); e.appendChild(el('b', '', 'Nessuna chat')); e.appendChild(el('div', '', 'Tocca + per scrivere a un nominativo, oppure apri il menu per caricare un esempio.')); box.appendChild(e); return;
+      var e = el('div', 'empty'); e.appendChild(el('b', '', 'Nessuna chat')); e.appendChild(el('div', '', 'Tocca + per scrivere a un nominativo.')); box.appendChild(e); return;
     }
     chats.forEach(function (c) {
       var it = el('div', 'it'), av = el('div', 'av ' + avCls(c), avText(c)), m = el('div', 'm'), l1 = el('div', 'l1'), b = el('b', '', c.name), l2 = el('div', 'l2');
@@ -499,14 +499,12 @@
   $('menu').addEventListener('click', async function () {
     var u = await S.usage(), body = el('div');
     body.appendChild(el('div', 'muted', 'Memoria: ' + u.messages + ' messaggi, ' + kb(u.bytes) + '. Tutto resta sul telefono finche\' non lo cancelli.'));
-    body.appendChild(item('Nuova chat', 'scrivi a un nominativo', newChat));
     body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(datiOk() ? 'Immagini: chiedi prima di passare ai Dati' : 'Immagini: passa ai Dati senza chiedere', datiOk() ? 'adesso passa da solo; tocca per tornare a chiedere' : 'adesso chiede conferma; tocca per passare da solo', function () { datiOkSet(!datiOk()); toast(datiOk() ? 'Le immagini portano la scheda in Dati senza chiedere' : 'Prima di passare ai Dati chiedero\' conferma'); }));
     body.appendChild(item('Diario', 'che cosa ha fatto l\'app: scheda, invii, posizione, aggiornamenti', diarioDlg));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
-    body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Aggiorna l\'app', 'scarica l\'ultima versione e la installa sopra questa', aggiornaApp));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Esci dall\'app', 'ferma il collegamento e chiude l\'app del tutto', function () { window.VLBle.esci().catch(function () { /* l'app si sta chiudendo */ }); }));
     body.appendChild(item('Cancella tutto', 'tutti i messaggi, dal telefono', function () { confirmBox('Cancellare tutto?', 'Si cancellano tutte le chat e i messaggi dal telefono. Non si puo\' annullare: se vuoi tenerli, prima esportali.', 'Cancella tutto', async function () { await S.deleteAll(); await renderList(); }); }, 'bad'));
@@ -656,7 +654,7 @@
       };
       window.VLBle.onArrivo(drena); drena();
     }
-    window.VLCHAT = { store: S, openChat: openChat, renderList: renderList };
+    window.VLCHAT = { store: S, openChat: openChat, renderList: renderList, loadSample: loadSample };      // loadSample: solo per le prove di pagina (la voce di menu e' stata tolta il 23/12/2026)
     await renderList();
   })();
 })();

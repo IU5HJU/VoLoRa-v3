@@ -31,7 +31,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await page.waitForSelector('#list .empty');
 
   check(await items().count() === 0 && (await page.textContent('#list')).includes('Nessuna chat') && (await page.textContent('#mem')).includes('0 messaggi'), 'senza rete e senza messaggi: elenco vuoto e memoria a zero');
-  await openMenu('Carica un esempio'); await page.waitForSelector('#list .it');
+  await page.evaluate(async () => { await window.VLCHAT.loadSample(); await window.VLCHAT.renderList(); }); await page.waitForSelector('#list .it');
   check(await items().count() === 5, 'l\'esempio carica 5 chat');
   const lt = await page.textContent('#list');
   check(lt.includes('IZ5FSN') && lt.includes('CQ \u00b7 tutti') && lt.includes('IU5SEK/N') && lt.includes('IK5PWR') && lt.includes('IU5HJU/N'), 'i nominativi e la chat CQ ci sono');
@@ -214,6 +214,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.evaluate(() => { window.__fineMs = 250; });
   await p2.waitForTimeout(900);
   check(await p2.locator('.modobar:visible').count() >= 1, 'la scheda e\' in Dati: compare la barra «Torna in Voce standard»');
+  check(await p2.evaluate(() => { const b = [...document.querySelectorAll('.modobar')].find(x => x.offsetParent), m = document.getElementById('msgs'); return !!b && b.getBoundingClientRect().bottom <= m.getBoundingClientRect().top + 1; }), 'la barra gialla sta fissa in alto, sotto l\'intestazione e sopra i messaggi (anche dentro la chat)');
   check(await p2.evaluate(() => { try { return localStorage.getItem('vl_dati_ok') === '1'; } catch (e) { return false; } }), 'la scelta di passare ai Dati si ricorda');
   const oi = await p2.evaluate(() => window.__inv);
   check(oi.kind === 2 && oi.dest === 'IZ5FSN' && oi.ends.length === 3 && oi.w > 0 && oi.h > 0 && oi.b64.length > 500, 'l\'invio passa al plugin: tipo immagine, 3 livelli, ' + oi.w + 'x' + oi.h + ', ' + Math.round(oi.b64.length * 0.75) + ' byte');

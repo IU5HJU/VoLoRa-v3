@@ -22,6 +22,7 @@
   <!-- una conversazione -->
   <section id="s-chat" class="screen">
     <header class="top"><button id="back" class="ic" aria-label="Indietro">&#8592;</button><div id="c-av" class="av"></div><div class="grow"><b id="c-name"></b><small id="c-sub"></small></div><button id="cmenu" class="ic" aria-label="Menu della chat">&#8942;</button></header>
+    <div class="modobar" hidden><span>Scheda in modo Dati: la voce e' spenta</span><button type="button">Torna in Voce standard</button></div>
     <div id="msgs" class="chat"></div>
     <div id="rec" class="rec" hidden>
       <div class="tm"><span class="dot"></span><span id="rec-t">0:00</span><span class="lim">massimo 0:30</span></div>
@@ -29,7 +30,6 @@
       <div class="slide">&#9664; scorri per annullare &nbsp;&middot;&nbsp; rilascia per inviare</div>
       <div id="rec-est" class="est"></div>
     </div>
-    <div class="modobar" hidden><span>Scheda in modo Dati: la voce e' spenta</span><button type="button">Torna in Voce standard</button></div>
     <div class="via" id="via">Invio <b id="via-b">diretto</b> &middot; <span class="muted">i testi partono da soli appena la scheda e' pronta</span> <label class="mc" id="mc-l"><input type="checkbox" id="mc"> compatibile MeshCom <span class="muted">(ASCII, 150)</span></label></div>
     <div class="comp"><button id="att" class="att" aria-label="Allega un'immagine"><svg viewBox="0 0 24 24"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5l3.5-4.5z"/></svg></button><input id="txt" class="inp" placeholder="Messaggio" autocomplete="off"><button id="send" class="mic" aria-label="Invia" hidden><svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></button><button id="mic" class="mic" aria-label="Tieni premuto per registrare"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/></svg></button></div>
   </section>
