@@ -18,6 +18,7 @@ constexpr int kLiveBlocks = 8;            // 8 kB di RAM: una finestra di 16 fra
 constexpr int kLiveAhead = 3;             // blocchi chiesti in anticipo oltre quello che serve
 constexpr double kLiveBudgetS = 600.0;
 constexpr uint8_t kDiagStall = 100, kDiagCancelled = 101, kDiagDenied = 102, kDiagNoAnswer = 103;   // 102: il destinatario ha risposto NO alla richiesta in voce; 103: nessuna risposta     // E_DIAG: oltre ai motivi del protocollo (FailKind 0-7): telefono sparito, annullato
+constexpr double kRxGapS = 0.015;      // un pezzo verso il telefono ogni 15 ms (23/12/2026: a raffica, circa 150 notifiche in meno di un secondo, il Bluetooth ne perdeva e la foto arrivava bucata)
 constexpr size_t kRxChunk = 48;           // byte per notifica su data_out (MTU minimo 64 meno 3 meno 5 di intestazione)
 
 struct LiveSink {
@@ -575,7 +576,8 @@ class LiveBridge : public img::ObjectSource {
   }
   void pumpRx() {
     if (!rxPending_ || !connected_) return;
-    for (int c = 0; c < 4 && rxPos_ < rxSize_; c++) {
+    if (now_ - rxLastAt_ < kRxGapS) return;
+    for (int c = 0; c < 1 && rxPos_ < rxSize_; c++) {
       uint8_t buf[kRxChunk];
       size_t n = 0;
       while (n < kRxChunk && rxPos_ + n < rxSize_) {                        // i pezzi da 16 B dal negozio del mezzo
@@ -583,7 +585,7 @@ class LiveBridge : public img::ObjectSource {
         uint8_t pb[kPiece];
         const size_t m = rxStore_->get(static_cast<uint16_t>(pos / kPiece), pb);
         const size_t from = pos % kPiece;
-        if (m <= from) { n = kRxChunk; break; }
+        if (m <= from) break;                                                // pezzo mancante nel negozio: si manda quello che c'e' (prima n = kRxChunk spediva byte non letti)
         size_t take = m - from;
         if (take > kRxChunk - n) take = kRxChunk - n;
         if (take > rxSize_ - pos) take = rxSize_ - pos;
@@ -592,7 +594,7 @@ class LiveBridge : public img::ObjectSource {
       }
       if (n == 0 || n > kRxChunk) break;
       if (!sink_->rxChunk(rxObj_, rxPos_, buf, n)) { rxRetries_++; break; }                 // coda piena: lo stesso pezzo riparte al giro dopo (prima si perdeva in silenzio e l'oggetto arrivava bucato)
-      rxPos_ += static_cast<uint32_t>(n);
+      rxPos_ += static_cast<uint32_t>(n); rxLastAt_ = now_;
     }
     if (rxPos_ >= rxSize_ && !rxPassed_) {
       rxPassed_ = true; rxDoneAt_ = now_;                                                  // tutto passato: l'oggetto resta qui finche' il telefono non conferma (C_RX_ACK) o chiede un pezzo perso (C_RX_FROM)
@@ -647,7 +649,7 @@ class LiveBridge : public img::ObjectSource {
   int seenDone_ = 0;
   bool rxPending_ = false;
   uint16_t rxObj_ = 0;
-  uint32_t rxSize_ = 0, rxPos_ = 0, rxRetries_ = 0, rxResent_ = 0; bool rxPassed_ = false; double rxDoneAt_ = 0;
+  uint32_t rxSize_ = 0, rxPos_ = 0, rxRetries_ = 0, rxResent_ = 0; bool rxPassed_ = false; double rxDoneAt_ = 0, rxLastAt_ = -1;
 };
 
 }  // namespace ble
