@@ -54,6 +54,8 @@ int main() {
     CHECK(fits(sb), "avviso BOOST: sta nello schermo"); }
   { Screen t; Input d = in; build(d, &t); CHECK(std::strcmp(t.tag, "DAT") == 0, "riga in alto, Dati: sigla DAT");
     d.voiceStd = true; Screen u; buildVoice(d, &u); CHECK(std::strcmp(u.tag, "S") == 0, "riga in alto, voce standard: sigla S");
+    { Input n; n.call = "IK5XYZ"; n.freqMhz = 433.475; n.voice = Voice::Idle; n.voiceStd = true; n.notice = "DATI TRA 3s PTT=NO"; Screen ns; buildVoice(n, &ns); CHECK(std::strcmp(ns.l38, "DATI TRA 3s PTT=NO") == 0, "voce standard a riposo: l'avviso si vede sul display");
+      Input q = n; q.notice = ""; Screen qs; buildVoice(q, &qs); CHECK(std::strcmp(qs.l38, "DATI TRA 3s PTT=NO") != 0, "senza avviso la riga resta quella di prima"); }
     d.voiceStd = false; d.voiceDirect = true; buildVoice(d, &u); CHECK(std::strcmp(u.tag, "DIR") == 0, "riga in alto, voce diretta: sigla DIR");
     build(d, &t); CHECK(std::strcmp(t.tag, "DIR") == 0 && std::strlen(t.head) + std::strlen(t.tag) <= 21, "sigla DIR anche a riposo/menu, entra nella riga"); }
   CHECK(std::strcmp(s.left, "Vol 7/10") == 0 && std::strcmp(s.batt, "(Batt=4.12V)") == 0 && !s.lowBatt, "ultima riga come la v2: Vol 7/10 e batteria nel formato di Guzman");

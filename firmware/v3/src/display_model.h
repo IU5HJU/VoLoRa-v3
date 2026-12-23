@@ -223,6 +223,7 @@ inline void buildVoice(const Input& in, Screen* s) {
         put(s->l47, sizeof(s->l47), in.voicePeer[0] ? "Menu: Chiama l'ultimo" : "o chiama dal telefono");
       }
     }
+    if (in.notice[0]) put(s->l38, sizeof(s->l38), in.notice);     // l'avviso (immagine in arrivo, conto alla rovescia...) si vede anche a riposo in voce: prima compariva solo sulle schermate dei Dati (23/12/2026)
   } else if (in.voice == Voice::Connected) {
     std::snprintf(s->head, sizeof(s->head), "%s", title);
     if (in.voiceTalk == 1) std::snprintf(s->big, sizeof(s->big), "TX %.9s", in.call[0] ? in.call : "-");
