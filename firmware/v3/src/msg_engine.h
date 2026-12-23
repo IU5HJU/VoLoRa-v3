@@ -88,16 +88,13 @@ class Engine {
     Out& o = q_[0];
     switch (ph_) {
       case Ph::Idle: start(now); break;
-      case Ph::WaitAttempt: if (now >= t_) { plan(now); ph_ = Ph::SendA; } break;
-      case Ph::SendA:    // dopo la prima copia di un diretto si ascolta SUBITO l'ACK (la radio e' a meta' duplex: una seconda copia in arrivo coprirebbe l'ACK); la seconda copia parte solo se l'ACK non arriva
-        if (now >= t_ && sendCopy(o, now)) { if (o.ack) { t_ = now + airS_; ph_ = Ph::ListenA; } else { t_ = now + airS_ + kCopyGapS; ph_ = Ph::SendB; } }
+      case Ph::WaitAttempt: if (now >= t_) { plan(now); ph_ = Ph::Send; } break;
+      case Ph::Send:     // una copia alla volta, a gradini alternati (R10, R5, R10, R5: 23/12/2026). Dopo ogni copia di un diretto si ascolta SUBITO l'ACK (la radio e' a meta' duplex: una copia in partenza coprirebbe l'ACK)
+        if (now >= t_ && sendCopy(o, now)) { if (o.ack) { t_ = now + airS_; ph_ = Ph::ListenStart; } else { t_ = now + airS_; ph_ = Ph::Gap; } }
         break;
-      case Ph::ListenA: if (now >= t_) { air_->listen(plan_[pi_]); t_ = now + ackWindowS(); ph_ = Ph::ListenAWait; } break;
-      case Ph::ListenAWait: if (now >= t_) { t_ = now; ph_ = Ph::SendB; } break;
-      case Ph::SendB: if (now >= t_ && sendCopy(o, now)) { t_ = now + airS_; ph_ = o.ack ? Ph::ListenStart : Ph::NextRung; } break;
-      case Ph::ListenStart: if (now >= t_) { air_->listen(plan_[pi_]); t_ = now + ackWindowS(); ph_ = Ph::Listen; } break;
-      case Ph::Listen: if (now >= t_) nextRung(now); break;
-      case Ph::NextRung: if (now >= t_) nextRung(now); break;
+      case Ph::ListenStart: if (now >= t_) { air_->listen(step_[si_]); t_ = now + ackWindowS(); ph_ = Ph::Listen; } break;
+      case Ph::Listen: if (now >= t_) nextStep(now); break;
+      case Ph::Gap: if (now >= t_) nextStep(now); break;
     }
   }
 
@@ -116,7 +113,7 @@ class Engine {
   uint8_t peerHeard(const char* call, double now) const { const Peer* p = findPeer(call); return p && now - p->t <= kPeerTtlS ? p->heard : 0; }
 
  private:
-  enum class Ph : uint8_t { Idle, WaitAttempt, SendA, ListenA, ListenAWait, SendB, ListenStart, Listen, NextRung };
+  enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { char to[9]; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
   struct Seen { char frm[9]; uint8_t ident; double t, lastAck; uint8_t mask; bool used; };
@@ -136,37 +133,38 @@ class Engine {
     Status& s = st_[nst_++]; s.ident = ident; s.kind = k; s.heard = heard; s.rssi = rssi; s.snr = snr; s.attempts = attempts;
   }
 
-  double ackWindowS() const { return kAckDelayS + air_->airtimeS(18, plan_[pi_]) + kAckGuardS; }
+  double ackWindowS() const { return kAckDelayS + air_->airtimeS(18, step_[si_]) + kAckGuardS; }
   // ---- invio
   void start(double now) {
     Out& o = q_[0];
-    attempt_ = 0; t0_ = now; t_ = now; sentEmitted_ = false; copyKey_ = -1;
+    attempt_ = 0; t0_ = now; t_ = now; sentEmitted_ = false;
     (void)o;
     ph_ = Ph::WaitAttempt;
   }
   void plan(double now) {
     Out& o = q_[0];
-    np_ = 0; pi_ = 0; copy_ = 0;
-    if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5)) { plan_[np_++] = mesh::kMsgRungR5; }                // «si puo' andare piu' veloci»
-    else if (attempt_ < 2) { plan_[np_++] = mesh::kMsgRungR10; plan_[np_++] = mesh::kMsgRungR5; }                                      // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
-    else { plan_[np_++] = mesh::kMsgRungR10; plan_[np_++] = mesh::kMsgRungR5; plan_[np_++] = mesh::kMsgRungR11; }                  // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
+    uint8_t r[3]; int nr = 0;
+    if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5
+    else if (attempt_ < 2) { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; }                    // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
+    else { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR11; }         // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
+    ns_ = 0; si_ = 0; copied_ = 0;
+    for (int pass = 0; pass < 2; pass++) for (int k = 0; k < nr; k++) step_[ns_++] = r[k];                 // INTERCALATE: R10, R5, R10, R5 (due copie per gradino come prima): chi e' in Voce riceve la prima copia a R5 dopo circa 4 s invece di 9
     t_ = now; airS_ = 0;
   }
   bool sendCopy(Out& o, double now) {
     uint8_t buf[256];
-    const uint8_t rung = plan_[pi_];
+    const uint8_t rung = step_[si_];
     const size_t n = mesh::encMsg(buf, sizeof buf, me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, nullptr, o.meshcom);
     if (!n || !air_->send(buf, n, rung)) return false;
     airS_ = air_->airtimeS(n, rung);
     if (!sentEmitted_) { sentEmitted_ = true; pushStatus(o.ident, StatusKind::Sent, 0, 0, 0, 1); }
-    const int key = attempt_ * 4 + pi_;
-    if (key != copyKey_) { copyKey_ = key; pushStatus(o.ident, StatusKind::Copy, rung, 0, 0, attempt_ + 1); }          // una notizia per gradino e tentativo (non per ogni copia)
+    if (!(copied_ & (1u << rung))) { copied_ = static_cast<uint8_t>(copied_ | (1u << rung)); pushStatus(o.ident, StatusKind::Copy, rung, 0, 0, attempt_ + 1); }          // una notizia per gradino e tentativo (non per ogni copia)
     (void)now;
     return true;
   }
-  void nextRung(double now) {
-    pi_++;
-    if (pi_ < np_) { ph_ = Ph::SendA; t_ = now; return; }
+  void nextStep(double now) {
+    si_++;
+    if (si_ < ns_) { ph_ = Ph::Send; t_ = step_[si_] == step_[si_ - 1] ? now + kCopyGapS : now; return; }       // due copie dello stesso gradino di fila (solo se il gradino e' uno): 1 s di pausa
     attemptDone(now);
   }
   void attemptDone(double now) {
@@ -240,8 +238,8 @@ class Engine {
   uint8_t pos_[7];
   uint8_t ident_ = 0;
   Out q_[kQueueMax]; int nq_ = 0;
-  Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0, copyKey_ = -1; bool sentEmitted_ = false;
-  uint8_t plan_[3]; int np_ = 0, pi_ = 0, copy_ = 0;
+  Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0; bool sentEmitted_ = false;
+  uint8_t step_[6]; int ns_ = 0, si_ = 0; uint8_t copied_ = 0;
   Peer peers_[kPeers];
   Seen seen_[kDedupeN] = {};
   PendAck pend_[kAckQ] = {};

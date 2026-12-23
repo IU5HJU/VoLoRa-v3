@@ -84,6 +84,14 @@ int main() {
     a.submit("IZ5FSN", T("x"), 1, false, 0.0); a.onFrame(ak, m, 1, -60, 8, 0.5);
     CHECK(a.peerListens("IZ5FSN", 1.0) == mesh::kHeardR10, "un ACK che dice «ho sentito R10» = ascolta a R10 (modo Dati)");
   }
+  { // 2c. destinatario in Voce (non sente R10): con le copie INTERCALATE (R10, R5, R10, R5) la prima copia a R5 esce dopo la prima finestra ACK, non dopo due copie a R10 con le loro finestre
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;
+    a.submit("IZ5FSN", T("voce"), 4, false, 0); double done = -1;
+    for (double t = 0.5; t <= 30.0 && done < 0; t += 0.5) { run(w, a, b, t); if (!a.busy()) done = t; }
+    std::printf("  destinatario in Voce, primo messaggio: consegnato dopo %.1f s\n", done);
+    CHECK(done > 0 && done <= 7.0, "primo messaggio verso uno in Voce: ACK entro 7 s (%.1f)", done);
+    CHECK(w.n[0].sent[1] == 1 && w.n[0].sent[0] == 1, "una sola copia a R10 e una a R5 prima dell'ACK (R10 %d, R5 %d)", w.n[0].sent[1], w.n[0].sent[0]);
+  }
   { // 3. memoria: il messaggio dopo, se B ci ha sentito a R5, parte solo a R5
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;      // B in Voce: R10 non lo sente
     a.submit("IZ5FSN", T("uno"), 3, false, 0); run(w, a, b, 20);
