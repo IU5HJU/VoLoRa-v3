@@ -138,7 +138,7 @@ public class ChatBleService extends Service {
     private BluetoothGattCharacteristic cCmd = null, cEvt = null, cDati = null, cDataIn = null;
     private int passo = 0, tentativiHello = 0;
     // Ricezione (3b2): oggetti in arrivo dalla radio (E_RX, poi pezzi data_out [obj(2), offset(3), dati]) e coda dei comandi verso la scheda (gli ACK) una scrittura alla volta
-    private static class Rx { int kind, size; long crc; String da, a = ""; byte[] buf; int got; long t; }
+    private static class Rx { int kind, size; long crc; String da, a = ""; byte[] buf; int got; long t, ultimo, richiesto; int richieste; }
     private final java.util.LinkedHashMap<Integer, Rx> inArrivo = new java.util.LinkedHashMap<Integer, Rx>();
     private final java.util.ArrayDeque<byte[]> codaCmd = new java.util.ArrayDeque<byte[]>(), codaDati = new java.util.ArrayDeque<byte[]>();
     // Invio (3c1): un solo oggetto alla volta. Eventi verso la pagina: fase "inizio" | "invio" | "avanza" | "fine" (esito 0 consegnato, 1 fallito, 2 annullato, 3 errore della scheda con codice)
@@ -850,9 +850,35 @@ public class ChatBleService extends Service {
         // Dal firmware del 21/12/2026: in coda al nominativo, [lunghezza destinatario, destinatario] («CQ» = CQ di gruppo). Un firmware vecchio non lo manda: destinatario vuoto
         int p = 12 + (v[11] & 255);
         r.a = (v.length > p && v.length >= p + 1 + (v[p] & 255)) ? new String(v, p + 1, v[p] & 255, java.nio.charset.StandardCharsets.US_ASCII) : "";
+        r.ultimo = r.t;
         inArrivo.put(obj, r);
+        armaControlloRx();
         while (inArrivo.size() > 8) { Integer primo = inArrivo.keySet().iterator().next(); inArrivo.remove(primo); }       // gli incompleti piu' vecchi si scartano
         log("in arrivo da " + r.da + ": oggetto " + obj + ", " + (r.kind == 0 ? "testo" : r.kind == 2 ? "immagine" : "file") + ", " + r.size + " byte" + (r.a.isEmpty() ? "" : ", per " + r.a));
+    }
+
+    // C_RX_FROM 0x15 [obj(2), offset(3)] (23/12/2026): una notifica persa lasciava l'oggetto bucato e l'app lo buttava (foto con doppia spunta del mittente e niente nell'app): si chiede di rimandare da dove manca.
+    private void chiediRimando(int obj, Rx r) {
+        long ora = SystemClock.elapsedRealtime();
+        if (ora - r.richiesto < 1500) return;                       // una richiesta alla volta: i pezzi gia' in volo arrivano fuori ordine e si ignorano
+        if (++r.richieste > 10) { log("oggetto " + obj + ": troppe richieste di rimando (" + r.got + " di " + r.size + " byte), lo lascio"); inArrivo.remove(obj); return; }
+        r.richiesto = ora;
+        accoda(new byte[] { 0x15, (byte) (obj >> 8), (byte) obj, (byte) (r.got >> 16), (byte) (r.got >> 8), (byte) r.got });
+    }
+    private boolean controlloRxArmato = false;
+    private void armaControlloRx() {
+        if (controlloRxArmato) return;
+        controlloRxArmato = true;
+        main.postDelayed(new Runnable() { @Override public void run() {
+            long ora = SystemClock.elapsedRealtime();
+            for (java.util.Map.Entry<Integer, Rx> e : new java.util.ArrayList<>(inArrivo.entrySet())) {
+                Rx r = e.getValue();
+                if (ora - r.ultimo > 4000 && r.got < r.size) { log("oggetto " + e.getKey() + ": fermo a " + r.got + " di " + r.size + " byte da " + ((ora - r.ultimo) / 1000) + " s: chiedo alla scheda di rimandare"); chiediRimando(e.getKey(), r); }
+                if (ora - r.ultimo > 120000) { log("oggetto " + e.getKey() + ": nessuna notizia da 2 minuti, lo lascio"); inArrivo.remove(e.getKey()); }
+            }
+            controlloRxArmato = false;
+            if (!inArrivo.isEmpty()) armaControlloRx();
+        } }, 4000L);
     }
 
     // data_out: [obj(2), offset(3), dati]: si accetta solo il pezzo che continua l'oggetto (come la pagina)
@@ -861,7 +887,11 @@ public class ChatBleService extends Service {
         int obj = (int) rd(v, 0, 2), off = (int) rd(v, 2, 3);
         Rx r = inArrivo.get(obj);
         if (r == null) { if (nDati <= 5) log("data_out per un oggetto sconosciuto (" + obj + ")"); return; }
-        if (off != r.got || off + v.length - 5 > r.size) { log("data_out fuori ordine: oggetto " + obj + ", offset " + off + " invece di " + r.got); return; }
+        if (off != r.got || off + v.length - 5 > r.size) {
+            if (off > r.got) { log("data_out: mancano dei pezzi (oggetto " + obj + ", arrivato " + off + " invece di " + r.got + "): chiedo alla scheda di rimandare"); chiediRimando(obj, r); }
+            return;                                                  // pezzo vecchio o gia' avuto: si ignora
+        }
+        r.ultimo = SystemClock.elapsedRealtime(); r.richieste = 0;
         System.arraycopy(v, 5, r.buf, off, v.length - 5); r.got += v.length - 5;
         if (r.got == r.size) { inArrivo.remove(obj); finito(obj, r); }
     }

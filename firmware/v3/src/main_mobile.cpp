@@ -109,12 +109,12 @@ class DataCb : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c) override { const std::string v = c->getValue(); push(1, reinterpret_cast<const uint8_t*>(v.data()), v.size()); }
 };
 static void bleEvt(const uint8_t* d, size_t n) { if (!chEvt) return; chEvt->setValue(d, n); chEvt->notify(); }
-static void bleData(const uint8_t* d, size_t n) { if (!chDataOut) return; chDataOut->setValue(d, n); chDataOut->notify(); }
+static bool bleData(const uint8_t* d, size_t n) { if (!chDataOut) return false; chDataOut->setValue(d, n); return chDataOut->notify(); }
 
 
 // verso il telefono: solo Bluetooth (il Wi-Fi e il WebSocket sono stati tolti)
 static void linkEvt(const uint8_t* d, size_t n) { if (bleLink) bleEvt(d, n); }
-static void linkData(const uint8_t* d, size_t n) { if (bleLink) bleData(d, n); }
+static bool linkData(const uint8_t* d, size_t n) { return bleLink && bleData(d, n); }
 static const char* linkWord() { return "Bluetooth"; }
 
 static v3::TestLog tlog;
@@ -142,14 +142,15 @@ struct PhoneSink : ble::LiveSink {
     linkEvt(d, n);
   }
   void log(const char* line) override { tlog.add(nowSec(), line); Serial.printf("[prova] %s\n", line); }
-  void rxChunk(uint16_t obj, uint32_t off, const uint8_t* d, size_t n) override {
+  bool rxChunk(uint16_t obj, uint32_t off, const uint8_t* d, size_t n) override {
     // dalla radio al telefono: obj(2) offset(3) byte, a pezzi piccoli (MTU minimo 64)
-    if (!bleConnected || n > 100) return;
+    if (!bleConnected || n > 100) return false;
     uint8_t f[105];
     f[0] = obj >> 8; f[1] = obj & 255; f[2] = (off >> 16) & 255; f[3] = (off >> 8) & 255; f[4] = off & 255;
     memcpy(f + 5, d, n);
-    linkData(f, 5 + n);
+    const bool sent = linkData(f, 5 + n);
     delay(3);
+    return sent;
   }
 };
 static PhoneSink phone;

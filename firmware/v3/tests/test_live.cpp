@@ -83,9 +83,22 @@ struct Phone : LiveSink {
     }
     (void)n;
   }
-  void rxChunk(uint16_t o, uint32_t off, const uint8_t* d, size_t n) override {
-    if (o == rxObj && off + n <= rx.size()) memcpy(rx.data() + off, d, n);
+  int chunkFail = 0, chunkLose = 0, chunksIn = 0; std::vector<char> got;       // prove della consegna al telefono: notifiche rifiutate (la scheda riprova) e notifiche perse in silenzio (il telefono chiede C_RX_FROM)
+  bool rxChunk(uint16_t o, uint32_t off, const uint8_t* d, size_t n) override {
+    if (chunkFail > 0) { chunkFail--; return false; }
+    if (chunkLose > 0) { chunkLose--; return true; }
+    if (o == rxObj && off + n <= rx.size()) {
+      memcpy(rx.data() + off, d, n);
+      if (got.size() != rx.size()) got.assign(rx.size(), 0);
+      for (size_t i = 0; i < n; i++) got[off + i] = 1;
+      chunksIn++;
+      size_t k = 0; while (k < got.size() && got[k]) k++;
+      if (k == got.size() && autoAck) { const uint8_t a[3] = {C_RX_ACK, static_cast<uint8_t>(o >> 8), static_cast<uint8_t>(o & 255)}; br->onCommand(a, 3); }
+    }
+    return true;
   }
+  bool autoAck = true;
+  size_t firstMissing() const { size_t k = 0; while (k < got.size() && got[k]) k++; return k; }
   void drop() { connected = false; epoch++; br->onDisconnect(); }
   void back() { connected = true; br->onConnect(); }
 };
@@ -678,6 +691,42 @@ int main() {
     CHECK(copies >= 1, "E_MSG_STATE di tipo 3: a quale gradino e' uscita la copia (%d)", copies);
     CHECK(noCopy.size() >= 2 && noCopy[0][2] == 0 && noCopy[1][2] == 1 && noCopy[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
     CHECK(!r.pA.msgStates.empty() && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
+  }
+  // 10f. consegna al telefono con notifiche rifiutate o perse (23/12/2026: foto con doppia spunta del mittente e niente nell'app; log «data_out fuori ordine»)
+  {
+    Rig r(21, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(7228, 211);
+    r.pB.chunkFail = 12; r.pB.chunkLose = 3; r.pB.autoAck = false;
+    r.send(60, kKindImage, obj, {2400, 4800, 7228});
+    r.runUntilDone();
+    auto avanti = [&](double sec) { const double end = r.w.t + sec; g_cond = [&r, end] { return r.w.t >= end; }; r.w.run(end + 1, condStop); };
+    avanti(20.0);
+    const size_t mancante = r.pB.firstMissing();
+    CHECK(r.pB.rxEvents == 1 && mancante < obj.size(), "tre notifiche perse in silenzio: l'oggetto arriva bucato (primo pezzo mancante a %zu di %zu)", mancante, obj.size());
+    CHECK(r.brB.rxBusy(), "l'oggetto resta nella scheda finche' il telefono non conferma");
+    const uint8_t rq[6] = {C_RX_FROM, static_cast<uint8_t>(r.pB.rxObj >> 8), static_cast<uint8_t>(r.pB.rxObj & 255), static_cast<uint8_t>(mancante >> 16), static_cast<uint8_t>(mancante >> 8), static_cast<uint8_t>(mancante)};
+    r.brB.onCommand(rq, sizeof rq);
+    avanti(20.0);
+    CHECK(r.pB.firstMissing() == obj.size() && r.pB.rx == obj, "dopo C_RX_FROM l'oggetto arriva intero e identico (mancante a %zu)", r.pB.firstMissing());
+    const uint8_t ak[3] = {C_RX_ACK, static_cast<uint8_t>(r.pB.rxObj >> 8), static_cast<uint8_t>(r.pB.rxObj & 255)};
+    r.brB.onCommand(ak, 3);
+    CHECK(!r.brB.rxBusy(), "con C_RX_ACK la scheda libera l'oggetto");
+    bool lg = false, rt = false; for (const auto& l : r.pB.logs) { if (l.find("rimandare obj") != std::string::npos) rt = true; if (l.find("passati al telefono") == 0) lg = true; }
+    CHECK(lg && rt, "il registro dice che l'app ha chiesto di rimandare e che i byte sono passati");
+  }
+  {   // senza conferma dal telefono (vecchia app): dopo 60 s la scheda lascia l'oggetto
+    Rig r(22, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    const std::vector<uint8_t> obj = randomBytes(900, 221);
+    r.pB.autoAck = false;
+    r.send(61, kKindText, obj, {900});
+    r.runUntilDone();
+    auto avanti = [&](double sec) { const double end = r.w.t + sec; g_cond = [&r, end] { return r.w.t >= end; }; r.w.run(end + 1, condStop); };
+    avanti(20.0);
+    CHECK(r.brB.rxBusy(), "senza C_RX_ACK l'oggetto e' ancora li dopo 20 s");
+    avanti(50.0);
+    CHECK(!r.brB.rxBusy(), "dopo 60 s senza conferma la scheda lo lascia (una vecchia app non resta bloccata)");
   }
   std::printf("firmware/v3 ponte collegato al mezzo: %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;

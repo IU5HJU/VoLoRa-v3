@@ -24,7 +24,8 @@ struct LiveSink {
   virtual ~LiveSink() {}
   virtual void log(const char* line) { (void)line; }                                          // riga per il registro delle prove (opzionale)
   virtual void evt(const uint8_t* d, size_t n) = 0;                                          // notifica su `evt`
-  virtual void rxChunk(uint16_t obj, uint32_t off, const uint8_t* d, size_t n) = 0;          // notifica su `data_out` (il guscio mette obj(2) off(3) davanti)
+  virtual bool rxChunk(uint16_t obj, uint32_t off, const uint8_t* d, size_t n) = 0;       // false = la notifica non e' partita (coda del Bluetooth piena): si riprova lo stesso pezzo (23/12/2026)
+  //          // notifica su `data_out` (il guscio mette obj(2) off(3) davanti)
 };
 
 class LiveBridge : public img::ObjectSource {
@@ -134,6 +135,15 @@ class LiveBridge : public img::ObjectSource {
         ok = textCommand(b, n);
       } else if (c == C_MSG_SEND) {
         ok = msgCommand(b, n);
+      } else if (c == C_RX_FROM) {                                   // [obj(2), offset(3)]: il telefono ha perso dei pezzi: si rimanda da quel punto
+        if (n != 6) ok = false;
+        else {
+          const uint16_t obj = static_cast<uint16_t>(detail::rd(b + 1, 2)); const uint32_t off = detail::rd(b + 3, 3);
+          if (rxPending_ && obj == rxObj_ && off < rxSize_) {
+            char line[96]; snprintf(line, sizeof line, "il telefono chiede di rimandare obj %u da %u (aveva %u di %u byte)", static_cast<unsigned>(obj), static_cast<unsigned>(off), static_cast<unsigned>(off), static_cast<unsigned>(rxSize_)); sink_->log(line);
+            rxPos_ = off; rxPassed_ = false; rxResent_++;
+          } else err(obj, ERR_UNKNOWN_OBJ);
+        }
       } else if (c == C_POSITION) {
         if (n != 8 || (b[1] != 0 && b[1] != 1) || (b[1] == 0 && !detail::ascii(b + 2, 6))) ok = false;
         else { memcpy(phonePos_, b + 1, 7); havePhone_ = true; refreshPos(); }
@@ -144,7 +154,7 @@ class LiveBridge : public img::ObjectSource {
         else {
           const uint16_t obj = static_cast<uint16_t>(detail::rd(b + 1, 2));
           if (c == C_CANCEL) cancel(obj); else if (c == C_RESUME) resume(obj);      // C_RX_ACK: la copia e' gia' liberata a fine consegna
-          if (c == C_RX_ACK) { char line[80]; snprintf(line, sizeof line, "il telefono ha confermato la ricezione obj %u (C_RX_ACK)", static_cast<unsigned>(obj)); sink_->log(line); }
+          if (c == C_RX_ACK) { char line[80]; snprintf(line, sizeof line, "il telefono ha confermato la ricezione obj %u (C_RX_ACK)", static_cast<unsigned>(obj)); sink_->log(line); if (rxPending_ && obj == rxObj_) releaseRx(); }
         }
       } else ok = false;
     }
@@ -519,7 +529,9 @@ class LiveBridge : public img::ObjectSource {
   }
 
   // ----- dalla radio al telefono -----
+  void releaseRx() { rxPending_ = false; rxPassed_ = false; updateGate(); }
   void watchRx() {
+    if (rxPending_ && rxPassed_ && now_ - rxDoneAt_ > 60.0) { char line[80]; snprintf(line, sizeof line, "obj %u: nessuna conferma dal telefono in 60 s, lo lascio", static_cast<unsigned>(rxObj_)); sink_->log(line); releaseRx(); }
     img::Receiver& rx = st_->receiver();
     if (rx.doneCount() == seenDone_) return;
     seenDone_ = rx.doneCount();
@@ -543,7 +555,7 @@ class LiveBridge : public img::ObjectSource {
       got += m;
     }
     rxObj_++;
-    rxSize_ = nb; rxPos_ = 0; rxPending_ = true;
+    rxSize_ = nb; rxPos_ = 0; rxPending_ = true; rxPassed_ = false;
     char from[13];
     size_t fl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
     memcpy(from, rx.peerCall(), fl);
@@ -579,11 +591,11 @@ class LiveBridge : public img::ObjectSource {
         n += take;
       }
       if (n == 0 || n > kRxChunk) break;
-      sink_->rxChunk(rxObj_, rxPos_, buf, n);
+      if (!sink_->rxChunk(rxObj_, rxPos_, buf, n)) { rxRetries_++; break; }                 // coda piena: lo stesso pezzo riparte al giro dopo (prima si perdeva in silenzio e l'oggetto arrivava bucato)
       rxPos_ += static_cast<uint32_t>(n);
     }
-    if (rxPos_ >= rxSize_) {
-      rxPending_ = false; updateGate();
+    if (rxPos_ >= rxSize_ && !rxPassed_) {
+      rxPassed_ = true; rxDoneAt_ = now_;                                                  // tutto passato: l'oggetto resta qui finche' il telefono non conferma (C_RX_ACK) o chiede un pezzo perso (C_RX_FROM)
       char line[96]; snprintf(line, sizeof line, "passati al telefono obj %u: %u byte (attendo C_RX_ACK)", static_cast<unsigned>(rxObj_), static_cast<unsigned>(rxSize_)); sink_->log(line);
     }
   }
@@ -635,7 +647,7 @@ class LiveBridge : public img::ObjectSource {
   int seenDone_ = 0;
   bool rxPending_ = false;
   uint16_t rxObj_ = 0;
-  uint32_t rxSize_ = 0, rxPos_ = 0;
+  uint32_t rxSize_ = 0, rxPos_ = 0, rxRetries_ = 0, rxResent_ = 0; bool rxPassed_ = false; double rxDoneAt_ = 0;
 };
 
 }  // namespace ble
