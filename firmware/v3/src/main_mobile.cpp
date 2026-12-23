@@ -126,6 +126,16 @@ static double nowSec() { return esp_timer_get_time() / 1e6; }
 static char noticeText[24] = "";
 static uint32_t noticeUntilMs = 0;
 static void setNotice(const char* t) { snprintf(noticeText, sizeof(noticeText), "%.21s", t); noticeUntilMs = millis() + v3::disp::kNoticeMs; }
+// Stato della RICEZIONE di un oggetto (24/12/2026): avviso fisso sull'OLED e evento E_RXSTATE verso l'app. Fasi: 0 niente, 1 avviso (valore = secondi al SI automatico), 2 riavvio in Dati,
+// 3 pronta e in attesa del mittente, 4 ricevo (valore = percento). Si manda al ponte appena esiste (rxPump) e di nuovo dopo il saluto del telefono.
+static uint8_t rxPh = 0, rxVal = 0; static char rxFrom[13] = "", rxWhat[17] = "", phaseNotice[24] = ""; static bool rxDirty = false; static double rxPh3At = 0;
+static void rxSet(uint8_t ph, uint8_t val, const char* from, const char* what, const char* notice) {
+  char f[13], w[17]; snprintf(f, sizeof(f), "%.12s", from ? from : ""); snprintf(w, sizeof(w), "%.16s", what ? what : "");
+  char n[24]; snprintf(n, sizeof(n), "%.21s", notice ? notice : "");
+  if (ph == rxPh && val == rxVal && !strcmp(f, rxFrom) && !strcmp(w, rxWhat) && !strcmp(n, phaseNotice)) return;
+  if (ph == 3 && rxPh != 3) rxPh3At = nowSec();
+  rxPh = ph; rxVal = val; memcpy(rxFrom, f, sizeof(f)); memcpy(rxWhat, w, sizeof(w)); memcpy(phaseNotice, n, sizeof(n)); rxDirty = true;
+}
 
 #if defined(VL3_VOICE_V2)
 static void soundArrival();                              // il segnale di un oggetto che arriva dalla radio (definito piu' sotto)
@@ -483,7 +493,7 @@ static void updateDisplay(double now) {
   }
   in.powerDbm = radio.boostState().power();
   in.power = radio.boostState().iofOn() ? Power::Iof : radio.boostState().boostOn() ? Power::Boost : Power::Normal;
-  in.notice = (noticeText[0] && ms < noticeUntilMs) ? noticeText : "";
+  in.notice = (noticeText[0] && ms < noticeUntilMs) ? noticeText : phaseNotice;
 #if defined(VL3_VOICE_V2)
   in.modeDati = curMode == 0;                                // firmware con la voce V2 in modo Dati: lo schermo lo dice
 #endif
@@ -527,6 +537,8 @@ static void updateDisplay(double now) {
     in.receiving = rx.receiving() && now - station->lastRxAt() < 30.0;
     in.rxCall = reinterpret_cast<const char*>(rx.peerCall());
     in.rxPct = rx.piecesOffered() > 0 ? 100 * rx.piecesHave() / rx.piecesOffered() : 0;
+    if (in.receiving) { rxSet(4, static_cast<uint8_t>(in.rxPct > 100 ? 100 : in.rxPct), in.rxCall, rxWhat, ""); }                                                // ricevo: l'OLED mostra gia' RX e percento
+    else if (rxPh == 4 || (rxPh == 3 && nowSec() - rxPh3At > 60.0)) rxSet(0, 0, "", "", "");                                                       // finita (arrivata o persa) o nessuno e' venuto
     in.rssi = station->lastRssi(); in.snr = station->lastSnr();
     in.hasPos = bridge->hasPosition();
     in.gpsEnabled = gps.active(); in.gpsFix = gps.hasFix(ms); in.gpsSats = gps.satellites(); in.gpsBlink = ((ms / 500) & 1) == 0;
@@ -752,6 +764,7 @@ static void readyInit() {
   const String s = prefs.getString("rdy", "");
   if (s.length() == 0) return;
   snprintf(readyTo, sizeof(readyTo), "%.12s", s.c_str()); prefs.remove("rdy"); readyPending = true; readyBootAt = nowSec();
+  { char pn[24]; snprintf(pn, sizeof(pn), "PRONTO: ASPETTO %.8s", readyTo); rxSet(3, 0, readyTo, "", pn); }
   Serial.printf("[avviso] riavviata per ricevere da %s: gli mando il PRONTO appena il telefono e' collegato\n", readyTo);
 }
 static bool readyWindowSet = false;
@@ -786,7 +799,8 @@ static void askPump() {
   if (askIn.dialog()) {                                     // l'avviso resta sul display finche' si decide (due righe che si alternano)
     static uint32_t lastN = 0;
     if (millis() - lastN >= 1000) { lastN = millis(); char b[24]; if ((millis() / 2000) % 2) snprintf(b, sizeof(b), "%.9s %.10s", askIn.from(), askIn.what()); else { const int al = askIn.autoLeft(now); if (al >= 0) snprintf(b, sizeof(b), "DATI TRA %ds PTT=NO", al); else snprintf(b, sizeof(b), "AVVISO: PTT = SI"); } setNotice(b); }
-  } else if (askIn.state() == v3::dr::Responder::St::Idle) askShown = false;
+    { const int al = askIn.autoLeft(now); char pn[24]; snprintf(pn, sizeof(pn), "%.9s %.10s", askIn.from(), askIn.what()); rxSet(1, static_cast<uint8_t>(al > 0 ? (al > 99 ? 99 : al) : 0), askIn.from(), askIn.what(), pn); }
+  } else if (askIn.state() == v3::dr::Responder::St::Idle) { askShown = false; if (rxPh == 1 && !askYesToDati) rxSet(0, 0, "", "", ""); }
   if (const char* t = askIn.textToSend()) {                 // la risposta: due copie a un secondo (come ogni testo)
     uint8_t pos7[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}; posBlock7(pos7);
     uint8_t fr[120]; const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, static_cast<uint8_t>(++askIdent), t, strlen(t));
@@ -799,7 +813,7 @@ static void askPump() {
     if (ok) askIn.textSent();
   }
 #if defined(VL3_VOICE_V2)
-  if (askYesToDati && curMode != 0 && askIn.state() == v3::dr::Responder::St::Idle && hub && hub->textIdle()) { askYesToDati = false; Serial.println("[avviso] risposta uscita: passo al modo Dati per ricevere l'immagine"); switchMode(0); }
+  if (askYesToDati && curMode != 0 && askIn.state() == v3::dr::Responder::St::Idle && hub && hub->textIdle()) { askYesToDati = false; Serial.println("[avviso] risposta uscita: passo al modo Dati per ricevere l'immagine"); rxSet(2, 0, rxFrom, rxWhat, "RIAVVIO IN DATI"); setNotice("RIAVVIO IN DATI"); updateDisplay(nowS()); switchMode(0); }
 #endif
 }
 static void checkButtons(uint32_t ms) {
@@ -1712,6 +1726,7 @@ void loop() {
         }
       }
     }
+    if (rxDirty && bridge) { bridge->setRxState(rxPh, rxVal, rxFrom, rxWhat); rxDirty = false; }
     if (bridge) bridge->poll(nw);
     updateDisplay(nw);
     delay(1);
@@ -1727,6 +1742,7 @@ void loop() {
   dialogTick(now);                                               // il via al BEGIN dopo il SI, con l'attesa di kGoDelayS
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
   else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); readyTick(now); }
+  if (rxDirty && bridge) { bridge->setRxState(rxPh, rxVal, rxFrom, rxWhat); rxDirty = false; }
   bridge->poll(now);
   { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) { station->returnToRendezvous(now); loopStatPrint(); } wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte
   logChanges(now);

@@ -593,6 +593,29 @@
     t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.schedaCall || s.nome || s.addr) ? ' \u00b7 ' + (s.schedaCall || s.nome || s.addr) : '')));
   }
   BT.onStato(aggiornaConn);
+  // ricezione in corso (24/12/2026): scheda con le fasi sopra l'elenco e dentro la chat del mittente. Fasi dalla scheda (E_RXSTATE): 1 avviso, 2 riavvio in Dati, 3 pronta e in attesa, 4 ricevo
+  function aggiornaRx() {
+    var s = BT.ultimo(), f = s.rxFase | 0, eta = s.rxT ? Date.now() - s.rxT : 0;
+    var vis = f > 0 && ((f === 2 && eta < 45000) || (s.stato === 'pronto' && f !== 2 && eta < 60000));
+    Array.prototype.forEach.call(document.querySelectorAll('.rxcard'), function (c) {
+      var inChat = !!c.nextElementSibling && c.nextElementSibling.id === 'msgs';
+      var mio = vis && (!inChat || (cur && R.norm(s.rxDa) === cur));
+      c.hidden = !mio; if (!mio) { c.textContent = ''; c.dataset.f = ''; return; }
+      var da = s.rxDa || 'un radioamatore', cosa = (s.rxCosa || '').replace(/^IMG\s*/, 'immagine ').replace(/(\d+)KB/, '$1 kB').trim();
+      var key = f + '|' + da + '|' + (f === 4 ? Math.floor((s.rxValore | 0) / 5) : f === 1 ? s.rxValore : 0);
+      if (c.dataset.f === key) return; c.dataset.f = key; c.textContent = '';
+      var t = el('b', '', f === 1 ? da + ' vuole mandarti ' + (cosa || 'un file') : f === 4 ? 'Sto ricevendo da ' + da : da + ' ti sta mandando un\'immagine');
+      c.appendChild(t);
+      c.appendChild(el('small', '', f === 1 ? 'La scheda accetta da sola fra ' + (s.rxValore | 0) + ' s e passa in modo Dati (si riavvia)' : f === 2 ? 'La scheda si riavvia in modo Dati: 10-15 s, il Bluetooth si ricollega da solo' : f === 3 ? 'Scheda pronta in modo Dati, aspetto ' + da + '...' : (s.rxValore | 0) + '%'));
+      if (f === 4) { var rb = el('div', 'rb'), bi = el('i'); bi.style.width = Math.min(100, s.rxValore | 0) + '%'; rb.appendChild(bi); c.appendChild(rb); }
+      if (f === 1) {
+        var bt = el('div', 'rbt'), ok = el('button', '', 'Accetta'), no = el('button', 'no', 'Annulla');
+        ok.addEventListener('click', function () { BT.comando('AVVISO SI'); }); no.addEventListener('click', function () { BT.comando('AVVISO NO'); });
+        bt.appendChild(ok); bt.appendChild(no); c.appendChild(bt);
+      }
+    });
+  }
+  BT.onStato(aggiornaRx); setInterval(aggiornaRx, 1000);
   // Copia negli appunti (senza rete): prima l'API del browser, poi il vecchio modo con la selezione del testo
   function copia(testo, pre) {
     function ripiego() {

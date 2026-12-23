@@ -108,6 +108,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.addInitScript(() => {
     let ls4 = [], ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
     const fire = () => ls.forEach(f => f(Object.assign({}, st)));
+    window.__rx = o => { st = Object.assign({}, st, o, { rxT: Date.now() }); fire(); };       // prova: la scheda manda E_RXSTATE
     const P = {
       stato: async () => Object.assign({}, st),
       permessi: async () => ({ bluetooth: true, notifiche: true }),
@@ -240,6 +241,19 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   check(/scale\(1\)/.test(await p2.evaluate(() => document.getElementById('z-img').style.transform)), 'un secondo doppio tocco torna a 1x');
   await p2.click('#z-back'); await p2.waitForSelector('#s-chat.on');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
+  // ricezione in corso: scheda con le fasi sopra l'elenco (E_RXSTATE, v35)
+  await p2.evaluate(() => window.__rx({ stato: 'pronto', schedaCall: 'IU5HJU', rxFase: 1, rxValore: 4, rxDa: 'IZ5FSN', rxCosa: 'IMG 15KB' }));
+  await p2.waitForSelector('#s-list .rxcard:not([hidden])');
+  const c1 = await p2.textContent('#s-list .rxcard');
+  check(c1.includes('IZ5FSN vuole mandarti immagine 15 kB') && c1.includes('fra 4 s') && c1.includes('Annulla'), 'fase 1: chi manda, cosa, secondi al SI automatico e pulsanti');
+  await p2.evaluate(() => window.__rx({ rxFase: 2, rxValore: 0 })); await p2.waitForTimeout(1100);
+  check((await p2.textContent('#s-list .rxcard')).includes('si riavvia in modo Dati'), 'fase 2: la scheda si riavvia in Dati');
+  await p2.evaluate(() => window.__rx({ rxFase: 3 })); await p2.waitForTimeout(1100);
+  check((await p2.textContent('#s-list .rxcard')).includes('aspetto IZ5FSN'), 'fase 3: pronta, aspetta il mittente');
+  await p2.evaluate(() => window.__rx({ rxFase: 4, rxValore: 40 })); await p2.waitForTimeout(1100);
+  check((await p2.textContent('#s-list .rxcard')).includes('40%') && await p2.locator('#s-list .rxcard .rb i').count() === 1, 'fase 4: percentuale e barra');
+  await p2.evaluate(() => window.__rx({ rxFase: 0 })); await p2.waitForTimeout(1100);
+  check(await p2.locator('#s-list .rxcard:not([hidden])').count() === 0, 'fase 0: la scheda sparisce');
   await p2.click('#s-list .nav [data-tab=media]'); await p2.waitForSelector('#s-files.on #f-grid .ft');
   check(await p2.locator('#f-grid .ft img').count() >= 1 && (await p2.textContent('#f-sum')).includes('immagin'), 'la scheda File e immagini mostra le immagini di tutte le chat con il riepilogo');
   check((await p2.locator('#f-grid .ft .who').first().textContent()).length > 0, 'ogni miniatura porta il nominativo');

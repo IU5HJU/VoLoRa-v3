@@ -60,6 +60,8 @@ public class ChatBleService extends Service {
     public static volatile int mtu = 0;
     public static volatile long dal = 0;
     public static volatile int ricolleghi = 0;
+    // stato della RICEZIONE di un oggetto (E_RXSTATE 0x9A, 24/12/2026): fase 0 niente, 1 avviso (valore = secondi al SI), 2 riavvio in Dati, 3 pronta e in attesa, 4 ricevo (valore = percento)
+    public static volatile int rxFase = 0, rxValore = 0; public static volatile String rxDa = "", rxCosa = ""; public static volatile long rxT = 0;
     public static volatile String modo = "";                         // "dati" se la scheda ha detto E_RADIO modo 3 (Dati, voce spenta) da quando e' collegata; "" = Voce o non detto (23/12/2026)
     public static volatile int pendenti = 0;                           // messaggi di testo mandati e ancora senza conferma (ACK)
     public static volatile String schedaCall = "", schedaChip = "";     // dal E_INFO della scheda (3b1)
@@ -713,6 +715,19 @@ public class ChatBleService extends Service {
 
     private void aggPendenti() { pendenti = msgAttesa.size() + msgInCorso.size(); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
 
+    // E_RXSTATE 0x9A [fase, valore, lunghezza mittente, mittente, lunghezza descrizione, descrizione]
+    private void rxStato(byte[] v) {
+        if (v.length < 5) return;
+        int lf = v[3] & 255; if (4 + lf >= v.length) return;
+        String da = new String(v, 4, lf, java.nio.charset.StandardCharsets.UTF_8);
+        int lw = v[4 + lf] & 255; String cosa = (5 + lf + lw <= v.length) ? new String(v, 5 + lf, lw, java.nio.charset.StandardCharsets.UTF_8) : "";
+        int fase = v[1] & 255, valore = v[2] & 255;
+        boolean cambia = fase != rxFase || !da.equals(rxDa) || !cosa.equals(rxCosa) || (fase == 4 && valore / 5 != rxValore / 5) || fase == 1;
+        if (fase != rxFase) log("ricezione: fase " + fase + (da.isEmpty() ? "" : " da " + da) + (cosa.isEmpty() ? "" : " (" + cosa + ")"));
+        rxFase = fase; rxValore = valore; rxDa = da; rxCosa = cosa; rxT = System.currentTimeMillis();
+        if (cambia) { Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+    }
+
     // E_RADIO 0x8E [modo, sotto-modo, occupata]: modo 3 = la scheda e' in Dati (voce spenta). In Voce standard il firmware non lo manda.
     private void radioModo(byte[] v) {
         if (v.length < 4) return;
@@ -973,6 +988,8 @@ public class ChatBleService extends Service {
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
+        } else if (tipo == 0x9A) {
+            rxStato(v);
         } else if (tipo == 0x8E) {
             radioModo(v);
         } else if (tipo == 0x93) {

@@ -101,6 +101,15 @@ class LiveBridge : public img::ObjectSource {
   // Stato della radio condivisa fra voce V2 e dati V3 (solo firmware con la voce, 03/12/2026): E_RADIO [modo, sotto-modo, occupata]. modo 1 = radio sulla voce V2, 2 = radio sui dati V3;
   // sotto-modo 0 = Modo Standard, 1 = Diretta standard; occupata 1 = la voce sta trasmettendo o ricevendo. Il primo setRadio() accende l'evento; senza, il ponte non lo manda mai (i firmware
   // senza voce restano com'erano). Si manda alla connessione e a ogni cambiamento.
+  // Stato della RICEZIONE di un oggetto che arriva da un'altra stazione (24/12/2026): E_RXSTATE [fase, valore, lunghezza mittente, mittente, lunghezza descrizione, descrizione].
+  // fase 0 = niente (chiude la bolla provvisoria), 1 = avviso: valore = secondi al «SI» automatico, descrizione = «IMG 15KB»; 2 = la scheda si riavvia in Dati; 3 = riavviata e PRONTA,
+  // aspetta il mittente; 4 = sto ricevendo, valore = percento. Si manda a ogni cambiamento e dopo il saluto (il riavvio fa cadere il Bluetooth).
+  void setRxState(uint8_t phase, uint8_t value, const char* from, const char* what) {
+    size_t n = 0; rxs_[n++] = E_RXSTATE; rxs_[n++] = phase; rxs_[n++] = value;
+    const size_t lf = from ? strnlen(from, 12) : 0; rxs_[n++] = static_cast<uint8_t>(lf); if (lf) { memcpy(rxs_ + n, from, lf); n += lf; }
+    const size_t lw = what ? strnlen(what, 16) : 0; rxs_[n++] = static_cast<uint8_t>(lw); if (lw) { memcpy(rxs_ + n, what, lw); n += lw; }
+    rxsN_ = n; rxsDirty_ = true;
+  }
   void setRadio(uint8_t mode, uint8_t sub, uint8_t busy) {
     if (radioOn_ && radio_[0] == mode && radio_[1] == sub && radio_[2] == busy) return;
     radioOn_ = true; radio_[0] = mode; radio_[1] = sub; radio_[2] = busy; radioDirty_ = true;
@@ -113,7 +122,7 @@ class LiveBridge : public img::ObjectSource {
     if (!connected_ && havePhone_ && discAtMs_ != 0 && static_cast<uint32_t>(nowMs - discAtMs_) > kPhonePosTtlMs) { havePhone_ = false; refreshPos(); }
   }
   bool phonePositionHeld() const { return havePhone_; }
-  void onConnect() { connected_ = true; discAtMs_ = 0; radioDirty_ = true; updateGate(); }
+  void onConnect() { connected_ = true; discAtMs_ = 0; radioDirty_ = true; rxsDirty_ = rxsN_ > 0; updateGate(); }
   void onDisconnect() {
     connected_ = false; discAtMs_ = lastTickMs_ ? lastTickMs_ : 1;
     for (int i = 0; i < nSlots_; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
@@ -128,6 +137,7 @@ class LiveBridge : public img::ObjectSource {
     if (ok) {
       const uint8_t c = b[0];
       if (c == C_HELLO) {
+        if (rxsN_ > 0) rxsDirty_ = true;           // anche lo stato della ricezione si rimanda dopo il saluto (24/12/2026)
         if (radioOn_) radioDirty_ = true;          // l'E_RADIO uscito al collegamento si perdeva (l'app non era ancora abbonata agli eventi): si rimanda dopo il saluto (23/12/2026)
         uint8_t o[32];
         const size_t cl = strlen(call_);
@@ -253,6 +263,7 @@ class LiveBridge : public img::ObjectSource {
   void poll(double now) {
     pollText();
     pollMsg();
+    if (rxsDirty_ && connected_ && rxsN_ > 0) { rxsDirty_ = false; notify(rxs_, rxsN_); }
     if (radioOn_ && radioDirty_ && connected_) { const uint8_t o[4] = {E_RADIO, radio_[0], radio_[1], radio_[2]}; radioDirty_ = false; notify(o, 4); }
     now_ = now;
     if (noPhoneUntil_ > 0) updateGate();                       // scade la finestra senza telefono
@@ -646,6 +657,7 @@ class LiveBridge : public img::ObjectSource {
   bool radioOnly_ = false;
   bool objectsOn_ = true;
   bool radioOn_ = false, radioDirty_ = false;
+  uint8_t rxs_[40]; size_t rxsN_ = 0; bool rxsDirty_ = false;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
   uint32_t lastTickMs_ = 0, discAtMs_ = 0;

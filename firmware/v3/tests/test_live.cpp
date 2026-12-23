@@ -36,6 +36,7 @@ struct Phone : LiveSink {
   std::vector<int> errs;
   std::vector<std::vector<uint8_t>> retries;     // E_RETRY ricevuti (CQ di gruppo: stazioni da ritentare)
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
+  std::vector<std::vector<uint8_t>> rxstates;    // E_RXSTATE (stato della ricezione, 24/12/2026)
   std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
   std::vector<std::vector<uint8_t>> msgIds, msgStates, msgRx;   // E_MSG_ID, E_MSG_STATE ed E_MSG_RX (messaggi di testo della chat, 22/12/2026)
   std::vector<std::vector<uint8_t>> texts, rxTexts;   // E_TEXT (risposte ai comandi dei testi) ed E_TEXT_RX (testi arrivati dalla radio)
@@ -44,6 +45,7 @@ struct Phone : LiveSink {
 
   void evt(const uint8_t* d, size_t n) override {
     if (d[0] == E_RETRY) retries.emplace_back(d, d + n);
+    if (d[0] == E_RXSTATE) rxstates.emplace_back(d, d + n);
     if (d[0] == E_PULL) {
       pulls++;
       if (!connected) return;
@@ -736,6 +738,18 @@ int main() {
     r2.brA.setDirectAskHook(&DAsk::fn, &d2); r2.brA.setDirectSkipHook(&DAsk::sk, &d2);
     r2.send(65, kKindText, obj, {200});
     CHECK(d2.calls == 1 && r2.pA.beginOk == 0 && r2.pA.errs.size() == 1 && r2.pA.errs[0] == ERR_ASKING, "destinatario non noto: l'avviso parte come prima");
+  }
+  // 10i. stato della ricezione verso l'app (E_RXSTATE, 24/12/2026): esce a ogni cambiamento e si rimanda dopo il saluto del telefono (il riavvio fa cadere il Bluetooth)
+  {
+    Rig r(70, -100.0); r.position(r.brA); r.position(r.brB);
+    r.brB.setRxState(1, 4, "IU5HJU", "IMG 15KB"); r.brB.poll(r.w.t);
+    CHECK(r.pB.rxstates.size() == 1 && r.pB.rxstates[0].size() == 2 + 1 + 1 + 6 + 1 + 8 && r.pB.rxstates[0][1] == 1 && r.pB.rxstates[0][2] == 4 && r.pB.rxstates[0][3] == 6, "E_RXSTATE: fase 1, 4 s al SI, mittente e descrizione (%zu eventi)", r.pB.rxstates.size());
+    const size_t n0 = r.pB.rxstates.size(); r.brB.poll(r.w.t);
+    CHECK(r.pB.rxstates.size() == n0, "senza cambiamenti non si rimanda");
+    r.brB.setRxState(4, 40, "IU5HJU", ""); r.brB.poll(r.w.t);
+    CHECK(r.pB.rxstates.size() == n0 + 1 && r.pB.rxstates.back()[1] == 4 && r.pB.rxstates.back()[2] == 40, "fase 4: ricevo 40%%");
+    const uint8_t hello[] = {C_HELLO, 1}; r.brB.onCommand(hello, sizeof hello); r.brB.poll(r.w.t);
+    CHECK(r.pB.rxstates.size() == n0 + 2 && r.pB.rxstates.back()[1] == 4, "dopo il saluto del telefono lo stato si rimanda");
   }
   // 10e2. con l'MTU negoziato i pezzi verso il telefono sono grandi: meno notifiche, stesso oggetto (23/12/2026)
   for (size_t cm : {static_cast<size_t>(48), static_cast<size_t>(172)}) {

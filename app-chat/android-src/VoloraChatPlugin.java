@@ -211,6 +211,7 @@ public class VoloraChatPlugin extends Plugin {
         o.put("schedaCall", ChatBleService.schedaCall);
         o.put("schedaChip", ChatBleService.schedaChip);
         o.put("modo", ChatBleService.modo);
+        o.put("rxFase", ChatBleService.rxFase); o.put("rxValore", ChatBleService.rxValore); o.put("rxDa", ChatBleService.rxDa); o.put("rxCosa", ChatBleService.rxCosa); o.put("rxT", ChatBleService.rxT);
         o.put("pendenti", ChatBleService.pendenti);
         o.put("eventi", ChatBleService.nEvt);
         o.put("ricevuti", ChatBleService.nRicevuti);
