@@ -40,7 +40,7 @@ class Dialog {
   // Con la sonda (17/12/2026): prima l'HELLO «dati per il nodo» a R10 (un nodo a riposo risponde e apre i dati: Go senza testo); senza ACK entro kProbeWaitS si passa al testo a R5 come prima (nodo in voce).
   bool begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now) {
     if (active_ || !dr::validCall(to)) return false;
-    direct_ = false; reason_[0] = 0; probed_ = false;
+    direct_ = false; reason_[0] = 0; probed_ = false; left_ = false; ready_ = false;
     if (c_->probeBegin()) {
       std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to); kind_ = kind; size_ = size;
       stage_ = Stage::Probe; probeSent_ = false; probeAt_ = now; active_ = true;
@@ -60,9 +60,10 @@ class Dialog {
     if (active_ || (!cq && !dr::validCall(to)) || !c_->enter()) return false;
     asker_.timing(kDirectWaitS, kDirectWaitS + 100.0, dr::kTextTryS);
     asker_.begin(own, cq ? "" : to, kind, size, now);
-    active_ = true; direct_ = true; reason_[0] = 0; stage_ = Stage::Text; probed_ = false;
+    active_ = true; direct_ = true; reason_[0] = 0; stage_ = Stage::Text; probed_ = false; left_ = false; ready_ = false;
     return true;
   }
+  bool readyHeard() const { return ready_; }                    // l'ultimo Go e' venuto dal PRONTO di un destinatario che si e' riavviato (si puo' partire subito)
   bool direct() const { return direct_; }                       // l'ultimo dialogo era un avviso diretto (NoAnswer = l'invio parte lo stesso)
   // Un giro. Ritorna Working finche' dura, poi UNA volta Go / Denied / NoAnswer (la radio e' gia' tornata ai dati) e poi Idle.
   Result poll(double now) {
@@ -90,7 +91,8 @@ class Dialog {
       case dr::Asker::St::NoAnswer: r = Result::NoAnswer; break;
       default: break;
     }
-    if (r != Result::Working) { active_ = false; asker_.reset(); c_->leave(); }
+    if (r == Result::Working && asker_.restarting() && !left_) { c_->leave(); left_ = true; }       // SI RIAVVIO: la radio torna ai dati e si aspetta il PRONTO del destinatario (a R10)
+    if (r != Result::Working) { ready_ = asker_.gotReady(); active_ = false; asker_.reset(); if (!left_) c_->leave(); left_ = false; }
     return r;
   }
   void cancel() { if (active_) { if (stage_ == Stage::Probe) c_->probeEnd(); else { asker_.reset(); c_->leave(); } active_ = false; } }
@@ -98,7 +100,7 @@ class Dialog {
   int secsLeft(double now) const { return active_ ? asker_.secsLeft(now) : 0; }
  private:
   enum class Stage : uint8_t { Text, Probe };
-  Carrier* c_; dr::Asker asker_; bool active_ = false, direct_ = false, probed_ = false, probeSent_ = false; Stage stage_ = Stage::Text; double probeAt_ = 0;
+  Carrier* c_; dr::Asker asker_; bool active_ = false, direct_ = false, probed_ = false, probeSent_ = false, left_ = false, ready_ = false; Stage stage_ = Stage::Text; double probeAt_ = 0;
   char reason_[12] = "", own_[16] = "", to_[16] = ""; uint8_t kind_ = 0; uint32_t size_ = 0;
 };
 

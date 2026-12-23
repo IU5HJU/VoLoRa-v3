@@ -133,6 +133,41 @@ int main() {
   r.poll(43); CHK(r.state() == Responder::St::Idle, "la risposta non partita scade");
   r.onMsg(m, "IK5XYZ", 50.0); r.poll(70.1);
   CHK(r.state() == Responder::St::Idle && !r.answer(true, 71.0), "senza risposta in 20 s il dialogo si chiude");
+  {   // 23/12/2026: SI RIAVVIO, PRONTO, accettazione automatica con conto alla rovescia
+    Msg m;
+    CHK(parse("V3 IK5XYZ>IU5HJU SI RIAVVIO", &m) && m.type == Type::Reply && m.yes && m.restart, "«SI RIAVVIO» e' una risposta SI con il riavvio");
+    CHK(parse("V3 IK5XYZ>IU5HJU SI", &m) && !m.restart, "il semplice SI non ha il riavvio (compatibile con le schede vecchie)");
+    CHK(parse("V3 IK5XYZ>IU5HJU PRONTO", &m) && m.type == Type::Ready && std::string(m.from) == "IK5XYZ", "PRONTO");
+    CHK(!parse("V3 IK5XYZ>CQ PRONTO", &m) && !parse("V3 IK5XYZ>CQ SI RIAVVIO", &m), "ne' PRONTO ne' SI RIAVVIO a tutti");
+    char t[80]; encodeReplyRestart(t, sizeof t, "IK5XYZ", "IU5HJU"); CHK(std::string(t) == "V3 IK5XYZ>IU5HJU SI RIAVVIO", "testo della risposta con il riavvio");
+    encodeReady(t, sizeof t, "IK5XYZ", "IU5HJU"); CHK(std::string(t) == "V3 IK5XYZ>IU5HJU PRONTO", "testo del PRONTO");
+    // il mittente: SI RIAVVIO -> aspetta il PRONTO
+    Asker a; a.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); a.textSent(0.1);
+    Msg r; parse("V3 IK5XYZ>IU5HJU SI RIAVVIO", &r); a.onReply(r);
+    CHK(a.poll(5.0) == Asker::St::WaitReady && a.restarting(), "dopo SI RIAVVIO il mittente aspetta");
+    CHK(a.poll(20.0) == Asker::St::WaitReady, "ancora in attesa a 15 s dal SI");
+    Msg rd; parse("V3 IK5XYZ>IU5HJU PRONTO", &rd); a.onReply(rd);
+    CHK(a.poll(21.0) == Asker::St::Go && a.gotReady(), "il PRONTO da' il via subito");
+    Asker b; b.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); b.textSent(0.1); b.onReply(r); b.poll(5.0);
+    CHK(b.poll(5.0 + kReadyWaitS - 1) == Asker::St::WaitReady && b.poll(5.0 + kReadyWaitS + 0.5) == Asker::St::Go && !b.gotReady(), "senza PRONTO si parte comunque dopo 40 s");
+    Asker c2; c2.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); c2.textSent(0.1); c2.onReply(rd);
+    CHK(c2.poll(1.0) == Asker::St::Wait, "un PRONTO non richiesto non da' il via");
+    Asker d; d.begin("IU5HJU", "IK5XYZ", 2, 38000, 0.0); d.textSent(0.1); Msg ok; parse("V3 IK5XYZ>IU5HJU SI", &ok); d.onReply(ok);
+    CHK(d.poll(1.0) == Asker::St::Go, "il SI semplice da' il via come sempre");
+    // il destinatario in Voce: conto alla rovescia di 5 s, accetta da solo con la risposta SI RIAVVIO
+    Responder rs; rs.setAuto(kAutoAcceptS, true);
+    Msg q; parse("V3 IU5HJU>IK5XYZ IMG 11KB", &q);
+    CHK(rs.onMsg(q, "IK5XYZ", 100.0) && rs.autoLeft(100.0) == 5 && rs.autoLeft(102.5) == 3, "conto alla rovescia: 5 s");
+    rs.poll(104.9); CHK(rs.state() == Responder::St::Asked && !rs.takeAuto(), "prima dei 5 s non accetta");
+    rs.poll(105.1); CHK(rs.state() == Responder::St::Reply && rs.answeredYes() && std::string(rs.textToSend()) == "V3 IK5XYZ>IU5HJU SI RIAVVIO" && rs.takeAuto() && !rs.takeAuto(), "dopo 5 s accetta da solo: SI RIAVVIO, notizia una sola volta");
+    Responder rn; rn.setAuto(kAutoAcceptS, true); rn.onMsg(q, "IK5XYZ", 200.0);
+    CHK(rn.answer(false, 202.0) && std::string(rn.textToSend()) == "V3 IK5XYZ>IU5HJU NO", "un NO prima dei 5 s annulla");
+    rn.textSent(); rn.poll(206.0); CHK(rn.state() == Responder::St::Idle && !rn.takeAuto(), "annullato: non accetta piu' da solo");
+    Responder rc; rc.setAuto(kAutoAcceptS, true); Msg cq; parse("V3 IU5HJU>CQ IMG 38KB 20S", &cq); rc.onMsg(cq, "IK5XYZ", 300.0); rc.poll(310.0);
+    CHK(rc.state() == Responder::St::AskedCq && rc.autoLeft(310.0) == -1, "un CQ non si accetta da soli");
+    Responder rm; rm.onMsg(q, "IK5XYZ", 400.0); rm.poll(420.0);
+    CHK(!rm.takeAuto(), "senza setAuto l'accettazione resta manuale");
+  }
   // CQ
   parse("V3 IU5HJU>CQ IMG 38KB 20S", &m);
   CHK(r.onMsg(m, "IK5XYZ", 100.0) && r.state() == Responder::St::AskedCq, "il CQ apre un dialogo");

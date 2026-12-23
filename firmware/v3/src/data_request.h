@@ -20,15 +20,18 @@ constexpr double kTextTryS = 10.0;          // il mittente prova a mandare la ri
 constexpr double kPendingS = 20.0;          // il destinatario puo' rispondere per questo tempo
 constexpr double kCqAnnounceS = 20.0;       // CQ: avviso, poi si passa ai dati
 constexpr double kRetryS = 8.0;             // richiesta a un nominativo senza risposta: si ripete UNA volta dopo tanti secondi (05/12/2026: con il 10 % di testi persi il dialogo riusciva 86 volte su 100)
+constexpr double kReadyWaitS = 40.0;       // dopo un «SI RIAVVIO» il mittente aspetta il PRONTO per questo tempo, poi prova comunque
+constexpr double kAutoAcceptS = 5.0;        // il destinatario in Voce accetta da solo dopo tanti secondi (conto alla rovescia, annullabile)
 constexpr size_t kMaxText = 64;
 
-enum class Type : uint8_t { None, Request, Reply, Cq, NodeId };
+enum class Type : uint8_t { None, Request, Reply, Cq, NodeId, Ready };
 struct Msg {
   Type type = Type::None;
   char from[13] = "", to[13] = "";
   uint8_t kind = 0;                          // 0 testo, 1 file, 2 immagine (come kKindText/File/Image del V3)
   uint32_t size = 0;                         // byte (arrotondati ai KB dal testo)
   bool yes = false;
+  bool restart = false;                      // risposta «SI RIAVVIO» (23/12/2026): chi ha risposto era in voce e passa ai dati RIAVVIANDOSI: il mittente aspetta il suo «PRONTO" prima di cominciare
   char reason[12] = "";                      // risposta NO: motivo breve (PIENO, OCCUPATO, GRANDE, TIPO), vuoto se non c'e'
   uint8_t secs = 0;                          // CQ: fra quanti secondi si passa ai dati
   char orig[13] = "";                         // richiesta iniziata da un NODO a nome di un mittente (06/12/2026): «V3 IU5HJU/N>IK5PWR IMG 38KB IU5HJU», il mittente originale; vuoto se la richiesta e' diretta
@@ -61,6 +64,10 @@ inline size_t encodeRequest(char* out, size_t cap, const char* from, const char*
 inline size_t encodeRequestFrom(char* out, size_t cap, const char* node, const char* to, uint8_t kind, uint32_t size, const char* orig) {
   char s[16]; formatSize(s, sizeof(s), size); return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s %s %s", node, to, kindName(kind), s, orig)); }
 inline size_t encodeReply(char* out, size_t cap, const char* from, const char* to, bool yes) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s %s", from, to, yes ? "SI" : "NO")); }
+// Decisione del 23/12/2026 (immagine verso una mobile in Voce standard, che deve riavviarsi in Dati): «V3 IK5XYZ>IU5HJU SI RIAVVIO» = accetto, mi riavvio; appena riavviata e pronta a ricevere manda
+// «V3 IK5XYZ>IU5HJU PRONTO» a R10 e il mittente comincia. STUDIO: provato sul PC, mai su schede.
+inline size_t encodeReplyRestart(char* out, size_t cap, const char* from, const char* to) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s SI RIAVVIO", from, to)); }
+inline size_t encodeReady(char* out, size_t cap, const char* from, const char* to) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s PRONTO", from, to)); }
 // Risposta con motivo (nodo, 05/12/2026): "V3 IU5NODO>IK5XYZ NO PIENO". Il motivo e' una parola maiuscola di al massimo 10 lettere.
 inline size_t encodeReplyReason(char* out, size_t cap, const char* from, const char* to, const char* reason) { return static_cast<size_t>(std::snprintf(out, cap, "V3 %s>%s NO %.10s", from, to, reason)); }
 // Il nodo in modo voce stabile si segnala nel suo testo di ID V2 (roadmap del nodo, Road11): "V3 IU5NODO>NODO RICH" = «su richiesta in voce».
@@ -96,6 +103,8 @@ inline bool parse(const char* t, Msg* m) {
     return false;
   };
   if (n == 2 && !std::strcmp(m->to, "NODO") && !std::strcmp(tok[1], "RICH")) { m->type = Type::NodeId; return true; }
+  if (n == 3 && !std::strcmp(tok[1], "SI") && !std::strcmp(tok[2], "RIAVVIO")) { m->type = Type::Reply; m->yes = true; m->restart = true; return std::strcmp(m->to, "CQ") != 0; }
+  if (n == 2 && !std::strcmp(tok[1], "PRONTO")) { m->type = Type::Ready; return std::strcmp(m->to, "CQ") != 0; }
   if (n == 3 && !std::strcmp(tok[1], "NO") && std::strlen(tok[2]) >= 1 && std::strlen(tok[2]) <= 10) {
     for (const char* c = tok[2]; *c; c++) if (*c < 'A' || *c > 'Z') return false;
     std::snprintf(m->reason, sizeof(m->reason), "%s", tok[2]); m->type = Type::Reply; m->yes = false; return std::strcmp(m->to, "CQ") != 0;
@@ -138,7 +147,7 @@ inline bool parse(const char* t, Msg* m) {
 // Il mittente: chiede, aspetta, poi via libera ai dati (SI, o CQ dopo l'avviso) oppure rinuncia (NO, nessuna risposta).
 class Asker {
  public:
-  enum class St : uint8_t { Idle, Ask, Wait, Go, Denied, NoAnswer };
+  enum class St : uint8_t { Idle, Ask, Wait, Go, Denied, NoAnswer, WaitReady };
   St state() const { return st_; }
   bool cq() const { return cq_; }
   uint8_t kind() const { return kind_; }
@@ -148,7 +157,7 @@ class Asker {
   const char* what() const { return what_; }
   // to vuoto = CQ
   void begin(const char* own, const char* to, uint8_t kind, uint32_t size, double now, const char* orig = nullptr) {
-    st_ = St::Ask; began_ = now; retried_ = false; sentAt_ = 0; until_ = 0; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
+    st_ = St::Ask; began_ = now; retried_ = false; sentAt_ = 0; until_ = 0; gotReady_ = false; readySince_ = -1; std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(to_, sizeof(to_), "%s", to);
     cq_ = to[0] == 0; kind_ = kind; size_ = size; formatWhat(what_, sizeof(what_), kind, size);
     if (cq_) encodeCq(text_, sizeof(text_), own, kind, size, static_cast<uint8_t>(kCqAnnounceS));
     else if (orig && orig[0]) encodeRequestFrom(text_, sizeof(text_), own, to, kind, size, orig);
@@ -162,12 +171,17 @@ class Asker {
   const char* textToSend() const { return st_ == St::Ask ? text_ : nullptr; }
   void textSent(double now) { if (st_ == St::Ask) { st_ = St::Wait; sentAt_ = now; until_ = now + (cq_ ? kCqAnnounceS : waitS_); } }
   bool retried() const { return retried_; }
+  bool gotReady() const { return gotReady_; }                         // il via e' venuto da un PRONTO (non dallo scadere dell'attesa)
+  bool restarting() const { return st_ == St::WaitReady; }            // il destinatario ha detto SI RIAVVIO: si aspetta il suo PRONTO
   void onReply(const Msg& m) {
+    if (st_ == St::WaitReady && m.type == Type::Ready && sameCall(m.from, to_) && sameCall(m.to, own_)) { st_ = St::Go; gotReady_ = true; return; }
     if (st_ != St::Wait || cq_ || m.type != Type::Reply || !sameCall(m.from, to_) || !sameCall(m.to, own_)) return;
+    if (m.yes && m.restart) { st_ = St::WaitReady; readySince_ = -1; return; }
     st_ = m.yes ? St::Go : St::Denied;
     std::snprintf(reason_, sizeof(reason_), "%s", m.reason);
   }
   St poll(double now) {
+    if (st_ == St::WaitReady) { if (readySince_ < 0) readySince_ = now; else if (now - readySince_ >= kReadyWaitS) st_ = St::Go; return st_; }      // niente PRONTO entro l'attesa: si prova comunque
     if (st_ == St::Ask && retried_) {                                // la ripetizione non e' riuscita a partire (canale occupato): si resta in attesa della risposta alla prima
       if (now >= until_) st_ = St::NoAnswer;
       else if (now - began_ >= tryS_) st_ = St::Wait;
@@ -180,7 +194,8 @@ class Asker {
  private:
   St st_ = St::Idle;
   double began_ = 0, until_ = 0, sentAt_ = 0, waitS_ = kAskWaitS, retryS_ = kRetryS, tryS_ = kTextTryS;
-  bool cq_ = false, retried_ = false;
+  bool cq_ = false, retried_ = false, gotReady_ = false;
+  double readySince_ = -1;
   uint8_t kind_ = 0;
   uint32_t size_ = 0;
   char reason_[12] = "";
@@ -201,19 +216,27 @@ class Responder {
   // ritorna true se la richiesta e' per questa scheda (o un CQ) ed e' stata aperta
   bool onMsg(const Msg& m, const char* own, double now) {
     if (st_ != St::Idle && st_ != St::Asked && st_ != St::AskedCq) return false;
+    const bool wasIdle = st_ == St::Idle;
     if (m.type == Type::Request && sameCall(m.to, own)) st_ = St::Asked;
     else if (m.type == Type::Cq && !sameCall(m.from, own)) st_ = St::AskedCq;
     else return false;
     std::snprintf(own_, sizeof(own_), "%s", own); std::snprintf(from_, sizeof(from_), "%s", m.from); std::snprintf(orig_, sizeof(orig_), "%s", m.orig); kind_ = m.kind; size_ = m.size; formatWhat(what_, sizeof(what_), m.kind, m.size);
     until_ = now + (st_ == St::AskedCq && m.secs ? static_cast<double>(m.secs) : kPendingS);
+    if (wasIdle) { askedAt_ = now; autoDone_ = false; }
     return true;
   }
   // SI/NO dai tasti. Ritorna true se c'era un dialogo. yes()/cq() dicono cosa e' successo
-  bool answer(bool yes, double now) {
+  // Accettazione automatica con conto alla rovescia (23/12/2026): dopo `secs` secondi senza risposta una richiesta DIRETTA (non un CQ) si accetta da sola; con `restart` la risposta e' «SI RIAVVIO».
+  // secs = 0 la spegne. Un NO (tasto o telefono) prima dello scadere la annulla.
+  void setAuto(double secs, bool restart) { autoS_ = secs; autoRestart_ = restart; }
+  int autoLeft(double now) const { return (st_ == St::Asked && autoS_ > 0 && !autoDone_) ? static_cast<int>(askedAt_ + autoS_ - now + 0.999) : -1; }
+  bool takeAuto() { if (autoTaken_) return false; if (!autoDone_) return false; autoTaken_ = true; return true; }      // true UNA volta quando si e' accettato da soli
+  const char* fromCall() const { return from_; }
+  bool answer(bool yes, double now, bool restart = false) {
     if (!dialog()) return false;
     answeredYes_ = yes; wasCq_ = st_ == St::AskedCq;
     if (wasCq_) { st_ = St::Idle; return true; }                      // CQ: nessuna risposta in aria
-    encodeReply(text_, sizeof(text_), own_, from_, yes);
+    if (yes && restart) encodeReplyRestart(text_, sizeof(text_), own_, from_); else encodeReply(text_, sizeof(text_), own_, from_, yes);
     st_ = St::Reply; until_ = now + kPendingS;
     return true;
   }
@@ -221,12 +244,15 @@ class Responder {
   bool wasCq() const { return wasCq_; }
   const char* textToSend() const { return st_ == St::Reply ? text_ : nullptr; }
   void textSent() { if (st_ == St::Reply) st_ = St::Idle; }
-  void poll(double now) { if (st_ != St::Idle && now >= until_) st_ = St::Idle; }
+  void poll(double now) {
+    if (st_ == St::Asked && autoS_ > 0 && !autoDone_ && now - askedAt_ >= autoS_) { autoDone_ = true; autoTaken_ = false; answer(true, now, autoRestart_); return; }
+    if (st_ != St::Idle && now >= until_) st_ = St::Idle;
+  }
   int secsLeft(double now) const { return dialog() ? static_cast<int>(until_ - now + 0.999) : 0; }
  private:
   St st_ = St::Idle;
-  double until_ = 0;
-  bool answeredYes_ = false, wasCq_ = false;
+  double until_ = 0, askedAt_ = 0, autoS_ = 0;
+  bool answeredYes_ = false, wasCq_ = false, autoDone_ = false, autoTaken_ = true, autoRestart_ = false;
   uint8_t kind_ = 0;
   uint32_t size_ = 0;
   char own_[13] = "", from_[13] = "", orig_[13] = "", what_[16] = "", text_[kMaxText + 1] = "";

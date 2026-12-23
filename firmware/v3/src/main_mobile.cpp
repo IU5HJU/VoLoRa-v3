@@ -253,13 +253,15 @@ static void askFeed(const char* text) {
 #if defined(VL3_VOICE_V2)
     soundNotice(); askSeqMs = millis();
 #endif
-    Serial.printf("[avviso] %s vuole mandarmi %s%s%s: PTT = SI, oppure dal telefono (AVVISO SI / AVVISO NO)\n", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig());
+    Serial.printf("[avviso] %s vuole mandarmi %s%s%s: %s\n", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig(), curMode != 0 ? "fra 5 s accetto da solo e passo ai Dati (PTT = NO, oppure dal telefono AVVISO SI / AVVISO NO)" : "PTT = SI, oppure dal telefono (AVVISO SI / AVVISO NO)");
     tlog.addf(now, "avviso da %s: %s%s%s", askIn.from(), askIn.what(), askIn.orig()[0] ? " da " : "", askIn.orig());
   }
 }
 static void askAnswer(bool yes) {
-  if (!askIn.answer(yes, nowSec())) return;
-  askYesToDati = yes && curMode != 0;                       // SI in voce: dopo la risposta si passa ai dati
+  const bool toDati = yes && curMode != 0;                  // SI in voce: la risposta e' «SI RIAVVIO» (23/12/2026) e dopo la risposta si passa ai dati
+  if (!askIn.answer(yes, nowSec(), toDati)) return;
+  askYesToDati = toDati;
+  if (toDati) prefs.putString("rdy", askIn.from());         // dopo il riavvio la scheda manda il PRONTO a chi aspetta
   askIgnoreUntil = nowSec() + 40.0;
   Serial.printf("[avviso] rispondo %s a %s\n", yes ? "SI" : "NO", askIn.from());
   tlog.addf(nowSec(), "avviso: risposto %s a %s", yes ? "SI" : "NO", askIn.from());
@@ -738,6 +740,24 @@ static void volumeStepUp() {
 }
 #endif
 static uint8_t askIdent = 0;
+// PRONTO dopo il riavvio (23/12/2026): chi ha accettato in Voce («SI RIAVVIO») e' ripartito in Dati; appena il telefono si e' ricollegato (o dopo 25 s) manda al mittente «V3 B>A PRONTO» a R10 e il
+// mittente, che lo aspettava (fino a 40 s), comincia. Il nominativo del mittente sta nelle impostazioni («rdy»), scritto prima del riavvio. STUDIO: mai provato su schede.
+static bool readyPending = false; static char readyTo[13] = ""; static double readyBootAt = 0;
+static void readyInit() {
+  if (curMode != 0) { prefs.remove("rdy"); return; }
+  const String s = prefs.getString("rdy", "");
+  if (s.length() == 0) return;
+  snprintf(readyTo, sizeof(readyTo), "%.12s", s.c_str()); prefs.remove("rdy"); readyPending = true; readyBootAt = nowSec();
+  Serial.printf("[avviso] riavviata per ricevere da %s: gli mando il PRONTO appena il telefono e' collegato\n", readyTo);
+}
+static void readyTick(double now) {
+  if (!readyPending || !station || !call[0]) return;
+  if (!bleLink && now - readyBootAt < 25.0) return;                   // meglio col telefono collegato: senza, l'oggetto non avrebbe dove andare
+  char t[40]; v3::dr::encodeReady(t, sizeof t, call, readyTo);
+  uint8_t pos7[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}; posBlock7(pos7);
+  uint8_t fr[120]; const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, static_cast<uint8_t>(++askIdent), t, strlen(t));
+  if (len && station->sendText(fr, len, now)) { readyPending = false; Serial.printf("[avviso] PRONTO mandato a %s a R10 (telefono %s)\n", readyTo, bleLink ? "collegato" : "non collegato"); tlog.addf(now, "PRONTO mandato a %s", readyTo); }
+}
 // Un giro dell'avviso: i testi sentiti in Dati (la Station), la risposta da mandare, il display e il passaggio ai dati dopo il SI in voce.
 static void askPump() {
   const double now = nowSec();
@@ -745,14 +765,21 @@ static void askPump() {
     if (station->textCount() < askSeenText) askSeenText = 0;
     if (station->textCount() != askSeenText) { askSeenText = station->textCount(); askFeed(station->lastText().text); }
   }
+  askIn.setAuto(curMode != 0 ? v3::dr::kAutoAcceptS : 0.0, true);        // in Voce una richiesta diretta si accetta da sola dopo 5 s (PTT, volume o «AVVISO NO» la annullano)
   askIn.poll(now);
+  if (askIn.takeAuto()) {
+    askYesToDati = curMode != 0; askIgnoreUntil = now + 40.0;
+    if (askYesToDati) prefs.putString("rdy", askIn.from());
+    Serial.printf("[avviso] nessuna risposta in %.0f s: accetto da solo e passo al modo Dati (SI RIAVVIO a %s)\n", v3::dr::kAutoAcceptS, askIn.from());
+    tlog.addf(now, "avviso: accettato da solo (conto alla rovescia) da %s", askIn.from());
+  }
 #if defined(VL3_VOICE_V2)
   soundPump();
   if (askIn.dialog() && askShown && millis() - askSeqMs >= 8000) { askSeqMs = millis(); soundNotice(); }       // il segnale si ripete ogni 8 s finche' non si risponde
 #endif
   if (askIn.dialog()) {                                     // l'avviso resta sul display finche' si decide (due righe che si alternano)
     static uint32_t lastN = 0;
-    if (millis() - lastN >= 1000) { lastN = millis(); char b[24]; if ((millis() / 2000) % 2) snprintf(b, sizeof(b), "%.9s %.10s", askIn.from(), askIn.what()); else snprintf(b, sizeof(b), "AVVISO: PTT = SI"); setNotice(b); }
+    if (millis() - lastN >= 1000) { lastN = millis(); char b[24]; if ((millis() / 2000) % 2) snprintf(b, sizeof(b), "%.9s %.10s", askIn.from(), askIn.what()); else { const int al = askIn.autoLeft(now); if (al >= 0) snprintf(b, sizeof(b), "DATI TRA %ds PTT=NO", al); else snprintf(b, sizeof(b), "AVVISO: PTT = SI"); } setNotice(b); }
   } else if (askIn.state() == v3::dr::Responder::St::Idle) askShown = false;
   if (const char* t = askIn.textToSend()) {                 // la risposta: due copie a un secondo (come ogni testo)
     uint8_t pos7[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}; posBlock7(pos7);
@@ -773,7 +800,7 @@ static void checkButtons(uint32_t ms) {
   const bool pttRaw = digitalRead(pins::kPtt) == LOW;
   if (!pttRaw) pttArmed = true;
   auto pttEvent = pttButton.update(pttArmed && pttRaw, ms);
-  if (askIn.dialog() && pttEvent == v3::menu::PttButton::Event::Pressed) { askAnswer(true); pttEvent = v3::menu::PttButton::Event::None; pttArmed = false; }       // PTT = SI all'avviso del nodo (e il PTT non parla finche' non si rilascia)
+  if (askIn.dialog() && pttEvent == v3::menu::PttButton::Event::Pressed) { askAnswer(curMode == 0); pttEvent = v3::menu::PttButton::Event::None; pttArmed = false; }       // PTT = SI all'avviso del nodo (e il PTT non parla finche' non si rilascia)
   const bool volRaw = digitalRead(pins::kVolume) == LOW;
   if (!volRaw) volumeArmed = true;
   const auto volEvent = volumeButton.update(volumeArmed && volRaw, ms);
@@ -992,7 +1019,8 @@ static void dialogLoop(double now) {
   if (direct && (r == v3::dd::Result::Go || r == v3::dd::Result::NoAnswer)) {          // avviso diretto finito (CQ dopo 20 s, SI, o nessuna risposta): l'HELLO parte. Chi e' in Dati lo sente a R10
     Serial.printf("[avviso] %s: parte l'HELLO a R10\n", r == v3::dd::Result::Go ? "fatto" : "nessuna risposta (il destinatario puo' essere in Dati)");
     tlog.addf(now, "avviso diretto: HELLO");
-    dlgGoAt = now + (r == v3::dd::Result::Go ? kGoDelayS : 0.0) + 0.001;
+    dlgGoAt = now + (r == v3::dd::Result::Go ? (dlg.readyHeard() ? 0.3 : kGoDelayS) : 0.0) + 0.001;           // dopo un PRONTO si parte subito
+    if (dlg.readyHeard()) { Serial.println("[avviso] il destinatario si e' riavviato in Dati e ha detto PRONTO: l'HELLO parte subito"); tlog.addf(now, "avviso: PRONTO dal destinatario"); }
   }
   else if (r == v3::dd::Result::Go && dlg.probed()) { Serial.println("[dialogo] il nodo ha risposto all'HELLO dati a R10: invio subito"); tlog.addf(now, "dialogo: ACK all'HELLO dati a R10, niente testo"); dlgGoAt = now + 0.3; }
   else if (r == v3::dd::Result::Go) { Serial.printf("[dialogo] il nodo ha detto SI: invio fra %.1f s (il nodo manda la seconda copia e passa ai dati)\n", kGoDelayS); tlog.addf(now, "dialogo: il nodo ha detto SI"); dlgGoAt = now + kGoDelayS; }
@@ -1519,6 +1547,7 @@ void setup() {
     snprintf(lastPeer, sizeof(lastPeer), "%.9s", prefs.getString("vlast", "").c_str()); }
 #endif
   if (curMode == 0) oled.startAsync();                      // modo Dati: il trasferimento dei 1024 byte all'OLED va in un task, il ciclo principale non si ferma 25 ms
+  readyInit();                                              // dopo un riavvio fatto per ricevere un'immagine: il PRONTO al mittente (23/12/2026)
   kQueue = curMode != 0 ? 12 : 24;
   queue = new (std::nothrow) Frame[kQueue];
   if (!queue) Serial.println("ERRORE: memoria insufficiente per la coda del Bluetooth");
@@ -1687,7 +1716,7 @@ void loop() {
 #endif
   dialogTick(now);                                               // il via al BEGIN dopo il SI, con l'attesa di kGoDelayS
   if (dlg.active()) dialogLoop(now);                             // dialogo con il nodo: la radio e' a R5 e la Station sta ferma
-  else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); }
+  else if (dataMode) { radio.service(*station, now); station->poll(now); posBeaconTick(now); readyTick(now); }
   bridge->poll(now);
   { static bool wasSending = false; const bool sNow = station->sending(); if (wasSending && !sNow) { station->returnToRendezvous(now); loopStatPrint(); } wasSending = sNow; }      // fine invio: a R10 subito (la mobile in Dati ascolta R10), dopo il riepilogo del ponte
   logChanges(now);

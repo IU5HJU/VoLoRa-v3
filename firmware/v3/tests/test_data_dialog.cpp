@@ -40,7 +40,34 @@ struct PChan : Chan {
   void probeEnd() override { pe = false; pends++; }
 };
 
+// Il destinatario in Voce (23/12/2026): risponde «SI RIAVVIO» e, dopo il riavvio, manda il PRONTO a R10.
+struct RChan : dd::Carrier {
+  double now = 0, replyAt = 2.0, readyAt = 12.0; bool entered = false; int enters = 0, leaves = 0; bool replied = false, readyOut = false;
+  bool enter() override { entered = true; enters++; return true; }
+  void leave() override { entered = false; leaves++; }
+  bool sendText(const char*) override { return true; }
+  bool takeText(char* out, size_t cap) override {
+    if (!replied && now >= replyAt) { replied = true; std::snprintf(out, cap, "V3 IK5XYZ>IU5HJU SI RIAVVIO"); return true; }
+    if (replied && !readyOut && readyAt > 0 && now >= readyAt) { readyOut = true; std::snprintf(out, cap, "V3 IK5XYZ>IU5HJU PRONTO"); return true; }
+    return false;
+  }
+};
+static dd::Result runR(dd::Dialog& d, RChan& c, double secs) {
+  for (double t = 0; t < secs; t += 0.1) { c.now += 0.1; const dd::Result r = d.poll(c.now); if (r != dd::Result::Working && r != dd::Result::Idle) return r; }
+  return dd::Result::Working;
+}
+
 int main() {
+  {   // SI RIAVVIO: la radio torna ai dati subito, l'invio parte solo al PRONTO
+    RChan c; dd::Dialog d(&c);
+    CHECK(d.beginDirect("IU5HJU", "IK5XYZ", 2, 11000, 0) && "avviso diretto");
+    CHECK(runR(d, c, 6.0) == dd::Result::Working && d.active() && c.leaves == 1 && !c.entered && "dopo il SI RIAVVIO la radio e' gia' tornata ai dati e il dialogo aspetta");
+    CHECK(runR(d, c, 20.0) == dd::Result::Go && d.readyHeard() && c.leaves == 1 && c.now < 12.5 && "il PRONTO da' il via subito (a 12 s, non dopo 40 s), nessun secondo leave");
+    CHECK(d.poll(c.now) == dd::Result::Idle && "una volta sola"); }
+  {   // nessun PRONTO: dopo 40 s si prova comunque
+    RChan c; c.readyAt = -1; dd::Dialog d(&c); d.beginDirect("IU5HJU", "IK5XYZ", 2, 11000, 0);
+    const dd::Result r = runR(d, c, 60.0);
+    CHECK(r == dd::Result::Go && !d.readyHeard() && c.now > 40.0 && c.now < 46.0 && "senza PRONTO si parte comunque dopo circa 40 s"); }
   {   // sonda a R10 (17/12/2026): nodo a riposo = ACK = Go senza testo
     PChan c; c.caps.sdFreeBytes = 100ull << 20; c.caps.archiveTotalBytes = 50ull << 20; dd::Dialog d(&c);
     CHECK(d.begin("IU5HJU", "IU5HJU/N", 2, 38000, 0) && d.active() && !c.entered && c.pe && "con la sonda la radio NON va a R5: resta a R10");
