@@ -63,3 +63,12 @@
 
 ## 4. Ordine proposto (da approvare, niente e' iniziato)
 Prima le decisioni 1-4 qui sopra (struttura, memoria, chat, ricezione in sfondo), poi il disegno definitivo delle schermate, poi lo sviluppo a piccoli passi con prove sul PC e sul telefono, **dichiarando sempre cosa e' provato su schede e cosa no**.
+
+## Immagini con la scheda in Voce standard: passaggio ai Dati (DECISO e scritto il 23/12/2026, app v28; provato SOLO sul PC con la scheda finta)
+La scheda sta quasi sempre in **Voce standard**; le immagini si mandano solo in **Dati** (la RAM della voce non basta: in Voce restano circa 70 kB). Il cambio di modo da e verso i Dati **riavvia la scheda** (circa 10-15 s: dai log del 23/12/2026 il Bluetooth si ricollega ~9 s dopo il riavvio).
+**Decisioni dell'autore:**
+1. **Conferma la prima volta, poi si ricorda** (menu: «Immagini: passa ai Dati senza chiedere» / «chiedi prima»).
+2. **Ritorno in Voce standard solo a comando:** barra gialla «Scheda in modo Dati: la voce e' spenta · Torna in Voce standard» (elenco e chat) e una domanda a invio finito («Resto in Dati» / «Torna in Voce standard»). Niente ritorno da solo.
+3. **Messaggi in attesa di conferma:** l'app lo chiede («Aspetto la conferma (fino a 60 s) o passo lo stesso?»).
+**Come funziona:** l'immagine in coda con la scheda non in Dati → domanda → `C_CMD «MODO DATI»` → il messaggio mostra «Passo ai Dati» → ricollegamento automatico e `E_RADIO` modo 3 (Dati) → l'app manda da sola l'immagine (al massimo 90 s; dopo si prova comunque, per i firmware senza voce che non dicono il modo). Il ritorno manda `C_CMD «MODO VSTD»`. I messaggi di testo restano senza conferma dopo il riavvio: l'app li segna «la scheda si e' riavviata prima della conferma» (la coda della scheda riparte da zero).
+**Non fatto / da provare con le schede:** tutto (mai provato su schede); l'alternativa di mandare immagini restando in Voce (da misurare: RAM e arbitraggio radio) non e' stata sviluppata. Il passaggio automatico della scheda in Dati quando accetta una richiesta di immagine (firmware, gia' presente) usa la stessa barra per il ritorno.

@@ -210,6 +210,8 @@ public class VoloraChatPlugin extends Plugin {
         o.put("ricolleghi", ChatBleService.ricolleghi);
         o.put("schedaCall", ChatBleService.schedaCall);
         o.put("schedaChip", ChatBleService.schedaChip);
+        o.put("modo", ChatBleService.modo);
+        o.put("pendenti", ChatBleService.pendenti);
         o.put("eventi", ChatBleService.nEvt);
         o.put("ricevuti", ChatBleService.nRicevuti);
         o.put("posSorgente", ChatBleService.posSorgente);
@@ -245,6 +247,15 @@ public class VoloraChatPlugin extends Plugin {
 
     @PluginMethod
     public void stato(PluginCall call) { call.resolve(statoObj()); }
+
+    // Una riga di comando alla scheda come sulla seriale (MODO DATI, MODO VSTD): C_CMD 0x32
+    @PluginMethod
+    public void comando(final PluginCall call) {
+        final String t = call.getString("testo", "");
+        final ChatBleService sv = ChatBleService.istanza;
+        if (sv == null) { call.reject("il servizio del Bluetooth non e' attivo"); return; }
+        main.post(new Runnable() { @Override public void run() { String e = sv.comando(t == null ? "" : t.trim()); if (e == null) call.resolve(); else call.reject(e); } });
+    }
 
     @PluginMethod
     public void diarioSvuota(PluginCall call) { ChatBleService.svuotaDiario(); call.resolve(); }

@@ -60,6 +60,8 @@ public class ChatBleService extends Service {
     public static volatile int mtu = 0;
     public static volatile long dal = 0;
     public static volatile int ricolleghi = 0;
+    public static volatile String modo = "";                         // "dati" se la scheda ha detto E_RADIO modo 3 (Dati, voce spenta) da quando e' collegata; "" = Voce o non detto (23/12/2026)
+    public static volatile int pendenti = 0;                           // messaggi di testo mandati e ancora senza conferma (ACK)
     public static volatile String schedaCall = "", schedaChip = "";     // dal E_INFO della scheda (3b1)
     public static volatile int schedaVersione = 0, nEvt = 0, nDati = 0;
     public static volatile double ultLat = 0, ultLon = 0;       // ultimo punto GPS vero (resta finche' vive il processo: se il GPS perde il fix si manda questo, mai il centro del locatore)
@@ -286,7 +288,7 @@ public class ChatBleService extends Service {
     }
 
     private void chiudi() {
-        if (tx != null) fineTx(1, 0, 0, "collegamento con la scheda perso"); mtu = 0; cCmd = null; cEvt = null; cDati = null; cDataIn = null; infoRicevuto = false; attesaBond = false; inArrivo.clear(); codaCmd.clear(); codaDati.clear(); scritturaInCorso = false;
+        modo = ""; if (tx != null) fineTx(1, 0, 0, "collegamento con la scheda perso"); mtu = 0; cCmd = null; cEvt = null; cDati = null; cDataIn = null; infoRicevuto = false; attesaBond = false; inArrivo.clear(); codaCmd.clear(); codaDati.clear(); scritturaInCorso = false;
         BluetoothGatt g = gatt; gatt = null;
         if (g != null) { try { g.close(); } catch (RuntimeException e) { /* gia' chiuso */ } }
     }
@@ -618,10 +620,11 @@ public class ChatBleService extends Service {
         b[3 + d.length] = (byte) testo.length; System.arraycopy(testo, 0, b, 4 + d.length, testo.length);
         posTick(true);
         msgAttesa.addLast(m);
+        aggPendenti();
         accoda(b);
         avvisoMsg(m, "inizio", 0, -1, 0, 0);
         main.postDelayed(new Runnable() { @Override public void run() {
-            if (msgAttesa.remove(m)) { log("messaggio " + m.id + ": la scheda non ha risposto al comando"); avvisoMsg(m, "fine", 100, 1, 0, 0); }
+            if (msgAttesa.remove(m)) { aggPendenti(); log("messaggio " + m.id + ": la scheda non ha risposto al comando"); avvisoMsg(m, "fine", 100, 1, 0, 0); }
         } }, 15000L);
         return null;
     }
@@ -635,7 +638,7 @@ public class ChatBleService extends Service {
     private void msgId(byte[] v) {
         Msg m = msgAttesa.pollFirst();
         if (m == null || v.length < 2) { log("E_MSG_ID senza messaggio in attesa"); return; }
-        m.ident = v[1] & 255;
+        m.ident = v[1] & 255; aggPendenti();
         long adesso = SystemClock.elapsedRealtime();
         for (java.util.Iterator<Msg> it = msgInCorso.values().iterator(); it.hasNext(); ) { if (adesso - it.next().t > 1800000L) it.remove(); }
         msgInCorso.put(m.ident, m);
@@ -645,7 +648,7 @@ public class ChatBleService extends Service {
     // E_ERR con oggetto 0 mentre un comando di messaggio e' in attesa: errore del comando. Il codice 5 (comando non valido) e' anche la risposta di un firmware vecchio: si ripiega sull'invio come oggetto.
     private boolean msgErr(byte[] v) {
         if (msgAttesa.isEmpty() || v.length < 4 || v[1] != 0 || v[2] != 0) return false;
-        Msg m = msgAttesa.pollFirst();
+        Msg m = msgAttesa.pollFirst(); aggPendenti();
         int codice = v[3] & 255;
         log("messaggio " + m.id + ": errore della scheda " + codice);
         if (codice == 5 && !m.mc && !m.provatoOggetto && tx == null) {
@@ -671,12 +674,12 @@ public class ChatBleService extends Service {
             return;
         }
         if (kind == 0) {
-            if ("CQ".equals(m.dest)) { msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, 0); }        // un CQ non ha ACK: finito
+            if ("CQ".equals(m.dest)) { msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 0, 0, 0); }        // un CQ non ha ACK: finito
             else avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
         } else if (kind == 1) {
             m.rung = (heard & 1) != 0 ? 5 : (heard & 2) != 0 ? 10 : 11;
-            msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, heard);        // motivo = maschera dei gradini sentiti (bit 0 R5, bit 1 R10, bit 2 R11)
-        } else { msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 1, 100, 0); }
+            msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 0, 0, heard);        // motivo = maschera dei gradini sentiti (bit 0 R5, bit 1 R10, bit 2 R11)
+        } else { msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 1, 100, 0); }
     }
 
     // E_MSG_RX 0x97: [0x97, rssi, snr, gradino, flag, identificativo, lunghezza mittente, mittente, lunghezza destinatario, destinatario, posizione(7), lunghezza testo, testo]
@@ -693,6 +696,39 @@ public class ChatBleService extends Service {
             int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true, new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)]);
             log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));
         } catch (RuntimeException e) { log("E_MSG_RX malformato (" + v.length + " byte)"); }
+    }
+
+    // Una riga di comando come sulla seriale (C_CMD 0x32 [lunghezza, testo]): per esempio «MODO DATI» (la scheda si riavvia) e «MODO VSTD». Restituisce null se e' partito, altrimenti il motivo.
+    public String comando(String testo) {
+        if (!"pronto".equals(stato) || !infoRicevuto || gatt == null) return "la scheda non e' collegata";
+        byte[] t = testo.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        if (t.length == 0 || t.length > 100) return "comando non valido";
+        byte[] b = new byte[2 + t.length]; b[0] = 0x32; b[1] = (byte) t.length; System.arraycopy(t, 0, b, 2, t.length);
+        log("comando alla scheda: " + testo);
+        if (testo.toUpperCase(Locale.US).startsWith("MODO")) riavvioAtteso = true;        // il cambio di modo da/verso i Dati riavvia la scheda: la sua coda di messaggi e gli identificativi ripartono
+        accoda(b);
+        return null;
+    }
+
+    private void aggPendenti() { pendenti = msgAttesa.size() + msgInCorso.size(); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+
+    // E_RADIO 0x8E [modo, sotto-modo, occupata]: modo 3 = la scheda e' in Dati (voce spenta). In Voce standard il firmware non lo manda.
+    private void radioModo(byte[] v) {
+        if (v.length < 4) return;
+        String nuovo = (v[1] & 255) == 3 ? "dati" : "";
+        if (!nuovo.equals(modo)) { modo = nuovo; log("la scheda e' in modo " + ("dati".equals(modo) ? "DATI (voce spenta)" : "Voce")); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+    }
+
+    // Dopo un riavvio della scheda (cambio di modo) la coda dei messaggi e gli identificativi ripartono da zero: quelli rimasti senza conferma non si possono piu' seguire.
+    private boolean riavvioAtteso = false;
+    private void messaggiPersi() {
+        if (!riavvioAtteso) return;                                  // un semplice ricollegamento Bluetooth: la scheda ha ancora la sua coda e le notizie arrivano dopo
+        riavvioAtteso = false;
+        if (msgAttesa.isEmpty() && msgInCorso.isEmpty()) return;
+        log("scheda ricollegata: " + (msgAttesa.size() + msgInCorso.size()) + " messaggi senza conferma non seguibili");
+        for (Msg m : new java.util.ArrayList<>(msgAttesa)) avvisoMsg(m, "fine", 100, 1, 101, 0);
+        for (Msg m : new java.util.ArrayList<>(msgInCorso.values())) avvisoMsg(m, "fine", 100, 1, 101, 0);
+        msgAttesa.clear(); msgInCorso.clear(); aggPendenti();
     }
 
     // L'utente annulla l'invio in corso (C_CANCEL 0x12 + oggetto). Restituisce false se non c'e' niente da annullare.
@@ -883,9 +919,12 @@ public class ChatBleService extends Service {
             schedaVersione = v[1] & 255; schedaChip = (v[2] & 255) != 0 ? "SX1262" : "SX1278";
             schedaCall = new String(v, 13, v[12] & 255, java.nio.charset.StandardCharsets.US_ASCII);
             infoRicevuto = true;
+            messaggiPersi();
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
+        } else if (tipo == 0x8E) {
+            radioModo(v);
         } else if (tipo == 0x98) {
             msgId(v);
         } else if (tipo == 0x99) {

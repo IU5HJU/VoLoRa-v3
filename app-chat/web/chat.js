@@ -297,7 +297,7 @@
   });
 
   // ----- invio dalla coda (3c1): un testo alla volta, il piu' vecchio «in coda», quando la scheda e' pronta
-  var ERRORI = { 100: 'nessuna conferma dopo 5 tentativi', 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
+  var ERRORI = { 101: 'la scheda si e\' riavviata prima della conferma', 102: 'la scheda non e\' passata ai Dati entro 90 s', 103: 'passaggio ai Dati non accettato', 100: 'nessuna conferma dopo 5 tentativi', 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
   var DIAG = { 1: 'nessuna risposta al primo contatto', 2: 'negoziazione del gradino fallita', 3: 'offerta non accettata', 4: 'tempo massimo scaduto', 5: 'nessun progresso', 6: 'collegamento perso', 7: 'conferma finale non arrivata', 8: 'CQ: nessun partecipante', 100: 'telefono sparito', 101: 'annullato', 102: 'il destinatario ha detto NO', 103: 'il destinatario non ha risposto' };
   var sendingId = null, sendBusy = false, lastSendErr = '';
   async function nextSend() {
@@ -314,6 +314,7 @@
       sendingId = oldest.id; await S.updateMessage(oldest.id, { state: 'sending' }); await refreshOpen();
       radioDi(oldest.id).dest = oldest.to;
       try {
+        if (oldest.kind === 'image' && window.VLBle.ultimo().modo !== 'dati') { avviaPassaggio(oldest); return; }      // la scheda e' in Voce: per le immagini deve passare ai Dati (si riavvia)
         if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
         else if (new TextEncoder().encode(oldest.text).length <= ((oldest.meta || {}).meshcom ? 150 : 140)) await window.VLBle.inviaMsg(oldest.id, oldest.to, oldest.text, !!(oldest.meta || {}).meshcom);      // messaggio corto: pacchetto autonomo con ACK
         else await window.VLBle.invia(oldest.id, oldest.to, oldest.text);
@@ -322,6 +323,58 @@
     } catch (e0) { $('via').lastChild.textContent = 'invio: errore ' + (e0 && e0.message || e0); }
     finally { sendBusy = false; }
   }
+  // ----- passaggio ai Dati per le immagini (23/12/2026, decisioni dell'autore): la scheda in Voce standard non puo' mandare immagini (RAM); l'app la porta in Dati con «MODO DATI» (la scheda
+  // si riavvia, circa 15 s), aspetta il ricollegamento e il modo Dati, poi manda l'immagine. Si ritorna in Voce SOLO a comando (barra in alto, o la domanda a invio finito).
+  var passaggio = null, passatoIo = false;                      // passaggio: { id, t0 } mentre si aspetta il modo Dati; passatoIo: e' stata l'app a portare la scheda in Dati
+  function datiOk() { try { return localStorage.getItem('vl_dati_ok') === '1'; } catch (e) { return false; } }
+  function datiOkSet(v) { try { localStorage.setItem('vl_dati_ok', v ? '1' : '0'); } catch (e) { /* senza memoria */ } }
+  function chiedi(titolo, testo, bottoni) {
+    return new Promise(function (ok) {
+      modal(titolo, el('div', '', testo), bottoni.map(function (b) { return { label: b.label, cls: b.cls, fn: function () { ok(b.v); } }; }));
+    });
+  }
+  async function fallisciInvio(id, codice, perche) {
+    var m = await S.getMessage(id); passaggio = null;
+    if (m) { var meta = Object.assign({}, m.meta || {}); meta.err = (codice && ERRORI[codice]) || perche || 'invio non riuscito'; await S.updateMessage(id, { state: 'failed', meta: meta }); }
+    if (sendingId === id) sendingId = null;
+    delete radio[id]; await refreshOpen(); nextSend();
+  }
+  async function avviaPassaggio(m) {
+    var u = window.VLBle.ultimo();
+    if (!datiOk()) {
+      var r = await chiedi('Passo ai Dati?', 'Per mandare le immagini la scheda deve passare dal modo Voce al modo Dati: si riavvia (circa 15 secondi) e la voce resta spenta finche\' non la riporti in Voce standard. I messaggi di testo funzionano in tutti e due i modi. Ricordo la scelta: la cambi dal menu.', [{ label: 'No', v: 'no' }, { label: 'Passo ai Dati', cls: 'p', v: 'si' }]);
+      if (r !== 'si') { await fallisciInvio(m.id, 103); return; }
+      datiOkSet(true);
+    }
+    var n = u.pendenti || 0;
+    if (n > 0) {
+      var r2 = await chiedi('Messaggi in attesa', 'Ci sono ' + n + (n === 1 ? ' messaggio' : ' messaggi') + ' senza conferma. Il riavvio della scheda li fa perdere di vista (restano «inviato»). Aspetto la conferma (fino a 60 s) o passo lo stesso?', [{ label: 'Annulla', v: 'no' }, { label: 'Passo lo stesso', v: 'vai' }, { label: 'Aspetto', cls: 'p', v: 'att' }]);
+      if (r2 === 'no') { await fallisciInvio(m.id, 103); return; }
+      if (r2 === 'att') {
+        radioRiga(m.id, 'Aspetto la conferma dei messaggi in attesa'); refreshOpen();
+        var t0 = Date.now(); while ((window.VLBle.ultimo().pendenti || 0) > 0 && Date.now() - t0 < 60000) await new Promise(function (r3) { setTimeout(r3, 500); });
+      }
+    }
+    var rr = radioDi(m.id); rr.t0 = Date.now(); radioRiga(m.id, 'Passo ai Dati: la scheda si riavvia (circa 15 s)'); radioOra(m.id, 'La scheda passa al modo Dati e si riavvia: aspetto il ricollegamento');
+    passaggio = { id: m.id, t0: Date.now() }; passatoIo = true; refreshOpen();
+    try { await window.VLBle.comando('MODO DATI'); } catch (e) { await fallisciInvio(m.id, 0, 'comando alla scheda non partito: ' + String(e && e.message || e)); }
+  }
+  async function continuaPassaggio() {
+    if (!passaggio) return;
+    var u = window.VLBle.ultimo(), id = passaggio.id;
+    var scaduto = Date.now() - passaggio.t0 > 90000;      // dopo 90 s senza «modo Dati» si prova comunque (un firmware senza voce non lo dice mai): se la scheda e' davvero in Voce risponde errore 10
+    if (!scaduto && (u.stato !== 'pronto' || u.modo !== 'dati')) return;
+    if (scaduto && u.stato !== 'pronto') { await fallisciInvio(id, 102); return; }
+    passaggio = null;
+    var m = await S.getMessage(id); if (!m) { sendingId = null; return; }
+    radioRiga(id, 'La scheda e\' in modo Dati: mando l\'immagine'); radioOra(id, 'La scheda e\' in modo Dati: mando l\'immagine');
+    try { var ab = await S.getData(id); await window.VLBle.inviaOggetto(id, m.to, 2, ab, m.meta || {}); }
+    catch (e) { await fallisciInvio(id, 0, 'invio non partito: ' + String(e && e.message || e)); }
+  }
+  function tornaInVoce() {
+    window.VLBle.comando('MODO VSTD').then(function () { toast('La scheda torna in Voce standard: si riavvia'); passatoIo = false; }).catch(function (e) { toast('Comando non partito: ' + String(e && e.message || e)); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.modobar button'), function (b) { b.addEventListener('click', tornaInVoce); });
   async function refreshOpen() { if (cur) { await renderChat(); } else { await renderList(); } }
   async function fineInvio(e) {
     var m = await S.getMessage(e.id); if (!m) { sendingId = null; return; }
@@ -335,6 +388,11 @@
     await S.updateMessage(e.id, { state: st, meta: meta });
     if (sendingId === e.id) sendingId = null;
     await refreshOpen(); nextSend();
+    if (m.kind === 'image' && e.esito === 0 && passatoIo && window.VLBle.ultimo().modo === 'dati') {      // immagine inviata dopo che l'app ha portato la scheda in Dati: si propone il ritorno, che resta a comando
+      passatoIo = false;
+      var rv = await chiedi('Immagine inviata', 'La scheda e\' ancora in modo Dati e la voce e\' spenta. Torno in Voce standard (la scheda si riavvia)?', [{ label: 'Resto in Dati', v: 'no' }, { label: 'Torna in Voce standard', cls: 'p', v: 'si' }]);
+      if (rv === 'si') tornaInVoce();
+    }
   }
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
@@ -358,9 +416,9 @@
       var r = radioDi(e.id); if (e.phase === 5) r.rung = e.cur; else if ((e.phase === 3 || e.phase === 4) && e.target >= 0) r.rung = e.target;
       radioRiga(e.id, t); radioOra(e.id, faseOra(e, r)); refreshOpen();
     });
-    window.VLBle.onStato(function () { nextSend(); });
+    window.VLBle.onStato(function () { nextSend(); continuaPassaggio(); });
     window.VLBle.onRiproduzione(function () { fineSuono(); });
-    setInterval(nextSend, 5000);
+    setInterval(function () { nextSend(); continuaPassaggio(); }, 5000);
   }
   $('send').addEventListener('click', sendText);
   $('txt').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendText(); });
@@ -423,6 +481,7 @@
     body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
+    if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(datiOk() ? 'Immagini: chiedi prima di passare ai Dati' : 'Immagini: passa ai Dati senza chiedere', datiOk() ? 'adesso passa da solo; tocca per tornare a chiedere' : 'adesso chiede conferma; tocca per passare da solo', function () { datiOkSet(!datiOk()); toast(datiOk() ? 'Le immagini portano la scheda in Dati senza chiedere' : 'Prima di passare ai Dati chiedero\' conferma'); }));
     body.appendChild(item('Diario', 'che cosa ha fatto l\'app: scheda, invii, posizione, aggiornamenti', diarioDlg));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     body.appendChild(item('Carica un esempio', 'chat e messaggi di prova', loadSample));
@@ -437,6 +496,7 @@
   function aggiornaConn() {
     var s = BT.ultimo(), t = $('conn-t'); t.textContent = ''; var i = el('i', '', '\u25cf');
     i.style.color = s.stato === 'pronto' ? 'var(--ok, #1b9a46)' : s.stato === 'perso' ? 'var(--warn, #d98a0f)' : '';
+    Array.prototype.forEach.call(document.querySelectorAll('.modobar'), function (b) { b.hidden = !(s.stato === 'pronto' && s.modo === 'dati'); });          // barra «scheda in Dati» (elenco e chat)
     t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.schedaCall || s.nome || s.addr) ? ' \u00b7 ' + (s.schedaCall || s.nome || s.addr) : '')));
   }
   BT.onStato(aggiornaConn);

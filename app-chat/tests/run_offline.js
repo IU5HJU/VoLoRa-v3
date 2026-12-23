@@ -113,6 +113,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       permessi: async () => ({ bluetooth: true, notifiche: true }),
       cerca: async () => { await new Promise(r => setTimeout(r, 100)); return { schede: [{ addr: 'AA:BB:CC:DD:EE:FF', nome: 'VoLoRa-T3', rssi: -52 }] }; },
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
+      comando: async o => { (window.__cmd = window.__cmd || []).push(o.testo); if (o.testo === 'MODO DATI') setTimeout(() => { st.modo = 'dati'; fire(); }, 400); if (o.testo === 'MODO VSTD') setTimeout(() => { st.modo = ''; fire(); }, 200); },
       scollega: async () => { st = { stato: 'spento', dettaglio: 'scollegata dall\'utente', addr: st.addr, nome: st.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); return Object.assign({}, st); },
       esci: async () => { window.__esci = true; },
       microfono: async () => ({ microfono: true }),
@@ -200,10 +201,25 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   const infoImg = await p2.textContent('#m-body');
   check(/3 livelli/.test(infoImg), 'l\'immagine e\' un JPEG progressivo a 3 livelli (' + (infoImg.match(/\d+×\d+ pixel[^.]*/) || [''])[0] + ')');
   await p2.click('#m-btns button:has-text("Invia")');
-  await p2.waitForFunction(() => window.__inv && window.__inv.kind === 2, null, { timeout: 8000 });
+  // la scheda e' in Voce (nessun «modo Dati» dalla scheda): prima dell'immagine l'app chiede di passare ai Dati e manda MODO DATI
+  await p2.waitForSelector('#m-title:has-text("Passo ai Dati")', { timeout: 8000 });
+  check(!(await p2.evaluate(() => window.__inv && window.__inv.kind === 2)), 'con la scheda in Voce l\'immagine NON parte prima del passaggio ai Dati');
+  await p2.click('#m-btns button:has-text("Passo ai Dati")');
+  await p2.waitForFunction(() => (window.__cmd || []).includes('MODO DATI'), null, { timeout: 8000 });
+  check(true, 'dopo il «si» l\'app manda alla scheda il comando MODO DATI');
+  await p2.waitForFunction(() => window.__inv && window.__inv.kind === 2, null, { timeout: 12000 });
+  check(await p2.locator('.modobar:visible').count() >= 1, 'la scheda e\' in Dati: compare la barra «Torna in Voce standard»');
+  check(await p2.evaluate(() => { try { return localStorage.getItem('vl_dati_ok') === '1'; } catch (e) { return false; } }), 'la scelta di passare ai Dati si ricorda');
   const oi = await p2.evaluate(() => window.__inv);
   check(oi.kind === 2 && oi.dest === 'IZ5FSN' && oi.ends.length === 3 && oi.w > 0 && oi.h > 0 && oi.b64.length > 500, 'l\'invio passa al plugin: tipo immagine, 3 livelli, ' + oi.w + 'x' + oi.h + ', ' + Math.round(oi.b64.length * 0.75) + ' byte');
   await p2.waitForTimeout(500);
+  await p2.waitForSelector('#m-title:has-text("Immagine inviata")', { timeout: 8000 });
+  check(true, 'a invio finito l\'app chiede se tornare in Voce standard (non torna da sola)');
+  await p2.click('#m-btns button:has-text("Resto in Dati")');
+  await p2.click('.modobar:visible button'); await p2.waitForFunction(() => (window.__cmd || []).includes('MODO VSTD'), null, { timeout: 5000 });
+  check(true, 'il pulsante della barra manda MODO VSTD (ritorno in Voce solo a comando)');
+  await p2.waitForFunction(() => Array.prototype.every.call(document.querySelectorAll('.modobar'), b => b.hidden), null, { timeout: 5000 });
+  check(true, 'tornata in Voce la barra sparisce');
   check(await p2.locator('#msgs .pic').count() >= 1, 'nella chat compare la bolla con l\'immagine');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
   // jpeg_info.js rilegge i livelli di un JPEG progressivo fatto dall'app (serve all'inoltro delle immagini ricevute)
@@ -222,6 +238,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   const fi = await p2.evaluate(() => window.__inv);
   check(fi.dest === 'IK5PWR' && fi.ends.length === 3 && fi.w === 320 && fi.h === 240, 'inoltro: l\'immagine parte verso IK5PWR con i 3 livelli e la stessa dimensione (' + fi.w + 'x' + fi.h + ')');
   await p2.waitForTimeout(500);
+  try { await p2.waitForSelector('#m-title:has-text("Immagine inviata")', { timeout: 4000 }); await p2.click('#m-btns button:has-text("Resto in Dati")'); } catch (e) { /* nessuna domanda */ }
   await p2.click('#back'); await p2.waitForSelector('#s-list.on'); await p2.click('#list .it:has-text("IK5PWR")'); await p2.waitForSelector('#s-chat.on');
   check((await p2.textContent('#msgs')).includes('inoltrato'), 'la bolla inoltrata porta l\'etichetta «inoltrato»');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');

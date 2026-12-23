@@ -14,6 +14,8 @@ body{background:var(--ph);color:var(--ink);font:15px/1.35 system-ui,-apple-syste
 .av{width:38px;height:38px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
 .av.g{background:#7b5cc4}.av.n{background:#b36b00}
 .chip{display:inline-block;background:var(--chip);color:var(--mut);border-radius:10px;padding:1px 7px;font-size:11px;margin-left:4px}
+.modobar{background:#fff3cd;color:#5c4400;font-size:13px;padding:7px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #e6d28a}
+.modobar button{border:0;border-radius:14px;background:#5c4400;color:#fff;padding:6px 12px;font-size:13px}
 .conn{background:var(--chip);color:var(--mut);font-size:12px;padding:5px 12px;display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}.conn i{font-style:normal;color:var(--bad)}
 .list{flex:1;overflow:auto}
 .it{display:flex;gap:10px;padding:11px 12px;border-bottom:1px solid var(--line);cursor:pointer}.it:active{background:var(--chip)}

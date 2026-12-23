@@ -10,7 +10,7 @@
       else if (c.nativePromise) {
         // Senza il pacchetto core (l'app non usa un bundler) il ponte nativo di Capacitor offre comunque nativePromise e addListener: bastano a chiamare il plugin per nome (21/12/2026: senza questo il telefono diceva «solo nell'app per Android»).
         P = { addListener: function (n, f) { return c.addListener('VoloraChat', n, f); } };
-        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'diarioSvuota', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia', 'locatore', 'annulla', 'microfono', 'registra', 'fermaRegistra', 'riproduci', 'fermaRiproduci'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
+        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'diarioSvuota', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia', 'locatore', 'annulla', 'comando', 'microfono', 'registra', 'fermaRegistra', 'riproduci', 'fermaRiproduci'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
       }
     }
   } catch (e) { P = null; }
@@ -50,6 +50,7 @@
     },
     invia: function (id, dest, testo) { return P.invia({ id: id, dest: dest, testo: testo }); },
     // messaggio corto come pacchetto autonomo con ACK (C_MSG_SEND, 22/12/2026); meshcom = modo compatibile (ASCII, 150 caratteri)
+    comando: function (t) { return P.comando({ testo: t }); },
     inviaMsg: function (id, dest, testo, meshcom) { return P.invia({ id: id, dest: dest, testo: testo, msg: true, meshcom: !!meshcom }); },
     onInvio: function (f) { if (P) P.addListener('invio', f); },
     onFase: function (f) { if (P) P.addListener('fase', f); },
