@@ -752,10 +752,11 @@ static void readyInit() {
   const String s = prefs.getString("rdy", "");
   if (s.length() == 0) return;
   snprintf(readyTo, sizeof(readyTo), "%.12s", s.c_str()); prefs.remove("rdy"); readyPending = true; readyBootAt = nowSec();
-  if (bridge) bridge->setNoPhoneWindow(nowSec(), 30.0);              // dopo «SI RIAVVIO» si accetta l'offerta anche col telefono ancora scollegato (30 s)
   Serial.printf("[avviso] riavviata per ricevere da %s: gli mando il PRONTO appena il telefono e' collegato\n", readyTo);
 }
+static bool readyWindowSet = false;
 static void readyTick(double now) {
+  if (readyPending && !readyWindowSet && bridge) { bridge->setNoPhoneWindow(readyBootAt, 30.0); readyWindowSet = true; }       // il ponte nasce DOPO readyInit(): la finestra senza telefono si imposta qui (prove del 23/12 17:13: prima non veniva mai impostata)
   if (!readyPending || !station || !call[0]) return;
   if (now - readyBootAt < 0.5) return;                               // la radio e' pronta subito: il PRONTO non aspetta il Bluetooth (torna dopo circa 10 s, la sessione radio dura di piu': 23/12/2026)
   char t[40]; v3::dr::encodeReady(t, sizeof t, call, readyTo);
@@ -1026,7 +1027,7 @@ static void dialogLoop(double now) {
   if (direct && (r == v3::dd::Result::Go || r == v3::dd::Result::NoAnswer)) {          // avviso diretto finito (CQ dopo 20 s, SI, o nessuna risposta): l'HELLO parte. Chi e' in Dati lo sente a R10
     Serial.printf("[avviso] %s: parte l'HELLO a R10\n", r == v3::dd::Result::Go ? "fatto" : "nessuna risposta (il destinatario puo' essere in Dati)");
     tlog.addf(now, "avviso diretto: HELLO");
-    dlgGoAt = now + (r == v3::dd::Result::Go ? (dlg.readyHeard() ? 0.3 : kGoDelayS) : 0.0) + 0.001;           // dopo un PRONTO si parte subito
+    dlgGoAt = now + (r == v3::dd::Result::Go ? kGoDelayS : 0.0) + 0.001;           // anche dopo un PRONTO si aspetta kGoDelayS: la ricevente manda due copie (la seconda finisce ~2 s dopo la prima); un HELLO partito prima cadeva sulla sua trasmissione e si perdeva (prove del 23/12 17:13 e 17:14: ricerca di 12 s invece di 3-4)
     if (dlg.readyHeard()) { Serial.println("[avviso] il destinatario si e' riavviato in Dati e ha detto PRONTO: l'HELLO parte subito"); tlog.addf(now, "avviso: PRONTO dal destinatario"); }
   }
   else if (r == v3::dd::Result::Go && dlg.probed()) { Serial.println("[dialogo] il nodo ha risposto all'HELLO dati a R10: invio subito"); tlog.addf(now, "dialogo: ACK all'HELLO dati a R10, niente testo"); dlgGoAt = now + 0.3; }
