@@ -1041,6 +1041,7 @@ static void dialogLoop(double now) {
 // MODO DATI: la mobile sta gia' a R10. VOCE STANDARD (18/12/2026): breve uscita a R10 (Board::positionExcursion), poi di nuovo R5; voce diretta non collegata. Il frame lo costruisce mesh::encBeaconPosition. STUDIO: mai su schede.
 static v3::posb::PosBeacon posBeacon;
 static uint8_t posLastBlock[7] = {0, 0, 0, 0, 0, 0, 0};
+static constexpr double kBeaconQuietBootS = 45.0;
 static double posNextCheckAt = 0;
 // Da dove viene la posizione che parte nel BEACON (per il log): GPS di bordo con fix, telefono, locatore fisso. Spiega perche' in mappa si vede il solo locatore (20/12/2026).
 static const char* posSourceText(char* buf, size_t cap) {
@@ -1055,6 +1056,7 @@ static const char* posSourceText(char* buf, size_t cap) {
 static void posBeaconTick(double now, bool voice = false) {
   uint8_t b[7]; v3::Position p;
   if (posBlock7(b) && memcmp(b, posLastBlock, 7) != 0) { memcpy(posLastBlock, b, 7); if (v3::positionFromBlock(b, p)) posBeacon.onPosition(p, now); }
+  if (now < kBeaconQuietBootS) return;                                                       // nessun beacon nei primi 45 s dall'accensione (23/12/2026): cadeva sull'HELLO dopo il riavvio per ricevere una foto (1,3 s di sordita', HELLO perso = ~5 s). La posizione parte lo stesso, 45 s dopo.
   if (now < posNextCheckAt) return;
   posNextCheckAt = now + 2.0;                                                                // un controllo ogni 2 s
   if (!call[0]) return;
