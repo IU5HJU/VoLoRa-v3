@@ -760,7 +760,7 @@ static void readyTick(double now) {
   if (now - readyBootAt < 0.5) return;                               // la radio e' pronta subito: il PRONTO non aspetta il Bluetooth (torna dopo circa 10 s, la sessione radio dura di piu': 23/12/2026)
   char t[40]; v3::dr::encodeReady(t, sizeof t, call, readyTo);
   uint8_t pos7[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}; posBlock7(pos7);
-  uint8_t fr[120]; const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, static_cast<uint8_t>(++askIdent), t, strlen(t));
+  uint8_t fr[120]; const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, static_cast<uint8_t>(0x80 | (esp_random() & 0x7F)), t, strlen(t));        // identificativo diverso da quello della risposta («SI RIAVVIO»): dopo il riavvio il contatore riparte e coincideva
   if (len && station->sendText(fr, len, now)) { readyPending = false; Serial.printf("[avviso] PRONTO mandato a %s a R10 (telefono %s)\n", readyTo, bleLink ? "collegato" : "non collegato"); tlog.addf(now, "PRONTO mandato a %s", readyTo); }
 }
 // Un giro dell'avviso: i testi sentiti in Dati (la Station), la risposta da mandare, il display e il passaggio ai dati dopo il SI in voce.
@@ -931,10 +931,10 @@ static bool sendTextNow(const char* t, size_t tl) {
 // Il nodo sta in voce a R5 e passa ai dati solo su richiesta: chi manda via nodo prima gli manda un TESTO V3 a R5 («V3 IU5HJU>IU5HJU/N IMG 38KB»), il nodo risponde SI o NO (data_dialog.h, node_responder.h).
 // La scheda resta in modo Dati: per pochi secondi la radio va a R5 e la Station sta ferma (non c'e' un invio in corso: il BEGIN non e' ancora partito), poi torna al gradino dei dati.
 struct DlgCarrier : v3::dd::Carrier {
-  bool on = false; uint8_t wire[200] = {0}; size_t wlen = 0; int copies = 0; uint32_t copyAtMs = 0; uint8_t ident = 0, lastIdent = 0; char lastFrom[13] = ""; bool haveLast = false;
+  bool on = false; uint8_t wire[200] = {0}; size_t wlen = 0; int copies = 0; uint32_t copyAtMs = 0; uint8_t ident = 0; v3::dd::TextCopy copy;
   bool enter() override {
     if (!station || station->sending() || station->receiver().receiving()) return false;
-    on = true; copies = 0; haveLast = false;
+    on = true; copies = 0; copy.reset();
     radio.benchSetRung(5);
     Serial.println("[dialogo] radio a R5: chiedo al nodo di aprire i dati");
     return true;
@@ -961,7 +961,7 @@ struct DlgCarrier : v3::dd::Carrier {
   bool probeOn = false; uint16_t probeSess = 0;
   bool probeBegin() override {
     if (!station || station->sending() || station->receiver().receiving()) return false;
-    probeOn = true; haveLast = false;
+    probeOn = true; copy.reset();
     radio.benchSetRung(kRendezvous);
     Serial.println("[dialogo] radio a R10: HELLO «dati per il nodo» (se il nodo riposa risponde e apre i dati da solo)");
     return true;
@@ -990,8 +990,7 @@ struct DlgCarrier : v3::dd::Carrier {
     if (!n) return false;
     v3::mesh::Testo t;
     if (!v3::mesh::decodeTesto(b, n, &t)) return false;
-    if (haveLast && lastIdent == t.ident && strcmp(lastFrom, t.call) == 0) return false;      // la seconda copia
-    haveLast = true; lastIdent = t.ident; snprintf(lastFrom, sizeof(lastFrom), "%s", t.call);
+    if (copy.isCopy(t.call, t.ident, t.text)) return false;                                   // la seconda copia (stesso mittente, identificativo e testo)
     snprintf(out, cap, "%s", t.text);
     Serial.printf("[dialogo] sentito da %s: %s (RSSI %.0f)\n", t.call, t.text, rssi);
     return true;

@@ -28,6 +28,20 @@ class Carrier {
   virtual void probeEnd() {}                                    // la radio torna com'era
 };
 
+// Scarto della seconda copia di un testo sentito nel dialogo (23/12/2026). Prima si confrontavano solo mittente e identificativo: dopo il riavvio dell'altra scheda il contatore ricomincia da 1 e il
+// «PRONTO» aveva lo stesso identificativo del «SI RIAVVIO» appena sentito (prova su schede del 23/12, 16:34): scartato come copia, il mittente aspettava i 40 s. Ora conta anche il TESTO.
+class TextCopy {
+ public:
+  bool isCopy(const char* call, uint8_t ident, const char* text) {
+    const bool same = have_ && ident == ident_ && std::strcmp(call, call_) == 0 && std::strcmp(text, text_) == 0;
+    have_ = true; ident_ = ident; std::snprintf(call_, sizeof(call_), "%s", call); std::snprintf(text_, sizeof(text_), "%s", text);
+    return same;
+  }
+  void reset() { have_ = false; }
+ private:
+  bool have_ = false; uint8_t ident_ = 0; char call_[13] = "", text_[dr::kMaxText + 1] = "";
+};
+
 enum class Result : uint8_t { Idle, Working, Go, Denied, NoAnswer };
 constexpr double kProbeWaitS = 4.0;       // attesa dell'ACK alla sonda: HELLO da circa 1,65 s a R10 + risposta da circa 1,3 s, con le guardie
 constexpr double kDirectWaitS = 10.0;     // avviso diretto a un nominativo: quanto si aspetta un SI o un NO prima di partire comunque

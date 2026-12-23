@@ -58,6 +58,13 @@ static dd::Result runR(dd::Dialog& d, RChan& c, double secs) {
 }
 
 int main() {
+  {   // la seconda copia si scarta, ma un testo diverso con lo STESSO identificativo no (il PRONTO dopo il riavvio dell'altra scheda: prova su schede 23/12/2026)
+    dd::TextCopy c;
+    CHECK(!c.isCopy("IZ5FSN", 1, "V3 IZ5FSN>IU5HJU SI RIAVVIO") && "prima copia");
+    CHECK(c.isCopy("IZ5FSN", 1, "V3 IZ5FSN>IU5HJU SI RIAVVIO") && "seconda copia: scartata");
+    CHECK(!c.isCopy("IZ5FSN", 1, "V3 IZ5FSN>IU5HJU PRONTO") && "stesso identificativo ma testo diverso: NON e' una copia");
+    CHECK(!c.isCopy("IK5XYZ", 1, "V3 IZ5FSN>IU5HJU PRONTO") && "altro mittente: nuovo");
+    c.reset(); CHECK(!c.isCopy("IK5XYZ", 1, "V3 IZ5FSN>IU5HJU PRONTO") && "dopo reset e' nuovo"); }
   {   // SI RIAVVIO: la radio torna ai dati subito, l'invio parte solo al PRONTO
     RChan c; dd::Dialog d(&c);
     CHECK(d.beginDirect("IU5HJU", "IK5XYZ", 2, 11000, 0) && "avviso diretto");
