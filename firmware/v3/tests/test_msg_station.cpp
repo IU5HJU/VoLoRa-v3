@@ -33,18 +33,18 @@ static const uint8_t* T(const char* s) { return reinterpret_cast<const uint8_t*>
 
 int main() {
   const char* calls[3] = {"IU5HJU", "IK5XYZ", "IZ5FSN"};
-  {   // 1. diretto fra due mobili a riposo a R10: la copia a R5 non si sente, quella a R10 si; ACK e «consegnato»
+  {   // 1. diretto fra due mobili a riposo a R10: la prima copia e' a R10 (decisione del 23/12/2026) e basta; ACK e «consegnato»
     Rig r(5, 3, calls);
     const int id = r.eng[0]->submit("IK5XYZ", T("Ciao, arrivo alle 18"), 20, false, 0.0);
     CHECK(id >= 0, "submit");
     double tDone = -1; r.w.run(80.0, [&]() { if (tDone < 0 && !r.eng[0]->busy()) tDone = r.w.t; return false; });
-    std::printf("  diretto a R10 (copia a R5 persa, poi R10): ACK dopo %.1f s\n", tDone);
+    std::printf("  diretto fra due mobili in Dati (prima copia a R10): ACK dopo %.1f s\n", tDone);
     msg::Incoming in; int got = 0;
     while (r.eng[1]->takeIncoming(&in)) { got++; CHECK(!strcmp(in.frm, "IU5HJU") && in.rung == 1 && !strcmp((const char*)in.text, "Ciao, arrivo alle 18"), "contenuto e gradino R10"); }
     CHECK(got == 1, "una consegna (%d)", got);
     CHECK(r.eng[2]->takeIncoming(&in) == false, "il terzo non riceve un diretto non suo");
     msg::Status s; CHECK(r.count(0, msg::StatusKind::Delivered, &s) == 1 && (s.heard & mesh::kHeardR10), "ACK ricevuto con il gradino R10 (sentito 0x%x)", s.heard);
-    CHECK(r.w.radio[0].minSwitchToTx >= 0.0999 && r.w.radio[0].minSwitchToTx < 1e8, "fra il cambio di gradino e la trasmissione passa almeno il tempo di sicurezza (%.3f s)", r.w.radio[0].minSwitchToTx);
+    CHECK(r.w.radio[0].minSwitchToTx > 1e8, "nessun cambio di gradino: il destinatario in Dati sta a R10 come il mittente");
     CHECK(r.st[0]->msgRung() == -1 && r.w.radio[0].rung == 10 && r.w.radio[1].rung == 10, "a fine invio la radio torna al gradino del collegamento (%d, %d)", r.w.radio[0].rung, r.w.radio[1].rung);
     CHECK(!r.st[0]->wantsRadio(r.w.t) && !r.st[1]->wantsRadio(r.w.t), "nessuna richiesta di radio a fine lavoro");
   }
@@ -56,6 +56,7 @@ int main() {
     msg::Incoming in; int got = 0; while (r.eng[1]->takeIncoming(&in)) { got++; CHECK(in.rung == 0, "ricevuto a R5"); }
     CHECK(got == 1 && r.count(0, msg::StatusKind::Delivered) == 1, "consegnato (%d)", got);
     CHECK(r.eng[0]->peerHeard("IK5XYZ", r.w.t) & mesh::kHeardR5, "memoria: sentito a R5");
+    CHECK(r.w.radio[0].minSwitchToTx >= 0.0999 && r.w.radio[0].minSwitchToTx < 1e8, "fra il cambio di gradino (R10 -> R5) e la trasmissione passa almeno il tempo di sicurezza (%.3f s)", r.w.radio[0].minSwitchToTx);
   }
   {   // 3. CQ: lo sentono tutti e due, nessun ACK, nessuna risposta
     Rig r(7, 3, calls);

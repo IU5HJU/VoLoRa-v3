@@ -4,7 +4,7 @@
 //
 // Regole (decisioni dell'autore, 22/12/2026):
 //  - CQ: nessun ACK, due copie per gradino e basta. Diretto: ACK obbligatorio e ritentativi a scalare (subito, +10 s, +30 s, +2 min, +10 min), poi «non consegnato».
-//  - Ogni tentativo manda DUE copie (a una pausa di 1 s dopo la fine della prima) a ciascun gradino del piano: R5 (mobile in Voce, nodo in voce), R10 (mobile in Dati, nodo a riposo) e, dal terzo tentativo, anche
+//  - Ogni tentativo manda DUE copie (a una pausa di 1 s dopo la fine della prima) a ciascun gradino del piano, nell'ordine R10 (mobile in Dati, nodo a riposo), R5 (mobile in Voce, nodo in voce) e, dal terzo tentativo, anche
 //    R11 (una mobile in Dati e' fuori da R10 il 25 % del tempo). Dopo le copie di un gradino ci si mette in ascolto dell'ACK su QUEL gradino.
 //  - Memoria «come ti ho sentito» (10 minuti per corrispondente): se l'ACK (o un frame ricevuto) dice che si e' sentiti a R5, il primo tentativo dei messaggi successivi usa solo R5.
 //  - In ricezione: consegna UNA volta (scarto delle copie e dei ritentativi per 15 minuti: la finestra di 60 s del frame TESTO non basta con i ritentativi fino a +10 min), ACK a ogni messaggio diretto
@@ -146,8 +146,8 @@ class Engine {
     Out& o = q_[0];
     np_ = 0; pi_ = 0; copy_ = 0;
     if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5)) { plan_[np_++] = mesh::kMsgRungR5; }                // «si puo' andare piu' veloci»
-    else if (attempt_ < 2) { plan_[np_++] = mesh::kMsgRungR5; plan_[np_++] = mesh::kMsgRungR10; }
-    else { plan_[np_++] = mesh::kMsgRungR5; plan_[np_++] = mesh::kMsgRungR10; plan_[np_++] = mesh::kMsgRungR11; }
+    else if (attempt_ < 2) { plan_[np_++] = mesh::kMsgRungR10; plan_[np_++] = mesh::kMsgRungR5; }                                      // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
+    else { plan_[np_++] = mesh::kMsgRungR10; plan_[np_++] = mesh::kMsgRungR5; plan_[np_++] = mesh::kMsgRungR11; }                  // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
     t_ = now; airS_ = 0;
   }
   bool sendCopy(Out& o, double now) {

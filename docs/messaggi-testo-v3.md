@@ -35,7 +35,7 @@
 | # | Punto | Esito |
 |---|---|---|
 | 1 | Formato di MSG e MSG_ACK | **Deciso e scritto** (§4b, `tools/frame_mesh.py`, `mesh_group.h`). |
-| 2 | Calendario dei ritentativi | **Deciso:** subito 2 copie (a R5 e R10), poi +10 s, +30 s, +2 min, +10 min; poi «non consegnato». Fatto nel motore. |
+| 2 | Calendario dei ritentativi | **Deciso:** subito 2 copie a **R10 e poi R5** (ordine deciso il 23/12/2026, come nella decisione 3), poi +10 s, +30 s, +2 min, +10 min con **R11 di riserva** dal 3° tentativo; poi «non consegnato». Fatto nel motore. |
 | 3 | Memoria «come ti ho sentito» | **Deciso: 10 minuti.** Fatto nel motore. |
 | 4 | Copie a R11 | **Deciso:** dal 3° tentativo. Fatto nel motore. |
 | 5 | Arbitro voce/dati per un testo in arrivo | **Fatto in modo semplice:** in Dati lo gestisce la `Station` (il motore usa la radio solo se e' libera); in Voce standard la radio esce a R10/R11 **solo a voce ferma** e la voce vince sempre (§6). Non c'e' ancora un arbitro con priorita' fra messaggi e BEACON di posizione. |
@@ -45,7 +45,7 @@
 ## 6. Come cambia la scelta della modalita' di invio (riassunto per chi legge solo questo)
 | Cosa si manda | Prima (fino al 21/12/2026) | Adesso (dal 22/12/2026) |
 |---|---|---|
-| Testo fino a 140 byte UTF-8 (150 ASCII con la spunta MeshCom) | oggetto di tipo 0: avviso a R5, HELLO R10, negoziazione, dati, conferma (23-132 s) | **pacchetto MSG autonomo**: 2 copie a R5 e R10, ACK del destinatario; nessuna sessione |
+| Testo fino a 140 byte UTF-8 (150 ASCII con la spunta MeshCom) | oggetto di tipo 0: avviso a R5, HELLO R10, negoziazione, dati, conferma (23-132 s) | **pacchetto MSG autonomo**: 2 copie a R10, poi a R5 e R10, ACK del destinatario; nessuna sessione |
 | Testo piu' lungo (fino a 1 kB) | oggetto | oggetto (invariato) |
 | Immagini, file, vocali | oggetto | oggetto (invariato) |
 | CQ di testo | CQ di gruppo con ricerca (53-104 s) | **MSG a «CQ»**: 2 copie per gradino, nessun ACK, nessun elenco di partecipanti |
@@ -53,7 +53,7 @@
 | Mobile in Voce diretta | errore «scheda in voce» | invariato: errore 10 |
 
 **Chi decide la modalita':** l'app, in base a lunghezza e tipo (`chat.js`, `nextSend`): testo corto → `inviaMsg` (C_MSG_SEND); altrimenti `invia`/`inviaOggetto` (C_BEGIN). Se la scheda e' di un firmware vecchio, ripiego sull'oggetto.
-**Tempi attesi (simulatore, cambio di gradino 60 ms):** diretto con la copia a R5 persa e poi R10: **ACK dopo circa 6,7 s** (contro 23-132 s). Misura vera sulle schede: **da fare**.
+**Tempi attesi (simulatore, cambio di gradino 60 ms):** diretto fra due mobili in Dati (prima copia a R10): **ACK dopo circa 4,0 s**; verso un destinatario in Voce la prima copia a R10 non si sente e il messaggio costa circa 2,5 s in piu' la prima volta, poi la memoria «come ti ho sentito» lo manda subito a R5 (contro 23-132 s della sessione dati). **Misure sulle schede (23/12/2026, mittente e destinatario probabilmente in Voce, prima copia ancora a R5 col firmware di allora):** ACK in 1-2 s. Misura con l'ordine R10-R5: **da fare**.
 
 ## 7. Tempo di cambio gradino e RAM (misure dai log dell'autore e calcolo, 22/12/2026)
 - Riconfigurare il modem SX1278 costa **circa 25-30 ms** (limite superiore dai log `[misura] ciclo`), bloccanti e senza ascolto; il BEACON a R10 blocca il giro per **1273 ms**. Dopo ogni cambio la scheda aspetta **0,10 s di sicurezza** (`kMsgSwitchGuardS` nella `Station`, `kMsgSwitchMs` nella voce). Il log `[gradino]` ora scrive «modem riconfigurato in N ms»: il numero vero arrivera' dalla prossima prova. Dettaglio in `docs/stato-sessione.md`.
@@ -71,3 +71,12 @@ Il messaggio della chat e' stato progettato perche' **la stessa chat possa manda
 - **Gia' pronto:** il **bit 4 dei flag** di MSG («modo compatibile MeshCom»): il testo e' ASCII stampabile, 1-150 caratteri, senza graffe, cioe' esattamente cio' che MeshCom accetta; l'app ha la spunta e controlla il formato prima dell'invio.
 - **Da fare (nell'ordine suggerito):** (1) copiare `meshcom_frame.h` e `text_template` dalla v2 con le stesse prove contro frame veri; (2) un solo meccanismo di «escursione» (cambio parametri a caldo, controllo canale, un invio, ascolto, **ritorno garantito** a R10/R5), gia' abbozzato per LoRa APRS; (3) decidere chi trasmette su MeshCom (mobile, nodo o entrambi) e il destinatario MeshCom di un CQ (`*`?); (4) la firma («Inviato da dispositivo VoLoRa») si somma ai 150 caratteri o li include?; (5) la ricezione dei testi MeshCom nella chat; (6) prove su schede con un nodo MeshCom vero. Ognuno va deciso con l'autore, uno alla volta.
 - **Regole ferme:** solo il TESTO; la voce su MeshCom resta nel repository privato `voce-su-meshcom`. L'infrastruttura v2 non si modifica. Dettaglio e punti aperti: [meshcom-v3.md](meshcom-v3.md) §9.
+
+## 10. Via nodo: la logica decisa il 23/12/2026 e i punti ancora aperti
+**Decisione dell'autore (23/12/2026): ogni messaggio parte per primo a R10, poi R5, con R11 di riserva** (ordine implementato nel motore). Motivo: cosi' la **logica del via nodo e' gia' pronta** e non andra' cambiata. Il nodo a riposo ascolta a R10 e decodifica il messaggio senza problemi; se e' in voce ascolta R5 e sente la seconda copia.
+**Il nodo, ricevuto il messaggio, inverte l'ordine verso il destinatario:** prima **R5** (le mobili stanno per lo piu' a R5, in Voce), poi **R10**, **R11 di riserva** (una mobile in Dati sta a R11 un blocco su quattro, calendario R10-R11-R10-R10).
+**Punti aperti (da decidere uno alla volta, nessun codice del nodo scritto):**
+1. **Piu' nodi che sentono lo stesso messaggio:** serve un bit **«ripetuto da un nodo»** nei flag (i bit 5-7 sono liberi; un frame con quel bit non si inoltra mai) e un ritardo di elezione come nella voce standard, altrimenti due nodi inoltrano due volte e collidono.
+2. **Chi manda l'ACK:** ipotesi in due passi: il nodo conferma «preso in carico» al mittente (l'app mostra «al nodo»), poi, quando il destinatario conferma al nodo, il nodo manda la conferma finale («consegnato»); il destinatario puo' essere fuori portata dal mittente.
+3. **Arbitro del nodo:** il nodo a riposo che passa a R5 per inoltrare deve rispettare la regola «la voce vince» e l'arbitro voce/dati (`ascolto-gradini-turni-v3.md`).
+4. **Il nodo conosce gia' dove ascolta il destinatario?** La rubrica dei sentiti (10 minuti) puo' dire se e' stato sentito a R5 o a R10 e saltare il gradino inutile.
