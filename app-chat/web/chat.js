@@ -245,17 +245,33 @@
   var RATE_BPS_IMG = 3200;                     // velocita' netta ideale di R7 (docs/scala-modi.md): i secondi sono una STIMA; il vero tempo lo dice la scheda a invio iniziato
   function stimaS(byte) { return Math.max(1, Math.floor(byte * 8 / RATE_BPS_IMG)); }
   function stimaTxt(sec) { return sec <= 120 ? sec + ' s' : String(Math.round(sec / 60 * 10) / 10).replace('.', ',') + ' min'; }
+  function dilog(t) { try { if (window.VLBle && window.VLBle.scrivi) window.VLBle.scrivi(t); } catch (e) { /* senza diario */ } }
+  function pausa() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  var imgSrc = null;          // l'immagine scelta, gia' decodificata e ridotta UNA volta (23/12/2026: al primo tentativo la preparazione si e' bloccata; prima ogni preset rileggeva e ridisegnava la foto intera)
+  async function preparaSorgente(file) {
+    if (imgSrc && imgSrc.file === file) return imgSrc;
+    var t0 = Date.now();
+    dilog('immagine scelta: ' + (file.name || '?') + ', ' + file.size + ' byte, ' + (file.type || '?'));
+    var bmp = await createImageBitmap(file);
+    var sc = Math.min(1, 640 / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * sc)), h = Math.max(1, Math.round(bmp.height * sc));
+    var cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    dilog('immagine decodificata ' + bmp.width + 'x' + bmp.height + ' e ridotta a ' + w + 'x' + h + ' in ' + (Date.now() - t0) + ' ms');
+    try { bmp.close(); } catch (e) { /* vecchio WebView */ }
+    imgSrc = { file: file, cv: cv, w: w, h: h };
+    return imgSrc;
+  }
   async function comprimiImg(file, target) {
-    var bmp = await createImageBitmap(file), cv = document.createElement('canvas'), cx = cv.getContext('2d'), lati = [320, 256, 192, 160, 128, 96, 64, 48, 32], qs = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15];
+    var t0 = Date.now(), src = await preparaSorgente(file), bmp = { width: src.w, height: src.h }, cv = document.createElement('canvas'), cx = cv.getContext('2d'), lati = [320, 256, 192, 160, 128, 96, 64, 48, 32], qs = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.15];
     for (var a = 0; a < lati.length; a++) {
       var sc = Math.min(1, lati[a] / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * sc)), h = Math.max(1, Math.round(bmp.height * sc));
-      cv.width = w; cv.height = h; cx.drawImage(bmp, 0, 0, w, h);
+      cv.width = w; cv.height = h; cx.drawImage(src.cv, 0, 0, w, h);
       for (var b = 0; b < qs.length; b++) {
+        await pausa();                                                                         // la pagina resta viva fra un tentativo e l'altro
         var blob = await new Promise(function (r) { cv.toBlob(r, 'image/jpeg', qs[b]); });
         if (!blob) continue;
         var base = new Uint8Array(await blob.arrayBuffer()), prog;
         try { prog = window.JpegProg.transcode(base); } catch (e) { prog = { data: base, ends: [base.length] }; }       // se non riesce resta un livello solo
-        if (prog.data.length <= target) return { data: prog.data, ends: prog.ends, w: w, h: h };
+        if (prog.data.length <= target) { dilog('immagine compressa: ' + w + 'x' + h + ', ' + prog.data.length + ' byte, ' + prog.ends.length + ' livelli, in ' + (Date.now() - t0) + ' ms'); return { data: prog.data, ends: prog.ends, w: w, h: h }; }
       }
     }
     return null;
@@ -272,10 +288,14 @@
       lista.appendChild(row);
     });
     body.appendChild(lista); body.appendChild(info); body.appendChild(av);
-    var url = null;
+    var url = null, giro = 0;
     async function fai() {
       occupato = true; info.className = 'muted'; info.textContent = 'Comprimo...'; av.textContent = ''; ris = null;
-      try { ris = await comprimiImg(f, PRESET[scelto].byte); } catch (e) { ris = null; }
+      var gettone = ++giro, scaduto = false;
+      var guardia = setTimeout(function () { scaduto = true; info.className = 'warn2'; info.textContent = 'Sto ancora preparando l\'immagine... se non finisce tocca un\'altra dimensione per riprovare.'; dilog('preparazione dell\'immagine lenta: oltre 15 s'); }, 15000);
+      try { ris = await comprimiImg(f, PRESET[scelto].byte); } catch (e) { ris = null; dilog('preparazione dell\'immagine FALLITA: ' + String(e && e.message || e)); }
+      clearTimeout(guardia);
+      if (gettone !== giro) return;                          // e' partita un'altra preparazione (altra dimensione): questa e' vecchia
       occupato = false;
       if (!ris) { info.className = 'err'; info.textContent = 'Immagine non leggibile o troppo grande per questa dimensione: scegli un limite piu\' alto.'; return; }
       if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([ris.data], { type: 'image/jpeg' })); img.src = url;
@@ -297,6 +317,7 @@
   });
 
   // ----- invio dalla coda (3c1): un testo alla volta, il piu' vecchio «in coda», quando la scheda e' pronta
+  var NETBPS = [16131, 14984, 12349, 23555, 15427, 8447, 5003, 2866, 1457, 802, 158, 59, 29, 15, 7];      // velocita' nette del modello del protocollo (tools/protocollo_immagini.py, SX1278): bit/s per gradino R0-R14
   var ERRORI = { 101: 'la scheda si e\' riavviata prima della conferma', 102: 'la scheda non e\' passata ai Dati entro 90 s', 103: 'passaggio ai Dati non accettato', 100: 'nessuna conferma dopo 5 tentativi', 10: 'la scheda e\' in modo Voce: passala ai Dati', 1: 'la scheda e\' occupata', 2: 'oggetto troppo grande', 3: 'memoria della scheda', 4: 'manca la posizione della scheda (GPS o locatore)', 5: 'comando non valido', 6: 'CRC', 7: 'tipo non valido', 8: 'sessione scaduta', 9: 'la scheda non ha il nominativo', 12: 'il destinatario ha rifiutato', 13: 'il destinatario non ha risposto in tempo' };
   var DIAG = { 1: 'nessuna risposta al primo contatto', 2: 'negoziazione del gradino fallita', 3: 'offerta non accettata', 4: 'tempo massimo scaduto', 5: 'nessun progresso', 6: 'collegamento perso', 7: 'conferma finale non arrivata', 8: 'CQ: nessun partecipante', 100: 'telefono sparito', 101: 'annullato', 102: 'il destinatario ha detto NO', 103: 'il destinatario non ha risposto' };
   var sendingId = null, sendBusy = false, lastSendErr = '';
@@ -315,7 +336,7 @@
       radioDi(oldest.id).dest = oldest.to;
       try {
         if (oldest.kind === 'image' && window.VLBle.ultimo().modo !== 'dati') { avviaPassaggio(oldest); return; }      // la scheda e' in Voce: per le immagini deve passare ai Dati (si riavvia)
-        if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
+        if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); radioDi(oldest.id).size = ab.byteLength; await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
         else if (new TextEncoder().encode(oldest.text).length <= ((oldest.meta || {}).meshcom ? 150 : 140)) await window.VLBle.inviaMsg(oldest.id, oldest.to, oldest.text, !!(oldest.meta || {}).meshcom);      // messaggio corto: pacchetto autonomo con ACK
         else await window.VLBle.invia(oldest.id, oldest.to, oldest.text);
       }
@@ -368,7 +389,7 @@
     passaggio = null;
     var m = await S.getMessage(id); if (!m) { sendingId = null; return; }
     radioRiga(id, 'La scheda e\' in modo Dati: mando l\'immagine'); radioOra(id, 'La scheda e\' in modo Dati: mando l\'immagine');
-    try { var ab = await S.getData(id); await window.VLBle.inviaOggetto(id, m.to, 2, ab, m.meta || {}); }
+    try { var ab = await S.getData(id); radioDi(id).size = ab.byteLength; await window.VLBle.inviaOggetto(id, m.to, 2, ab, m.meta || {}); }
     catch (e) { await fallisciInvio(id, 0, 'invio non partito: ' + String(e && e.message || e)); }
   }
   function tornaInVoce() {
@@ -405,7 +426,7 @@
         radioRiga(e.id, 'Trasmesso: aspetto la conferma (ACK) del destinatario'); radioOra(e.id, 'Trasmesso: aspetto l\'ACK; se non arriva la scheda ritenta dopo 10 s, 30 s, 2 min e 10 min');
         S.updateMessage(e.id, { state: 'sent' }).then(function () { if (sendingId === e.id) sendingId = null; refreshOpen(); nextSend(); }); return;
       }
-      if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); radioOra(e.id, 'Chiedo alla scheda di partire'); refreshOpen(); }
+      if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [], size: (radio[e.id] || {}).size }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); radioOra(e.id, 'Chiedo alla scheda di partire'); refreshOpen(); }
       if (e.fase === 'chiedo') { var cq = false; radioRiga(e.id, 'Avviso a R5: chiedo di aprire i dati e aspetto il SI'); radioOra(e.id, 'Avviso a R5: chiedo al destinatario (o al nodo) di aprire i dati. Aspetto il SI per al massimo 10 s (20 s per un CQ); se e\' gia\' in Dati non risponde e si parte comunque.'); refreshOpen(); }
       if (e.fase === 'si') { radioRiga(e.id, 'Avviso concluso: passo ai dati'); radioOra(e.id, 'Avviso concluso: riapro la radio sui dati e rimando la richiesta'); refreshOpen(); }
       if (e.fase === 'invio') { progress[e.id] = { pct: 0, eta: e.eta || 0 }; var rr = radioDi(e.id); rr.eta = e.eta || 0; if (e.rung >= 0) rr.rung = e.rung; radioRiga(e.id, 'La scheda e\' pronta: gradino R' + e.rung + ' ' + rungKind(e.rung) + ' (' + rungDet(e.rung) + '), tempo stimato ' + (e.eta || '?') + ' s'); refreshOpen(); }
@@ -413,7 +434,8 @@
     });
     window.VLBle.onFase(function (e) {
       var t = faseTxt(e); if (!t) return;
-      var r = radioDi(e.id); if (e.phase === 5) r.rung = e.cur; else if ((e.phase === 3 || e.phase === 4) && e.target >= 0) r.rung = e.target;
+      var r = radioDi(e.id), vecchio = r.rung; if (e.phase === 5) r.rung = e.cur; else if ((e.phase === 3 || e.phase === 4) && e.target >= 0) r.rung = e.target;
+      if (r.rung !== vecchio && r.rung >= 0 && r.size) { r.eta = Math.max(1, Math.round(r.size * 8 / NETBPS[r.rung])); }          // il tempo dei dati si rifa' per il gradino in uso (prima restava quello di R10: «lento, 9 min» anche a R1)
       radioRiga(e.id, t); radioOra(e.id, faseOra(e, r)); refreshOpen();
     });
     window.VLBle.onStato(function () { nextSend(); continuaPassaggio(); });

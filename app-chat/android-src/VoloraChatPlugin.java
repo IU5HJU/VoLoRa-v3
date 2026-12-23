@@ -257,6 +257,10 @@ public class VoloraChatPlugin extends Plugin {
         main.post(new Runnable() { @Override public void run() { String e = sv.comando(t == null ? "" : t.trim()); if (e == null) call.resolve(); else call.reject(e); } });
     }
 
+    // Una riga scritta dalla pagina nel diario (23/12/2026: per capire dove si ferma la preparazione di un'immagine)
+    @PluginMethod
+    public void diarioRiga(PluginCall call) { String t = call.getString("testo", ""); if (t != null && !t.isEmpty()) ChatBleService.log("pagina: " + (t.length() > 300 ? t.substring(0, 300) : t)); call.resolve(); }
+
     @PluginMethod
     public void diarioSvuota(PluginCall call) { ChatBleService.svuotaDiario(); call.resolve(); }
 
