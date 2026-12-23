@@ -83,6 +83,8 @@ struct Phone : LiveSink {
     }
     (void)n;
   }
+  size_t rxChunkSize = 48;                                                 // dimensione dei pezzi verso il telefono (MTU)
+  size_t chunkMax() override { return rxChunkSize; }
   int chunkFail = 0, chunkLose = 0, chunksIn = 0; std::vector<char> got;       // prove della consegna al telefono: notifiche rifiutate (la scheda riprova) e notifiche perse in silenzio (il telefono chiede C_RX_FROM)
   bool rxChunk(uint16_t o, uint32_t off, const uint8_t* d, size_t n) override {
     if (chunkFail > 0) { chunkFail--; return false; }
@@ -734,6 +736,18 @@ int main() {
     r2.brA.setDirectAskHook(&DAsk::fn, &d2); r2.brA.setDirectSkipHook(&DAsk::sk, &d2);
     r2.send(65, kKindText, obj, {200});
     CHECK(d2.calls == 1 && r2.pA.beginOk == 0 && r2.pA.errs.size() == 1 && r2.pA.errs[0] == ERR_ASKING, "destinatario non noto: l'avviso parte come prima");
+  }
+  // 10e2. con l'MTU negoziato i pezzi verso il telefono sono grandi: meno notifiche, stesso oggetto (23/12/2026)
+  for (size_t cm : {static_cast<size_t>(48), static_cast<size_t>(172)}) {
+    Rig r(40 + static_cast<uint64_t>(cm), -100.0);
+    r.position(r.brA); r.position(r.brB);
+    r.pB.rxChunkSize = cm;
+    const std::vector<uint8_t> obj = randomBytes(7228, 411 + cm);
+    r.send(66, kKindImage, obj, {2400, 4800, 7228});
+    r.runUntilDone(); r.settleB();
+    std::printf("pezzi da %zu byte: %d notifiche per 7228 byte\n", cm, r.pB.chunksIn);
+    CHECK(r.pB.rx == obj && r.pB.firstMissing() == obj.size(), "pezzi da %zu byte: l'oggetto arriva identico", cm);
+    CHECK(r.pB.chunksIn <= static_cast<int>((7228 + cm - 1) / cm) + 2, "pezzi da %zu byte: %d notifiche", cm, r.pB.chunksIn);
   }
   // 10f. consegna al telefono con notifiche rifiutate o perse (23/12/2026: foto con doppia spunta del mittente e niente nell'app; log «data_out fuori ordine»)
   {

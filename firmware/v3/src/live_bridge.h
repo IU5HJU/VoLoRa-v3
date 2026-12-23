@@ -18,13 +18,16 @@ constexpr int kLiveBlocks = 8;            // 8 kB di RAM: una finestra di 16 fra
 constexpr int kLiveAhead = 3;             // blocchi chiesti in anticipo oltre quello che serve
 constexpr double kLiveBudgetS = 600.0;
 constexpr uint8_t kDiagStall = 100, kDiagCancelled = 101, kDiagDenied = 102, kDiagNoAnswer = 103;   // 102: il destinatario ha risposto NO alla richiesta in voce; 103: nessuna risposta     // E_DIAG: oltre ai motivi del protocollo (FailKind 0-7): telefono sparito, annullato
+constexpr double kRxGapBigS = 0.025;   // con pezzi grandi (piu' pacchetti radio per notifica) 25 ms
 constexpr double kRxGapS = 0.015;      // un pezzo verso il telefono ogni 15 ms (23/12/2026: a raffica, circa 150 notifiche in meno di un secondo, il Bluetooth ne perdeva e la foto arrivava bucata)
+constexpr size_t kRxChunkMax = 176;     // pezzo piu' grande verso il telefono: MTU 185 meno 3 meno 5 di intestazione (23/12/2026: con l'MTU negoziato si va a ~170 byte, 3,5 volte meno notifiche)
 constexpr size_t kRxChunk = 48;           // byte per notifica su data_out (MTU minimo 64 meno 3 meno 5 di intestazione)
 
 struct LiveSink {
   virtual ~LiveSink() {}
   virtual void log(const char* line) { (void)line; }                                          // riga per il registro delle prove (opzionale)
   virtual void evt(const uint8_t* d, size_t n) = 0;                                          // notifica su `evt`
+  virtual size_t chunkMax() { return 48; }                                                  // byte di dati per notifica: 48 se l'MTU e' minimo (64), fino a 176 con l'MTU negoziato
   virtual bool rxChunk(uint16_t obj, uint32_t off, const uint8_t* d, size_t n) = 0;       // false = la notifica non e' partita (coda del Bluetooth piena): si riprova lo stesso pezzo (23/12/2026)
   //          // notifica su `data_out` (il guscio mette obj(2) off(3) davanti)
 };
@@ -591,23 +594,24 @@ class LiveBridge : public img::ObjectSource {
   }
   void pumpRx() {
     if (!rxPending_ || !connected_) return;
-    if (now_ - rxLastAt_ < kRxGapS) return;
+    size_t cmax = sink_->chunkMax(); if (cmax > kRxChunkMax) cmax = kRxChunkMax; if (cmax < 16) cmax = 16;
+    if (now_ - rxLastAt_ < (cmax > 64 ? kRxGapBigS : kRxGapS)) return;
     for (int c = 0; c < 1 && rxPos_ < rxSize_; c++) {
-      uint8_t buf[kRxChunk];
+      uint8_t buf[kRxChunkMax];
       size_t n = 0;
-      while (n < kRxChunk && rxPos_ + n < rxSize_) {                        // i pezzi da 16 B dal negozio del mezzo
+      while (n < cmax && rxPos_ + n < rxSize_) {                        // i pezzi da 16 B dal negozio del mezzo
         const uint32_t pos = rxPos_ + static_cast<uint32_t>(n);
         uint8_t pb[kPiece];
         const size_t m = rxStore_->get(static_cast<uint16_t>(pos / kPiece), pb);
         const size_t from = pos % kPiece;
         if (m <= from) break;                                                // pezzo mancante nel negozio: si manda quello che c'e' (prima n = kRxChunk spediva byte non letti)
         size_t take = m - from;
-        if (take > kRxChunk - n) take = kRxChunk - n;
+        if (take > cmax - n) take = cmax - n;
         if (take > rxSize_ - pos) take = rxSize_ - pos;
         memcpy(buf + n, pb + from, take);
         n += take;
       }
-      if (n == 0 || n > kRxChunk) break;
+      if (n == 0 || n > cmax) break;
       if (!sink_->rxChunk(rxObj_, rxPos_, buf, n)) { rxRetries_++; break; }                 // coda piena: lo stesso pezzo riparte al giro dopo (prima si perdeva in silenzio e l'oggetto arrivava bucato)
       rxPos_ += static_cast<uint32_t>(n); rxLastAt_ = now_;
     }

@@ -96,9 +96,11 @@ static void requestRestart() { restartPending = true; restartReqMs = millis(); }
 static bool bleLink = false;                             // un telefono e' collegato via Bluetooth
 static bool bleConnected = false;                        // (nome storico) un telefono e' collegato, in uno dei due modi
 
+static volatile uint16_t bleMtu = 23;                    // MTU negoziato col telefono (23/12/2026: serve a scegliere la dimensione dei pezzi verso il telefono)
 class ServerCb : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer*, ble_gap_conn_desc*) override { push(2, nullptr, 0); }
-  void onDisconnect(NimBLEServer*) override { push(3, nullptr, 0); NimBLEDevice::startAdvertising(); }
+  void onConnect(NimBLEServer*, ble_gap_conn_desc*) override { bleMtu = 23; push(2, nullptr, 0); }
+  void onDisconnect(NimBLEServer*) override { bleMtu = 23; push(3, nullptr, 0); NimBLEDevice::startAdvertising(); }
+  void onMTUChange(uint16_t mtu, ble_gap_conn_desc*) override { bleMtu = mtu; }
   uint32_t onPassKeyRequest() override { return passkey; }
   void onAuthenticationComplete(ble_gap_conn_desc* desc) override { Serial.printf("[ble] accoppiamento %s\n", desc->sec_state.encrypted ? "completato (cifrato)" : "NON cifrato"); }
 };
@@ -142,10 +144,11 @@ struct PhoneSink : ble::LiveSink {
     linkEvt(d, n);
   }
   void log(const char* line) override { tlog.add(nowSec(), line); Serial.printf("[prova] %s\n", line); }
+  size_t chunkMax() override { const uint16_t m = bleMtu; return m >= 100 ? (m - 8 > 172 ? 172 : m - 8) : 48; }          // MTU negoziato: fino a 172 byte per notifica; MTU piccolo: 48 come prima
   bool rxChunk(uint16_t obj, uint32_t off, const uint8_t* d, size_t n) override {
     // dalla radio al telefono: obj(2) offset(3) byte, a pezzi piccoli (MTU minimo 64)
-    if (!bleConnected || n > 100) return false;
-    uint8_t f[105];
+    if (!bleConnected || n > 176) return false;
+    uint8_t f[181];
     f[0] = obj >> 8; f[1] = obj & 255; f[2] = (off >> 16) & 255; f[3] = (off >> 8) & 255; f[4] = off & 255;
     memcpy(f + 5, d, n);
     return linkData(f, 5 + n);                                   // il ritmo lo da' il ponte (un pezzo ogni 15 ms): NimBLE 1.4.2 perde le notifiche a raffica quando i buffer sono pochi
