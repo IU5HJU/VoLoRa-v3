@@ -110,6 +110,13 @@ class LiveBridge : public img::ObjectSource {
     const size_t lw = what ? strnlen(what, 16) : 0; rxs_[n++] = static_cast<uint8_t>(lw); if (lw) { memcpy(rxs_ + n, what, lw); n += lw; }
     rxsN_ = n; rxsDirty_ = true;
   }
+  // Posizione REALMENTE TRASMESSA in radio (25/12/2026): E_POSTX [tipo 0 = BEACON di posizione a R10 / 1 = voce a R5, forma 0 = locatore (centro) / 1 = GPS, lat int32 BE (gradi x 1e7), lon int32 BE].
+  // La mappa dell'app disegna solo questi punti (niente scia dei punti GPS del telefono). Si tiene l'ultimo evento finche' il telefono e' collegato (poll); a telefono scollegato si perde.
+  void posTx(uint8_t kind, bool gps, int32_t latE7, int32_t lonE7) {
+    uint8_t* o = ptx_; o[0] = E_POSTX; o[1] = kind; o[2] = gps ? 1 : 0;
+    for (int i = 0; i < 4; i++) { o[3 + i] = static_cast<uint8_t>(static_cast<uint32_t>(latE7) >> (24 - 8 * i)); o[7 + i] = static_cast<uint8_t>(static_cast<uint32_t>(lonE7) >> (24 - 8 * i)); }
+    ptxDirty_ = true;
+  }
   void setRadio(uint8_t mode, uint8_t sub, uint8_t busy) {
     if (radioOn_ && radio_[0] == mode && radio_[1] == sub && radio_[2] == busy) return;
     radioOn_ = true; radio_[0] = mode; radio_[1] = sub; radio_[2] = busy; radioDirty_ = true;
@@ -263,6 +270,7 @@ class LiveBridge : public img::ObjectSource {
   void poll(double now) {
     pollText();
     pollMsg();
+    if (ptxDirty_ && connected_) { ptxDirty_ = false; notify(ptx_, 11); }
     if (rxsDirty_ && connected_ && rxsN_ > 0) { rxsDirty_ = false; notify(rxs_, rxsN_); }
     if (radioOn_ && radioDirty_ && connected_) { const uint8_t o[4] = {E_RADIO, radio_[0], radio_[1], radio_[2]}; radioDirty_ = false; notify(o, 4); }
     now_ = now;
@@ -658,6 +666,7 @@ class LiveBridge : public img::ObjectSource {
   bool objectsOn_ = true;
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t rxs_[40]; size_t rxsN_ = 0; bool rxsDirty_ = false;
+  uint8_t ptx_[11]; bool ptxDirty_ = false;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
   uint32_t lastTickMs_ = 0, discAtMs_ = 0;

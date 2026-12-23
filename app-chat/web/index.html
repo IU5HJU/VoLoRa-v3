@@ -28,6 +28,15 @@
     <nav class="nav"><div data-tab="chat">Chat</div><div data-tab="media" class="on">File e immagini</div><div data-tab="map">Mappa</div><div data-tab="card">Scheda</div></nav>
   </section>
 
+  <!-- mappa: i punti realmente trasmessi dalla scheda mobile (E_POSTX), senza Internet -->
+  <section id="s-map" class="screen">
+    <header class="top"><b class="grow">Mappa <small id="m-sum"></small></b><button id="m-clear" class="ic" aria-label="Cancella la traccia" title="Cancella la traccia">&#128465;</button></header>
+    <div id="m-info" class="minfo"></div>
+    <canvas id="m-cv" class="mcv"></canvas>
+    <div id="m-leg" class="mleg"></div>
+    <nav class="nav"><div data-tab="chat">Chat</div><div data-tab="media">File e immagini</div><div data-tab="map" class="on">Mappa</div><div data-tab="card">Scheda</div></nav>
+  </section>
+
   <!-- immagine a schermo intero -->
   <section id="s-zoom" class="screen zoom">
     <header class="top"><button id="z-back" class="ic" aria-label="Chiudi">&#8592;</button><div class="grow"><b id="z-name"></b><small id="z-sub"></small></div></header>

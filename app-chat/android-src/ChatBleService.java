@@ -715,6 +715,33 @@ public class ChatBleService extends Service {
 
     private void aggPendenti() { pendenti = msgAttesa.size() + msgInCorso.size(); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
 
+    // E_POSTX 0x9B [tipo 0 beacon R10 / 1 voce R5, forma 0 locatore / 1 GPS, lat int32 BE, lon int32 BE]: posizione REALMENTE trasmessa in radio (25/12/2026). Si salva su file (una riga per punto):
+    // la mappa disegna solo questi punti, mai i punti GPS del telefono.
+    private static java.io.File fileTx() { return ctxDiario == null ? null : new java.io.File(ctxDiario.getFilesDir(), "postx.txt"); }
+    public static synchronized String puntiTxTesto() {
+        java.io.File f = fileTx(); if (f == null || !f.exists()) return "";
+        try { byte[] b = new byte[(int) f.length()]; java.io.FileInputStream in = new java.io.FileInputStream(f); int n = 0; while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; } in.close(); return new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8); } catch (java.io.IOException e) { return ""; }
+    }
+    public static synchronized void puntiTxSvuota() { java.io.File f = fileTx(); if (f != null) f.delete(); }
+    private void posTx(byte[] v) {
+        if (v.length < 11) return;
+        int kind = v[1] & 255, gps = v[2] & 255;
+        int lat = ((v[3] & 255) << 24) | ((v[4] & 255) << 16) | ((v[5] & 255) << 8) | (v[6] & 255);
+        int lon = ((v[7] & 255) << 24) | ((v[8] & 255) << 16) | ((v[9] & 255) << 8) | (v[10] & 255);
+        log("posizione trasmessa (" + (kind == 1 ? "voce a R5" : "beacon a R10") + ", " + (gps == 1 ? "GPS" : "locatore") + "): " + (lat / 1e7) + ", " + (lon / 1e7));
+        java.io.File f = fileTx(); if (f == null) return;
+        synchronized (ChatBleService.class) {
+            try {
+                String testo = puntiTxTesto();
+                if (testo.length() > 40000) { String[] r = testo.split("\n"); StringBuilder sb = new StringBuilder(); for (int i = Math.max(0, r.length - 400); i < r.length; i++) sb.append(r[i]).append('\n'); testo = sb.toString(); }
+                testo += System.currentTimeMillis() + ";" + kind + ";" + gps + ";" + lat + ";" + lon + "\n";
+                java.io.FileOutputStream out = new java.io.FileOutputStream(f, false); out.write(testo.getBytes(java.nio.charset.StandardCharsets.UTF_8)); out.close();
+            } catch (java.io.IOException e) { log("posizione trasmessa: file non scritto: " + e.getMessage()); }
+        }
+        nPosTx++; Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } }
+    }
+    public static volatile int nPosTx = 0;
+
     // E_RXSTATE 0x9A [fase, valore, lunghezza mittente, mittente, lunghezza descrizione, descrizione]
     private void rxStato(byte[] v) {
         if (v.length < 5) return;
@@ -988,6 +1015,8 @@ public class ChatBleService extends Service {
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
+        } else if (tipo == 0x9B) {
+            posTx(v);
         } else if (tipo == 0x9A) {
             rxStato(v);
         } else if (tipo == 0x8E) {

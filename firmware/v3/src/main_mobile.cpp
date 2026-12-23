@@ -1068,6 +1068,11 @@ static const char* posSourceText(char* buf, size_t cap) {
   if (fixedLoc[0]) { snprintf(buf, cap, "locatore fisso %s (GPS di bordo %s)", fixedLoc, !gps.present() ? "assente" : !gps.active() ? "SPENTO: GPS ON" : "acceso, senza fix"); return buf; }
   return "nessuna";
 }
+// posizione realmente trasmessa -> telefono (E_POSTX): kind 0 beacon a R10, 1 voce a R5 (25/12/2026)
+static void posTxEvent(uint8_t kind, const uint8_t* blk) {
+  v3::Position p; if (!bridge || !v3::positionFromBlock(blk, p) || !p.valid) return;
+  bridge->posTx(kind, p.fromGps, p.latE7, p.lonE7);
+}
 static void posBeaconTick(double now, bool voice = false) {
   uint8_t b[7]; v3::Position p;
   if (posBlock7(b) && memcmp(b, posLastBlock, 7) != 0) { memcpy(posLastBlock, b, 7); if (v3::positionFromBlock(b, p)) posBeacon.onPosition(p, now); }
@@ -1105,7 +1110,7 @@ static void posBeaconTick(double now, bool voice = false) {
     okTx = radio.benchSend(fr, n);
     benchBack();
   }
-  if (okTx) { posBeacon.sent(now); lastWhy = v3::posb::Why::Send; char srcBuf[120]; Serial.printf("[posizione] BEACON di posizione inviato a R10 (%u byte, %s%s%s) posizione da: %s\n", static_cast<unsigned>(n), posBeacon.moving() ? "in movimento" : "fermo", voice ? ", in voce standard" : "", d.boost ? ", intervallo da +20 dBm (la potenza resta quella normale)" : "", posSourceText(srcBuf, sizeof srcBuf)); tlog.addf(now, "posizione automatica inviata a R10%s", voice ? " (uscita dalla voce)" : ""); }
+  if (okTx) { posTxEvent(0, b); posBeacon.sent(now); lastWhy = v3::posb::Why::Send; char srcBuf[120]; Serial.printf("[posizione] BEACON di posizione inviato a R10 (%u byte, %s%s%s) posizione da: %s\n", static_cast<unsigned>(n), posBeacon.moving() ? "in movimento" : "fermo", voice ? ", in voce standard" : "", d.boost ? ", intervallo da +20 dBm (la potenza resta quella normale)" : "", posSourceText(srcBuf, sizeof srcBuf)); tlog.addf(now, "posizione automatica inviata a R10%s", voice ? " (uscita dalla voce)" : ""); }
 }
 
 // ---------------------------------------------------------------- banco di prova della radio (FSKRX / FSKTX), senza protocollo
@@ -1710,6 +1715,7 @@ void loop() {
         pttWas = pd;
       }
       if (curMode == kVoiceStd) {
+        { static bool wasTalk = false; const bool tk = hub->talking(); if (tk && !wasTalk) { uint8_t pb[7]; if (posBlock7(pb)) posTxEvent(1, pb); } wasTalk = tk; }       // inizio di una trasmissione di voce: la posizione parte nel pacchetto START
         static char lastHeardCall[10] = "";
         const char* rc = hub->session().peer();
         if (rc[0] && strcmp(rc, lastHeardCall) != 0) { snprintf(lastHeardCall, sizeof(lastHeardCall), "%.9s", rc); snprintf(lastPeer, sizeof(lastPeer), "%.9s", rc); prefs.putString("vlast", lastPeer); Serial.printf("[voce std] sento %s (RSSI %.0f dBm): e' l'ultimo da chiamare in voce diretta\n", rc, hub->session().rxRssi()); tlog.addf(nowSec(), "voce std: sento %s", rc); }

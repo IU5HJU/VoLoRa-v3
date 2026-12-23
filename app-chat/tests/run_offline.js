@@ -127,6 +127,8 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
       inbox: async () => ({ arrivi: (window.__arrivi || []).filter(a => !(window.__tolti || []).includes(a.n)) }),
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
       inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
+      puntiTx: async () => ({ testo: (window.__ptx || []).join('\n') }),
+      puntiTxSvuota: async () => { window.__ptx = []; },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
@@ -254,6 +256,16 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   check((await p2.textContent('#s-list .rxcard')).includes('40%') && await p2.locator('#s-list .rxcard .rb i').count() === 1, 'fase 4: percentuale e barra');
   await p2.evaluate(() => window.__rx({ rxFase: 0 })); await p2.waitForTimeout(1100);
   check(await p2.locator('#s-list .rxcard:not([hidden])').count() === 0, 'fase 0: la scheda sparisce');
+  // mappa: solo i punti trasmessi (E_POSTX) e il punto di adesso, nessuna scia GPS (v36)
+  await p2.evaluate(() => { const n = Date.now(); window.__ptx = [(n - 900000) + ';0;1;438750000;110300000', (n - 300000) + ';0;1;438760000;110310000', (n - 60000) + ';1;1;438770000;110320000']; window.__rx({ stato: 'pronto', lat: 43.878, lon: 11.033, latEtaS: 3 }); });
+  await p2.click('#s-list .nav [data-tab=map]'); await p2.waitForSelector('#s-map.on #m-info b');
+  check((await p2.textContent('#m-info')).includes('Ultimo punto trasmesso') && (await p2.textContent('#m-info')).includes('voce a R5'), 'mappa: ultimo punto trasmesso con ora e tipo');
+  check((await p2.textContent('#m-sum')).includes('3 punti'), 'mappa: tre punti trasmessi (nessun punto GPS in piu\')');
+  check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('tu ora'), 'mappa: legenda');
+  const box = await p2.locator('#m-cv').boundingBox(); await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await p2.waitForTimeout(150);
+  check((await p2.textContent('#m-info')).length > 10, 'toccando un punto compaiono i dettagli');
+  await p2.click('#s-map .nav [data-tab=chat]'); await p2.waitForSelector('#s-list.on');
   await p2.click('#s-list .nav [data-tab=media]'); await p2.waitForSelector('#s-files.on #f-grid .ft');
   check(await p2.locator('#f-grid .ft img').count() >= 1 && (await p2.textContent('#f-sum')).includes('immagin'), 'la scheda File e immagini mostra le immagini di tutte le chat con il riepilogo');
   check((await p2.locator('#f-grid .ft .who').first().textContent()).length > 0, 'ogni miniatura porta il nominativo');

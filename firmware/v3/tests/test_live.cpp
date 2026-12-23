@@ -36,6 +36,7 @@ struct Phone : LiveSink {
   std::vector<int> errs;
   std::vector<std::vector<uint8_t>> retries;     // E_RETRY ricevuti (CQ di gruppo: stazioni da ritentare)
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
+  std::vector<std::vector<uint8_t>> postx;       // E_POSTX (posizioni realmente trasmesse, 25/12/2026)
   std::vector<std::vector<uint8_t>> rxstates;    // E_RXSTATE (stato della ricezione, 24/12/2026)
   std::vector<std::vector<uint8_t>> radios;      // E_RADIO ricevuti (stato voce/dati)
   std::vector<std::vector<uint8_t>> msgIds, msgStates, msgRx;   // E_MSG_ID, E_MSG_STATE ed E_MSG_RX (messaggi di testo della chat, 22/12/2026)
@@ -46,6 +47,7 @@ struct Phone : LiveSink {
   void evt(const uint8_t* d, size_t n) override {
     if (d[0] == E_RETRY) retries.emplace_back(d, d + n);
     if (d[0] == E_RXSTATE) rxstates.emplace_back(d, d + n);
+    if (d[0] == E_POSTX) postx.emplace_back(d, d + n);
     if (d[0] == E_PULL) {
       pulls++;
       if (!connected) return;
@@ -750,6 +752,18 @@ int main() {
     CHECK(r.pB.rxstates.size() == n0 + 1 && r.pB.rxstates.back()[1] == 4 && r.pB.rxstates.back()[2] == 40, "fase 4: ricevo 40%%");
     const uint8_t hello[] = {C_HELLO, 1}; r.brB.onCommand(hello, sizeof hello); r.brB.poll(r.w.t);
     CHECK(r.pB.rxstates.size() == n0 + 2 && r.pB.rxstates.back()[1] == 4, "dopo il saluto del telefono lo stato si rimanda");
+  }
+  // 10j. posizione realmente trasmessa verso l'app (E_POSTX, 25/12/2026)
+  {
+    Rig r(71, -100.0); r.position(r.brA); r.position(r.brB);
+    r.brB.posTx(0, true, 438753300, 110308700); r.brB.poll(r.w.t);
+    CHECK(r.pB.postx.size() == 1 && r.pB.postx[0].size() == 11 && r.pB.postx[0][1] == 0 && r.pB.postx[0][2] == 1, "E_POSTX: beacon a R10, forma GPS, 11 byte");
+    const uint8_t* e = r.pB.postx[0].data(); const int32_t la = static_cast<int32_t>((uint32_t(e[3]) << 24) | (uint32_t(e[4]) << 16) | (uint32_t(e[5]) << 8) | e[6]);
+    CHECK(la == 438753300, "la latitudine arriva uguale (%d)", la);
+    r.brB.poll(r.w.t); CHECK(r.pB.postx.size() == 1, "non si ripete");
+    r.brB.posTx(1, false, -337000000, -706000000); r.brB.poll(r.w.t);
+    const uint8_t* g = r.pB.postx.back().data(); const int32_t lo = static_cast<int32_t>((uint32_t(g[7]) << 24) | (uint32_t(g[8]) << 16) | (uint32_t(g[9]) << 8) | g[10]);
+    CHECK(r.pB.postx.size() == 2 && g[1] == 1 && g[2] == 0 && lo == -706000000, "voce a R5, locatore, longitudine negativa (%d)", lo);
   }
   // 10e2. con l'MTU negoziato i pezzi verso il telefono sono grandi: meno notifiche, stesso oggetto (23/12/2026)
   for (size_t cm : {static_cast<size_t>(48), static_cast<size_t>(172)}) {

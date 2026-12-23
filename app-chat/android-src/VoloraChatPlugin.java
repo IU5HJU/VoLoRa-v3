@@ -210,7 +210,8 @@ public class VoloraChatPlugin extends Plugin {
         o.put("ricolleghi", ChatBleService.ricolleghi);
         o.put("schedaCall", ChatBleService.schedaCall);
         o.put("schedaChip", ChatBleService.schedaChip);
-        o.put("modo", ChatBleService.modo);
+        o.put("modo", ChatBleService.modo); o.put("nPosTx", ChatBleService.nPosTx);
+        if (ChatBleService.ultMs > 0) { o.put("lat", ChatBleService.ultLat); o.put("lon", ChatBleService.ultLon); o.put("latEtaS", (android.os.SystemClock.elapsedRealtime() - ChatBleService.ultMs) / 1000); }
         o.put("rxFase", ChatBleService.rxFase); o.put("rxValore", ChatBleService.rxValore); o.put("rxDa", ChatBleService.rxDa); o.put("rxCosa", ChatBleService.rxCosa); o.put("rxT", ChatBleService.rxT);
         o.put("pendenti", ChatBleService.pendenti);
         o.put("eventi", ChatBleService.nEvt);
@@ -272,6 +273,12 @@ public class VoloraChatPlugin extends Plugin {
         o.put("testo", (cr.isEmpty() ? "" : "=== ULTIMO CRASH ===\n" + cr + "\n=== fine crash ===\n") + ChatBleService.diarioTesto());
         call.resolve(o);
     }
+
+    @PluginMethod
+    public void puntiTx(PluginCall call) { JSObject o = new JSObject(); o.put("testo", ChatBleService.puntiTxTesto()); call.resolve(o); }
+
+    @PluginMethod
+    public void puntiTxSvuota(PluginCall call) { ChatBleService.puntiTxSvuota(); call.resolve(new JSObject()); }
 
     @PluginMethod
     public void cerca(final PluginCall call) {
