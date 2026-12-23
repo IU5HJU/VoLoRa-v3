@@ -44,7 +44,8 @@ class Air {
 };
 
 struct Incoming { char frm[9], to[9]; uint8_t ident = 0; bool cq = false, meshcom = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
-enum class StatusKind : uint8_t { Sent, Delivered, Failed };
+// Copy (23/12/2026): una copia e' uscita a questo gradino (campo heard = codice del gradino 0 R5, 1 R10, 2 R11; attempts = numero del tentativo, da 1): l'app mostra a quale gradino e' stato trasmesso
+enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy };
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
 
 class Engine {
@@ -137,7 +138,7 @@ class Engine {
   // ---- invio
   void start(double now) {
     Out& o = q_[0];
-    attempt_ = 0; t0_ = now; t_ = now; sentEmitted_ = false;
+    attempt_ = 0; t0_ = now; t_ = now; sentEmitted_ = false; copyKey_ = -1;
     (void)o;
     ph_ = Ph::WaitAttempt;
   }
@@ -156,6 +157,8 @@ class Engine {
     if (!n || !air_->send(buf, n, rung)) return false;
     airS_ = air_->airtimeS(n, rung);
     if (!sentEmitted_) { sentEmitted_ = true; pushStatus(o.ident, StatusKind::Sent, 0, 0, 0, 1); }
+    const int key = attempt_ * 4 + pi_;
+    if (key != copyKey_) { copyKey_ = key; pushStatus(o.ident, StatusKind::Copy, rung, 0, 0, attempt_ + 1); }          // una notizia per gradino e tentativo (non per ogni copia)
     (void)now;
     return true;
   }
@@ -235,7 +238,7 @@ class Engine {
   uint8_t pos_[7];
   uint8_t ident_ = 0;
   Out q_[kQueueMax]; int nq_ = 0;
-  Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0; bool sentEmitted_ = false;
+  Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0, copyKey_ = -1; bool sentEmitted_ = false;
   uint8_t plan_[3]; int np_ = 0, pi_ = 0, copy_ = 0;
   Peer peers_[kPeers];
   Seen seen_[kDedupeN] = {};

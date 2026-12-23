@@ -330,6 +330,7 @@
     if (e.esito === 0) st = m.to === 'CQ' ? 'sent' : 'delivered';
     else { st = 'failed'; meta.err = e.esito === 2 ? 'annullato' : (e.codice && ERRORI[e.codice]) || (e.motivo && DIAG[e.motivo]) || 'trasmissione radio fallita'; }
     var rd = radio[e.id]; delete radio[e.id];
+    if (rd && e.esito === 0 && e.motivo && m.kind === 'text') { var hs = []; if (e.motivo & 1) hs.push('R5'); if (e.motivo & 2) hs.push('R10'); if (e.motivo & 4) hs.push('R11'); radioRiga2(rd, 'Il destinatario ha sentito la copia a: ' + hs.join(', ')); }
     if (rd) { radioRiga2(rd, e.esito === 0 ? 'Consegnato' : e.esito === 2 ? 'Annullato' : 'Fallito' + (meta.err ? ': ' + meta.err : '')); meta.radio = { rung: rd.rung, eta: rd.eta, durataS: Math.round((Date.now() - rd.t0) / 1000), righe: rd.righe.slice(-16) }; }
     await S.updateMessage(e.id, { state: st, meta: meta });
     if (sendingId === e.id) sendingId = null;
@@ -337,9 +338,13 @@
   }
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
-      if (e.fase === 'fine') { fineInvio(e); return; }
+      if (e.fase === 'copia') {                              // messaggio corto: una copia e' uscita a questo gradino
+        var rc = radioDi(e.id); if (e.rung >= 0) rc.rung = e.rung;
+        radioRiga(e.id, 'Tentativo ' + e.pct + ': copia trasmessa a R' + e.rung + ' (' + rungKind(e.rung) + ')'); radioOra(e.id, 'Copia a R' + e.rung + ' trasmessa (tentativo ' + e.pct + '): aspetto l\'ACK'); refreshOpen(); return;
+      }
+      if (e.fase === 'fine') { if (e.rung >= 0 && e.esito === 0) radioDi(e.id).rung = e.rung; fineInvio(e); return; }
       if (e.fase === 'trasmesso') {                         // messaggio corto trasmesso: «inviato»; la conferma (ACK) arriva dopo e la coda puo' proseguire
-        radioRiga(e.id, 'Trasmesso: aspetto la conferma (ACK) del destinatario'); radioOra(e.id, 'Trasmesso a R5 e R10: aspetto l\'ACK; se non arriva la scheda ritenta dopo 10 s, 30 s, 2 min e 10 min');
+        radioRiga(e.id, 'Trasmesso: aspetto la conferma (ACK) del destinatario'); radioOra(e.id, 'Trasmesso: aspetto l\'ACK; se non arriva la scheda ritenta dopo 10 s, 30 s, 2 min e 10 min');
         S.updateMessage(e.id, { state: 'sent' }).then(function () { if (sendingId === e.id) sendingId = null; refreshOpen(); nextSend(); }); return;
       }
       if (e.fase === 'inizio') { radio[e.id] = { rung: -1, eta: 0, t0: Date.now(), righe: [] }; radioRiga(e.id, 'Invio avviato: chiedo alla scheda'); radioOra(e.id, 'Chiedo alla scheda di partire'); refreshOpen(); }
@@ -558,6 +563,7 @@
           for (var i = 0; i < arr.length; i++) {
             var a = arr[i], ab = await window.VLBle.inboxDati(a.n), m = { dir: 'in', kind: a.tipo, from: a.da, to: a.a || me, chat: (R.norm(a.a) === 'CQ') ? 'CQ' : (R.norm(a.da) || 'CQ'), crc: a.crc, ts: a.ts, size: a.size, meta: {} };
             if (a.rssi != null) { m.meta.rssi = a.rssi; m.meta.snr = a.snr; }
+            if (a.rung != null) m.meta.rung = a.rung;                  // messaggio corto: gradino della prima copia sentita
             if (a.tipo === 'text') { m.text = new TextDecoder().decode(ab); await S.addMessage(m); }
             else { if (a.tipo === 'file') { m.name = 'ricevuto-' + a.n + '.bin'; m.mime = 'application/octet-stream'; } await S.addMessage(m, ab); }
             await window.VLBle.inboxTogli(a.n);

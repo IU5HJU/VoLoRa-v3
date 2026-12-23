@@ -171,7 +171,7 @@ Richiesta dell'autore dopo le prime prove vere dell'avviso del nodo: nessun suon
 | `0x8C` / `0x8D` | `E_TEXT` / `E_TEXT_RX` | esito dell'invio di un testo / testo arrivato dalla radio |
 | `0x97` | `E_MSG_RX` | messaggio arrivato: `[rssi, snr, gradino 0=R5 1=R10 2=R11, flag (bit 0 CQ, bit 1 MeshCom), identificativo, lungh. mittente, mittente, lungh. destinatario, destinatario, posizione (7), lungh. testo, testo]` |
 | `0x98` | `E_MSG_ID` | `[identificativo]`: messaggio preso in carico |
-| `0x99` | `E_MSG_STATE` | `[identificativo, 0 trasmesso / 1 consegnato (ACK) / 2 non consegnato, gradini sentiti (bit 0 R5, 1 R10, 2 R11), rssi, snr, tentativi]` |
+| `0x99` | `E_MSG_STATE` | `[identificativo, 0 trasmesso / 1 consegnato (ACK) / 2 non consegnato / 3 copia uscita, gradini sentiti (bit 0 R5, 1 R10, 2 R11) — per il tipo 3 il codice del gradino della copia (0 R5, 1 R10, 2 R11), rssi, snr, tentativi (per il tipo 3 il numero del tentativo)]` (tipo 3 dal 23/12/2026: una notizia per gradino e per tentativo) |
 | `0x8E` | `E_RADIO` | modo della radio (voce, dati) |
 | `0x8F` | `E_LOG` | pezzi del registro |
 | `0x90` / `0x91` | `E_SYSOP` / `E_SYSOP_RX` | esito dell'invio Sysop / risposta di un ripetitore |

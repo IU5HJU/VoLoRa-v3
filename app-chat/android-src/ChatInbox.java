@@ -28,7 +28,10 @@ public class ChatInbox {
     private static File dir(Context c) { File d = new File(c.getFilesDir(), "inbox"); d.mkdirs(); return d; }
 
     // tipo: "text" | "file" | "image". rssi/snr: 0 se sconosciuti (E_RX non li porta). Restituisce il numero progressivo.
-    public static int aggiungi(Context c, String tipo, String da, String a, byte[] dati, long crc, int rssi, int snr, boolean haLivello) {
+    public static int aggiungi(Context c, String tipo, String da, String a, byte[] dati, long crc, int rssi, int snr, boolean haLivello) { return aggiungi(c, tipo, da, a, dati, crc, rssi, snr, haLivello, -1); }
+
+    // rung: gradino su cui e' stata sentita la prima copia di un messaggio (5, 10, 11), -1 se sconosciuto (23/12/2026)
+    public static int aggiungi(Context c, String tipo, String da, String a, byte[] dati, long crc, int rssi, int snr, boolean haLivello, int rung) {
         int n;
         synchronized (L) {
             SharedPreferences sp = c.getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE);
@@ -38,6 +41,7 @@ public class ChatInbox {
                 JSONObject j = new JSONObject();
                 j.put("n", n); j.put("tipo", tipo); j.put("da", da); j.put("a", a); j.put("ts", System.currentTimeMillis()); j.put("size", dati.length); j.put("crc", crc);
                 if (haLivello) { j.put("rssi", rssi); j.put("snr", snr); }
+                if (rung >= 0) j.put("rung", rung);
                 FileOutputStream b = new FileOutputStream(new File(dir(c), n + ".bin")); try { b.write(dati); } finally { b.close(); }
                 FileOutputStream m = new FileOutputStream(new File(dir(c), n + ".json")); try { m.write(j.toString().getBytes("UTF-8")); } finally { m.close(); }      // il .json per ultimo: segna l'arrivo completo
             } catch (Exception e) { ChatBleService.log("arrivo non salvato: " + e); return -1; }

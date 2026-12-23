@@ -663,7 +663,7 @@ int main() {
     r.pA.errs.clear();
     r.brA.onCommand(c1.data(), c1.size());
     CHECK(r.pA.msgIds.size() == 1 && r.pA.errs.empty(), "messaggio accettato: E_MSG_ID");
-    g_cond = [&r] { return r.pA.msgStates.size() >= 2 && !r.pB.msgRx.empty(); };
+    g_cond = [&r] { int d = 0; for (const auto& e : r.pA.msgStates) if (e[2] == 1) d++; return d >= 1 && !r.pB.msgRx.empty(); };
     r.w.run(120.0, condStop);
     CHECK(r.pB.msgRx.size() == 1, "E_MSG_RX al telefono B (%zu)", r.pB.msgRx.size());
     if (!r.pB.msgRx.empty()) {
@@ -671,8 +671,11 @@ int main() {
       const size_t fl = e[6];
       CHECK(std::string(e.begin() + 7, e.begin() + 7 + fl) == "IU5HJU" && (e[4] & 1) == 0 && e[5] == r.pA.msgIds[0][1] && std::string(e.end() - 17, e.end()) == "Ciao dal telefono", "contenuto, mittente, flag, identificativo");
     }
-    CHECK(r.pA.msgStates.size() >= 2 && r.pA.msgStates[0][2] == 0 && r.pA.msgStates[1][2] == 1 && r.pA.msgStates[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
-    CHECK(r.pA.msgStates.size() >= 2 && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
+    std::vector<std::vector<uint8_t>> noCopy; for (const auto& e : r.pA.msgStates) if (e[2] != 3) noCopy.push_back(e);
+    int copies = 0; for (const auto& e : r.pA.msgStates) if (e[2] == 3) copies++;
+    CHECK(copies >= 1, "E_MSG_STATE di tipo 3: a quale gradino e' uscita la copia (%d)", copies);
+    CHECK(noCopy.size() >= 2 && noCopy[0][2] == 0 && noCopy[1][2] == 1 && noCopy[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
+    CHECK(!r.pA.msgStates.empty() && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
   }
   std::printf("firmware/v3 ponte collegato al mezzo: %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;

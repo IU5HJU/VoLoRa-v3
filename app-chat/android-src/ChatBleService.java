@@ -664,12 +664,18 @@ public class ChatBleService extends Service {
         if (m == null) { log("E_MSG_STATE per un messaggio sconosciuto (" + (v[1] & 255) + ")"); return; }
         int kind = v[2] & 255, heard = v[3] & 255;
         log("messaggio " + m.id + ": " + (kind == 0 ? "trasmesso" : kind == 1 ? "CONSEGNATO (ACK, gradini sentiti " + heard + ", RSSI " + v[4] + ", SNR " + v[5] + ")" : "NON consegnato dopo " + (v[6] & 255) + " tentativi"));
+        if (kind == 3) {                                      // una copia e' uscita: heard = codice del gradino (0 R5, 1 R10, 2 R11), tentativo in v[6]
+            m.rung = new int[] { 5, 10, 11 }[Math.min(2, heard)];
+            log("messaggio " + m.id + ": copia trasmessa a R" + m.rung + " (tentativo " + (v[6] & 255) + ")");
+            avvisoMsg(m, "copia", v[6] & 255, -1, 0, 0);
+            return;
+        }
         if (kind == 0) {
             if ("CQ".equals(m.dest)) { msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, 0); }        // un CQ non ha ACK: finito
             else avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
         } else if (kind == 1) {
             m.rung = (heard & 1) != 0 ? 5 : (heard & 2) != 0 ? 10 : 11;
-            msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, 0);
+            msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 0, 0, heard);        // motivo = maschera dei gradini sentiti (bit 0 R5, bit 1 R10, bit 2 R11)
         } else { msgInCorso.remove(m.ident); avvisoMsg(m, "fine", 100, 1, 100, 0); }
     }
 
@@ -684,7 +690,7 @@ public class ChatBleService extends Service {
             byte[] testo = java.util.Arrays.copyOfRange(v, p, p + n);
             java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(testo);
             nRicevuti++;
-            int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true);
+            int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true, new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)]);
             log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));
         } catch (RuntimeException e) { log("E_MSG_RX malformato (" + v.length + " byte)"); }
     }

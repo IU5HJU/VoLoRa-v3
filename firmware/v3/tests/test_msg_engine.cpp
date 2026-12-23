@@ -59,6 +59,12 @@ int main() {
     CHECK(!a.busy(), "coda vuota dopo l'ACK");
     CHECK(w.n[0].sent[0] >= 1 && w.n[0].sent[0] <= 2 && w.n[0].sent[1] == 0, "ACK al primo gradino: solo R5, e la seconda copia non serve se l ACK arriva prima (%d, %d)", w.n[0].sent[0], w.n[0].sent[1]);
   }
+  { // 1b. le copie dichiarano il gradino: un diretto che non riceve ACK a R5 ma a R10 -> Copy R5 e Copy R10 al tentativo 1
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][0] = false;
+    a.submit("IZ5FSN", T("rung"), 4, false, 0); run(w, a, b, 40);
+    msg::Status s; int r5 = 0, r10 = 0, r11 = 0; while (a.takeStatus(&s)) if (s.kind == msg::StatusKind::Copy) { CHECK(s.attempts == 1, "tentativo 1"); if (s.heard == 0) r5++; else if (s.heard == 1) r10++; else r11++; }
+    CHECK(r5 == 1 && r10 == 1 && r11 == 0, "una notizia Copy per gradino e tentativo (R5 %d, R10 %d, R11 %d)", r5, r10, r11);
+  }
   { // 2. R5 perso, R10 arriva: il primo tentativo prova R5 e poi R10
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][0] = false;
     a.submit("IZ5FSN", T("solo r10"), 8, false, 0);
