@@ -161,7 +161,7 @@ static void checkDelivered(const char* name, Rig& r, const std::vector<uint8_t>&
 }
 
 int main() {
-  // 1. testo corto, collegamento buono
+  // 1. testo corto, collegamento buono (le righe di registro della consegna al telefono: 23/12/2026)
   {
     Rig r(1, -100.0);
     r.position(r.brA); r.position(r.brB);
@@ -173,6 +173,8 @@ int main() {
     r.settleB();
     checkDelivered("testo", r, obj, kKindText);
     CHECK(r.pA.diagWhy == 0 && r.pA.diagLayers == 1 && r.pA.diagBytes == 200 && r.pA.diagPct == 100, "E_DIAG consegnato: motivo 0, 1 livello, 200 byte, 100%% (%d %d %u %d)", r.pA.diagWhy, r.pA.diagLayers, r.pA.diagBytes, r.pA.diagPct);
+    { bool off = false, pass = false; for (const auto& l : r.pB.logs) { if (l.find("offerto al telefono (E_RX)") == 0) off = true; if (l.find("passati al telefono obj") == 0 && l.find("200 byte") != std::string::npos) pass = true; }
+      CHECK(off && pass, "il registro della ricevente dice «offerto al telefono» e «passati al telefono 200 byte»"); }
     CHECK(r.pA.logs.size() == 2 && r.pA.logs[0].find("inizio invio") == 0 && r.pA.logs[1].find("fine invio") == 0, "il registro ha l'inizio e la fine dell'invio");
   }
   // 2. immagine a tre livelli (fine dei livelli allineata a 16 byte), canale mediocre

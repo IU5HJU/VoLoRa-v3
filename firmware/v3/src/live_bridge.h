@@ -108,6 +108,7 @@ class LiveBridge : public img::ObjectSource {
     connected_ = false; discAtMs_ = lastTickMs_ ? lastTickMs_ : 1;
     for (int i = 0; i < nSlots_; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
     asked_ = 0;
+    if (rxPending_) { char line[96]; snprintf(line, sizeof line, "telefono scollegato a meta' della consegna: oggetto %u perso (%u di %u byte passati)", static_cast<unsigned>(rxObj_), static_cast<unsigned>(rxPos_), static_cast<unsigned>(rxSize_)); sink_->log(line); }
     rxPending_ = false;                  // quello che si stava passando al telefono si perde: il mittente lo ripropone quando il telefono c'e'
     updateGate();
   }
@@ -142,6 +143,7 @@ class LiveBridge : public img::ObjectSource {
         else {
           const uint16_t obj = static_cast<uint16_t>(detail::rd(b + 1, 2));
           if (c == C_CANCEL) cancel(obj); else if (c == C_RESUME) resume(obj);      // C_RX_ACK: la copia e' gia' liberata a fine consegna
+          if (c == C_RX_ACK) { char line[80]; snprintf(line, sizeof line, "il telefono ha confermato la ricezione obj %u (C_RX_ACK)", static_cast<unsigned>(obj)); sink_->log(line); }
         }
       } else ok = false;
     }
@@ -520,7 +522,13 @@ class LiveBridge : public img::ObjectSource {
     img::Receiver& rx = st_->receiver();
     if (rx.doneCount() == seenDone_) return;
     seenDone_ = rx.doneCount();
-    if (!rx.doneOk() || !connected_ || rxPending_) { updateGate(); return; }
+    if (!rx.doneOk() || !connected_ || rxPending_) {
+      if (rx.doneOk()) {                                                       // arrivato alla scheda ma NON passato al telefono: lo si dice nel registro (23/12/2026, foto con doppia spunta e niente nell'app)
+        char line[110]; snprintf(line, sizeof line, "oggetto di %u byte ricevuto dalla radio ma NON passato al telefono: %s", static_cast<unsigned>(rx.doneBytes()), !connected_ ? "telefono non collegato" : "un altro oggetto e' ancora in consegna");
+        sink_->log(line);
+      }
+      updateGate(); return;
+    }
     // CRC dei byte consegnati (il frame E_RX lo porta prima dei dati)
     const uint32_t nb = rx.doneBytes();
     uint32_t crc = 0;
@@ -548,6 +556,7 @@ class LiveBridge : public img::ObjectSource {
     o[12 + fl] = static_cast<uint8_t>(dl);
     memcpy(o + 13 + fl, dc, dl);
     notify(o, 13 + fl + dl);
+    { char line[110]; from[fl] = 0; snprintf(line, sizeof line, "offerto al telefono (E_RX) obj %u: tipo %u, %u byte, da %s", static_cast<unsigned>(rxObj_), static_cast<unsigned>(rx.objType()), static_cast<unsigned>(nb), from); sink_->log(line); }
     stats_.rxObjects++;
     updateGate();
   }
@@ -572,7 +581,10 @@ class LiveBridge : public img::ObjectSource {
       sink_->rxChunk(rxObj_, rxPos_, buf, n);
       rxPos_ += static_cast<uint32_t>(n);
     }
-    if (rxPos_ >= rxSize_) { rxPending_ = false; updateGate(); }
+    if (rxPos_ >= rxSize_) {
+      rxPending_ = false; updateGate();
+      char line[96]; snprintf(line, sizeof line, "passati al telefono obj %u: %u byte (attendo C_RX_ACK)", static_cast<unsigned>(rxObj_), static_cast<unsigned>(rxSize_)); sink_->log(line);
+    }
   }
 
   LiveSink* sink_;
