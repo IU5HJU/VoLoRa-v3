@@ -78,6 +78,9 @@ class LiveBridge : public img::ObjectSource {
   void setViaAskHook(AskFn fn, void* ctx) { viaAskFn_ = fn; viaAskCtx_ = ctx; }
   // Invio diretto (CQ o un nominativo, senza VIA) in modo Dati (14/12/2026): prima un avviso a R5 per chi e' in voce (stesso schema del VIA: ERR_ASKING, poi ERR_ASK_GO e il BEGIN rimandato passa).
   void setDirectAskHook(AskFn fn, void* ctx) { directAskFn_ = fn; directAskCtx_ = ctx; }
+  // Avviso saltato (23/12/2026): se la scheda sa che il destinatario ascolta a R10 (ACK dei messaggi, 10 minuti) l'avviso a R5 sarebbe 10 s buttati: il BEGIN parte subito.
+  typedef bool (*SkipFn)(const char* dest, void* ctx);
+  void setDirectSkipHook(SkipFn fn, void* ctx) { directSkipFn_ = fn; directSkipCtx_ = ctx; }
   void askGo() { viaAskPassed_ = true; err(askObj_, ERR_ASK_GO); }
   // Testi (03/12/2026): i testi predeterminati stanno nell'app; la scheda riceve C_TEXT_SEND [lunghezza, testo] e li manda come frame TESTO (la scheda costruisce il frame con la sua posizione, due copie).
   // Risposta E_TEXT [esito (1 = invio partito)]. I testi ricevuti dalla radio arrivano come E_TEXT_RX.
@@ -85,6 +88,8 @@ class LiveBridge : public img::ObjectSource {
   void setTextSender(TextSendFn send, void* ctx) { textSend_ = send; textCtx_ = ctx; }
   // Messaggi di testo della chat (22/12/2026): il motore (msg_engine.h) e' attaccato alla Station; il ponte porta i comandi del telefono (C_MSG_SEND) e gli eventi (E_MSG_ID, E_MSG_STATE, E_MSG_RX).
   void setMsgEngine(msg::Engine* e) { msg_ = e; }
+  // Dopo «SI RIAVVIO» la scheda riparte in Dati e il Bluetooth torna dopo circa 10 s, mentre la sessione radio dura di piu': per `secs` secondi dall'istante `from` accetta anche senza telefono (23/12/2026).
+  void setNoPhoneWindow(double from, double secs) { noPhoneUntil_ = from + secs; updateGate(); }
   void setMsgEnabled(bool on) { msgOn_ = on; }              // false = la scheda e' in un modo che non li porta (voce diretta): errore 10
   void setGps(const uint8_t* block7) { haveGps_ = block7 != nullptr; if (block7) memcpy(gpsPos_, block7, 7); refreshPos(); }
   const uint8_t* positionBlock() const { return pos_; }
@@ -247,6 +252,7 @@ class LiveBridge : public img::ObjectSource {
     pollMsg();
     if (radioOn_ && radioDirty_ && connected_) { const uint8_t o[4] = {E_RADIO, radio_[0], radio_[1], radio_[2]}; radioDirty_ = false; notify(o, 4); }
     now_ = now;
+    if (noPhoneUntil_ > 0) updateGate();                       // scade la finestra senza telefono
     pumpRx();
     watchRx();
     if (!have_) return;
@@ -305,7 +311,8 @@ class LiveBridge : public img::ObjectSource {
   uint32_t blockLen(uint32_t k) const { const uint32_t rest = size_ - k * kBlock; return rest < kBlock ? rest : kBlock; }
   int findSlot(uint32_t k) const { for (int i = 0; i < nSlots_; i++) if (slot_[i].blk == static_cast<int>(k)) return i; return -1; }
   int findComplete(uint32_t k) const { const int i = findSlot(k); return (i >= 0 && slot_[i].complete) ? i : -1; }
-  void updateGate() { st_->receiver().setAccepting(connected_ && !have_ && !rxPending_, rxMax_); }
+  // Accetta le offerte della radio se il telefono c'e' (o se e' appena ripartita per ricevere: finestra senza telefono, setNoPhoneWindow) e non c'e' un altro oggetto in corso o da consegnare.
+  void updateGate() { st_->receiver().setAccepting((connected_ || now_ < noPhoneUntil_) && !have_ && !rxPending_ && holdSince_ < 0, rxMax_); }
 
   void done(uint16_t obj, uint8_t status) {
     int at = -1;
@@ -465,7 +472,9 @@ class LiveBridge : public img::ObjectSource {
       else { char d[13]; const size_t cl = vl < sizeof(d) - 1 ? vl : sizeof(d) - 1; memcpy(d, viaPtr, cl); d[cl] = 0; askObj_ = obj; err(obj, viaAskFn_(d, kind, size, viaAskCtx_) ? ERR_ASKING : ERR_BUSY); return true; }
     }
     if (directAskFn_ && !viaPtr && dl > 0) {                                    // diretto in modo Dati: prima l'avviso a R5 (una volta: il BEGIN rimandato passa)
+      char sk[13]; { const size_t cl = dl < sizeof(sk) - 1 ? dl : sizeof(sk) - 1; memcpy(sk, destPtr, cl); sk[cl] = 0; }
       if (viaAskPassed_) viaAskPassed_ = false;
+      else if (directSkipFn_ && directSkipFn_(sk, directSkipCtx_)) { char line[96]; snprintf(line, sizeof line, "avviso a R5 saltato: %s ascolta a R10", sk); sink_->log(line); }
       else { char d[13]; const size_t cl = dl < sizeof(d) - 1 ? dl : sizeof(d) - 1; memcpy(d, destPtr, cl); d[cl] = 0; askObj_ = obj; err(obj, directAskFn_(d, kind, size, directAskCtx_) ? ERR_ASKING : ERR_BUSY); return true; }
     }
     // sessione
@@ -535,6 +544,12 @@ class LiveBridge : public img::ObjectSource {
     if (rxPending_ && rxPassed_ && now_ - rxDoneAt_ > 60.0) { char line[80]; snprintf(line, sizeof line, "obj %u: nessuna conferma dal telefono in 60 s, lo lascio", static_cast<unsigned>(rxObj_)); sink_->log(line); releaseRx(); }
     img::Receiver& rx = st_->receiver();
     if (rx.doneCount() == seenDone_) return;
+    if (rx.doneOk() && !connected_ && !rxPending_ && (holdSince_ < 0 || now_ - holdSince_ < kHoldNoPhoneS)) {
+      // Arrivato con il telefono ancora scollegato (dopo il riavvio per ricevere un'immagine il Bluetooth torna dopo circa 10 s): si tiene l'oggetto nel buffer, che e' gia' riservato, fino a 60 s (23/12/2026)
+      if (holdSince_ < 0) { holdSince_ = now_; char line[96]; snprintf(line, sizeof line, "oggetto di %u byte ricevuto senza telefono: lo tengo fino a %.0f s", static_cast<unsigned>(rx.doneBytes()), kHoldNoPhoneS); sink_->log(line); updateGate(); }
+      return;                                                                    // seenDone_ non avanza: si riprova al giro dopo
+    }
+    holdSince_ = -1;
     seenDone_ = rx.doneCount();
     if (!rx.doneOk() || !connected_ || rxPending_) {
       if (rx.doneOk()) {                                                       // arrivato alla scheda ma NON passato al telefono: lo si dice nel registro (23/12/2026, foto con doppia spunta e niente nell'app)
@@ -616,6 +631,7 @@ class LiveBridge : public img::ObjectSource {
   uint16_t askObj_ = 0;
   TextSendFn textSend_ = nullptr;
   msg::Engine* msg_ = nullptr;
+  SkipFn directSkipFn_ = nullptr; void* directSkipCtx_ = nullptr;
   bool msgOn_ = true;
   void* textCtx_ = nullptr;
   uint32_t seenText_ = 0;
@@ -649,6 +665,8 @@ class LiveBridge : public img::ObjectSource {
   int seenDone_ = 0;
   bool rxPending_ = false;
   uint16_t rxObj_ = 0;
+  static constexpr double kHoldNoPhoneS = 60.0;
+  double holdSince_ = -1, noPhoneUntil_ = 0;
   uint32_t rxSize_ = 0, rxPos_ = 0, rxRetries_ = 0, rxResent_ = 0; bool rxPassed_ = false; double rxDoneAt_ = 0, rxLastAt_ = -1;
 };
 

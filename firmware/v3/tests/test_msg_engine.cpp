@@ -74,6 +74,16 @@ int main() {
     CHECK(countKind(a, msg::StatusKind::Delivered) == 1, "consegnato con ACK");
     CHECK(a.peerHeard("IZ5FSN", w.now) == mesh::kHeardR10, "memoria: sentito a R10");
   }
+  { // 2b. dove ASCOLTA il corrispondente lo dicono solo gli ACK: una sua copia sentita a R5 non rende il messaggio dopo «solo R5»
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]);
+    const uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'k', 't'};
+    uint8_t fr[200]; const size_t n = mesh::encMsg(fr, sizeof fr, "IZ5FSN", "IU5HJU", pos, 3, T("ciao"), 4, true, mesh::kMsgRungR5, nullptr, false);
+    a.onFrame(fr, n, 0, -60, 8, 0.0);                                   // sentita da lui a R5 (un mittente in Voce manda sempre anche la copia a R5)
+    CHECK(a.peerListens("IZ5FSN", 1.0) == 0, "una copia sentita non dice dove ascolta lui");
+    uint8_t ak[32]; const size_t m = mesh::encMsgAck(ak, sizeof ak, "IZ5FSN", "IU5HJU", 0, mesh::kHeardR10, -60, 8);
+    a.submit("IZ5FSN", T("x"), 1, false, 0.0); a.onFrame(ak, m, 1, -60, 8, 0.5);
+    CHECK(a.peerListens("IZ5FSN", 1.0) == mesh::kHeardR10, "un ACK che dice «ho sentito R10» = ascolta a R10 (modo Dati)");
+  }
   { // 3. memoria: il messaggio dopo, se B ci ha sentito a R5, parte solo a R5
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;      // B in Voce: R10 non lo sente
     a.submit("IZ5FSN", T("uno"), 3, false, 0); run(w, a, b, 20);

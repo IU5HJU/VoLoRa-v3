@@ -692,6 +692,49 @@ int main() {
     CHECK(noCopy.size() >= 2 && noCopy[0][2] == 0 && noCopy[1][2] == 1 && noCopy[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
     CHECK(!r.pA.msgStates.empty() && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
   }
+  // 10g. dopo «SI RIAVVIO» la scheda riparte e il Bluetooth torna dopo ~10 s, la sessione radio dura di piu' (23/12/2026): finestra senza telefono, oggetto tenuto, poi consegnato
+  {
+    Rig r(31, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    r.pB.drop();
+    r.brB.setNoPhoneWindow(0.0, 3600.0);
+    const std::vector<uint8_t> obj = randomBytes(900, 311);
+    r.send(62, kKindText, obj, {900});
+    r.runUntilDone();
+    CHECK(r.pA.done == DONE_DELIVERED, "senza telefono ma dentro la finestra l'offerta e' accettata e il mittente ha la sua conferma (%d)", r.pA.done);
+    CHECK(r.pB.rxEvents == 0, "il telefono non c'e': nessun E_RX ancora");
+    r.pB.back();
+    auto avanti = [&](double sec) { const double end = r.w.t + sec; g_cond = [&r, end] { return r.w.t >= end; }; r.w.run(end + 1, condStop); };
+    avanti(15.0);
+    CHECK(r.pB.rxEvents == 1 && r.pB.firstMissing() == obj.size() && r.pB.rx == obj, "ricollegato il telefono la scheda gli passa l'oggetto, identico");
+    bool tenuto = false; for (const auto& l : r.pB.logs) if (l.find("lo tengo fino a") != std::string::npos) tenuto = true;
+    CHECK(tenuto, "il registro dice che l'oggetto e' tenuto in attesa del telefono");
+  }
+  {   // fuori dalla finestra (o senza finestra) senza telefono non si accetta, come prima: gia' provato dal caso 7; qui la finestra scaduta
+    Rig r(32, -100.0);
+    r.position(r.brA); r.position(r.brB);
+    r.pB.drop();
+    r.brB.setNoPhoneWindow(0.0, 0.001);
+    const std::vector<uint8_t> obj = randomBytes(300, 321);
+    r.send(63, kKindText, obj, {300});
+    r.runUntilDone(2 * 3600.0);
+    CHECK(r.pA.done == DONE_FAILED && r.pB.rxEvents == 0, "finestra gia' scaduta: senza telefono non si accetta (%d)", r.pA.done);
+  }
+  // 10h. avviso a R5 saltato se il destinatario e' noto in Dati (23/12/2026)
+  {
+    struct DAsk { int calls = 0; bool skip = true; static bool fn(const char*, uint8_t, uint32_t, void* c) { static_cast<DAsk*>(c)->calls++; return true; } static bool sk(const char*, void* c) { return static_cast<DAsk*>(c)->skip; } };
+    DAsk d; Rig r(33, -100.0); r.position(r.brA); r.position(r.brB);
+    r.brA.setDirectAskHook(&DAsk::fn, &d); r.brA.setDirectSkipHook(&DAsk::sk, &d);
+    const std::vector<uint8_t> obj = randomBytes(200, 331);
+    r.send(64, kKindText, obj, {200});
+    CHECK(d.calls == 0 && r.pA.beginOk == 1 && r.pA.errs.empty(), "destinatario noto in Dati: nessun avviso a R5, il BEGIN parte subito (avvisi %d)", d.calls);
+    bool lg = false; for (const auto& l : r.pA.logs) if (l.find("avviso a R5 saltato") != std::string::npos) lg = true;
+    CHECK(lg, "il registro dice che l'avviso e' saltato");
+    DAsk d2; d2.skip = false; Rig r2(34, -100.0); r2.position(r2.brA); r2.position(r2.brB);
+    r2.brA.setDirectAskHook(&DAsk::fn, &d2); r2.brA.setDirectSkipHook(&DAsk::sk, &d2);
+    r2.send(65, kKindText, obj, {200});
+    CHECK(d2.calls == 1 && r2.pA.beginOk == 0 && r2.pA.errs.size() == 1 && r2.pA.errs[0] == ERR_ASKING, "destinatario non noto: l'avviso parte come prima");
+  }
   // 10f. consegna al telefono con notifiche rifiutate o perse (23/12/2026: foto con doppia spunta del mittente e niente nell'app; log «data_out fuori ordine»)
   {
     Rig r(21, -100.0);

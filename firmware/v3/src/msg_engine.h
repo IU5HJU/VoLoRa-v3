@@ -111,6 +111,8 @@ class Engine {
 
   bool takeIncoming(Incoming* o) { if (!nin_) return false; *o = in_[0]; for (int i = 1; i < nin_; i++) in_[i - 1] = in_[i]; nin_--; return true; }
   bool takeStatus(Status* s) { if (!nst_) return false; *s = st_[0]; for (int i = 1; i < nst_; i++) st_[i - 1] = st_[i]; nst_--; return true; }
+  // Dove ASCOLTA il corrispondente: la maschera dei gradini che l'ultimo ACK ha detto di aver sentito (10 minuti). Solo R10 = in modo Dati; solo R5 = in Voce.
+  uint8_t peerListens(const char* call, double now) const { return peerHeard(call, now); }
   uint8_t peerHeard(const char* call, double now) const { const Peer* p = findPeer(call); return p && now - p->t <= kPeerTtlS ? p->heard : 0; }
 
  private:
@@ -201,7 +203,7 @@ class Engine {
     if (!forMe && !cq) return;                                              // per un altro (i nodi lo ripeteranno: non qui)
     if (strcasecmp(m.frm, me_) == 0) return;                                // il nostro stesso messaggio ripetuto da un nodo
     const uint8_t bit = static_cast<uint8_t>(1u << rung);
-    notePeer(m.frm, bit, rssi, snr, now);
+    // NON si ricorda il gradino su cui si e' sentita la sua copia: dice dove sentiamo LUI (e un mittente in Voce manda sempre anche la copia a R5), non dove ascolta lui. Solo gli ACK dicono dove ascolta (23/12/2026).
     Seen* s = nullptr;
     for (auto& e : seen_) if (e.used && e.ident == m.ident && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) { s = &e; break; }
     if (!s) {

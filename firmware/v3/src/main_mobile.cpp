@@ -302,6 +302,7 @@ static double nowS() { return esp_timer_get_time() / 1e6; }
 static bool sendTextNow(const char* text, size_t len);
 static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void* ctx);
 static bool directAsk(const char* to, uint8_t kind, uint32_t size, void* ctx);
+static bool directSkip(const char* to, void* ctx);
 static void benchBack();
 static void rebuild() {
   if (!call[0]) return;
@@ -321,6 +322,7 @@ static void rebuild() {
 #endif
   bridge->setMsgEnabled(curMode == 0 || curMode == kVoiceStd);                    // dati e voce standard; la voce diretta no (errore 10)
   bridge->setClock(&utcClock);
+  if (rxCap > 0) bridge->setDirectSkipHook(directSkip, nullptr);
   if (rxCap > 0) bridge->setDirectAskHook(directAsk, nullptr);          // modo Dati: invio diretto (CQ o nominativo): avviso a R5 per chi e' in voce
   if (rxCap > 0) bridge->setViaAskHook(viaAskNode, nullptr);            // modo Dati: con VIA si chiede al nodo di aprire i dati (TESTO V3 a R5, senza riavvio)
   bridge->setTextSender([](const char* t, size_t l, void*) { return sendTextNow(t, l); }, nullptr);       // i testi predeterminati stanno nell'app (03/12/2026)
@@ -747,11 +749,12 @@ static void readyInit() {
   const String s = prefs.getString("rdy", "");
   if (s.length() == 0) return;
   snprintf(readyTo, sizeof(readyTo), "%.12s", s.c_str()); prefs.remove("rdy"); readyPending = true; readyBootAt = nowSec();
+  if (bridge) bridge->setNoPhoneWindow(nowSec(), 30.0);              // dopo «SI RIAVVIO» si accetta l'offerta anche col telefono ancora scollegato (30 s)
   Serial.printf("[avviso] riavviata per ricevere da %s: gli mando il PRONTO appena il telefono e' collegato\n", readyTo);
 }
 static void readyTick(double now) {
   if (!readyPending || !station || !call[0]) return;
-  if (!bleLink && now - readyBootAt < 25.0) return;                   // meglio col telefono collegato: senza, l'oggetto non avrebbe dove andare
+  if (now - readyBootAt < 0.5) return;                               // la radio e' pronta subito: il PRONTO non aspetta il Bluetooth (torna dopo circa 10 s, la sessione radio dura di piu': 23/12/2026)
   char t[40]; v3::dr::encodeReady(t, sizeof t, call, readyTo);
   uint8_t pos7[7] = {0, 'A', 'A', '0', '0', 'a', 'a'}; posBlock7(pos7);
   uint8_t fr[120]; const size_t len = v3::mesh::encTesto(fr, sizeof(fr), call, pos7, static_cast<uint8_t>(++askIdent), t, strlen(t));
@@ -998,6 +1001,9 @@ static bool viaAskNode(const char* node, uint8_t kind, uint32_t size, void*) {
   const bool ok = dlg.begin(call, node, kind, size, nowSec());
   if (ok) { setNotice("CHIEDO AL NODO"); tlog.addf(nowSec(), "dialogo: chiamo %s a R10 (HELLO dati), poi eventualmente il testo a R5 (%u byte)", node, static_cast<unsigned>(size)); }
   return ok;
+}
+static bool directSkip(const char* to, void*) {                       // il destinatario ascolta a R10 (ACK dei messaggi): niente avviso a R5 (23/12/2026)
+  return msgEngine && msgEngine->peerListens(to, nowSec()) == v3::mesh::kHeardR10;
 }
 static bool directAsk(const char* to, uint8_t kind, uint32_t size, void*) {
   if (!call[0]) return false;
