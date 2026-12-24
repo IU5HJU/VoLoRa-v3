@@ -113,6 +113,7 @@ const nodi = { ok: true, spazio: { usatoKB: 100, tettoKB: 40960, pieno: false, s
   // clic su un nodo
   await page.selectOption('#covper', 'corrente'); await page.selectOption('#covnodo', '');
   await page.evaluate(() => { document.getElementById('covchiudi').click(); });
+  for (let i = 0; i < 30 && await page.locator('#map path[stroke="#1f7ae0"]').count() === 0; i++) await page.waitForTimeout(100);      // i layer si disegnano subito dopo la scelta del periodo, ma non nello stesso istante (prova instabile in CI, 25/12/2026)
   check(!(await page.isVisible('#covpanel')) && await page.locator('#map path[stroke="#1f7ae0"]').count() > 0, 'Chiudi: il pannello si chiude e le coperture RESTANO sulla mappa');
   await page.click('#covbtn'); await page.click('#covtogli');
   check(await page.locator('#map path[stroke="#1f7ae0"]').count() === 0 && await page.locator('#map path[stroke="#7a3fd0"]').count() === 0, 'Togli dalla mappa: i layer spariscono');
