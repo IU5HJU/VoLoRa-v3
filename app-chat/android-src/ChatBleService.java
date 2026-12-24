@@ -157,7 +157,7 @@ public class ChatBleService extends Service {
     private LocationManager lm = null;
     private boolean gpsAttivo = false, posAny = false;
     private double posLat = 0, posLon = 0;
-    private long posMs = 0, posLogMs = 0;       // il diario scrive la posizione al massimo una volta al minuto (con il telefono in movimento erano 3 righe ogni 3 s e coprivano tutto il resto)
+    private long posMs = 0, posLogMs = 0;       // il diario scrive la posizione al massimo una volta ogni 5 minuti (25/12/2026: erano il 40% delle righe e i diari incollati nei messaggi arrivavano tagliati) (con il telefono in movimento erano 3 righe ogni 3 s e coprivano tutto il resto)
     private String posSorg = "";
     private Runnable posLoop = null;
     private boolean scritturaInCorso = false;
@@ -554,7 +554,7 @@ public class ChatBleService extends Service {
         if (blocco == null) return;
         byte[] cmd = new byte[8]; cmd[0] = 0x02; System.arraycopy(blocco, 0, cmd, 1, 7);
         posAny = true; posMs = now; posSorg = haFix ? "gps" : "locatore"; posLat = ultLat; posLon = ultLon;
-        if (forza || now - posLogMs >= 60000L) { posLogMs = now; log("posizione alla scheda: " + (haFix ? String.format(Locale.US, "GPS %.5f, %.5f%s", ultLat, ultLon, fresco ? "" : " (ultimo punto, " + ((now - ultMs) / 1000) + " s fa)") : "locatore " + loc)); }
+        if (forza || now - posLogMs >= 300000L) { posLogMs = now; log("posizione alla scheda: " + (haFix ? String.format(Locale.US, "GPS %.5f, %.5f%s", ultLat, ultLon, fresco ? "" : " (ultimo punto, " + ((now - ultMs) / 1000) + " s fa)") : "locatore " + loc)); }
         accoda(cmd);
     }
 

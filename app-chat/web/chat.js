@@ -833,7 +833,7 @@
       { label: 'Chiudi' },
       { label: 'Svuota', keep: true, fn: async function () { try { await BT.diarioSvuota(); } catch (e) { /* niente da svuotare */ } await carica(); } },
       { label: 'Aggiorna', keep: true, fn: carica },
-      { label: 'Copia ultime 400', cls: 'p', keep: true, fn: function () { copia(testo.split('\n').slice(-400).join('\n'), pre); } }
+      { label: 'Copia ultime 150', cls: 'p', keep: true, fn: function () { copia(testo.split('\n').slice(-150).join('\n'), pre); } }
     ]);
   }
 

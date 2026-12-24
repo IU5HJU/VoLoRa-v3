@@ -171,7 +171,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Diario")');
   check((await p2.textContent('#m-body')).includes('10:00:01 pronto'), 'il diario ha una voce sua nel menu e si vede');
   await p2.evaluate(() => { window.__copiato = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copiato = t; } }, configurable: true }); });
-  await p2.click('#m-btns button:has-text("Copia ultime 400")'); await p2.waitForTimeout(200);
+  await p2.click('#m-btns button:has-text("Copia ultime 150")'); await p2.waitForTimeout(200);
   check((await p2.evaluate(() => window.__copiato) || '').includes('10:00:01 pronto'), 'il pulsante «Copia il diario» mette il diario negli appunti');
   await p2.click('#m-btns button:has-text("Chiudi")');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Aggiorna l\'app")');
