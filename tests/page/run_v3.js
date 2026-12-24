@@ -50,7 +50,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     check(await page.isHidden('#missing'), `[${scheme}] con il firmware pubblicato l'avviso di mancanza non compare`);
     const text = await page.textContent('body');
     check(/Studio/.test(text) && /20 dBm BOOST/.test(text) && /antenna/i.test(text), `[${scheme}] la pagina dice che e' uno studio, parla del BOOST dal menu e dell'antenna`);
-    check(/VoLoRa-V3\.apk/.test(await page.content()) && /studio/i.test(text), `[${scheme}] la pagina ha il collegamento all'app Android`);
+    check(/releases\/download\/chat-dev\/VoLoRa-Chat\.apk/.test(await page.content()) && !/VoLoRa-V3\.apk/.test(await page.content()) && /studio|sviluppo/i.test(text), `[${scheme}] la pagina ha il collegamento a VoLoRa Chat e non alla vecchia app`);
     check(/le impostazioni salvate nella scheda restano/.test(text), `[${scheme}] la pagina dice che le impostazioni restano`);
     check(/Erase device/.test(text) && /Aggiornare o ripartire da zero/.test(text) && /scheda da zero/.test(text) && await page.isVisible('#scelta_cancella'), `[${scheme}] la pagina spiega la casella «Erase device»: aggiornare (impostazioni intatte) o scheda da zero`);
     // un solo percorso: i quattro passi nella stessa pagina, in ordine, e i collegamenti dal passo all'altro
@@ -65,7 +65,7 @@ const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } els
     await page.evaluate(() => document.getElementById('installer').dispatchEvent(new CustomEvent('state-changed', { detail: { state: 'finished' } })));
     check(await page.isVisible('#installato') && /passo 3/.test(await page.textContent('#installato')), `[${scheme}] a installazione finita la pagina manda al passo 3 (configura)`);
     const nav = await page.$$eval('nav a', a => a.map(x => x.getAttribute('href')));
-    check(nav.join() === 'index.html,configura.html,telefono.html,modi.html' && await page.getAttribute('nav a[aria-current]', 'href') === 'configura.html', `[${scheme}] la barra del sito collega le pagine e segna quella corrente`);
+    check(nav.join() === 'index.html,configura.html,modi.html' && await page.getAttribute('nav a[aria-current]', 'href') === 'configura.html', `[${scheme}] la barra del sito collega le pagine e segna quella corrente`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `[${scheme}] nessuno scorrimento orizzontale a 390 px`);
     check(errors.length === 0, `[${scheme}] nessun errore in console${errors.length ? ': ' + errors.join(' | ') : ''}`);
     if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `pagina-v3-${scheme}.png`), fullPage: true }); }

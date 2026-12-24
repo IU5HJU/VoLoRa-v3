@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 
 rm -rf "$out"
 mkdir -p "$out/firmware"
-cp "$here/site/index.html" "$here/site/misura.html" "$here/site/configura.html" "$here/site/nav.js" "$here/site/firmware-v3.html" "$here/site/nodo.html" "$here/site/telefono.html" "$here/site/scheda.html" "$here/site/audio-check.js" "$here/site/modi.html" "$here/site/jpeg_prog.js" "$here/site/sysop.js" "$out/"
+cp "$here/site/index.html" "$here/site/misura.html" "$here/site/configura.html" "$here/site/nav.js" "$here/site/firmware-v3.html" "$here/site/nodo.html" "$here/site/scheda.html" "$here/site/audio-check.js" "$here/site/modi.html" "$here/site/jpeg_prog.js" "$here/site/sysop.js" "$out/"
 # mappa interattiva (prototipo fase 1, dati simulati) e Leaflet incluso nel repository: niente dipendenze da CDN
 cp "$here/site/mappa.html" "$here/site/mappa-core.js" "$here/site/mappa-sim.js" "$here/site/mappa-app.js" "$here/site/mappa-tracce.js" "$here/site/mappa-tiles.js" "$out/"
 cp -r "$here/site/vendor" "$out/vendor"
@@ -69,11 +69,24 @@ for env in mobile_voce_t3 mobile_voce_tbeam1262 mobile_voce_tbeam1278 mobile_voc
 JSON
 done
 
-# App Android (APK debug firmato con la chiave di debug): si installa a mano; poi funziona senza Internet
+# La pagina «Telefono e app» e la VECCHIA app Android non si pubblicano piu' (decisione dell'autore, 25/12/2026): l'app e' VoLoRa Chat (rilascio `chat-dev` su GitHub). Il vecchio indirizzo rimanda alla Home.
+cat > "$out/telefono.html" <<'HTML'
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="0; url=index.html">
+<title>VoLoRa V3</title>
+</head>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem">
+<p>La pagina del telefono &egrave; stata sostituita dall&rsquo;app <strong>VoLoRa Chat</strong>: vai alla <a href="index.html">Home</a>.</p>
+<script>location.replace('index.html');</script>
+</body>
+</html>
+HTML
 if [ -f "$in/volora3-apk/VoLoRa-V3.apk" ]; then
-  mkdir -p "$out/app"
-  cp "$in/volora3-apk/VoLoRa-V3.apk" "$out/app/VoLoRa-V3.apk"
-  echo "app Android inclusa: $(wc -c < "$out/app/VoLoRa-V3.apk") byte"
+  echo "vecchia app Android costruita ma NON pubblicata (non serve piu' sul sito)"
 elif [ -n "${REQUIRE_APK:-}" ]; then
   echo "manca $in/volora3-apk/VoLoRa-V3.apk (REQUIRE_APK): il sito non va pubblicato senza l'app" >&2
   exit 1

@@ -7,12 +7,12 @@
 |---|---|---|
 | `index.html` (Home) | tutti | dice che cos'è VoLoRa V3 e manda a tre strade: **1. installare**, **2. usare** (telefono e app), **3. capire** (i modi radio); in fondo gli studi |
 | **`configura.html`** | chi ha una scheda | **il percorso completo in una pagina**: 1. scegli la scheda (mobile o nodo) · 2. installa il firmware · 3. collega e configura (USB, un solo riavvio, file di backup) · 4. usa la scheda (app Android e telefono per la mobile; pagina sulla rete di casa e reflector per il nodo) |
-| `telefono.html` | chi usa la scheda | invia testo, file e immagini dal telefono via Bluetooth (è anche il cuore dell'app Android) |
+| ~~`telefono.html`~~ | — | **TOLTA dal sito il 25/12/2026** (decisione dell'autore: superata dall'app **VoLoRa Chat**). Il vecchio indirizzo pubblicato rimanda alla Home. Il file `site/telefono.html` resta **solo nel repository**, perché la vecchia app Android (`app/`) e le sue prove (`run_telefono*.js`, `run_app_shim.js`) lo usano; non e' piu' pubblicato ne' collegato |
 | `modi.html` | chi vuole capire | i modi radio e come si accordano le stazioni (generata da `tools/gen_doc_modi.py`) |
 | `misura.html`, `mappa.html` | studi e strumenti | il firmware di misura (non è il V3) e la mappa prototipo: raggiungibili solo dalla Home, in fondo |
 | `scheda.html`, `firmware-v3.html`, `nodo.html` | vecchi indirizzi | **rimandano a `configura.html`**: i vecchi collegamenti continuano a funzionare |
 
-Ogni pagina ha la stessa **barra in alto** (`nav.js`: Home · Installa e configura · Telefono e app · I modi radio), un solo posto da modificare; non compare nell'app Android.
+Ogni pagina ha la stessa **barra in alto** (`nav.js`: Home · Installa e configura · I modi radio), un solo posto da modificare; non compare nell'app Android.
 
 ## Il percorso di chi ha una scheda nuova
 1. **Home** → «Ho una scheda da installare» → `configura.html`.
@@ -35,3 +35,7 @@ Ogni pagina ha la stessa **barra in alto** (`nav.js`: Home · Installa e configu
 - **Aggiornamento del nodo senza cavo:** detto nel passo 2 e nel passo 4.
 - Spiegazioni sul ripetitore e sul BEACON a R10 accorciate; il registro della scheda è in fondo alla pagina.
 - Provato sul PC: `run_scheda.js` e `run_scheda_nodo.js`. `run_v3.js` gira solo con il sito assemblato dalla CI (servono i firmware).
+
+## App sul sito (25/12/2026)
+- Il sito parla **solo dell'app VoLoRa Chat**: Home (card 2) e passo 4 di `configura.html` rimandano al rilascio `chat-dev` su GitHub (`.../releases/download/chat-dev/VoLoRa-Chat.apk`). **Non si pubblica piu' ne' la pagina «Telefono e app» ne' la vecchia `VoLoRa-V3.apk`** (`tools/make_site.sh`: la vecchia app si costruisce ancora in CI ma non finisce nel sito; `telefono.html` pubblicato e' solo un rimando alla Home).
+- Resta la **pagina di configurazione** (`configura.html`, passo 3: impostazioni iniziali via USB). Prova: `run_v3.js` controlla il collegamento a VoLoRa Chat e la barra senza «Telefono e app».
