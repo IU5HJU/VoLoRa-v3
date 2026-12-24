@@ -440,6 +440,7 @@ static v3::node::Shell* ensureShell() {
                                  kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());          // R3 sull'SX1278 non c'e', come sulla mobile
   nodeData = new v3::node::NodeData(station, &sdFs, nodeFsStore);
   if (nodeHasPos) nodeData->setPosition(nodePos);
+  nodeData->enableMessages(nodeCall());                    // messaggi di testo: il nodo ripete quelli «via nodo» (25/12/2026, docs/messaggi-testo-v3.md §13); lavora in modo Dati (a riposo a R10)
   v3::node::NetLink* netLink = &benchNet;                                // senza reflector configurato (REFLETTORE ...) la rete e' quella simulata dal banco
   if (reflHost[0] && reflPort && reflNodeId && strlen(reflKey) == 32) {
     v3::refl::ReflClient::Config rc; rc.nodeId = reflNodeId; rc.reflectorId = 1000;

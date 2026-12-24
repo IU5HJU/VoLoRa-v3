@@ -47,7 +47,7 @@ class Air {
 
 struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = false, meshcom = false, hasVia = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
 // Copy (23/12/2026): una copia e' uscita a questo gradino (campo heard = codice del gradino 0 R5, 1 R10, 2 R11; attempts = numero del tentativo, da 1): l'app mostra a quale gradino e' stato trasmesso
-enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone };       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
+enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone, Node };       // Node (25/12/2026): il NODO scelto a mano ha preso in carico il messaggio (ACK del nodo), poi lo gira lui       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
 
 class Engine {
@@ -55,6 +55,10 @@ class Engine {
   Engine(const char* me, Air* air) : air_(air) { snprintf(me_, sizeof me_, "%.8s", me); for (char* p = me_; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p))); memset(pos_, 0, sizeof pos_); }
   void setAir(Air* a) { air_ = a; }                       // la radio da usare (Station in modo Dati, hub della voce in Voce standard)
   void setPosition(const uint8_t pos7[7]) { memcpy(pos_, pos7, 7); }
+  // RUOLO NODO (25/12/2026): ripete i messaggi che gli sono indirizzati «via nodo» (campo nodo = il suo nominativo) verso il destinatario, con l'ordine dei gradini rovesciato (R5, R10, R11: le mobili
+  // stanno per lo piu' in Voce), il bit «ripetuto» e senza campo nodo; conferma «preso in carico» al mittente e gira al mittente gli ACK del destinatario. Un CQ via nodo si ridistribuisce senza ACK.
+  void setRelay(bool on) { relay_ = on; }
+  uint32_t relayedCount() const { return relayN_; }
 
   // Mette un messaggio in coda. Restituisce l'identificativo (0-255) o -1 se non valido o la coda e' piena.
   // via: il NODO a cui si manda il messaggio perche' lo giri al destinatario (nominativo, per esempio «IU5HJU/N»); nullptr = diretto. Nel frame sono il bit «via nodo» e il campo nodo (25/12/2026).
@@ -122,7 +126,7 @@ class Engine {
       if (!(e.used && e.ident == ident && e.ackReq && !strcasecmp(e.frm, frm) && lastNow_ - e.t <= kDedupeS)) continue;
       e.phone = true;
       for (auto& p : pend_) if (p.due > 0 && p.ident == ident && !strcasecmp(p.to, frm)) { p.phone = true; p.again = 2; return; }
-      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.to, sizeof p.to, "%s", frm); p.ident = ident; p.heard = e.mask ? e.mask : 1; p.rung = e.rung; p.rssi = e.rssi; p.snr = e.snr; p.phone = true; p.again = 2; p.due = lastNow_ + 0.05; return; }
+      for (auto& p : pend_) if (p.due <= 0) { p.from[0] = 0; snprintf(p.to, sizeof p.to, "%s", frm); p.ident = ident; p.heard = e.mask ? e.mask : 1; p.rung = e.rung; p.rssi = e.rssi; p.snr = e.snr; p.phone = true; p.again = 2; p.due = lastNow_ + 0.05; return; }
       return;                                                                  // nessun posto: il secondo ACK partira' con il prossimo duplicato (il flag e' in e.phone)
     }
   }
@@ -136,11 +140,12 @@ class Engine {
 
  private:
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
-  struct Out { char to[9]; char via[9]; bool hasVia; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
+  struct Out { char to[9]; char via[9]; char frm[9]; bool hasVia, relay; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
   struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
-  struct AwaitPhone { char to[9]; uint8_t ident; double t; bool used; };
-  struct PendAck { char to[9]; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; };
+  struct AwaitPhone { char to[9]; uint8_t ident; double t; bool used; bool final_ = false; };       // final_: dopo l'ACK del nodo si aspetta l'ACK del destinatario girato dal nodo
+  struct Relayed { char frm[9], to[9]; uint8_t ident; double t; bool used; double lastFwd; uint8_t srcRung; };       // srcRung: il gradino su cui ho sentito il mittente (li' ascolta: gli giro l'ACK su quello)
+  struct PendAck { char to[9]; char from[9]; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; };       // from: vuoto = io; pieno = ACK del destinatario girato dal nodo
 
   static void up(char* d, const char* s) { size_t i = 0; for (; s[i] && i < 8; i++) d[i] = static_cast<char>(toupper(static_cast<unsigned char>(s[i]))); d[i] = 0; }
   Peer* findPeer(const char* call) { char c[9]; up(c, call); for (auto& p : peers_) if (p.used && !strcmp(p.call, c)) return &p; return nullptr; }
@@ -167,7 +172,8 @@ class Engine {
   void plan(double now) {
     Out& o = q_[0];
     uint8_t r[3]; int nr = 0;
-    if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5
+    if (o.relay) { r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR10; if (attempt_ >= 2) r[nr++] = mesh::kMsgRungR11; }                 // il nodo rovescia l'ordine: R5 (mobili in Voce), R10, R11 di riserva
+    else if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5
     else if (attempt_ < 2) { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; }                    // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
     else { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR11; }         // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
     ns_ = 0; si_ = 0; copied_ = 0;
@@ -177,7 +183,7 @@ class Engine {
   bool sendCopy(Out& o, double now) {
     uint8_t buf[256];
     const uint8_t rung = step_[si_];
-    const size_t n = mesh::encMsg(buf, sizeof buf, me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, o.hasVia ? o.via : nullptr, o.meshcom);
+    const size_t n = mesh::encMsg(buf, sizeof buf, o.relay ? o.frm : me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, o.hasVia ? o.via : nullptr, o.meshcom, o.relay);
     if (!n || !air_->send(buf, n, rung)) return false;
     airS_ = air_->airtimeS(n, rung);
     if (!sentEmitted_) { sentEmitted_ = true; pushStatus(o.ident, StatusKind::Sent, 0, 0, 0, 1); }
@@ -210,11 +216,19 @@ class Engine {
 
   // ---- ricezione
   void onAck(const mesh::MsgAck& a, uint8_t rung, int rssi, int snr, double now) {
+    if (relay_ && strcasecmp(a.to, me_) != 0) { onRelayAck(a, now); return; }       // l'ACK del destinatario per un messaggio che sto girando: lo giro al mittente
     if (strcasecmp(a.to, me_) != 0) return;
     notePeer(a.frm, a.heard, rssi, snr, now);
     (void)rung;
     if (nq_ > 0) {
       Out& o = q_[0];
+      if (!o.cq && o.hasVia && o.ident == a.ident && !strcasecmp(a.frm, o.via) && strcasecmp(a.frm, o.to)) {       // il NODO ha preso in carico il messaggio: da qui ritenta lui; io aspetto l'ACK del destinatario che mi gira
+        pushStatus(o.ident, StatusKind::Node, a.heard, a.rssi, a.snr, attempt_ + (ph_ == Ph::WaitAttempt || ph_ == Ph::Idle ? 0 : 1));
+        AwaitPhone* w = &aw_[0]; for (auto& e : aw_) { if (!e.used || now - e.t > kAwaitPhoneS) { w = &e; break; } if (e.t < w->t) w = &e; }
+        snprintf(w->to, sizeof w->to, "%s", o.to); w->ident = o.ident; w->t = now; w->used = true; w->final_ = true;
+        finish(now);
+        return;
+      }
       if (!o.cq && o.ident == a.ident && !strcasecmp(a.frm, o.to)) {
         pushStatus(o.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, attempt_ + (ph_ == Ph::WaitAttempt || ph_ == Ph::Idle ? 0 : 1));
         if (a.phone) pushStatus(o.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0);
@@ -223,10 +237,15 @@ class Engine {
         return;
       }
     }
-    if (a.phone) for (auto& e : aw_) if (e.used && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) { pushStatus(e.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0); e.used = false; return; }       // ACK tardivo: il telefono ha il messaggio
+    if (!a.phone) for (auto& e : aw_) if (e.used && e.final_ && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) {       // l'ACK del destinatario, girato dal nodo
+      pushStatus(e.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, 0); e.final_ = false; e.t = now; return;
+    }
+    if (a.phone) for (auto& e : aw_) if (e.used && !e.final_ && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) { pushStatus(e.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0); e.used = false; return; }       // ACK tardivo: il telefono ha il messaggio
   }
   void onMsg(const mesh::Msg& m, uint8_t rung, int rssi, int snr, double now) {
     const bool forMe = strcasecmp(m.to, me_) == 0, cq = mesh::isCqCall(m.to);
+    if (relay_ && !m.relayed && !forMe && m.hasVia && !strcasecmp(m.via, me_)) { onRelayRequest(m, rung, rssi, snr, now); return; }       // un messaggio che mi e' stato affidato (via nodo)
+    if (relay_ && m.relayed) return;                                         // gia' ripetuto da un altro nodo: non si ripete mai due volte
     if (!forMe && !cq) return;                                              // per un altro (i nodi lo ripeteranno: non qui)
     if (strcasecmp(m.frm, me_) == 0) return;                                // il nostro stesso messaggio ripetuto da un nodo
     const uint8_t bit = static_cast<uint8_t>(1u << rung);
@@ -250,14 +269,14 @@ class Engine {
     s->mask |= bit; s->rung = rung; s->rssi = rssi; s->snr = snr;
     if (forMe && m.ack && now - s->lastAck > kReAckGapS) {
       for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm)) { p.heard |= bit; if (s->phone) { p.phone = true; if (!p.again) p.again = 2; } return; }       // ACK gia' in programma: si aggiunge il gradino
-      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.to, sizeof p.to, "%s", m.frm); p.ident = m.ident; p.heard = s->mask; p.rung = rung; p.rssi = rssi; p.snr = snr; p.phone = s->phone; p.again = s->phone ? 2 : 0; p.due = now + kAckDelayS; return; }
+      for (auto& p : pend_) if (p.due <= 0) { p.from[0] = 0; snprintf(p.to, sizeof p.to, "%s", m.frm); p.ident = m.ident; p.heard = s->mask; p.rung = rung; p.rssi = rssi; p.snr = snr; p.phone = s->phone; p.again = s->phone ? 2 : 0; p.due = now + kAckDelayS; return; }
     }
   }
   void sendAcks(double now) {
     for (auto& p : pend_) {
       if (p.due <= 0 || now < p.due) continue;
       uint8_t b[32];
-      const size_t n = mesh::encMsgAck(b, sizeof b, me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr), p.phone);
+      const size_t n = mesh::encMsgAck(b, sizeof b, p.from[0] ? p.from : me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr), p.phone);
       if (n && air_->send(b, n, p.rung)) {
         for (auto& e : seen_) if (e.used && e.ident == p.ident && !strcasecmp(e.frm, p.to)) e.lastAck = now;
         if (p.phone && p.again) { p.again--; p.due = now + kPhoneAckRepeatS; } else { p.due = 0; p.phone = false; p.again = 0; }       // il secondo ACK si ripete: il mittente potrebbe non ascoltare in quel momento
@@ -265,7 +284,43 @@ class Engine {
     }
   }
 
+  // ---- ruolo nodo
+  void onRelayRequest(const mesh::Msg& m, uint8_t rung, int rssi, int snr, double now) {
+    const bool cq = mesh::isCqCall(m.to);
+    const uint8_t bit = static_cast<uint8_t>(1u << rung);
+    uint16_t th = static_cast<uint16_t>(2166136261u); for (size_t i = 0; i < m.len; i++) th = static_cast<uint16_t>((th ^ static_cast<uint8_t>(m.text[i])) * 16777619u); th = static_cast<uint16_t>(th ^ m.len);
+    Seen* s = nullptr;
+    for (auto& e : seen_) if (e.used && e.ident == m.ident && e.h == th && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) { s = &e; break; }
+    if (!s) {
+      if (nq_ >= kQueueMax) return;                                          // coda piena: niente conferma, il mittente ritentera'
+      Seen* old = &seen_[0];
+      for (auto& e : seen_) { if (!e.used || now - e.t > kDedupeS) { old = &e; break; } if (e.t < old->t) old = &e; }
+      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->h = th; s->t = now; s->lastAck = -1e9; s->mask = 0; s->phone = false; s->ackReq = m.ack;
+      Out& o = q_[nq_]; memset(&o, 0, sizeof o);
+      snprintf(o.frm, sizeof o.frm, "%s", m.frm); snprintf(o.to, sizeof o.to, "%s", m.to); o.relay = true; o.hasVia = false; o.ident = m.ident; o.cq = cq; o.ack = m.ack && !cq; o.meshcom = m.meshcom; o.len = m.len;
+      memcpy(o.text, m.text, m.len); memcpy(o.pos, m.pos, 7);
+      nq_++; relayN_++;
+      if (o.ack) { Relayed* r = &rel_[0]; for (auto& e : rel_) { if (!e.used || now - e.t > kAwaitPhoneS) { r = &e; break; } if (e.t < r->t) r = &e; } snprintf(r->frm, sizeof r->frm, "%s", m.frm); snprintf(r->to, sizeof r->to, "%s", m.to); r->ident = m.ident; r->t = now; r->used = true; r->lastFwd = -1e9; r->srcRung = rung; }
+    }
+    s->mask |= bit; s->rung = rung; s->rssi = rssi; s->snr = snr;
+    if (m.ack && !cq && now - s->lastAck > kReAckGapS) {                    // «preso in carico»: ACK al mittente (da me, il nodo)
+      for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm) && !p.from[0]) { p.heard |= bit; return; }
+      for (auto& p : pend_) if (p.due <= 0) { p.from[0] = 0; snprintf(p.to, sizeof p.to, "%s", m.frm); p.ident = m.ident; p.heard = s->mask; p.rung = rung; p.rssi = rssi; p.snr = snr; p.phone = false; p.again = 0; p.due = now + kAckDelayS; return; }
+    }
+  }
+  void onRelayAck(const mesh::MsgAck& a, double now) {
+    for (auto& r : rel_) {
+      if (!r.used || now - r.t > kAwaitPhoneS || r.ident != a.ident || strcasecmp(r.frm, a.to) || strcasecmp(r.to, a.frm)) continue;
+      if (now - r.lastFwd < kReAckGapS) return;
+      r.lastFwd = now;
+      if (nq_ > 0 && q_[0].relay && q_[0].ident == a.ident && !strcasecmp(q_[0].to, a.frm) && !a.phone) finish(now);      // il destinatario ha risposto: basta ripetere
+      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.from, sizeof p.from, "%s", a.frm); snprintf(p.to, sizeof p.to, "%s", a.to); p.ident = a.ident; p.heard = a.heard; p.rung = r.srcRung; p.rssi = a.rssi; p.snr = a.snr; p.phone = a.phone; p.again = 0; p.due = now + kAckDelayS; return; }
+      return;
+    }
+  }
+
   Air* air_;
+  bool relay_ = false; uint32_t relayN_ = 0; Relayed rel_[4] = {};
   char me_[9];
   uint8_t pos_[7];
   uint8_t ident_ = 0; uint32_t dropFull_ = 0, dupN_ = 0; double lastNow_ = 0;

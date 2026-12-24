@@ -401,6 +401,7 @@ def enc_testo(call, pos, ident, text):
 # ---------------------------------------------------------------------------------------------------------------- MSG e MSG_ACK (STUDIO del 22/12/2026: docs/messaggi-testo-v3.md)
 # Messaggio di testo della chat come PACCHETTO AUTONOMO (non sessione dati): destinatario («CQ» = a tutti), UTF-8, richiesta di ACK, copia a R5/R10/R11, «via nodo». Niente provato su schede.
 MSG_TEXT_MAX = 140                      # byte UTF-8 del testo
+MSG_F_RELAYED = 32   # bit 5 (25/12/2026): ripetuto da un nodo (senza campo nodo)
 MSG_F_ACK, MSG_F_VIA, MSG_RUNG_SHIFT, MSG_F_MESHCOM = 1, 2, 2, 16   # flag: bit 0 ACK richiesto, bit 1 via nodo (segue il nominativo del nodo), bit 2-3 gradino di questa copia (0 R5, 1 R10, 2 R11), bit 4 MODO COMPATIBILE MESHCOM (testo ASCII, 150 caratteri, senza graffe: puo' andare anche sulla rete MeshCom), bit 5-7 a zero
 MSG_RUNGS = {"R5": 0, "R10": 1, "R11": 2}
 MSG_HEARD = {"R5": 1, "R10": 2, "R11": 4}        # maschera «gradini sentiti» dell'ACK
@@ -425,7 +426,7 @@ def valid_msg_bytes(b):
         return False
 
 
-def enc_msg(frm, to, pos, ident, text, ack=False, rung="R10", via=None, meshcom=False):
+def enc_msg(frm, to, pos, ident, text, ack=False, rung="R10", via=None, meshcom=False, relayed=False):
     """MSG (14/15): mittente (6), destinatario (6; «CQ» = a tutti, senza ACK), posizione (7, sempre), identificativo (1), flag (1), [nodo (6) se via], lunghezza (1), testo UTF-8 (con meshcom=True: ASCII, fino a 150 caratteri)."""
     if meshcom:
         if not valid_text(text):          # modo compatibile MeshCom (22/12/2026): le regole del testo della v2 / di MeshCom: 1-150 caratteri ASCII stampabili, senza graffe (docs/meshcom-v3.md)
@@ -436,7 +437,9 @@ def enc_msg(frm, to, pos, ident, text, ack=False, rung="R10", via=None, meshcom=
         raise ValueError("identificativo 0-255, gradino R5, R10 o R11")
     if to.upper() == "CQ" and ack:
         raise ValueError("un CQ non ha ACK (puo' andare via nodo: i nodi lo ridistribuiscono, 25/12/2026)")
-    flags = (MSG_F_ACK if ack else 0) | (MSG_F_VIA if via else 0) | (MSG_F_MESHCOM if meshcom else 0) | (MSG_RUNGS[rung] << MSG_RUNG_SHIFT)
+    if relayed and via:
+        raise ValueError("un frame ripetuto dal nodo non porta il campo nodo")
+    flags = (MSG_F_ACK if ack else 0) | (MSG_F_VIA if via else 0) | (MSG_F_MESHCOM if meshcom else 0) | (MSG_F_RELAYED if relayed else 0) | (MSG_RUNGS[rung] << MSG_RUNG_SHIFT)
     tb = text.encode("utf-8")
     return _mesh("MSG", pack_call(frm) + pack_call(to) + pack_pos(pos) + bytes([ident, flags]) + (pack_call(via) if via else b"") + bytes([len(tb)]) + tb)
 
@@ -707,7 +710,7 @@ def decode(b):
             fl = x[20]
             via = bool(fl & MSG_F_VIA)
             base = 21 + (6 if via else 0)
-            if fl & 0xE0 or (fl >> MSG_RUNG_SHIFT) & 3 == 3 or len(x) < base + 1 or len(x) != base + 1 + x[base]:
+            if fl & 0xC0 or (fl & MSG_F_RELAYED and via) or (fl >> MSG_RUNG_SHIFT) & 3 == 3 or len(x) < base + 1 or len(x) != base + 1 + x[base]:
                 return None
             tb = bytes(x[base + 1:])
             mc = bool(fl & MSG_F_MESHCOM)
@@ -719,7 +722,7 @@ def decode(b):
             frm, to = unpack_call(x[0:6]), unpack_call(x[6:12])
             if not frm or not to or (to == "CQ" and fl & MSG_F_ACK):
                 return None
-            d.update(frm=frm, to=to, pos=unpack_pos(x[12:19]), ident=x[19], ack=bool(fl & MSG_F_ACK), rung=("R5", "R10", "R11")[(fl >> MSG_RUNG_SHIFT) & 3], meshcom=mc, via=unpack_call(x[21:27]) if via else None, text=tb.decode("utf-8"))
+            d.update(frm=frm, to=to, pos=unpack_pos(x[12:19]), ident=x[19], ack=bool(fl & MSG_F_ACK), rung=("R5", "R10", "R11")[(fl >> MSG_RUNG_SHIFT) & 3], meshcom=mc, relayed=bool(fl & MSG_F_RELAYED), via=unpack_call(x[21:27]) if via else None, text=tb.decode("utf-8"))
         elif n == "OBJ_PHONE":
             if len(x) != 16:
                 return None

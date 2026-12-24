@@ -604,7 +604,7 @@ public class ChatBleService extends Service {
 
     // ---- messaggi di testo (22/12/2026, docs/messaggi-testo-v3.md): C_MSG_SEND 0x23 e gli eventi E_MSG_ID 0x98, E_MSG_STATE 0x99, E_MSG_RX 0x97. Non occupano `tx`: la scheda tiene una coda (4) e
     // il messaggio resta «inviato» finche' non arriva l'ACK; piu' messaggi possono essere in attesa insieme. MAI provato con una scheda.
-    private static final class Msg { long id; String dest; byte[] testo; boolean mc, provatoOggetto; int ident = -1, rung = -1; long t; }
+    private static final class Msg { long id; String dest, via; byte[] testo; boolean mc, provatoOggetto; int ident = -1, rung = -1; long t; }
     private final java.util.ArrayDeque<Msg> msgAttesa = new java.util.ArrayDeque<>();            // mandati, in attesa di E_MSG_ID (la risposta e' nello stesso ordine)
     private final java.util.HashMap<Integer, Msg> msgInCorso = new java.util.HashMap<>();        // con identificativo, in attesa di trasmesso / consegnato / non consegnato
 
@@ -617,7 +617,7 @@ public class ChatBleService extends Service {
         if (d.length == 0 || d.length > 8) return "destinatario non valido";
         if (testo.length == 0 || testo.length > (mc ? 150 : 140)) return "testo vuoto o troppo lungo (al massimo " + (mc ? 150 : 140) + " byte)";
         if (msgAttesa.size() + msgInCorso.size() >= 8) return "troppi messaggi in attesa di conferma";
-        final Msg m = new Msg(); m.id = id; m.dest = dest; m.testo = testo; m.mc = mc; m.t = SystemClock.elapsedRealtime();
+        final Msg m = new Msg(); m.id = id; m.dest = dest; m.via = via.isEmpty() ? null : via; m.testo = testo; m.mc = mc; m.t = SystemClock.elapsedRealtime();
         byte[] v = via.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         if (v.length > 8) return "nodo non valido";
         byte[] b = new byte[4 + d.length + testo.length + (v.length > 0 ? 1 + v.length : 0)];
@@ -699,6 +699,13 @@ public class ChatBleService extends Service {
         Msg m = msgInCorso.get(v[1] & 255);
         if (m == null) { log("E_MSG_STATE per un messaggio sconosciuto (" + (v[1] & 255) + ")"); return; }
         int kind = v[2] & 255, heard = v[3] & 255;
+        if (kind == 5) {                                      // via nodo (25/12/2026): il NODO ha preso in carico il messaggio e da qui ritenta lui; l'ACK del destinatario arrivera' girato dal nodo (stato 1)
+            log("messaggio " + m.id + ": il NODO " + (m.via == null ? "" : m.via + " ") + "ha preso in carico il messaggio (resto in attesa dell'ACK del destinatario)");
+            avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
+            final byte idn = (byte) m.ident;
+            main.postDelayed(new Runnable() { @Override public void run() { Msg x = msgInCorso.get(idn & 255); if (x == m) { msgInCorso.remove(idn & 255); aggPendenti(); log("messaggio " + m.id + ": nessun ACK del destinatario girato dal nodo dopo 30 minuti"); } } }, 1800000L);
+            return;
+        }
         if (kind != 3) log("messaggio " + m.id + ": " + (kind == 0 ? "trasmesso" : kind == 1 ? "CONSEGNATO (ACK, gradini sentiti " + heard + ", RSSI " + v[4] + ", SNR " + v[5] + ")" : "NON consegnato dopo " + (v[6] & 255) + " tentativi"));
         if (kind == 3) {                                      // una copia e' uscita: heard = codice del gradino (0 R5, 1 R10, 2 R11), tentativo in v[6]
             m.rung = new int[] { 5, 10, 11 }[Math.min(2, heard)];

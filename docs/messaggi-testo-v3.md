@@ -95,3 +95,15 @@ Il messaggio della chat e' stato progettato perche' **la stessa chat possa manda
 - **I messaggi CQ vanno ASSOLUTAMENTE anche via nodo** (decisione dell'autore 25/12/2026; prima il formato lo vietava): un CQ via nodo e' un MSG a «CQ» con il bit «via nodo» e il nodo nel frame, **senza ACK**; il nodo lo **ridistribuisce** (e, per l'instradamento, lo manda anche al reflector). `encMsg`/`decodeMsg` e `tools/frame_mesh.py` ora lo ammettono; un CQ con ACK resta vietato.
 - **Interfaccia (mockup `docs/mockup-via-nodo-v3.html`):** sotto la chat «Invio: Diretto / Via nodo» con il campo del nodo (suggerimenti dai nodi sentiti), anche nella chat CQ; la spunta «compatibile MeshCom» passa nel menu ⋮, sezione **«MeshCom»** (futura configurazione dell'escursione MeshCom).
 - **Fatto sul PC:** `Engine::submit(..., via)`, `C_MSG_SEND` con flag bit 1 + `[lunghezza nodo, nodo]` in coda, `Incoming::hasVia/via`. **Non fatto:** l'interfaccia dell'app, il lato nodo (ricezione del messaggio con il suo nominativo nel campo nodo, ordine inverso R5/R10/R11, bit «ripetuto», conferme al mittente, inoltro al reflector con `REFL_INOLTRO`).
+
+## 13. Via nodo: il MOTORE NEL NODO (25/12/2026, scritto e provato SOLO sul PC)
+**Fatto:** il motore dei messaggi (`msg_engine.h`) ha il **ruolo nodo** (`setRelay`), attaccato alla radio dei dati del nodo (`NodeData::enableMessages`, acceso in `main_nodo.cpp`):
+- riceve un MSG con campo nodo = il suo nominativo (e destinatario diverso); **dedupe** come le mobili (stesso mittente, identificativo e testo);
+- manda al mittente il **«preso in carico»** (un MSG_ACK dal nodo, stato `Node` = tipo **5** di `E_MSG_STATE`);
+- **ripete** il messaggio con il mittente ORIGINALE, **senza campo nodo** e con il bit **«ripetuto»** (bit 5 dei flag, `kMsgFRelayed`): nessun altro nodo lo ripete mai; ordine rovesciato **R5, R10** (+R11 dal 3° tentativo), due copie per gradino, ritentativi a scalare;
+- **gira al mittente gli ACK del destinatario** (anche il secondo, del telefono), sul gradino su cui ha sentito il mittente;
+- un **CQ via nodo** si ridistribuisce senza ACK;
+- il mittente, avuto il «preso in carico», **smette di ritentare** e aspetta l'ACK girato (30 min); l'app mostra «al nodo X» e poi «consegnato».
+**Prove:** `tests/test_msg_relay.cpp` (mittente, nodo, destinatario su una radio simulata, mittente e destinatario fuori portata fra loro), `tests/test_node_data.cpp` (motore del nodo sulla radio vera del mezzo). `make test` 69 file; frame MSG con il bit ripetuto in `tools/frame_mesh.py` e nei vettori.
+**Limiti dichiarati:** il nodo lavora **in modo Dati (a riposo a R10)**; con la voce a R5 il motore non ascolta e la radio non e' sua (arbitro non ancora collegato); la ripetizione a R5 sposta la radio del nodo dal riposo (`msgSwitchTo`) senza passare dall'arbitro voce/dati; il nodo non sa dove ascolta il destinatario (rubrica); niente inoltro al reflector (instradamento verso Internet) ne' lista dei nodi in radio. **Mai provato su schede.**
+

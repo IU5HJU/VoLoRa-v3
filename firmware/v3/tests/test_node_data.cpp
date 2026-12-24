@@ -114,7 +114,25 @@ static void noOne() {
   CHECK(!nd.send(99, 100, 2, "IK5PWR", 1) && "un file che non c'e' non si trasmette");
 }
 
+// 4) i messaggi del nodo (25/12/2026): la mobile manda un testo «via nodo»; il nodo lo prende in carico (ACK «preso in carico»: stato Node nel motore della mobile) e comincia a ripeterlo
+static void relayMessage() {
+  World w(21, kGood); MemStore storeA; MemFs fs; FsStore fsStore(&fs);
+  const uint8_t callA[] = {'I', 'U', '5', 'H', 'J', 'U'}, callN[] = {'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
+  Station a(callA, 6, false, false, &w.radio[0], &storeA), n(callN, 8, false, false, &w.radio[1], &fsStore);
+  w.st[0] = &a; w.st[1] = &n;
+  NodeData nd(&n, &fs, &fsStore);
+  v3::msg::Engine* en = nd.enableMessages("IU5HJU/N");
+  v3::msg::Engine ea("IU5HJU", a.msgAir()); a.attachMsg(&ea);
+  CHECK(en != nullptr && nd.enableMessages("IU5HJU/N") == en);                  // il motore del nodo e' uno solo
+  CHECK(ea.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("prova via nodo"), 14, false, 0, "IU5HJU/N") >= 0);
+  bool node = false; static bool stop; stop = false;
+  w.tickHook = [&](double) { v3::msg::Status s; while (ea.takeStatus(&s)) if (s.kind == v3::msg::StatusKind::Node) { node = true; stop = true; } };
+  w.run(60.0, [](World&) { return stop; });
+  CHECK(node && en->relayedCount() == 1 && "il nodo, sulla radio vera del mezzo, prende in carico il messaggio e lo comunica alla mobile");
+}
+
 int main() {
+  relayMessage();
   receive(false); receive(true); sendToRecipient(); cq(); noOne();
   TEST_MAIN_END();
 }

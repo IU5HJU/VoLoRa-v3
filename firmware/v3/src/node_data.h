@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "medium.h"
+#include "msg_engine.h"
 #include "node_shell.h"
 
 namespace v3 {
@@ -77,11 +78,15 @@ class NodeData {
   static constexpr uint32_t kMaxObject = 65536;
 
   NodeData(img::Station* st, Fs* fs, FsStore* store) : st_(st), fs_(fs), store_(store) { st_->receiver().setAccepting(false, kMaxObject); }
-  ~NodeData() { delete src_; }
+  ~NodeData() { delete src_; delete msgEng_; }
   NodeData(const NodeData&) = delete;
   NodeData& operator=(const NodeData&) = delete;
   // La posizione del nodo (7 byte, position.h) va nell'OFFER di ogni invio (regola fissa del progetto); senza, l'OFFER parte senza.
-  void setPosition(const uint8_t* pos7) { std::memcpy(pos_, pos7, 7); havePos_ = true; }
+  void setPosition(const uint8_t* pos7) { std::memcpy(pos_, pos7, 7); havePos_ = true; if (msgEng_) msgEng_->setPosition(pos7); }
+  // I MESSAGGI DI TESTO del nodo (25/12/2026): il motore con il ruolo NODO ripete i messaggi «via nodo» che gli sono affidati (ordine R5, R10, R11), conferma «preso in carico» e gira gli ACK.
+  // Il motore usa la stessa radio dei dati (Station): lavora quando il nodo e' in modo Dati (a riposo a R10). Provato sul PC (tests/test_node_data.cpp, tests/test_msg_relay.cpp); mai su schede.
+  msg::Engine* enableMessages(const char* ownCall) { if (!msgEng_) { msgEng_ = new msg::Engine(ownCall, st_->msgAir()); msgEng_->setRelay(true); st_->attachMsg(msgEng_); if (havePos_) msgEng_->setPosition(pos_); } return msgEng_; }
+  msg::Engine* messages() { return msgEng_; }
   uint16_t nextId() { while (fs_->exists(++idCounter_) || idCounter_ == 0) {} return idCounter_; }
 
   // ----- ricezione -----
@@ -191,6 +196,7 @@ class NodeData {
 
  private:
   img::Station* st_;
+  msg::Engine* msgEng_ = nullptr;
   Fs* fs_;
   FsStore* store_;
   FsSource* src_ = nullptr;

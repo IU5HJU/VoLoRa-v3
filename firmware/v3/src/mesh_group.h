@@ -203,6 +203,7 @@ inline bool decodeTesto(const uint8_t* b, size_t len, Testo* t) {
 // Messaggio di testo della chat come pacchetto AUTONOMO: destinatario («CQ» = a tutti), testo UTF-8 fino a 140 byte, ACK richiesto, gradino di questa copia, «via nodo». Niente provato su schede.
 constexpr uint8_t kSubMsg = 15, kSubMsgAck = 16;
 constexpr size_t kMsgTextMax = 140;
+constexpr uint8_t kMsgFRelayed = 32;      // bit 5 (25/12/2026): il frame e' stato RIPETUTO da un nodo (via nodo): nessun altro nodo lo ripete e non porta il campo nodo
 constexpr uint8_t kMsgFAck = 1, kMsgFVia = 2, kMsgFMeshcom = 16;   // flag: bit 0 ACK richiesto, bit 1 via nodo; bit 2-3 gradino della copia; bit 4 MODO COMPATIBILE MESHCOM (testo ASCII, 150 caratteri, senza graffe); bit 5-7 a zero
 constexpr int kMsgRungShift = 2;
 constexpr uint8_t kMsgRungR5 = 0, kMsgRungR10 = 1, kMsgRungR11 = 2;
@@ -228,10 +229,11 @@ inline bool isValidMsgText(const uint8_t* s, size_t n) {
   return true;
 }
 inline bool isCqCall(const char* c) { return (c[0] == 'C' || c[0] == 'c') && (c[1] == 'Q' || c[1] == 'q') && c[2] == 0; }
-struct Msg { char frm[9], to[9], via[9]; uint8_t pos[7]; uint8_t ident = 0; bool ack = false, hasVia = false, meshcom = false; uint8_t rung = 1; uint8_t text[kTextMax + 1]; size_t len = 0; };
+struct Msg { char frm[9], to[9], via[9]; uint8_t pos[7]; uint8_t ident = 0; bool ack = false, hasVia = false, meshcom = false, relayed = false; uint8_t rung = 1; uint8_t text[kTextMax + 1]; size_t len = 0; };
 // via = nullptr se non c'e'. rung: kMsgRungR5/R10/R11. Restituisce la lunghezza del frame (0 = non valido).
-inline size_t encMsg(uint8_t* out, size_t cap, const char* frm, const char* to, const uint8_t* pos7, uint8_t ident, const uint8_t* text, size_t n, bool ack, uint8_t rung, const char* via, bool meshcom = false) {
+inline size_t encMsg(uint8_t* out, size_t cap, const char* frm, const char* to, const uint8_t* pos7, uint8_t ident, const uint8_t* text, size_t n, bool ack, uint8_t rung, const char* via, bool meshcom = false, bool relayed = false) {
   uint8_t f[6], t[6], v[6];
+  if (relayed && via) return 0;                              // un frame ripetuto dal nodo non porta il campo nodo
   if (!(meshcom ? isValidText(reinterpret_cast<const char*>(text), n) : isValidMsgText(text, n)) || rung > kMsgRungR11 || !packCall(frm, f) || !packCall(to, t)) return 0;
   if (isCqCall(to) && ack) return 0;                       // un CQ non ha ACK; PUO' andare via nodo (i nodi lo ridistribuiscono: decisione dell'autore 25/12/2026)
   if (via && !packCall(via, v)) return 0;
@@ -239,7 +241,7 @@ inline size_t encMsg(uint8_t* out, size_t cap, const char* frm, const char* to, 
   if (cap < base + 1 + n) return 0;
   out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubMsg;
   memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); memcpy(out + 14, pos7, 7); out[21] = ident;
-  out[22] = static_cast<uint8_t>((ack ? kMsgFAck : 0) | (via ? kMsgFVia : 0) | (meshcom ? kMsgFMeshcom : 0) | (rung << kMsgRungShift));
+  out[22] = static_cast<uint8_t>((ack ? kMsgFAck : 0) | (via ? kMsgFVia : 0) | (meshcom ? kMsgFMeshcom : 0) | (relayed ? kMsgFRelayed : 0) | (rung << kMsgRungShift));
   size_t o = 23;
   if (via) { memcpy(out + o, v, 6); o += 6; }
   out[o++] = static_cast<uint8_t>(n); memcpy(out + o, text, n);
@@ -250,7 +252,7 @@ inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
   const uint8_t fl = b[22];
   const bool via = (fl & kMsgFVia) != 0;
   const size_t base = 23 + (via ? 6 : 0);
-  if ((fl & 0xE0) || ((fl >> kMsgRungShift) & 3) == 3 || len < base + 1 || len != base + 1 + b[base]) return false;
+  if ((fl & 0xC0) || ((fl >> kMsgRungShift) & 3) == 3 || len < base + 1 || len != base + 1 + b[base]) return false;
   const size_t n = b[base];
   const bool mc = (fl & kMsgFMeshcom) != 0;
   if (!(mc ? isValidText(reinterpret_cast<const char*>(b + base + 1), n) : isValidMsgText(b + base + 1, n))) return false;
@@ -258,7 +260,8 @@ inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
   if (isCqCall(m->to) && (fl & kMsgFAck)) return false;
   if (b[14] > 1) return false;                                                   // tipo di posizione: 0 locatore, 1 GPS
   if (b[14] == 0) for (int i = 15; i < 21; i++) if (b[i] > 0x7F) return false;   // il locatore e' ASCII
-  m->hasVia = via; m->meshcom = mc; m->via[0] = 0;
+  if (via && (fl & kMsgFRelayed)) return false;
+  m->hasVia = via; m->meshcom = mc; m->relayed = (fl & kMsgFRelayed) != 0; m->via[0] = 0;
   if (via && !unpackCall(b + 23, m->via)) return false;
   memcpy(m->pos, b + 14, 7); m->ident = b[21]; m->ack = (fl & kMsgFAck) != 0; m->rung = static_cast<uint8_t>((fl >> kMsgRungShift) & 3);
   memcpy(m->text, b + base + 1, n); m->text[n] = 0; m->len = n;
