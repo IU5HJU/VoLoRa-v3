@@ -912,7 +912,33 @@ public class ChatBleService extends Service {
         codaDati.clear();
         if (motivo != 0) t.motivo = motivo;
         log("FINE invio " + t.id + ": " + (esito == 0 ? "consegnato" : esito == 2 ? "annullato" : "FALLITO") + (codice != 0 ? ", errore scheda " + codice : "") + (t.motivo != 0 ? ", motivo " + t.motivo : "") + (perche == null || perche.isEmpty() ? "" : " (" + perche + ")"));
+        if (esito == 0 && t.dest != null && !t.dest.isEmpty() && !"CQ".equalsIgnoreCase(t.dest) && t.dati != null && t.dati.length > 0) {        // tre spunte per le immagini (25/12/2026): si ricorda a chi e con quale CRC, il telefono del destinatario lo confermera'
+            java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(t.dati); objAttesaAggiungi(t.dest, c.getValue(), t.id);
+        }
         avviso(t, "fine", 100, esito, codice);
+    }
+
+    // Immagini e file consegnati alla scheda del destinatario in attesa che il SUO telefono confermi (OBJ_PHONE): «destinatario;crc;id;ms» in objtel.txt, 30 minuti.
+    private static synchronized void objAttesaAggiungi(String dest, long crc, long id) {
+        long ora = System.currentTimeMillis(); StringBuilder sb = new StringBuilder();
+        for (String r : leggiFile(fileTel("objtel.txt")).split("\n")) { String[] c = r.split(";"); if (c.length < 4) continue; try { if (ora - Long.parseLong(c[3]) > 1800000L) continue; } catch (NumberFormatException e) { continue; } sb.append(r).append('\n'); }
+        sb.append(dest.toUpperCase(Locale.US)).append(';').append(crc).append(';').append(id).append(';').append(ora).append('\n'); scriviFile(fileTel("objtel.txt"), sb.toString());
+    }
+    private static synchronized long objAttesaPrendi(String da, long crc) {
+        long ora = System.currentTimeMillis(), trovato = -1; StringBuilder sb = new StringBuilder();
+        for (String r : leggiFile(fileTel("objtel.txt")).split("\n")) { String[] c = r.split(";"); if (c.length < 4) continue; try { if (ora - Long.parseLong(c[3]) > 1800000L) continue; if (trovato < 0 && c[0].equalsIgnoreCase(da) && Long.parseLong(c[1]) == crc) { trovato = Long.parseLong(c[2]); continue; } } catch (NumberFormatException e) { continue; } sb.append(r).append('\n'); }
+        scriviFile(fileTel("objtel.txt"), sb.toString()); return trovato;
+    }
+    // E_OBJ_PHONE 0x9D [crc(4), lunghezza nominativo, nominativo]: il telefono del destinatario ha salvato l'immagine/file con quel CRC (25/12/2026)
+    private void objTelefono(byte[] v) {
+        if (v.length < 6) return;
+        long crc = rd(v, 1, 4); int lf = v[5] & 255; if (6 + lf > v.length) return;
+        String da = new String(v, 6, lf, java.nio.charset.StandardCharsets.US_ASCII);
+        long id = objAttesaPrendi(da, crc);
+        if (id < 0) { log("conferma del telefono di " + da + " per un oggetto che non conosco (CRC " + Long.toHexString(crc) + ")"); return; }
+        synchronized (ChatBleService.class) { scriviFile(fileTel("telfatti.txt"), leggiFile(fileTel("telfatti.txt")) + id + "\n"); }
+        log("messaggio " + id + ": il TELEFONO di " + da + " ha ricevuto l'oggetto (OBJ_PHONE)");
+        Msg m = new Msg(); m.id = id; avvisoMsg(m, "telefono", 100, 0, 0, 0);
     }
 
     private void eventoInvio(int tipo, byte[] v) {
@@ -1100,6 +1126,8 @@ public class ChatBleService extends Service {
             imposta("pronto", "scheda " + schedaCall + " (" + schedaChip + ", protocollo " + schedaVersione + "), MTU " + mtu);
             fallimentiDiFila = 0;
             posAny = false; posTick(true);                      // la posizione va alla scheda subito, prima di ogni invio
+        } else if (tipo == 0x9D) {
+            objTelefono(v);
         } else if (tipo == 0x9C) {
             sentita(v);
         } else if (tipo == 0x9B) {

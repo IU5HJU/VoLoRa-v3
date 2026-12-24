@@ -264,6 +264,23 @@ inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
   memcpy(m->text, b + base + 1, n); m->text[n] = 0; m->len = n;
   return true;
 }
+// OBJ_PHONE 14/17 (25/12/2026, 18 byte): «il TELEFONO di frm ha salvato l'oggetto (immagine, file) con questo CRC32 che mi ha mandato to»: tre spunte per le immagini. frm(6) to(6) crc(4, big endian).
+constexpr uint8_t kSubObjPhone = 17;
+struct ObjPhone { char frm[9], to[9]; uint32_t crc = 0; };
+inline size_t encObjPhone(uint8_t* out, size_t cap, const char* frm, const char* to, uint32_t crc) {
+  uint8_t f[6], t[6];
+  if (cap < 18 || !packCall(frm, f) || !packCall(to, t)) return 0;
+  out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubObjPhone;
+  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6);
+  for (int i = 0; i < 4; i++) out[14 + i] = static_cast<uint8_t>(crc >> (24 - 8 * i));
+  return 18;
+}
+inline bool decodeObjPhone(const uint8_t* b, size_t len, ObjPhone* o) {
+  if (len != 18 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubObjPhone) return false;
+  if (!unpackCall(b + 2, o->frm) || !unpackCall(b + 8, o->to) || !o->frm[0] || !o->to[0]) return false;
+  o->crc = (static_cast<uint32_t>(b[14]) << 24) | (static_cast<uint32_t>(b[15]) << 16) | (static_cast<uint32_t>(b[16]) << 8) | b[17];
+  return true;
+}
 struct MsgAck { char frm[9], to[9]; uint8_t ident = 0, heard = 0; int8_t rssi = 0, snr = 0; bool phone = false; };       // phone: secondo ACK, «il telefono del destinatario ha salvato il messaggio» (25/12/2026)
 inline size_t encMsgAck(uint8_t* out, size_t cap, const char* frm, const char* to, uint8_t ident, uint8_t heard, int8_t rssi, int8_t snr, bool phone = false) {
   uint8_t f[6], t[6];

@@ -17,7 +17,7 @@ VERSION = 3
 REVISION = 2                                   # revisione 0.2 dei frame (23/11/2026): opzioni TLV, profili, banda, id a 32 bit
 T_BEACON, T_MESH = 13, 14
 # Sottotipi del frame 14: 1-63 mesh, 64-127 collegamento e cambio di banda, 128-255 riservati (spazio per le funzioni future)
-SUB = dict(MSG_ACK=16, MSG=15, VOCE_SESS=14, VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
+SUB = dict(OBJ_PHONE=17, MSG_ACK=16, MSG=15, VOCE_SESS=14, VOCE=13, TESTO=12, POLL=1, POLL_REPLY=2, REQ_RELAY=3, OFFER_RELAY=4, GROUP=5, GROUP_ACK=6, VOTE=7, NODE_INFO=8, FORZA_IMG=9, HAVE=10, GRAFO=11, BAND_SET=64, BAND_ACK=65, BAND_BACK=66, BAND_SET_FREQ=67, BAND_ACK_FREQ=68, SYSOP=70, SYSOP_RISP=71, SYSOP_TESTO=72, REFL_ANNUNCIO=80, REFL_INOLTRO=81, REFL_ESITO=82)
 SUBNAME = {v: k for k, v in SUB.items()}
 ADMIT, EXCLUDE, RESERVE = 0, 1, 2            # stato di un membro nel GRUPPO (RISERVA = ascolta e tiene i pezzi, non trasmette finche' non entra)
 MODE_TWO_PHASE, MODE_PINGPONG = 0, 1          # modalita' del GRUPPO (30/11/2026): due fasi, oppure ping-pong (S e un ripetitore parlano insieme, RX e TX si scambiano a ogni slot)
@@ -441,6 +441,13 @@ def enc_msg(frm, to, pos, ident, text, ack=False, rung="R10", via=None, meshcom=
     return _mesh("MSG", pack_call(frm) + pack_call(to) + pack_pos(pos) + bytes([ident, flags]) + (pack_call(via) if via else b"") + bytes([len(tb)]) + tb)
 
 
+def enc_obj_phone(frm, to, crc):
+    """OBJ_PHONE (14/17, 18 byte, 25/12/2026): «il TELEFONO di `frm` ha salvato l'oggetto (immagine/file) con questo CRC32 mandato da `to`»: chi conferma (6), a chi (6), CRC32 (4, big endian)."""
+    if not 0 <= crc <= 0xFFFFFFFF:
+        raise ValueError("CRC32")
+    return _mesh("OBJ_PHONE", pack_call(frm) + pack_call(to) + struct.pack(">I", crc))
+
+
 def enc_msg_ack(frm, to, ident, heard, rssi, snr, phone=False):
     """MSG_ACK (14/16, 18 byte): chi conferma (6), a chi (6), identificativo (1), gradini sentiti (1: bit 0 R5, 1 R10, 2 R11), RSSI e SNR (con segno)."""
     if not 0 <= ident <= 255 or not 1 <= heard <= 7:
@@ -713,6 +720,13 @@ def decode(b):
             if not frm or not to or (to == "CQ" and fl & (MSG_F_ACK | MSG_F_VIA)):
                 return None
             d.update(frm=frm, to=to, pos=unpack_pos(x[12:19]), ident=x[19], ack=bool(fl & MSG_F_ACK), rung=("R5", "R10", "R11")[(fl >> MSG_RUNG_SHIFT) & 3], meshcom=mc, via=unpack_call(x[21:27]) if via else None, text=tb.decode("utf-8"))
+        elif n == "OBJ_PHONE":
+            if len(x) != 16:
+                return None
+            frm, to = unpack_call(x[0:6]), unpack_call(x[6:12])
+            if not frm or not to:
+                return None
+            d.update(frm=frm, to=to, crc=struct.unpack(">I", x[12:16])[0])
         elif n == "MSG_ACK":
             if len(x) != 16 or (x[13] & 0xF0) or not 1 <= (x[13] & 7):       # bit 3 = telefono (25/12/2026), bit 4-7 a zero
                 return None

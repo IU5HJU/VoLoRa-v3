@@ -55,5 +55,9 @@ check(not dd.is_copy("IU5HJU", 7, 0.0) and dd.is_copy("IU5HJU", 7, 1.0) and not 
 fa = fm.enc_msg_ack("IZ5FSN", "IU5HJU", 7, 2, -50, 9, phone=True)
 check(fa[15] == 0x0A and len(fa) == 18, "MSG_ACK con il bit del telefono: byte dei gradini 0x0A")
 check(fm.enc_msg_ack("IZ5FSN", "IU5HJU", 7, 2, -50, 9)[15] == 2, "senza telefono il frame e' identico a prima")
+# OBJ_PHONE 14/17 (25/12/2026): il telefono del destinatario ha salvato l'immagine con questo CRC
+fo = fm.enc_obj_phone("IZ5FSN", "IU5HJU", 0xE1B1C89C)
+check(len(fo) == 18 and fo[1] == 17 and fo[14:] == bytes.fromhex("e1b1c89c"), "OBJ_PHONE: 18 byte, sottotipo 17, CRC big endian")
+dd2 = fm.decode(fo); check(dd2 and dd2["nome"] == "OBJ_PHONE" and dd2["frm"] == "IZ5FSN" and dd2["crc"] == 0xE1B1C89C, "OBJ_PHONE si decodifica")
 print("TUTTE LE PROVE PASSATE" if not fails else "FALLITE: %d" % fails)
 sys.exit(1 if fails else 0)

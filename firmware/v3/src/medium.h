@@ -91,6 +91,13 @@ class Station {
   // Collegamento della voce diretta sentito a R10 (CONFIRM: chi ha chiamato conferma, ACK: chi ha risposto chiude): una coppia di nominativi, una volta ogni kLinkDedupS per la stessa coppia
   struct LinkHeard { char a[9], b[9]; float rssi, snr; double at; };
   bool takeLink(LinkHeard* out) { if (linkTail_ == linkHead_) return false; *out = linkQ_[linkTail_ % 4]; linkTail_++; return true; }
+  // OBJ_PHONE (25/12/2026): «il telefono del destinatario ha salvato l'oggetto con questo CRC». Si manda DUE volte (come ogni testo) a chi ci ha mandato l'oggetto; si riceve e si mette in coda per il ponte.
+  bool sendObjPhone(const char* to, uint32_t crc, double now) {
+    char me[kMaxCall + 1]; memcpy(me, call_, callLen_); me[callLen_] = 0;
+    uint8_t fr[24]; const size_t n = mesh::encObjPhone(fr, sizeof fr, me, to, crc);
+    return n && sendText(fr, n, now);
+  }
+  bool takeObjPhone(char from[9], uint32_t* crc) { if (ophTail_ == ophHead_) return false; const ObjPhoneHeard& h = oph_[ophTail_ % 4]; memcpy(from, h.from, 9); *crc = h.crc; ophTail_++; return true; }
   bool takePosition(PosHeard* out) { if (posTail_ == posHead_) return false; *out = posQ_[posTail_ % kPosQ]; posTail_++; return true; }
 
   // ----- avvio del ping-pong: OFFER con ruoli, GRUPPO, sessioni dei ripetitori con D (02/12/2026) -----
@@ -236,6 +243,7 @@ class Station {
     if (n >= 2 && (f[0] >> 4) == mesh::kVersion) {
       if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubTesto) { onText(f, n, now, rssi, snr); return; }
       if ((f[0] & 15) == mesh::kTMesh && (f[1] == mesh::kSubMsg || f[1] == mesh::kSubMsgAck)) { onMsgFrame(f, n, now, rssi, snr); return; }
+      if ((f[0] & 15) == mesh::kTMesh && f[1] == mesh::kSubObjPhone) { onObjPhone(f, n); return; }
       if ((f[0] & 15) == mesh::kTBeacon) { if (n == 15) onBeaconPosition(f, n, now, rssi, snr); else onBeacon(f, n, now); return; }
       if ((f[0] & 15) == mesh::kTMesh && f[1] == vd::kSubSess) { onSessionFrame(f, n, now, rssi, snr); return; }      // chiamata della voce diretta fra due mobili, sentita a R10 (19/12/2026)
     }
@@ -406,6 +414,13 @@ class Station {
         snprintf(lastLinkA_, sizeof lastLinkA_, "%s", s.frm); snprintf(lastLinkB_, sizeof lastLinkB_, "%s", s.to); lastLinkAt_ = now;
       }
     }
+  }
+  void onObjPhone(const uint8_t* f, size_t n) {
+    mesh::ObjPhone o; if (!mesh::decodeObjPhone(f, n, &o)) return;
+    char me[kMaxCall + 1]; memcpy(me, call_, callLen_); me[callLen_] = 0;
+    if (strcasecmp(o.to, me) != 0) return;                                   // non e' per me
+    if (ophHead_ - ophTail_ >= 4) ophTail_++;
+    ObjPhoneHeard& h = oph_[ophHead_ % 4]; snprintf(h.from, sizeof h.from, "%s", o.frm); h.crc = o.crc; ophHead_++;
   }
   void onBeaconPosition(const uint8_t* f, size_t n, double now, double rssi, double snr) {
     PosHeard h;
@@ -767,6 +782,7 @@ class Station {
   static constexpr uint32_t kPosQ = 8;
   LinkHeard linkQ_[4]; uint32_t linkHead_ = 0, linkTail_ = 0; char lastLinkA_[9] = "", lastLinkB_[9] = ""; double lastLinkAt_ = -1e9;
   static constexpr double kLinkDedupS = 30.0;
+  struct ObjPhoneHeard { char from[9]; uint32_t crc; }; ObjPhoneHeard oph_[4]; uint32_t ophHead_ = 0, ophTail_ = 0;
   PosHeard posQ_[kPosQ]; uint32_t posHead_ = 0, posTail_ = 0, posCount_ = 0;
   bool beaconOn_ = false;
   char beaconCall_[9] = {0};

@@ -36,6 +36,7 @@ struct Phone : LiveSink {
   std::vector<int> errs;
   std::vector<std::vector<uint8_t>> retries;     // E_RETRY ricevuti (CQ di gruppo: stazioni da ritentare)
   std::vector<std::vector<uint8_t>> clocks;      // E_CLOCK ricevuti
+  std::vector<std::vector<uint8_t>> objPhones;   // E_OBJ_PHONE (il telefono del destinatario ha salvato l'oggetto, 25/12/2026)
   std::vector<std::vector<uint8_t>> heardEv;     // E_HEARD (stazioni sentite, 25/12/2026)
   std::vector<std::vector<uint8_t>> postx;       // E_POSTX (posizioni realmente trasmesse, 25/12/2026)
   std::vector<std::vector<uint8_t>> rxstates;    // E_RXSTATE (stato della ricezione, 24/12/2026)
@@ -50,6 +51,7 @@ struct Phone : LiveSink {
     if (d[0] == E_RXSTATE) rxstates.emplace_back(d, d + n);
     if (d[0] == E_POSTX) postx.emplace_back(d, d + n);
     if (d[0] == E_HEARD) heardEv.emplace_back(d, d + n);
+    if (d[0] == E_OBJ_PHONE) objPhones.emplace_back(d, d + n);
     if (d[0] == E_PULL) {
       pulls++;
       if (!connected) return;
@@ -818,6 +820,15 @@ int main() {
     std::printf("pezzi da %zu byte: %d notifiche per 7228 byte\n", cm, r.pB.chunksIn);
     CHECK(r.pB.rx == obj && r.pB.firstMissing() == obj.size(), "pezzi da %zu byte: l'oggetto arriva identico", cm);
     CHECK(r.pB.chunksIn <= static_cast<int>((7228 + cm - 1) / cm) + 2, "pezzi da %zu byte: %d notifiche", cm, r.pB.chunksIn);
+    if (cm == 172) {                                                       // tre spunte per le immagini: il telefono di B ha confermato (C_RX_ACK) -> OBJ_PHONE in aria -> E_OBJ_PHONE al telefono di A
+      g_cond = [&r] { return !r.pA.objPhones.empty(); };
+      r.w.run(r.w.t + 40.0, condStop);
+      CHECK(r.pA.objPhones.size() == 1 && r.pA.objPhones[0].size() == 1 + 4 + 1 + 6, "il telefono di A riceve E_OBJ_PHONE (%zu)", r.pA.objPhones.size());
+      if (!r.pA.objPhones.empty()) {
+        const auto& e = r.pA.objPhones[0]; const uint32_t cr = (uint32_t(e[1]) << 24) | (uint32_t(e[2]) << 16) | (uint32_t(e[3]) << 8) | e[4];
+        CHECK(cr == img::crc32(obj.data(), obj.size(), 0) && std::string(e.begin() + 6, e.end()) == "IK5XYZ", "il CRC e' quello dell'immagine e chi conferma e' il destinatario (%08x)", cr);
+      }
+    }
   }
   // 10f. consegna al telefono con notifiche rifiutate o perse (23/12/2026: foto con doppia spunta del mittente e niente nell'app; log «data_out fuori ordine»)
   {

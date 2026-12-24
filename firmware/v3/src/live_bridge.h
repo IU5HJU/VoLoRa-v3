@@ -195,7 +195,7 @@ class LiveBridge : public img::ObjectSource {
         else {
           const uint16_t obj = static_cast<uint16_t>(detail::rd(b + 1, 2));
           if (c == C_CANCEL) cancel(obj); else if (c == C_RESUME) resume(obj);      // C_RX_ACK: la copia e' gia' liberata a fine consegna
-          if (c == C_RX_ACK) { char line[80]; snprintf(line, sizeof line, "il telefono ha confermato la ricezione obj %u (C_RX_ACK)", static_cast<unsigned>(obj)); sink_->log(line); if (rxPending_ && obj == rxObj_) releaseRx(); }
+          if (c == C_RX_ACK) { char line[80]; snprintf(line, sizeof line, "il telefono ha confermato la ricezione obj %u (C_RX_ACK)", static_cast<unsigned>(obj)); sink_->log(line); if (rxPending_ && obj == rxObj_) { if (rxPhoneWanted_ && rxFromKeep_[0]) ophPend_ = true; releaseRx(); } }       // il telefono ha l'oggetto: lo si dice al mittente (OBJ_PHONE, 25/12/2026)
         }
       } else ok = false;
     }
@@ -300,6 +300,10 @@ class LiveBridge : public img::ObjectSource {
   void poll(double now) {
     pollText();
     pollMsg(now);
+    if (ophPend_ && st_->sendObjPhone(rxFromKeep_, rxCrcKeep_, now)) { ophPend_ = false; char l[100]; snprintf(l, sizeof l, "conferma del telefono mandata a %.12s (OBJ_PHONE, CRC %08x)", rxFromKeep_, static_cast<unsigned>(rxCrcKeep_)); sink_->log(l); }
+    { char fr[9]; uint32_t cr; while (connected_ && helloSeen_ && st_->takeObjPhone(fr, &cr)) {        // il telefono di chi ha ricevuto la mia immagine l'ha salvata: lo dico all'app
+        uint8_t o[24]; size_t p = 0; o[p++] = E_OBJ_PHONE; for (int i = 0; i < 4; i++) o[p++] = static_cast<uint8_t>(cr >> (24 - 8 * i)); const size_t lf = strlen(fr); o[p++] = static_cast<uint8_t>(lf); memcpy(o + p, fr, lf); p += lf; notify(o, p);
+        char l[100]; snprintf(l, sizeof l, "%.8s: il suo telefono ha l'oggetto (OBJ_PHONE, CRC %08x)", fr, static_cast<unsigned>(cr)); sink_->log(l); } }
     if (connected_ && hqTail_ != hqHead_) { notify(hq_[hqTail_ % kHq], hqLen_[hqTail_ % kHq]); hqTail_++; }       // una stazione sentita per giro
     if (ptxDirty_ && connected_) { ptxDirty_ = false; notify(ptx_, 11); }
     if (rxsDirty_ && connected_ && rxsN_ > 0) { rxsDirty_ = false; notify(rxs_, rxsN_); }
@@ -624,6 +628,7 @@ class LiveBridge : public img::ObjectSource {
       got += m;
     }
     rxObj_++;
+    rxCrcKeep_ = crc;
     rxSize_ = nb; rxPos_ = 0; rxPending_ = true; rxPassed_ = false;
     char from[13];
     size_t fl = rx.peerCallLen() > 12 ? 12 : rx.peerCallLen();
@@ -637,6 +642,8 @@ class LiveBridge : public img::ObjectSource {
     const size_t dl = strlen(dc) > 12 ? 12 : strlen(dc);
     o[12 + fl] = static_cast<uint8_t>(dl);
     memcpy(o + 13 + fl, dc, dl);
+    from[fl] = 0; snprintf(rxFromKeep_, sizeof rxFromKeep_, "%s", from);
+    { char d2[13]; memcpy(d2, dc, dl); d2[dl] = 0; rxPhoneWanted_ = strcasecmp(d2, "CQ") != 0; }       // a un CQ di gruppo non si conferma il telefono (i destinatari sono tanti)
     notify(o, 13 + fl + dl);
     { char line[110]; from[fl] = 0; snprintf(line, sizeof line, "offerto al telefono (E_RX) obj %u: tipo %u, %u byte, da %s", static_cast<unsigned>(rxObj_), static_cast<unsigned>(rx.objType()), static_cast<unsigned>(nb), from); sink_->log(line); }
     stats_.rxObjects++;
@@ -723,7 +730,7 @@ class LiveBridge : public img::ObjectSource {
   // oggetto in ingresso
   int seenDone_ = 0;
   bool rxPending_ = false;
-  uint16_t rxObj_ = 0;
+  uint16_t rxObj_ = 0; uint32_t rxCrcKeep_ = 0; char rxFromKeep_[13] = ""; bool rxPhoneWanted_ = false, ophPend_ = false;
   static constexpr double kHoldNoPhoneS = 60.0;
   double holdSince_ = -1, noPhoneUntil_ = 0;
   uint32_t rxSize_ = 0, rxPos_ = 0, rxRetries_ = 0, rxResent_ = 0; bool rxPassed_ = false; double rxDoneAt_ = 0, rxLastAt_ = -1;

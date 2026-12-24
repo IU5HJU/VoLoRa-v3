@@ -131,6 +131,12 @@ int main() {
     f[15] = 0x08; CHECK(!mesh::decodeMsgAck(f, 18, &a), "solo il bit del telefono senza gradini: rifiutato");
     CHECK(mesh::encMsgAck(f, sizeof f, "IZ5FSN", "IU5HJU", 7, 2, -50, 9) == 18 && f[15] == 2, "senza telefono il frame e' identico a prima");
   }
+  { // 2h. OBJ_PHONE 14/17 (25/12/2026): frame di 18 byte, round trip e rifiuti
+    uint8_t f[18]; CHECK(mesh::encObjPhone(f, sizeof f, "IZ5FSN", "IU5HJU", 0xE1B1C89Cu) == 18 && f[1] == 17 && f[14] == 0xE1 && f[17] == 0x9C, "OBJ_PHONE: 18 byte, sottotipo 17, CRC big endian");
+    mesh::ObjPhone o; CHECK(mesh::decodeObjPhone(f, 18, &o) && !strcmp(o.frm, "IZ5FSN") && !strcmp(o.to, "IU5HJU") && o.crc == 0xE1B1C89Cu, "decodifica uguale");
+    CHECK(!mesh::decodeObjPhone(f, 17, &o), "troncato: rifiutato"); f[1] = 16; CHECK(!mesh::decodeObjPhone(f, 18, &o), "sottotipo sbagliato: rifiutato");
+    uint8_t g[18]; mesh::encObjPhone(g, sizeof g, "IZ5FSN", "IU5HJU", 1); mesh::MsgAck ak; CHECK(!mesh::decodeMsgAck(g, 18, &ak), "un OBJ_PHONE non e' un MSG_ACK");
+  }
   { // 3. memoria: il messaggio dopo, se B ci ha sentito a R5, parte solo a R5
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;      // B in Voce: R10 non lo sente
     a.submit("IZ5FSN", T("uno"), 3, false, 0); run(w, a, b, 20);
