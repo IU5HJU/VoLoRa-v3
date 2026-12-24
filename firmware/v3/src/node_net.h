@@ -15,6 +15,7 @@
 
 #include "img_proto.h"
 #include "node_data.h"
+#include "node_list.h"
 #include "node_radio.h"
 #include "pos_uplink.h"
 #include "refl_client.h"
@@ -27,6 +28,7 @@ constexpr uint8_t kSubNobj = 90;
 enum NobjOp : uint8_t { kNobjStart = 1, kNobjStartAck = 2, kNobjData = 3, kNobjAck = 4, kNobjDelivered = 6, kNobjDeliveredAck = 7 };
 constexpr size_t kNobjChunk = 200;
 constexpr int kNobjWindow = 4;
+constexpr double kNodiFirstS = 5.0, kNodiRetryS = 30.0, kNodiEveryS = 600.0;      // lista dei nodi (25/12/2026): la prima richiesta 5 s dopo il collegamento, ogni 30 s finche' non e' completa, poi ogni 10 minuti
 constexpr double kNobjRetryS = 3.0, kNobjTimeoutS = 30.0, kNobjRxIdleS = 60.0, kAnnounceS = 30.0, kDeliveredRetryS = 5.0;
 constexpr uint8_t kNobjTtl = 3;
 
@@ -67,6 +69,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     if (shell_) { LinkAdapter la(this); const int k = pumpLinks(*shell_, la, now); if (k > 0) note("collegamento di %d coppie al reflector", k); }      // voce diretta fra due mobili (19/12/2026)
     if (shell_) { PosAdapter pa(this); const int k = pumpPositions(*shell_, pa, now); if (k > 0) note("posizione di %d mobile al reflector", k); }      // i BEACON di posizione sentiti a R10 (18/12/2026)
     infoPump();
+    nodiPump(now);
     txPump(now);
     rxTimeout(now);
     deliveredPump(now);
@@ -109,6 +112,9 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     bool online() override { return n->client_.linkUp(n->ms_); }
     bool sendLink(const refl::Collegamento& c) override { return n->client_.sendCollegamento(c); }
   };
+  // La lista dei nodi collegati al reflector (nominativo, frequenza, posizione): tenuta in RAM e, se il firmware da' un Store, nella SD (/nodi/). Si rilegge subito all'avvio.
+  void setNodiStore(nodes::Store* st) { nodi_ = nodes::List(st); if (nodi_.restore()) note("lista dei nodi riletta dalla SD: %d nodi", nodi_.size()); }
+  const nodes::List& nodeList() const { return nodi_; }
   bool reflectorV3() const { return client_.reflectorIsV3(); }
   const refl::ReflClient& client() const { return client_; }
 
@@ -116,6 +122,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   // ---- datagrammi ricevuti ----
   void onDatagram(const uint8_t* d, size_t n, double now) {
     const refl::ReflClient::Event ev = client_.onDatagram(d, n, ms_);
+    if (ev.type == refl::ReflClient::Event::GotNodi) { if (nodi_.onFrame(ev.nodi, now)) { nodiAt_ = now; nodiDone_ = true; note("lista dei nodi dal reflector: %d nodi", nodi_.size()); } return; }
     if (ev.type == refl::ReflClient::Event::GotVoice) { if (rep_) rep_->downlink(ev.voice, ev.voiceLen, now); return; }
     if (ev.type == refl::ReflClient::Event::GotEsito) {
       if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; note("inoltro per %s: il reflector dice %s", tx_.fin, ev.code == refl::kEsitoNonTrovato ? "NON TROVATO (nessun nodo l'ha sentita di recente)" : "RIFIUTATO"); }
@@ -258,6 +265,15 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     if (!infoOn_ || ms_ - infoUpMs_ < 3000) return;
     if (!infoSent_ || ms_ - infoLastMs_ >= 600000) { if (client_.sendNodeInfo(infoLat_, infoLon_, infoKhz_, 4, infoSsid_, infoText_)) { infoSent_ = true; infoLastMs_ = ms_; } }
   }
+  // La richiesta della lista dei nodi: 5 s dopo che il collegamento e' su, poi ogni 30 s finche' non arriva completa, poi ogni 10 minuti. A collegamento giu' si ricomincia.
+  void nodiPump(double now) {
+    if (!client_.linkUp(ms_)) { nodiUp_ = false; nodiDone_ = false; return; }
+    if (!nodiUp_) { nodiUp_ = true; nodiNext_ = now + kNodiFirstS; }
+    if (now < nodiNext_) return;
+    if (client_.sendNodiRichiesta()) nodiNext_ = now + (nodiDone_ ? kNodiEveryS : kNodiRetryS); else nodiNext_ = now + 1.0;
+    nodiDone_ = false;
+  }
+  nodes::List nodi_; bool nodiUp_ = false, nodiDone_ = false; double nodiNext_ = 0, nodiAt_ = -1;
   Shell* shell_ = nullptr;
   void (*log_)(const char*) = nullptr; int annLastN_ = -1;
   void note(const char* fmt, ...) {

@@ -217,6 +217,30 @@ struct WifiUdp : v3::node::Udp {
 };
 static WifiUdp wifiUdp;
 static v3::node::NodeNet* nodeNet = nullptr;
+// La lista dei nodi sulla SD (/nodi/lista.txt, un file di testo): si riscrive intera a ogni lista completa, si rilegge all'avvio. Senza SD resta solo in RAM. STUDIO: compilato dalla CI, mai su scheda.
+struct SdNodi : v3::nodes::Store {
+  bool save(const char* text, size_t n) override {
+    if (!sdOk) return false;
+    SD.mkdir(v3::sdl::kNodiDir);
+    SD.remove(v3::sdl::kNodiFile);
+    File f = SD.open(v3::sdl::kNodiFile, FILE_WRITE);
+    if (!f) return false;
+    const size_t w = f.write(reinterpret_cast<const uint8_t*>(text), n);
+    f.close();
+    return w == n;
+  }
+  int load(char* out, size_t cap) override {
+    if (!sdOk || !SD.exists(v3::sdl::kNodiFile)) return -1;
+    File f = SD.open(v3::sdl::kNodiFile, FILE_READ);
+    if (!f) return -1;
+    const size_t sz = f.size();
+    if (sz == 0 || sz > cap) { f.close(); return -1; }
+    const int k = static_cast<int>(f.read(reinterpret_cast<uint8_t*>(out), sz));
+    f.close();
+    return k;
+  }
+};
+static SdNodi sdNodi;
 static uint32_t espRng() { return esp_random(); }
 static char reflHost[48] = "", reflKey[33] = "";
 static AsyncWebServer* webServer = nullptr;                 // la pagina di configurazione sulla rete di casa (vedi sotto, webStart)
@@ -423,6 +447,7 @@ static v3::node::Shell* ensureShell() {
     wifiUdp.config(reflHost, reflPort);
     nodeNet = new v3::node::NodeNet(nodeCall(), rc, esp_random(), espRng, &wifiUdp, &sdFs, &sdEnv);
     nodeNet->setLog([](const char* m) { Serial.printf("[rete] %s\n", m); });
+    nodeNet->setNodiStore(&sdNodi);                          // la lista dei nodi dal reflector: RAM e, con la SD, /nodi/lista.txt
     netLink = nodeNet;
     Serial.printf("[nodo] reflector %s:%u, id nodo %u: la rete e' VERA\n", reflHost, static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId));
   } else Serial.println("[nodo] nessun reflector configurato (REFLETTORE <host> <porta> <idnodo> <chiave>): la rete e' simulata dal banco (RETE ON|OFF)");

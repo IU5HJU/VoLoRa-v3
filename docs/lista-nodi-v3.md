@@ -16,7 +16,7 @@ Idea dell'autore: la mobile non sa quale nodo ha vicino. Il nodo, che e' collega
 **Nodo (solo PC):** `refl_client.h` (frame 85 e 86, `sendNodiRichiesta`, evento `GotNodi`), `node_list.h` (lista completa solo quando arrivano TUTTI i frame, salvataggio nel file della SD tramite `Store` e rilettura all'avvio, i K piu' vicini per distanza, senza posizione in fondo), `tests/test_node_list.cpp`. **Provato contro il vero reflector C++** (`tests/interop/test_refl_client.py`). Difetto trovato dalla prova vera: in `clients.conf` il nome ha un'etichetta dopo il nominativo («IK5PWR/N nodoB») e `packCall` falliva: il reflector ora prende solo il primo pezzo.
 
 ## Da fare
-1. Nodo: chiamare `sendNodiRichiesta` (al collegamento e ogni tanto), collegare `node_list.h` alla SD vera (cartella `/nodi/`) e a `node_net.h`.
+1. ~~Nodo: richiesta periodica~~ **fatta (25/12/2026):** `NodeNet::nodiPump` chiede la lista 5 s dopo il collegamento, ogni 30 s finche' non e' completa, poi ogni 10 minuti; `setNodiStore` rilegge la lista all'avvio. `main_nodo.cpp` ha `SdNodi` (file `/nodi/lista.txt`, `sd_layout.h`): **compilato dalla CI, mai su scheda.** Provata sul PC con due nodi veri contro il reflector C++ (`test_node_net.py`).
 2. Radio: frame «richiesta nodi» (mobile → nodo) e «nodi» (nodo → mobile, i 6 piu' vicini), copie intercalate R10/R5, bit «ripetuto» per non rispondere in due.
 3. Ponte Bluetooth e app: tasto «Cerca nodi», elenco con distanza e frequenza, suggerimenti nel campo «Via nodo» (campo libero).
 4. Prova interop con il vero reflector (come `test_nodo_info.py`), poi su schede.

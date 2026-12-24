@@ -57,6 +57,7 @@ try:
     check("B TRASMETTE" in o and "a IK5PWR (20000 byte) contenuto IDENTICO" in o, "la destinataria accetta e il nodo trasmette dal suo archivio l'oggetto intero (20000 byte), identico a quello partito (passato dal reflector in buste da 200 byte, con CRC)")
     check("B AVVISA_CONSEGNA IU5HJU IK5PWR" in o, "il nodo di destinazione avvisa l'altro che e' consegnato")
     check("A TESTO IU5HJU: consegnato a IK5PWR" in o and "CONFERMATO si" in o, "il nodo di origine, risentito il mittente, gli manda «consegnato a IK5PWR»")
+    check("NODI_A IK5PWR/N" in o and "NODI_A IU5HJU/N" not in o, "il nodo A chiede da solo la lista dei nodi al reflector e vede l'altro nodo (non se stesso)")
     check("B_STORE_COUNT 0 A_STORE_COUNT 0" in o, "e gli archivi dei due nodi sono vuoti")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

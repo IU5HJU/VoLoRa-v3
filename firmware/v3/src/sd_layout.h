@@ -14,6 +14,8 @@ constexpr uint64_t kOtaReserveBytes = 4ull * 1024 * 1024;     // spazio dedicato
 constexpr const char* kOtaDir = "/ota";
 constexpr const char* kOtaFile = "/ota/staging.bin";
 constexpr const char* kObjectsDir = "/oggetti";
+constexpr const char* kNodiDir = "/nodi";                    // la lista dei nodi collegati al reflector (25/12/2026, docs/lista-nodi-v3.md)
+constexpr const char* kNodiFile = "/nodi/lista.txt";
 constexpr uint64_t kMinCardBytes = kOtaReserveBytes + 8ull * 1024 * 1024;     // sotto questa dimensione la SD non serve a un archivio utile: il nodo lo dice e lavora senza
 
 // Spazio che l'archivio puo' usare. `total` e `used` sono quelli della SD (usati compreso il file OTA, se c'e'); `otaAllocated` e' la dimensione gia' occupata dal file di appoggio (0 se non e' ancora stato creato):

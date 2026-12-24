@@ -100,5 +100,6 @@ int main(int argc, char** argv) {
   std::printf("CRC_A %08x\n", v3::img::crc32(obj.data(), obj.size()));
   std::printf("FILE_B %s\n", idB && B.fs.f[idB] == obj ? "identico" : (B.fs.f.empty() ? "assente(cancellato dopo la consegna)" : "DIVERSO"));
   std::printf("CONFERMATO %s\n", deliveredSeen ? "si" : "no");
+  for (int i = 0; i < A.net.nodeList().size(); i++) { const auto& n = A.net.nodeList().all()[i]; std::printf("NODI_A %s %u %d\n", n.call, n.freqKhz, n.v3 ? 1 : 0); }      // la lista dei nodi vista da A (25/12/2026)
   return 0;
 }
