@@ -766,7 +766,7 @@ static void readyInit() {
   const String s = prefs.getString("rdy", "");
   if (s.length() == 0) return;
   snprintf(readyTo, sizeof(readyTo), "%.12s", s.c_str()); prefs.remove("rdy"); readyPending = true; readyBootAt = nowSec();
-  { char pn[24]; snprintf(pn, sizeof(pn), "ASPETTO %.12s", readyTo);       // «PRONTO: ASPETTO IZ5FSN» (22 caratteri) veniva tagliato a «IZ5FS» (foto dell'autore 24/12 11:12): ora al massimo 20 rxSet(3, 0, readyTo, "", pn); }
+  { char pn[24]; snprintf(pn, sizeof(pn), "ASPETTO %.12s", readyTo); rxSet(3, 0, readyTo, "", pn); }       // «PRONTO: ASPETTO IZ5FSN» (22 caratteri) veniva tagliato a «IZ5FS» (foto dell'autore): ora «ASPETTO <nominativo>», al massimo 20
   Serial.printf("[avviso] riavviata per ricevere da %s: gli mando il PRONTO appena il telefono e' collegato\n", readyTo);
 }
 static bool readyWindowSet = false;
