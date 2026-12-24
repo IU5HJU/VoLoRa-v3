@@ -689,6 +689,7 @@
       passatoIo = false;
       (async function () {                                                   // senza bloccare la coda delle operazioni: la conferma del telefono passa da li'
         while (telInAttesa()) await new Promise(function (r3) { setTimeout(r3, 300); });                      // prima la conferma del telefono (o 15 s), poi la domanda
+        aggiornaBarra();
         var rv = await chiedi('Immagine inviata', 'La scheda e\' ancora in modo Dati e la voce e\' spenta. Torno in Voce standard (la scheda si riavvia)?', [{ label: 'Resto in Dati', v: 'no' }, { label: 'Torna in Voce standard', cls: 'p', v: 'si' }]);
         if (rv === 'si') tornaInVoce();
       })();

@@ -235,7 +235,8 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.waitForFunction(() => [...document.querySelectorAll('.modobar button')].some(b => b.disabled && b.textContent.includes('Aspetto la conferma del telefono')), null, { timeout: 3000 });
   check(true, 'a invio finito il pulsante «Torna in Voce standard» aspetta la conferma del telefono (disabilitato)');
   await p2.waitForSelector('#m-title:has-text("Immagine inviata")', { timeout: 8000 });
-  check(await p2.evaluate(() => [...document.querySelectorAll('.modobar button')].every(b => !b.disabled && b.textContent.includes('Torna in Voce standard'))), 'passato il tempo (senza conferma) il pulsante si riattiva e l\'app chiede se tornare in Voce standard (non torna da sola)');
+  await p2.waitForFunction(() => [...document.querySelectorAll('.modobar button')].every(b => !b.disabled && b.textContent.includes('Torna in Voce standard')), null, { timeout: 3000 });
+  check(true, 'passato il tempo (senza conferma) il pulsante si riattiva e l\'app chiede se tornare in Voce standard (non torna da sola)');
   await p2.click('#m-btns button:has-text("Resto in Dati")');
   await p2.click('.modobar:visible button'); await p2.waitForFunction(() => (window.__cmd || []).includes('MODO VSTD'), null, { timeout: 5000 });
   check(true, 'il pulsante della barra manda MODO VSTD (ritorno in Voce solo a comando)');
