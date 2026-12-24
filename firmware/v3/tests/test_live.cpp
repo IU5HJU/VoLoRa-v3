@@ -816,7 +816,7 @@ int main() {
     r.pB.rxChunkSize = cm;
     const std::vector<uint8_t> obj = randomBytes(7228, 411 + cm);
     r.send(66, kKindImage, obj, {2400, 4800, 7228});
-    r.runUntilDone(); r.settleB();
+    r.runUntilDone(); r.a.returnToRendezvous(r.w.t); r.settleB();          // come main_mobile.cpp: il mittente, finito l'invio, torna subito a R10; il ricevente resta sul gradino dei dati finche' non lo porta qualcuno
     std::printf("pezzi da %zu byte: %d notifiche per 7228 byte\n", cm, r.pB.chunksIn);
     CHECK(r.pB.rx == obj && r.pB.firstMissing() == obj.size(), "pezzi da %zu byte: l'oggetto arriva identico", cm);
     CHECK(r.pB.chunksIn <= static_cast<int>((7228 + cm - 1) / cm) + 2, "pezzi da %zu byte: %d notifiche", cm, r.pB.chunksIn);

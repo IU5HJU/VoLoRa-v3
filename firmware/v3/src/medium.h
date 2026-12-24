@@ -93,6 +93,14 @@ class Station {
   bool takeLink(LinkHeard* out) { if (linkTail_ == linkHead_) return false; *out = linkQ_[linkTail_ % 4]; linkTail_++; return true; }
   // OBJ_PHONE (25/12/2026): «il telefono del destinatario ha salvato l'oggetto con questo CRC». Si manda DUE volte (come ogni testo) a chi ci ha mandato l'oggetto; si riceve e si mette in coda per il ponte.
   bool sendObjPhone(const char* to, uint32_t crc, double now) {
+    if (textLeft_ > 0) return false;
+    // Il ricevente resta sul gradino dei DATI (per esempio R1, FSK) per una trentina di secondi dopo l'ultimo pezzo, mentre il mittente e' gia' tornato a R10 in ascolto: la conferma
+    // andrebbe in aria dove nessuno la sente (prova dell'autore 25/12 14:25, nessuna seconda spunta). Si porta la radio a R10 prima, se la sessione e' finita.
+    if (link_.rung != kRendezvous) {
+      if (txBusy_ || sending() || rx_.receiving() || ppRole_ != Pp::None || su_ != Su::None) return false;           // riprova al giro dopo
+      returnToRendezvous(now);
+      if (link_.rung != kRendezvous) return false;
+    }
     char me[kMaxCall + 1]; memcpy(me, call_, callLen_); me[callLen_] = 0;
     uint8_t fr[24]; const size_t n = mesh::encObjPhone(fr, sizeof fr, me, to, crc);
     return n && sendText(fr, n, now);
