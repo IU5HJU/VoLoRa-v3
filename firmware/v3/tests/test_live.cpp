@@ -700,6 +700,28 @@ int main() {
     CHECK(noCopy.size() >= 2 && noCopy[0][2] == 0 && noCopy[1][2] == 1 && noCopy[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
     CHECK(!r.pA.msgStates.empty() && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
   }
+  // 10l. messaggio arrivato con il telefono SCOLLEGATO (app in aggiornamento, 25/12/2026): non si perde. Resta nella scheda, parte solo dopo il saluto, si rimanda finche' manca la conferma
+  {
+    Rig r(73, -100.0);
+    msg::Engine eA("IU5HJU", r.a.msgAir()), eB("IK5XYZ", r.b.msgAir());
+    r.a.attachMsg(&eA); r.b.attachMsg(&eB); r.brA.setMsgEngine(&eA); r.brB.setMsgEngine(&eB);
+    r.position(r.brA); r.position(r.brB);
+    r.brB.onDisconnect(); r.pB.connected = false;                                              // il telefono B non c'e'
+    std::vector<uint8_t> c1 = {C_MSG_SEND, 0, 6, 'I', 'K', '5', 'X', 'Y', 'Z', 5, 'c', 'i', 'a', 'o', '!'};
+    r.brA.onCommand(c1.data(), c1.size());
+    g_cond = [&r] { int d = 0; for (const auto& e : r.pA.msgStates) if (e[2] == 1) d++; return d >= 1; };
+    r.w.run(120.0, condStop);
+    CHECK(r.pB.msgRx.empty(), "telefono scollegato: niente consegnato nel vuoto");
+    r.brB.onConnect(); r.pB.connected = true; r.brB.poll(r.w.t + 1.0);
+    CHECK(r.pB.msgRx.empty(), "telefono collegato ma senza saluto (non e' ancora abbonato): il messaggio aspetta");
+    const uint8_t hello[] = {C_HELLO, 1}; r.brB.onCommand(hello, sizeof hello); r.brB.poll(r.w.t + 2.0);
+    CHECK(r.pB.msgRx.size() == 1, "dopo il saluto il messaggio parte (%zu)", r.pB.msgRx.size());
+    r.brB.poll(r.w.t + 3.0); CHECK(r.pB.msgRx.size() == 1, "non subito di nuovo");
+    r.brB.poll(r.w.t + 7.0); CHECK(r.pB.msgRx.size() == 2, "senza conferma si rimanda dopo 4 s (%zu)", r.pB.msgRx.size());
+    const auto& e = r.pB.msgRx[0]; std::vector<uint8_t> ack = {C_MSG_RX_ACK, e[5], e[6]}; ack.insert(ack.end(), e.begin() + 7, e.begin() + 7 + e[6]);
+    r.brB.onCommand(ack.data(), ack.size()); r.brB.poll(r.w.t + 20.0); r.brB.poll(r.w.t + 40.0);
+    CHECK(r.pB.msgRx.size() == 2, "con la conferma del telefono non si rimanda piu' (%zu)", r.pB.msgRx.size());
+  }
   // 10g. dopo «SI RIAVVIO» la scheda riparte e il Bluetooth torna dopo ~10 s, la sessione radio dura di piu' (23/12/2026): finestra senza telefono, oggetto tenuto, poi consegnato
   {
     Rig r(31, -100.0);

@@ -695,8 +695,11 @@ public class ChatBleService extends Service {
             byte[] testo = java.util.Arrays.copyOfRange(v, p, p + n);
             java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(testo);
             nRicevuti++;
+            int ident = v[5] & 255; final byte[] ackMsg = new byte[3 + fl]; ackMsg[0] = 0x24; ackMsg[1] = (byte) ident; ackMsg[2] = (byte) fl; System.arraycopy(da.getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, ackMsg, 3, fl);
+            if (!messaggioNuovo(da, ident, c.getValue())) { log("MESSAGGIO da " + da + " (identificativo " + ident + ") gia' ricevuto: rimandato dalla scheda, solo conferma"); accoda(ackMsg); return; }       // la scheda lo rimanda finche' non lo confermiamo (25/12/2026)
             int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true, new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)]);
             log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));
+            if (k >= 0) accoda(ackMsg);                                              // C_MSG_RX_ACK: salvato, la scheda puo' liberarlo (se non e' stato salvato la scheda lo rimanda)
         } catch (RuntimeException e) { log("E_MSG_RX malformato (" + v.length + " byte)"); }
     }
 
@@ -714,6 +717,20 @@ public class ChatBleService extends Service {
     }
 
     private void aggPendenti() { pendenti = msgAttesa.size() + msgInCorso.size(); Ascolto a = ascolto; if (a != null) { try { a.stato(); } catch (RuntimeException e) { /* pagina non pronta */ } } }
+
+    // Messaggi gia' ricevuti (30 minuti, al massimo 80): la scheda rimanda un messaggio finche' non lo confermiamo, quindi puo' arrivare due volte. File msgvisti.txt: «mittente;identificativo;crc;ms».
+    private static synchronized boolean messaggioNuovo(String da, int ident, long crc) {
+        java.io.File f = ctxDiario == null ? null : new java.io.File(ctxDiario.getFilesDir(), "msgvisti.txt"); if (f == null) return true;
+        long ora = System.currentTimeMillis(); StringBuilder sb = new StringBuilder(); boolean visto = false; java.util.ArrayList<String> righe = new java.util.ArrayList<String>();
+        try {
+            if (f.exists()) { byte[] b = new byte[(int) f.length()]; java.io.FileInputStream in = new java.io.FileInputStream(f); int n = 0; while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; } in.close();
+                for (String riga : new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8).split("\n")) { String[] c = riga.split(";"); if (c.length < 4) continue; long t; try { t = Long.parseLong(c[3]); } catch (NumberFormatException e) { continue; } if (ora - t > 1800000L) continue; if (c[0].equals(da) && c[1].equals("" + ident) && c[2].equals("" + crc)) visto = true; righe.add(riga); } }
+            if (!visto) righe.add(da + ";" + ident + ";" + crc + ";" + ora);
+            for (int i = Math.max(0, righe.size() - 80); i < righe.size(); i++) sb.append(righe.get(i)).append('\n');
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f, false); out.write(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); out.close();
+        } catch (java.io.IOException e) { return true; }
+        return !visto;
+    }
 
     // E_POSTX 0x9B [tipo 0 beacon R10 / 1 voce R5, forma 0 locatore / 1 GPS, lat int32 BE, lon int32 BE]: posizione REALMENTE trasmessa in radio (25/12/2026). Si salva su file (una riga per punto):
     // la mappa disegna solo questi punti, mai i punti GPS del telefono.

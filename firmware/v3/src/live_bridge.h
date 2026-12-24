@@ -140,9 +140,9 @@ class LiveBridge : public img::ObjectSource {
     if (!connected_ && havePhone_ && discAtMs_ != 0 && static_cast<uint32_t>(nowMs - discAtMs_) > kPhonePosTtlMs) { havePhone_ = false; refreshPos(); }
   }
   bool phonePositionHeld() const { return havePhone_; }
-  void onConnect() { connected_ = true; discAtMs_ = 0; radioDirty_ = true; rxsDirty_ = rxsN_ > 0; updateGate(); }
+  void onConnect() { connected_ = true; helloSeen_ = false; discAtMs_ = 0; radioDirty_ = true; rxsDirty_ = rxsN_ > 0; updateGate(); }       // helloSeen_: l'app deve rifare il saluto (si abbona agli eventi PRIMA del saluto)
   void onDisconnect() {
-    connected_ = false; discAtMs_ = lastTickMs_ ? lastTickMs_ : 1;
+    connected_ = false; helloSeen_ = false; discAtMs_ = lastTickMs_ ? lastTickMs_ : 1;
     for (int i = 0; i < nSlots_; i++) if (slot_[i].blk >= 0 && !slot_[i].complete) slot_[i].blk = -1;   // un blocco a meta' si butta
     asked_ = 0;
     if (rxPending_) { char line[96]; snprintf(line, sizeof line, "telefono scollegato a meta' della consegna: oggetto %u perso (%u di %u byte passati)", static_cast<unsigned>(rxObj_), static_cast<unsigned>(rxPos_), static_cast<unsigned>(rxSize_)); sink_->log(line); }
@@ -155,6 +155,7 @@ class LiveBridge : public img::ObjectSource {
     if (ok) {
       const uint8_t c = b[0];
       if (c == C_HELLO) {
+        helloSeen_ = true; for (auto& m : pm_) if (m.used) { m.tries = 0; m.sentAt = 0; }          // l'app si e' abbonata: i messaggi in attesa partono ora
         if (rxsN_ > 0) rxsDirty_ = true;           // anche lo stato della ricezione si rimanda dopo il saluto (24/12/2026)
         if (radioOn_) radioDirty_ = true;          // l'E_RADIO uscito al collegamento si perdeva (l'app non era ancora abbonata agli eventi): si rimanda dopo il saluto (23/12/2026)
         uint8_t o[32];
@@ -172,6 +173,9 @@ class LiveBridge : public img::ObjectSource {
         ok = textCommand(b, n);
       } else if (c == C_MSG_SEND) {
         ok = msgCommand(b, n);
+      } else if (c == C_MSG_RX_ACK) {                                // [identificativo, lunghezza mittente, mittente]: il telefono ha SALVATO il messaggio, la scheda lo libera (25/12/2026)
+        if (n < 3 || n != static_cast<size_t>(3 + b[2])) ok = false;
+        else for (auto& m : pm_) if (m.used && m.ident == b[1] && strlen(m.frm) == b[2] && !strncasecmp(m.frm, reinterpret_cast<const char*>(b + 3), b[2])) { m.used = false; break; }
       } else if (c == C_RX_FROM) {                                   // [obj(2), offset(3)]: il telefono ha perso dei pezzi: si rimanda da quel punto
         if (n != 6) ok = false;
         else {
@@ -228,15 +232,19 @@ class LiveBridge : public img::ObjectSource {
     return true;
   }
   // gli eventi del motore verso il telefono (solo a telefono collegato: altrimenti restano nelle code del motore)
-  void pollMsg() {
-    if (!msg_ || !connected_) return;
+  void pollMsg(double now) {
+    if (!msg_) return;
     msg::Status s;
-    while (msg_->takeStatus(&s)) { const uint8_t o[7] = {E_MSG_STATE, s.ident, static_cast<uint8_t>(s.kind), s.heard, static_cast<uint8_t>(static_cast<int8_t>(s.rssi)), static_cast<uint8_t>(static_cast<int8_t>(s.snr)), static_cast<uint8_t>(s.attempts)}; notify(o, 7); }
+    while (connected_ && msg_->takeStatus(&s)) { const uint8_t o[7] = {E_MSG_STATE, s.ident, static_cast<uint8_t>(s.kind), s.heard, static_cast<uint8_t>(static_cast<int8_t>(s.rssi)), static_cast<uint8_t>(static_cast<int8_t>(s.snr)), static_cast<uint8_t>(s.attempts)}; notify(o, 7); }
     { static uint32_t lastFull = 0; const uint32_t df = msg_->droppedFull(); if (df != lastFull) { lastFull = df; char l[96]; snprintf(l, sizeof l, "messaggi: %u persi, coda verso il telefono piena", static_cast<unsigned>(df)); sink_->log(l); } }
+    // MESSAGGI ARRIVATI DALLA RADIO (25/12/2026): non si buttano piu' appena passati al telefono. Prima uscivano nel momento in cui il telefono si collegava, quando l'app non aveva ancora
+    // fatto l'abbonamento agli eventi: sparivano senza traccia (la scheda li aveva ACKati, il mittente vedeva la doppia spunta). Ora restano nella scheda finche' il telefono li CONFERMA
+    // (C_MSG_RX_ACK dopo averli salvati); si mandano solo dopo il saluto (C_HELLO), si rimandano ogni 4 s (8 volte per collegamento) e si tengono 30 minuti.
     msg::Incoming in;
-    while (msg_->takeIncoming(&in)) {
-      { char l[96]; snprintf(l, sizeof l, "messaggio da %.8s (identificativo %u, R%d) passato al telefono", in.frm, static_cast<unsigned>(in.ident), in.rung == 0 ? 5 : in.rung == 1 ? 10 : 11); sink_->log(l); }
-      uint8_t o[210]; size_t p = 0;
+    while (true) {
+      PendMsg* slot = nullptr; for (auto& m : pm_) if (!m.used) { slot = &m; break; }
+      if (!slot || !msg_->takeIncoming(&in)) break;
+      uint8_t* o = slot->d; size_t p = 0;
       const size_t fl = strlen(in.frm), tl = strlen(in.to);
       o[p++] = E_MSG_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.rssi)); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.snr)); o[p++] = in.rung;
       o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0)); o[p++] = in.ident;
@@ -244,7 +252,15 @@ class LiveBridge : public img::ObjectSource {
       o[p++] = static_cast<uint8_t>(tl); memcpy(o + p, in.to, tl); p += tl;
       memcpy(o + p, in.pos, 7); p += 7;
       o[p++] = static_cast<uint8_t>(in.len); memcpy(o + p, in.text, in.len); p += in.len;
-      notify(o, p);
+      slot->n = static_cast<uint8_t>(p); slot->ident = in.ident; snprintf(slot->frm, sizeof slot->frm, "%s", in.frm); slot->rung = in.rung;
+      slot->born = now; slot->sentAt = 0; slot->tries = 0; slot->used = true;
+    }
+    for (auto& m : pm_) {
+      if (!m.used) continue;
+      if (now - m.born > 1800.0) { m.used = false; continue; }
+      if (!connected_ || !helloSeen_ || m.tries >= 8 || (m.tries > 0 && now - m.sentAt < 4.0)) continue;
+      { char l[100]; snprintf(l, sizeof l, "messaggio da %.8s (identificativo %u, R%d) passato al telefono%s", m.frm, static_cast<unsigned>(m.ident), m.rung == 0 ? 5 : m.rung == 1 ? 10 : 11, m.tries ? " (di nuovo: manca la conferma)" : ""); sink_->log(l); }
+      notify(m.d, m.n); m.sentAt = now; m.tries++;
     }
   }
   // un testo arrivato dalla radio: E_TEXT_RX [rssi, snr, lunghezza nominativo, nominativo, posizione (7), identificativo, lunghezza, testo]
@@ -282,7 +298,7 @@ class LiveBridge : public img::ObjectSource {
   // il tempo passa (chiamare spesso)
   void poll(double now) {
     pollText();
-    pollMsg();
+    pollMsg(now);
     if (connected_ && hqTail_ != hqHead_) { notify(hq_[hqTail_ % kHq], hqLen_[hqTail_ % kHq]); hqTail_++; }       // una stazione sentita per giro
     if (ptxDirty_ && connected_) { ptxDirty_ = false; notify(ptx_, 11); }
     if (rxsDirty_ && connected_ && rxsN_ > 0) { rxsDirty_ = false; notify(rxs_, rxsN_); }
@@ -681,6 +697,8 @@ class LiveBridge : public img::ObjectSource {
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t rxs_[40]; size_t rxsN_ = 0; bool rxsDirty_ = false;
   uint8_t ptx_[11]; bool ptxDirty_ = false;
+  struct PendMsg { uint8_t d[210]; uint8_t n = 0, ident = 0, rung = 0, tries = 0; char frm[9] = ""; double born = 0, sentAt = 0; bool used = false; };
+  PendMsg pm_[6]; bool helloSeen_ = true;
   static constexpr uint32_t kHq = 8; uint8_t hq_[kHq][24]; uint8_t hqLen_[kHq]; uint32_t hqHead_ = 0, hqTail_ = 0;
   uint8_t radio_[3] = {0, 0, 0};
   bool havePos_ = false, havePhone_ = false, haveGps_ = false, connected_ = true, have_ = false;
