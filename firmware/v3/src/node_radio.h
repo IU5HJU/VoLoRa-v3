@@ -106,6 +106,12 @@ class NodeRadio : public Ports {
         if (onRestLog) { char l[120]; std::snprintf(l, sizeof l, "[collegamento] %s <-> %s voce diretta, RSSI %.0f dBm", lh.a, lh.b, static_cast<double>(lh.rssi)); onRestLog(l); }
       }
     }
+    if (msg::Engine* me = data_->messages()) {            // la radio dei messaggi segue il modo: in voce R5 con il ripetitore, a riposo la radio dei dati (tutti i gradini)
+      voiceAir_.o = this;
+      msg::Air* want = (curMode_ == Mode::Voice && rep_) ? static_cast<msg::Air*>(&voiceAir_) : data_->stationMsgAir();
+      if (want != airSet_) { airSet_ = want; me->setAir(want); }
+      if (curMode_ == Mode::Voice && rep_) me->tick(now);                                       // in modo Dati lo fa la stazione; in voce lo facciamo qui
+    }
     if (msg::Engine* me = data_->messages()) {            // richieste «NODI» delle mobili (25/12/2026): risposta con i 6 nodi piu' vicini, un messaggio con ACK, testo compatto ASCII
       msg::Engine::NodiReq rq;
       while (me->takeNodiRequest(&rq)) answerNodi(*me, rq, now);
@@ -140,7 +146,7 @@ class NodeRadio : public Ports {
     if (l) k = l->nearest(pr.latE7, pr.lonE7, havePos, e, nodes::kTextMaxNodes);
     char t[nodes::kTextMax + 1]; const size_t n = nodes::encodeText(e, k, t, sizeof t);
     const int id = n ? me.submit(rq.frm, reinterpret_cast<const uint8_t*>(t), n, true, now) : -1;
-    if (onRestLog) { char ln[200]; std::snprintf(ln, sizeof ln, "[nodi] richiesta di %s (R%d): %d nodi, risposta %s: %s", rq.frm, rq.rung == 0 ? 5 : rq.rung == 1 ? 10 : 11, k, id >= 0 ? "in coda" : "NON accodata", t); onRestLog(ln); }
+    if (onRestLog) { char ln[280]; std::snprintf(ln, sizeof ln, "[nodi] richiesta di %s (R%d): %d nodi, risposta %s: %s", rq.frm, rq.rung == 0 ? 5 : rq.rung == 1 ? 10 : 11, k, id >= 0 ? "in coda" : "NON accodata", t); onRestLog(ln); }
   }
   bool inDataMode() const { return curMode_ == Mode::Data; }
   bool inVoiceMode() const { return curMode_ == Mode::Voice; }
@@ -215,8 +221,26 @@ class NodeRadio : public Ports {
   bool repActive(double now) const { return rep_ && rep_->voiceActive(now); }
   struct Sink : vs::FrameSink {
     NodeRadio* o = nullptr;
-    void onOtherFrame(const uint8_t* f, size_t n, double, double, double now) override { o->onTesto(f, n, now); }
+    void onOtherFrame(const uint8_t* f, size_t n, double rssi, double snr, double now) override { o->onOtherFrame(f, n, rssi, snr, now); }
   };
+  // I frame V3 che non sono voce sul canale della voce (R5): i messaggi di testo (MSG, MSG_ACK) vanno al motore del nodo; il resto e' il TESTO 14/12 (25/12/2026)
+  void onOtherFrame(const uint8_t* f, size_t n, double rssi, double snr, double now) {
+    if (n >= 2 && (f[0] & 15) == mesh::kTMesh && (f[1] == mesh::kSubMsg || f[1] == mesh::kSubMsgAck)) {
+      if (msg::Engine* me = data_->messages()) me->onFrame(f, n, 0, static_cast<int>(rssi), static_cast<int>(snr), now);        // codice 0 = R5
+      return;
+    }
+    onTesto(f, n, now);
+  }
+  // La radio dei messaggi quando il nodo e' IN VOCE a R5: trasmette solo a voce ferma e solo a R5 (non esce: romperebbe la voce delle mobili); le copie a R10 e R11 le fa a riposo.
+  struct VoiceMsgAir : msg::Air {
+    NodeRadio* o = nullptr;
+    bool send(const uint8_t* f, size_t n, uint8_t rung) override { return rung == mesh::kMsgRungR5 && o->rep_ && o->rep_->sendOther(f, n, o->lastNow_); }
+    void listen(uint8_t) override {}
+    void rest() override {}
+    bool supports(uint8_t rung) const override { return rung == mesh::kMsgRungR5; }
+  };
+  VoiceMsgAir voiceAir_;
+  msg::Air* airSet_ = nullptr;
   void onTesto(const uint8_t* f, size_t n, double now) {                  // un TESTO 14/12 sentito sul canale della voce: come il testo V2
     mesh::Testo t;
     if (!mesh::decodeTesto(f, n, &t) || !shell_) return;

@@ -87,6 +87,7 @@ class NodeData {
   // Il motore usa la stessa radio dei dati (Station): lavora quando il nodo e' in modo Dati (a riposo a R10). Provato sul PC (tests/test_node_data.cpp, tests/test_msg_relay.cpp); mai su schede.
   msg::Engine* enableMessages(const char* ownCall) { if (!msgEng_) { msgEng_ = new msg::Engine(ownCall, st_->msgAir()); msgEng_->setRelay(true); st_->attachMsg(msgEng_); if (havePos_) msgEng_->setPosition(pos_); } return msgEng_; }
   msg::Engine* messages() { return msgEng_; }
+  msg::Air* stationMsgAir() { return st_->msgAir(); }                // la radio dei dati (a riposo a R10): tutti i gradini
   uint16_t nextId() { while (fs_->exists(++idCounter_) || idCounter_ == 0) {} return idCounter_; }
 
   // ----- ricezione -----

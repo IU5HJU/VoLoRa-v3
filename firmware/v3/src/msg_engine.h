@@ -42,6 +42,7 @@ class Air {
   virtual bool send(const uint8_t* f, size_t n, uint8_t rung) = 0;   // comincia a trasmettere a quel gradino; false = canale occupato o radio non pronta: si riprova al giro dopo
   virtual void listen(uint8_t rung) = 0;                              // il motore vuole sentire su questo gradino (finestra dell'ACK)
   virtual void rest() = 0;                                            // il motore non ha piu' bisogno della radio: torni al suo gradino di riposo
+  virtual bool supports(uint8_t rung) const { (void)rung; return true; }       // la radio puo' usare questo gradino adesso? (il nodo in voce sta a R5 e non esce: 25/12/2026)
   virtual double airtimeS(size_t n, uint8_t rung) const { return frameAirtimeS(kRungId[rung], static_cast<int>(n)); }
 };
 
@@ -179,6 +180,7 @@ class Engine {
     else if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5
     else if (attempt_ < 2) { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; }                    // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
     else { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR11; }         // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
+    { int k = 0; for (int i = 0; i < nr; i++) if (air_->supports(r[i])) r[k++] = r[i]; nr = k; if (nr == 0) r[nr++] = mesh::kMsgRungR5; }       // solo i gradini che la radio puo' usare adesso
     ns_ = 0; si_ = 0; copied_ = 0;
     for (int pass = 0; pass < 2; pass++) for (int k = 0; k < nr; k++) step_[ns_++] = r[k];                 // INTERCALATE: R10, R5, R10, R5 (due copie per gradino come prima): chi e' in Voce riceve la prima copia a R5 dopo circa 4 s invece di 9
     t_ = now; airS_ = 0;

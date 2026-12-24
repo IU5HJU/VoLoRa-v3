@@ -210,6 +210,31 @@ static void restNoExcursionDuringData() {
   r.run(140.0);                                                       // l'attesa scade (120 s) senza sessione: si torna a riposo e le uscite riprendono
   CHECK(!r.shell->dataOpen() && r.mode.voice > before && "scaduta l'attesa il nodo e' di nuovo a riposo e le uscite per il BEACON riprendono");
 }
+// 25/12/2026: il nodo IN VOCE (a R5, con il ripetitore) riceve e gira i messaggi «via nodo» come fa la mobile: A (non sente C) manda a C via il nodo; il nodo conferma ad A, ripete a C a R5 con il bit
+// «ripetuto» e gira ad A l'ACK di C. Resta a R5: nessun cambio di gradino.
+static void messagesInVoice() {
+  RepRig r("IU5HJU/N");
+  r.nd.enableMessages("IU5HJU/N");
+  std::vector<std::vector<uint8_t>> heardC; r.vworld.ports[1].tap = [&](const uint8_t* f, size_t n) { heardC.emplace_back(f, f + n); };
+  uint8_t pos[7] = {0, 'J', 'N', '5', '3', 'm', 'l'};
+  uint8_t m[200]; const char* tx = "ciao C via nodo";
+  const size_t n = v3::mesh::encMsg(m, sizeof m, "IU5HJU", "IZ5ABC", pos, 9, reinterpret_cast<const uint8_t*>(tx), strlen(tx), true, v3::mesh::kMsgRungR5, "IU5HJU/N");
+  r.run(15.0);                                                         // passati gli avvisi d'avvio del nodo
+  r.vworld.ports[0].send(m, n);
+  r.run(8.0);
+  bool ackNode = false, relayed = false;
+  for (const auto& f : r.heardByA) { v3::mesh::MsgAck a; if (v3::mesh::decodeMsgAck(f.data(), f.size(), &a) && !strcmp(a.frm, "IU5HJU/N") && !strcmp(a.to, "IU5HJU") && a.ident == 9) ackNode = true; }
+  for (const auto& f : heardC) { v3::mesh::Msg x; if (v3::mesh::decodeMsg(f.data(), f.size(), &x) && x.relayed && !strcmp(x.frm, "IU5HJU") && !strcmp(x.to, "IZ5ABC") && !x.hasVia && x.ident == 9 && !strcmp(reinterpret_cast<char*>(x.text), tx)) relayed = true; }
+  CHECK(ackNode && "il nodo in voce conferma «preso in carico» al mittente, a R5");
+  CHECK(relayed && "e ripete il messaggio a C con il bit «ripetuto», senza campo nodo, mittente originale");
+  CHECK(r.nr->inVoiceMode() && r.mode.data == 0 && "il nodo e' rimasto in voce a R5 (nessun cambio di gradino)");
+  uint8_t ak[32]; const size_t k = v3::mesh::encMsgAck(ak, sizeof ak, "IZ5ABC", "IU5HJU", 9, 1, -50, 8, false);        // C risponde con l'ACK (heard = R5)
+  r.vworld.ports[1].send(ak, k);
+  r.run(4.0);
+  bool fwd = false;
+  for (const auto& f : r.heardByA) { v3::mesh::MsgAck a; if (v3::mesh::decodeMsgAck(f.data(), f.size(), &a) && !strcmp(a.frm, "IZ5ABC") && !strcmp(a.to, "IU5HJU") && a.ident == 9) fwd = true; }
+  CHECK(fwd && "l'ACK di C arriva ad A girato dal nodo");
+}
 static void repeater() {
   {
     RepRig r("IU5HJU/N");
@@ -465,7 +490,7 @@ static void restSessionFrames() {
 }
 
 int main() {
-  restDataHello(); restPositionBeacon(); restSessionFrames(); restBeacon10(); restNoExcursionDuringData();
+  messagesInVoice(); restDataHello(); restPositionBeacon(); restSessionFrames(); restBeacon10(); restNoExcursionDuringData();
   restTwoStates(); receiveAndForward(); cqDirect(); cqOriginator(); helloHurry(); deliver(); callRecipientRadio(); busyVoice(); repeater();
   TEST_MAIN_END();
 }

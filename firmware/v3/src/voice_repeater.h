@@ -109,6 +109,9 @@ class Repeater {
   // c'e' un turno in corso (si e' sentito un pacchetto negli ultimi 1,5 s) o un pacchetto da ripetere: la voce ha la precedenza su tutto il resto
   bool rxOpen(double now) const { return rx_.open() && now - lastRxT_ <= kGapS; }
   bool voiceActive(double now) const { return rxOpen(now) || pendingValid_ || (dlOpen_ && now - dlLastT_ <= kGapS); }
+  // Un frame che non e' voce (un MSG o un MSG_ACK dei messaggi di testo, 25/12/2026) sullo stesso canale della voce: solo a voce ferma e a canale libero, e il nodo resta a R5 (la tenuta della
+  // voce non si rompe). Trasmissione bloccante come le altre del ripetitore. false = occupato: il motore riprova al giro dopo.
+  bool sendOther(const uint8_t* f, size_t n, double now) { if (!radio_ || voiceActive(now) || radio_->busy()) return false; return radio_->send(f, n); }
   uint32_t uplinked() const { return uplinked_; }
   uint32_t downSent() const { return dlSent_; }
   uint32_t downDropped() const { return dlDrop_; }
