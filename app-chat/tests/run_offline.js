@@ -272,13 +272,22 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('IU5HJU') && (await p2.textContent('#m-leg')).includes('solo via nodo'), 'mappa: legenda');
   check((await p2.textContent('#m-sum')).includes('2 stazioni'), 'mappa: due stazioni sentite');
   { const bx2 = await p2.locator('#m-cv').boundingBox();
-    const a = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); await p2.mouse.click(bx2.x + a[0], bx2.y + a[1]); await p2.waitForTimeout(150);
+    await p2.waitForTimeout(250); const a = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); await p2.mouse.click(bx2.x + a[0], bx2.y + a[1]); await p2.waitForTimeout(150);
     const t1 = await p2.textContent('#m-info'); check(t1.includes('IZ5FSN') && t1.includes('sentita direttamente') && t1.includes('RSSI -97') && t1.includes('Scrivi a IZ5FSN'), 'toccando una stazione diretta: segnale, qualita\' e «Scrivi»');
     { const c = await p2.locator('#m-cv').boundingBox(); const q = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
       check(await p2.evaluate(() => window.VLCHAT.mapFollow()) === 'IZ5FSN' && Math.abs(q[0] - c.width / 2) < 2 && Math.abs(q[1] - c.height / 2) < 2, 'scelto un nominativo la mappa resta CENTRATA su di lui');
       await p2.click('.mctl button:has-text("+")'); const q2 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
       check(Math.abs(q2[0] - c.width / 2) < 2 && Math.abs(q2[1] - c.height / 2) < 2, 'con lo zoom + resta centrata');
       await p2.click('.mctl button:has-text("Tutto")'); check(await p2.evaluate(() => window.VLCHAT.mapFollow()) === null, '«Tutto» torna alla vista completa'); }
+    { // zoom e spostamento a mano anche senza aver scelto nessuno
+      const c2 = await p2.locator('#m-cv').boundingBox(); const e0 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')), e1 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR'));
+      await p2.click('.mctl button:has-text("+")'); const f1 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')), g1 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
+      const d0 = Math.hypot(e0[0] - e1[0], e0[1] - e1[1]), d1 = Math.hypot(g1[0] - f1[0], g1[1] - f1[1]);
+      check(d1 > d0 * 1.5, 'il pulsante + ingrandisce anche senza aver scelto un nominativo (distanza fra due stazioni ' + Math.round(d0) + ' -> ' + Math.round(d1) + ' px)');
+      await p2.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2); await p2.mouse.down(); await p2.mouse.move(c2.x + c2.width / 2 + 70, c2.y + c2.height / 2 + 10, { steps: 5 }); await p2.mouse.up(); await p2.waitForTimeout(150);
+      const g2 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
+      check(Math.abs((g2[0] - g1[0]) - 70) < 6 && Math.abs((g2[1] - g1[1]) - 10) < 6, 'trascinando con il dito la mappa si sposta (' + Math.round(g2[0] - g1[0]) + ', ' + Math.round(g2[1] - g1[1]) + ' px)');
+      await p2.click('.mctl button:has-text("Tutto")'); }
     const bx3 = await p2.locator('#m-cv').boundingBox(); check(Math.abs(bx3.height - bx2.height) < 1, 'la mappa non cambia misura quando compaiono i dettagli'); const b = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')); await p2.mouse.click(bx3.x + b[0], bx3.y + b[1]); await p2.waitForTimeout(150);
     const t2 = await p2.textContent('#m-info'); check(t2.includes('IK5PWR') && t2.includes('SOLO via nodo') && t2.includes('collegamento diretto'), 'toccando una stazione sentita solo via nodo: lo dice e avverte del collegamento diretto'); }
   const box = await p2.locator('#m-cv').boundingBox(); await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

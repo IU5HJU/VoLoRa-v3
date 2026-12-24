@@ -303,7 +303,7 @@
 
   // ----- mappa (25/12/2026): SOLO i punti che la scheda ha trasmesso davvero (beacon a R10 o voce a R5, evento E_POSTX) + il punto GPS di adesso. Niente scia dei punti GPS del telefono.
   // Fondo neutro con griglia e scala: funziona senza Internet. Le stazioni ricevute si aggiungeranno qui (stazioni viste).
-  var mapPts = [], mapStz = [], mapSel = -1, mapSelStz = null, mapView = null, mapLast = null, mapFollow = null, mapZoom = null, mapAdj = 0, mapMode = 'zona', mapPack = null, mapBg = '', mapNote = '', tileCache = {}, tileOk = 0, tileErr = 0, tileRaf = 0;
+  var mapPts = [], mapStz = [], mapSel = -1, mapSelStz = null, mapView = null, mapLast = null, mapFollow = null, mapFree = null, mapAuto = null, mapDragged = false, mapPtr = {}, mapZoom = null, mapAdj = 0, mapMode = 'zona', mapPack = null, mapBg = '', mapNote = '', tileCache = {}, tileOk = 0, tileErr = 0, tileRaf = 0;
   try { var mm0 = localStorage.getItem('mapMode'); if (mm0 === 'osm' || mm0 === 'quad') mapMode = mm0; } catch (e) { /* senza memoria locale resta Quadrati */ }
   function parsePts(t) { return (t || '').split('\n').filter(Boolean).map(function (r) { var a = r.split(';'); return { ts: +a[0], kind: +a[1], gps: +a[2] === 1, lat: +a[3] / 1e7, lon: +a[4] / 1e7 }; }).filter(function (p) { return isFinite(p.lat) && isFinite(p.lon); }); }
   function parseViste(t) { return (t || '').split('\n').filter(Boolean).map(function (r) { var a = r.split(';'); return { call: a[0], lat: +a[1] / 1e7, lon: +a[2] / 1e7, gps: +a[3] === 1, ts: +a[4], kind: +a[5], rung: +a[6], rssi: +a[7], snr: +a[8], tsDir: +a[9], tsVia: +a[10] }; }).filter(function (p) { return isFinite(p.lat) && isFinite(p.lon); }); }
@@ -359,8 +359,10 @@
     var la0 = Math.min.apply(null, all.map(function (p) { return p.lat; })), la1 = Math.max.apply(null, all.map(function (p) { return p.lat; })), lo0 = Math.min.apply(null, all.map(function (p) { return p.lon; })), lo1 = Math.max.apply(null, all.map(function (p) { return p.lon; }));
     var cl = (la0 + la1) / 2, kx = Math.cos(cl * Math.PI / 180), spanY = Math.max(la1 - la0, 0.0015), spanX = Math.max((lo1 - lo0) * kx, 0.0015), pad = 34;
     var sc = Math.min((w - 2 * pad) / spanX, (h - 2 * pad) / spanY), cx = (lo0 + lo1) / 2, cy = (la0 + la1) / 2, fol = null;
+    mapAuto = { lat: cy, lon: cx };
     // SEGUI: con un nominativo scelto (o la propria scheda) la mappa resta CENTRATA su di lui, come quella del reflector, con lo zoom di quando e' stato scelto (+ e - per cambiarlo); «Tutto» torna alla vista che li contiene tutti
     if (mapFollow) { fol = mapFollow === 'me' ? now : mapStz.filter(function (x) { return x.call === mapFollow; })[0]; if (!fol) mapFollow = null; }
+    if (!fol && mapFree) fol = mapFree;       // vista libera: zoom e spostamento a mano (pizzico, trascinamento, + e -)
     if (fol) { cx = fol.lon; cy = fol.lat; kx = Math.cos(cy * Math.PI / 180); if (mapZoom) sc = mapZoom.sc * Math.pow(2, mapAdj); } else { mapZoom = null; mapAdj = 0; }
     // SFONDO (decisione dell'autore 25/12/2026): predefinito la MAPPA DI ZONA offline (pacchetto MBTiles OpenStreetMap caricato sul telefono); fuori zona o senza pacchetto, tessere OpenStreetMap
     // da Internet se c'e' rete; senza rete (o se l'utente sceglie «Quadrati») i quadrati su fondo neutro. «Internet» e «Quadrati» si possono anche scegliere a mano.
@@ -395,7 +397,7 @@
       g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(w - 112, h - 15, 112, 15); g.fillStyle = '#333'; g.font = '10px sans-serif'; g.textAlign = 'right'; g.fillText(window.VLOSM ? window.VLOSM.attribution : '\u00a9 OpenStreetMap', w - 4, h - 4);
     }
     if (note) { g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(0, 0, w, 22); g.fillStyle = bg === 'quad' ? '#7a4f00' : '#345'; g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText(note, w / 2, 15); }
-    mapView = { px: px };
+    mapView = { px: px, inv: osm ? function (x, y) { var X = ocx + x - w / 2, Y = ocy + y - h / 2, n2 = 256 * Math.pow(2, oz); return { lon: X / n2 * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / n2))) * 180 / Math.PI }; } : function (x, y) { return { lon: cx + (x - w / 2) / (kx * sc), lat: cy - (y - h / 2) / sc }; } };
     // griglia: passo "tondo" in metri
     var mPerPx = osm ? 156543.03 * Math.cos(cy * Math.PI / 180) / Math.pow(2, oz) : 111320 / sc, steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000], st = steps[0]; for (var i = 0; i < steps.length; i++) { st = steps[i]; if (st / mPerPx >= 50) break; }
     var dg = st / 111320; g.strokeStyle = '#d5ddd5'; g.lineWidth = 1; g.beginPath(); if (!osm) {
@@ -410,17 +412,44 @@
     if (last) { var ql = px(last); g.fillStyle = '#123'; g.font = 'bold 12px sans-serif'; g.textAlign = 'left'; lbl(g, w, hhmm(last.ts), ql[0] + 11, ql[1] - 8); }
     if (now) { var qn = px(now); g.beginPath(); g.arc(qn[0], qn[1], 9, 0, 7); g.lineWidth = 3; g.strokeStyle = '#16a34a'; g.stroke(); g.beginPath(); g.arc(qn[0], qn[1], 3, 0, 7); g.fillStyle = '#16a34a'; g.fill(); g.fillStyle = '#166534'; g.font = 'bold 12px sans-serif'; g.textAlign = 'left'; lbl(g, w, miaSigla(), qn[0] + 12, qn[1] + 14); }
     var lg = $('m-leg'); lg.textContent = ''; lg.appendChild(el('span', 'k1', '\u25cf beacon R10')); lg.appendChild(el('span', 'k2', '\u25cf voce R5')); lg.appendChild(el('span', 'k3', '\u25ef ' + miaSigla())); lg.appendChild(el('span', 'k4', '\u25a0 diretta')); lg.appendChild(el('span', 'k5', '\u25a1 solo via nodo'));
-    var ct = el('span', 'mctl');
+    var ct = el('span', 'mctl'), vistaLibera = !!(mapFollow || mapFree);
     function cbtn(t, fn, off) { var b = el('button', '', t); b.type = 'button'; b.disabled = !!off; b.addEventListener('click', fn); ct.appendChild(b); }
-    cbtn('\u2212', function () { if (mapAdj > -6) { mapAdj--; redrawMap(); } }, !mapFollow); cbtn('+', function () { if (mapAdj < 6) { mapAdj++; redrawMap(); } }, !mapFollow);
-    cbtn(mapFollow ? 'Tutto' : 'Tocca un nominativo', function () { mapFollow = null; mapSelStz = null; renderMap(); }, !mapFollow); lg.appendChild(ct);
+    cbtn('\u2212', function () { zoomBy(-1); }); cbtn('+', function () { zoomBy(1); });
+    cbtn('Tutto', function () { mapFollow = null; mapFree = null; mapSelStz = null; renderMap(); }, !vistaLibera); lg.appendChild(ct);
   }
+  (function () {                                                       // trascinamento con un dito, pizzico con due
+    var cv = $('m-cv'), pan = null, pinch0 = 0, raf = 0;
+    function dist() { var k = Object.keys(mapPtr); if (k.length < 2) return 0; var a = mapPtr[k[0]], b = mapPtr[k[1]]; return Math.hypot(a.x - b.x, a.y - b.y); }
+    cv.addEventListener('pointerdown', function (e) {
+      cv.setPointerCapture(e.pointerId); mapPtr[e.pointerId] = { x: e.clientX, y: e.clientY }; mapDragged = false;
+      if (Object.keys(mapPtr).length === 2) { pinch0 = dist(); pan = null; return; }
+      if (!mapView) return; if (!mapFollow && !mapFree && mapAuto) { mapFree = { lat: mapAuto.lat, lon: mapAuto.lon }; mapZoom = null; mapAdj = 0; redrawMap(); }
+      pan = { x: e.clientX, y: e.clientY, inv: mapView.inv, w: cv.clientWidth, h: cv.clientHeight, c: mapFollow ? mapFollow : null };
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!mapPtr[e.pointerId]) return; mapPtr[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (pan && Object.keys(mapPtr).length === 1) {
+        var dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) < 8 && !mapDragged) return; mapDragged = true;
+        var p = pan.inv(pan.w / 2 - dx, pan.h / 2 - dy); mapFollow = null; mapFree = { lat: p.lat, lon: p.lon };
+        if (!raf) raf = requestAnimationFrame(function () { raf = 0; redrawMap(); });
+      }
+    });
+    function su(e) {
+      var era2 = Object.keys(mapPtr).length === 2; delete mapPtr[e.pointerId];
+      if (era2 && pinch0 > 0) { mapDragged = true; var d = 0; var k = Object.keys(mapPtr); if (k.length === 1) { /* altro dito ancora giu': il rapporto si e' chiuso */ } d = Math.round(Math.log2(Math.max(0.1, (pinch1(e))) / pinch0)); pinch0 = 0; lastPinch = 0; if (d) zoomBy(d); }
+      if (!Object.keys(mapPtr).length) pan = null;
+    }
+    function pinch1(e) { return lastPinch || pinch0; }
+    var lastPinch = 0; cv.addEventListener('pointermove', function () { if (Object.keys(mapPtr).length === 2) lastPinch = dist(); });
+    cv.addEventListener('pointerup', su); cv.addEventListener('pointercancel', su);
+  })();
   $('m-cv').addEventListener('click', function (e) {
+    if (mapDragged) { mapDragged = false; return; }
     if (!mapView) return; var r = $('m-cv').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, best = -1, bs = null, bd = 28 * 28, u = BT.ultimo();
     mapStz.forEach(function (p) { var q = mapView.px(p), d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y); if (d < bd) { bd = d; bs = p; best = -1; } });
     if (!bs) mapPts.forEach(function (p, i) { var q = mapView.px(p), d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y); if (d < bd) { bd = d; best = i; } });
     var nowP = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon } : null, mioQ = nowP && mapView.px(nowP), mio = mioQ && (mioQ[0] - x) * (mioQ[0] - x) + (mioQ[1] - y) * (mioQ[1] - y) < 28 * 28;
-    if (bs) { if (mapFollow !== bs.call) { mapFollow = bs.call; mapZoom = null; mapAdj = 0; } } else if (mio && !bs) { if (mapFollow !== 'me') { mapFollow = 'me'; mapZoom = null; mapAdj = 0; } }
+    if (bs) { mapFree = null; if (mapFollow !== bs.call) { mapFollow = bs.call; mapZoom = null; mapAdj = 0; } } else if (mio && !bs) { if (mapFollow !== 'me') { mapFollow = 'me'; mapZoom = null; mapAdj = 0; } }
     mapSel = best; mapSelStz = bs; var info = $('m-info'); info.textContent = '';
     var now = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon } : null;
     if (bs) {
@@ -439,7 +468,12 @@
   Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.addEventListener('click', function () { setMapMode(b.dataset.m); }); });
   setMapMode(mapMode);
   $('m-clear').addEventListener('click', function () { confirmBox('Cancellare la traccia?', 'Si cancellano i punti trasmessi salvati sul telefono.', 'Cancella', async function () { await BT.puntiTxSvuota(); mapSel = -1; await renderMap(); }); });
+  function zoomBy(d) {
+    if (!mapFollow && !mapFree && mapAuto) { mapFree = { lat: mapAuto.lat, lon: mapAuto.lon }; mapZoom = null; mapAdj = 0; redrawMap(); }      // entra nella vista libera con lo zoom di adesso
+    mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();
+  }
   function redrawMap() { if (mapLast) drawMap(mapLast[0], mapLast[1]); }
+  if (window.ResizeObserver) { var roT = 0; new ResizeObserver(function () { clearTimeout(roT); roT = setTimeout(function () { if ($('s-map').classList.contains('on')) redrawMap(); }, 60); }).observe($('m-cv')); }       // la mappa si ridisegna se cambia la misura (testo piu' lungo sotto, rotazione)
   function mapOnStato() { if ($('s-map').classList.contains('on')) renderMap(); }
 
   // ----- scrivere
