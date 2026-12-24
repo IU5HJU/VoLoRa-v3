@@ -137,6 +137,16 @@ int main() {
     CHECK(!mesh::decodeObjPhone(f, 17, &o), "troncato: rifiutato"); f[1] = 16; CHECK(!mesh::decodeObjPhone(f, 18, &o), "sottotipo sbagliato: rifiutato");
     uint8_t g[18]; mesh::encObjPhone(g, sizeof g, "IZ5FSN", "IU5HJU", 1); mesh::MsgAck ak; CHECK(!mesh::decodeMsgAck(g, 18, &ak), "un OBJ_PHONE non e' un MSG_ACK");
   }
+  { // 2i. via nodo (25/12/2026): il bit e il nominativo del nodo viaggiano nel frame; con un CQ non si puo' (niente ACK, niente nodo)
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]);
+    CHECK(a.submit("CQ", T("a tutti"), 7, false, 0, "IU5HJU/N") < 0, "un CQ non puo' andare via nodo");
+    CHECK(a.submit("IZ5FSN", T("tramite il nodo"), 15, false, 0, "iu5hju/n") >= 0, "diretto a un nominativo via nodo: accettato");
+    run(w, a, b, 15.0);
+    msg::Incoming in; bool got = b.takeIncoming(&in);
+    CHECK(got && in.hasVia && !strcmp(in.via, "IU5HJU/N") && !strcmp((const char*)in.text, "tramite il nodo"), "il destinatario vede il bit via nodo e il nodo (%s)", got ? in.via : "-");
+    CHECK(a.submit("IZ5FSN", T("senza nodo"), 10, false, 0, "") >= 0, "via vuoto = diretto"); run(w, a, b, 40.0);
+    CHECK(b.takeIncoming(&in) && !in.hasVia, "senza nodo il bit non c'e'");
+  }
   { // 3. memoria: il messaggio dopo, se B ci ha sentito a R5, parte solo a R5
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;      // B in Voce: R10 non lo sente
     a.submit("IZ5FSN", T("uno"), 3, false, 0); run(w, a, b, 20);

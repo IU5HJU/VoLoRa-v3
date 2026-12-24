@@ -702,6 +702,18 @@ int main() {
     CHECK(noCopy.size() >= 2 && noCopy[0][2] == 0 && noCopy[1][2] == 1 && noCopy[1][3] != 0, "A: prima trasmesso, poi consegnato con i gradini sentiti");
     CHECK(!r.pA.msgStates.empty() && r.pA.msgStates[0][1] == r.pA.msgIds[0][1], "lo stato porta lo stesso identificativo");
   }
+  // 10m. C_MSG_SEND con il nodo (flag bit 1, 25/12/2026): lunghezze controllate
+  {
+    Rig r(74, -100.0); r.position(r.brA);
+    msg::Engine eA("IU5HJU", r.a.msgAir()); r.a.attachMsg(&eA); r.brA.setMsgEngine(&eA);
+    std::vector<uint8_t> c = {C_MSG_SEND, 2, 6, 'I', 'K', '5', 'X', 'Y', 'Z', 3, 'c', 'i', 'a', 8, 'I', 'U', '5', 'H', 'J', 'U', '/', 'N'};
+    r.brA.onCommand(c.data(), c.size());
+    CHECK(r.pA.msgIds.size() == 1 && r.pA.errs.empty(), "messaggio via nodo accettato (E_MSG_ID)");
+    auto bad = c; bad.pop_back(); r.brA.onCommand(bad.data(), bad.size());
+    CHECK(r.pA.msgIds.size() == 1 && r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_BAD_FRAME, "nodo troncato: errore 5");
+    auto noVia = c; noVia.resize(noVia.size() - 9); noVia[1] = 2; r.pA.errs.clear(); r.brA.onCommand(noVia.data(), noVia.size());
+    CHECK(r.pA.errs.size() == 1 && r.pA.errs[0] == ERR_BAD_FRAME, "bit del nodo senza nodo: errore 5");
+  }
   // 10l. messaggio arrivato con il telefono SCOLLEGATO (app in aggiornamento, 25/12/2026): non si perde. Resta nella scheda, parte solo dopo il saluto, si rimanda finche' manca la conferma
   {
     Rig r(73, -100.0);

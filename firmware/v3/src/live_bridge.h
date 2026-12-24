@@ -217,7 +217,14 @@ class LiveBridge : public img::ObjectSource {
     const size_t dl = b[2];
     if (dl < 1 || dl > 8 || n < 4 + dl) return false;
     const size_t tl = b[3 + dl];
-    if (n != 4 + dl + tl) return false;
+    // flag bit 1 (25/12/2026): in coda [lunghezza nodo, nodo] = il messaggio va VIA NODO (il nodo lo girera' al destinatario)
+    const bool hasVia = (b[1] & 2) != 0; char via[9] = "";
+    if (hasVia) {
+      if (n < 4 + dl + tl + 2) return false;
+      const size_t vl = b[4 + dl + tl];
+      if (vl < 1 || vl > 8 || n != 5 + dl + tl + vl) return false;
+      memcpy(via, b + 5 + dl + tl, vl); via[vl] = 0;
+    } else if (n != 4 + dl + tl) return false;
     char to[9]; memcpy(to, b + 3, dl); to[dl] = 0;
     uint8_t d6[6];
     if (!mesh::packCall(to, d6)) return false;
@@ -225,7 +232,7 @@ class LiveBridge : public img::ObjectSource {
     if (!havePos_) { err(0, ERR_NO_POSITION); return true; }
     if (msg_->queueFull()) { err(0, ERR_BUSY); return true; }
     msg_->setPosition(pos_);
-    const int id = msg_->submit(to, b + 4 + dl, tl, (b[1] & 1) != 0, now_);
+    const int id = msg_->submit(to, b + 4 + dl, tl, (b[1] & 1) != 0, now_, hasVia ? via : nullptr);
     if (id < 0) return false;
     const uint8_t o[2] = {E_MSG_ID, static_cast<uint8_t>(id)};
     notify(o, 2);

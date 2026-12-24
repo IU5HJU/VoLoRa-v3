@@ -45,7 +45,7 @@ class Air {
   virtual double airtimeS(size_t n, uint8_t rung) const { return frameAirtimeS(kRungId[rung], static_cast<int>(n)); }
 };
 
-struct Incoming { char frm[9], to[9]; uint8_t ident = 0; bool cq = false, meshcom = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
+struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = false, meshcom = false, hasVia = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
 // Copy (23/12/2026): una copia e' uscita a questo gradino (campo heard = codice del gradino 0 R5, 1 R10, 2 R11; attempts = numero del tentativo, da 1): l'app mostra a quale gradino e' stato trasmesso
 enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone };       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
@@ -57,14 +57,17 @@ class Engine {
   void setPosition(const uint8_t pos7[7]) { memcpy(pos_, pos7, 7); }
 
   // Mette un messaggio in coda. Restituisce l'identificativo (0-255) o -1 se non valido o la coda e' piena.
-  int submit(const char* to, const uint8_t* text, size_t n, bool meshcom, double now) {
+  // via: il NODO a cui si manda il messaggio perche' lo giri al destinatario (nominativo, per esempio «IU5HJU/N»); nullptr = diretto. Nel frame sono il bit «via nodo» e il campo nodo (25/12/2026).
+  int submit(const char* to, const uint8_t* text, size_t n, bool meshcom, double now, const char* via = nullptr) {
     (void)now;
     if (nq_ >= kQueueMax) return -1;
     Out& o = q_[nq_];
     memset(&o, 0, sizeof o);
     snprintf(o.to, sizeof o.to, "%.8s", to); for (char* p = o.to; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
     uint8_t probe[200];
-    if (mesh::encMsg(probe, sizeof probe, me_, o.to, pos_, 0, text, n, !mesh::isCqCall(o.to), mesh::kMsgRungR10, nullptr, meshcom) == 0) return -1;
+    if (via && !via[0]) via = nullptr;
+    if (via) { snprintf(o.via, sizeof o.via, "%.8s", via); for (char* p = o.via; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p))); o.hasVia = true; }
+    if (mesh::encMsg(probe, sizeof probe, me_, o.to, pos_, 0, text, n, !mesh::isCqCall(o.to), mesh::kMsgRungR10, o.hasVia ? o.via : nullptr, meshcom) == 0) return -1;
     o.cq = mesh::isCqCall(o.to); o.ack = !o.cq; o.meshcom = meshcom; o.len = n; memcpy(o.text, text, n); memcpy(o.pos, pos_, 7);
     o.ident = ident_++;
     nq_++;
@@ -133,7 +136,7 @@ class Engine {
 
  private:
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
-  struct Out { char to[9]; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
+  struct Out { char to[9]; char via[9]; bool hasVia; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
   struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
   struct AwaitPhone { char to[9]; uint8_t ident; double t; bool used; };
@@ -174,7 +177,7 @@ class Engine {
   bool sendCopy(Out& o, double now) {
     uint8_t buf[256];
     const uint8_t rung = step_[si_];
-    const size_t n = mesh::encMsg(buf, sizeof buf, me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, nullptr, o.meshcom);
+    const size_t n = mesh::encMsg(buf, sizeof buf, me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, o.hasVia ? o.via : nullptr, o.meshcom);
     if (!n || !air_->send(buf, n, rung)) return false;
     airS_ = air_->airtimeS(n, rung);
     if (!sentEmitted_) { sentEmitted_ = true; pushStatus(o.ident, StatusKind::Sent, 0, 0, 0, 1); }
@@ -239,7 +242,7 @@ class Engine {
       if (nin_ < kInbox) {
         Incoming& in = in_[nin_++];
         in = Incoming();
-        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.rung = rung; in.rssi = rssi; in.snr = snr;
+        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.hasVia = m.hasVia; if (m.hasVia) snprintf(in.via, sizeof in.via, "%s", m.via); in.rung = rung; in.rssi = rssi; in.snr = snr;
         memcpy(in.pos, m.pos, 7); memcpy(in.text, m.text, m.len); in.text[m.len] = 0; in.len = m.len;
       }
     }
