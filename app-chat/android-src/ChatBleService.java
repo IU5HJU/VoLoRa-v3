@@ -946,7 +946,7 @@ public class ChatBleService extends Service {
         long crc = rd(v, 1, 4); int lf = v[5] & 255; if (6 + lf > v.length) return;
         String da = new String(v, 6, lf, java.nio.charset.StandardCharsets.US_ASCII);
         long id = objAttesaPrendi(da, crc);
-        if (id < 0) { log("conferma del telefono di " + da + " per un oggetto che non conosco (CRC " + Long.toHexString(crc) + ")"); return; }
+        if (id < 0) { log("conferma del telefono di " + da + " per un oggetto che non conosco o gia' confermato (di solito la SECONDA copia della conferma, CRC " + Long.toHexString(crc) + ")"); return; }
         synchronized (ChatBleService.class) { scriviFile(fileTel("telfatti.txt"), leggiFile(fileTel("telfatti.txt")) + id + "\n"); }
         log("messaggio " + id + ": il TELEFONO di " + da + " ha ricevuto l'oggetto (OBJ_PHONE)");
         Msg m = new Msg(); m.id = id; avvisoMsg(m, "telefono", 100, 0, 0, 0);
