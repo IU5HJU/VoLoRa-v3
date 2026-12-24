@@ -14,16 +14,18 @@ check(fs.readFileSync(path.join(__dirname, '..', 'web', 'jpeg_prog.js'), 'utf8')
 // 1) nessun indirizzo di rete scritto nel codice
 const web = path.join(root, 'web');
 const bad = [];
-fs.readdirSync(web).filter(f => f !== 'mappa-osm.js').forEach(f => { const t = fs.readFileSync(path.join(web, f), 'utf8'); (t.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []).forEach(u => bad.push(f + ': ' + u)); });
+fs.readdirSync(web).filter(f => f !== 'mappa-osm.js' && f !== 'vendor').forEach(f => { const t = fs.readFileSync(path.join(web, f), 'utf8'); (t.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []).forEach(u => bad.push(f + ': ' + u)); });
 check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (bad.length ? ': ' + bad.join(' | ') : ''));
+// sql.js (mappa di zona) e' la copia di quello del sito, byte per byte
+for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.join(web, 'vendor', 'sqljs', f)).equals(fs.readFileSync(path.join(root, '..', 'site', 'vendor', 'sqljs', f))), 'web/vendor/sqljs/' + f + ' e\' identico a quello del sito');
 // unica eccezione: le tessere OpenStreetMap (mappa-osm.js), usate SOLO se l'utente sceglie «Mappa»; nel file ci deve stare un solo indirizzo, quello delle tessere
 { const o = fs.readFileSync(path.join(web, 'mappa-osm.js'), 'utf8'); const us = (o.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []); check(us.length === 1 && us[0].startsWith('https://tile.openstreetmap.org/'), 'mappa-osm.js contiene solo l\'indirizzo delle tessere OpenStreetMap'); }
 
 (async () => {
-  const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
+  const browser = await chromium.launch(Object.assign({ args: ['--allow-file-access-from-files'] }, process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}));       // il file: serve solo alla prova (sql.js legge il suo .wasm); nell'app e' servito da Capacitor
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, offline: true, acceptDownloads: true });
   const net = [];
-  let allowTiles = false; const tiles = [];
+  let allowTiles = true; const tiles = [];       // le tessere OpenStreetMap si accettano solo se la prova le aspetta (mappa di zona assente o punto fuori zona)
   await ctx.route('**/*', route => { const u = route.request().url(); if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('about:') || u.startsWith('blob:')) route.continue(); else if (allowTiles && u.startsWith('https://tile.openstreetmap.org/')) { tiles.push(u); route.abort(); } else { net.push(u); route.abort(); } });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', e => errs.push(String(e))); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
@@ -108,6 +110,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   check((await page.textContent('#m-body')).includes('solo nell\'app per Android'), 'nel browser la voce «Scheda Bluetooth» dice che serve l\'app per Android');
   await page.click('#m-btns button:has-text("Chiudi")');
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(String(e)));
+  await p2.addInitScript(() => { Object.defineProperty(navigator, 'onLine', { get: () => window.__online !== false, configurable: true }); });       // la prova decide se «c'e' rete»
   await p2.addInitScript(() => {
     let ls4 = [], ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
     const fire = () => ls.forEach(f => f(Object.assign({}, st)));
@@ -271,19 +274,34 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   { const bx2 = await p2.locator('#m-cv').boundingBox();
     const a = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); await p2.mouse.click(bx2.x + a[0], bx2.y + a[1]); await p2.waitForTimeout(150);
     const t1 = await p2.textContent('#m-info'); check(t1.includes('IZ5FSN') && t1.includes('sentita direttamente') && t1.includes('RSSI -97') && t1.includes('Scrivi a IZ5FSN'), 'toccando una stazione diretta: segnale, qualita\' e «Scrivi»');
+    { const c = await p2.locator('#m-cv').boundingBox(); const q = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
+      check(await p2.evaluate(() => window.VLCHAT.mapFollow()) === 'IZ5FSN' && Math.abs(q[0] - c.width / 2) < 2 && Math.abs(q[1] - c.height / 2) < 2, 'scelto un nominativo la mappa resta CENTRATA su di lui');
+      await p2.click('.mctl button:has-text("+")'); const q2 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
+      check(Math.abs(q2[0] - c.width / 2) < 2 && Math.abs(q2[1] - c.height / 2) < 2, 'con lo zoom + resta centrata');
+      await p2.click('.mctl button:has-text("Tutto")'); check(await p2.evaluate(() => window.VLCHAT.mapFollow()) === null, '«Tutto» torna alla vista completa'); }
     const bx3 = await p2.locator('#m-cv').boundingBox(); check(Math.abs(bx3.height - bx2.height) < 1, 'la mappa non cambia misura quando compaiono i dettagli'); const b = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')); await p2.mouse.click(bx3.x + b[0], bx3.y + b[1]); await p2.waitForTimeout(150);
     const t2 = await p2.textContent('#m-info'); check(t2.includes('IK5PWR') && t2.includes('SOLO via nodo') && t2.includes('collegamento diretto'), 'toccando una stazione sentita solo via nodo: lo dice e avverte del collegamento diretto'); }
   const box = await p2.locator('#m-cv').boundingBox(); await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await p2.waitForTimeout(150);
   check((await p2.textContent('#m-info')).length > 10, 'toccando un punto compaiono i dettagli');
-  // modalita' «Mappa» (OpenStreetMap, un di piu'): le tessere si chiedono SOLO scegliendola; senza rete lo sfondo manca e la mappa lo dice
-  check(tiles.length === 0, 'in modalita\' Quadrati nessuna tessera richiesta');
-  allowTiles = true; await p2.click('#m-mode [data-m=osm]'); await p2.waitForTimeout(800);
-  check(tiles.length >= 1 && tiles.every(u => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(u)), 'scegliendo «Mappa» partono solo richieste di tessere OpenStreetMap (' + tiles.length + ')');
-  check(await p2.evaluate(() => document.querySelector('#m-mode [data-m=osm]').classList.contains('on')), 'il selettore mostra «Mappa»');
-  await p2.click('#m-mode [data-m=quad]'); allowTiles = false; await p2.waitForTimeout(200);
-  const nT = tiles.length; await p2.mouse.click(1, 1); await p2.waitForTimeout(300);
-  check(tiles.length === nT, 'tornando a «Quadrati» non partono altre richieste');
+  // SFONDO: predefinito la mappa di zona offline; senza pacchetto, Internet se c'e'; Quadrati a scelta o senza rete (decisione 25/12/2026)
+  const nQ = tiles.length; await p2.click('#m-mode [data-m=quad]'); await p2.waitForTimeout(300);
+  check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'quad' && tiles.length === nQ, 'scegliendo «Quadrati» nessuna richiesta di rete e fondo a quadrati');
+  await p2.click('#m-mode [data-m=zona]'); await p2.waitForTimeout(700);
+  check(['osm', 'quad'].includes(await p2.evaluate(() => window.VLCHAT.mapBg())) && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Nessuna mappa di zona') && tiles.length > 0 && tiles.every(u => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(u)), 'senza pacchetto: provo le tessere da Internet (solo OpenStreetMap), la mappa dice che manca la zona e, se non arrivano, ripiega sui quadrati');
+  // carico un pacchetto di zona finto: da li' in poi nessuna richiesta di rete
+  require('child_process').execFileSync('python3', [path.join(__dirname, 'make_mbtiles.py'), '/tmp/vl-prova.mbtiles']);
+  await p2.setInputFiles('#m-pack', { name: 'zona-prova.mbtiles', mimeType: 'application/octet-stream', buffer: fs.readFileSync('/tmp/vl-prova.mbtiles') });
+  await p2.waitForFunction(() => document.getElementById('m-zst').textContent.includes('Zona di prova'), null, { timeout: 15000 });
+  const nZ = tiles.length; await p2.waitForTimeout(700);
+  check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'zona' && (await p2.evaluate(() => window.VLCHAT.mapNote())) === '' && tiles.length === nZ, 'con il pacchetto di zona lo sfondo e\' offline: nessuna richiesta di rete nemmeno aprendo la mappa');
+  // punto fuori zona: ripiega su Internet, e senza rete sui quadrati
+  await p2.click('.mctl button:has-text("Tutto")');
+  await p2.evaluate(() => { window.__ptx = [...window.__ptx, (Date.now() - 1000) + ';0;1;450000000;90000000']; }); await p2.click('#s-map .top'); await p2.evaluate(() => window.VLCHAT.openMap());
+  check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'osm' && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Fuori dalla zona'), 'punto fuori zona: sfondo da Internet e la mappa lo dice');
+  allowTiles = false; await p2.evaluate(() => { window.__online = false; }); await p2.evaluate(() => window.VLCHAT.openMap()); await p2.waitForTimeout(400);
+  check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'quad' && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Fuori dalla zona'), 'fuori zona e senza Internet: quadrati');
+  await p2.evaluate(() => { window.__online = true; window.__ptx = window.__ptx.slice(0, 3); });
   await p2.click('#s-map .nav [data-tab=chat]'); await p2.waitForSelector('#s-list.on');
   await p2.click('#s-list .nav [data-tab=media]'); await p2.waitForSelector('#s-files.on #f-grid .ft');
   check(await p2.locator('#f-grid .ft img').count() >= 1 && (await p2.textContent('#f-sum')).includes('immagin'), 'la scheda File e immagini mostra le immagini di tutte le chat con il riepilogo');
