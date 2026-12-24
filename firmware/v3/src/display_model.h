@@ -65,6 +65,7 @@ struct Input {
   bool receiving = false;
   const char* rxCall = "";
   int rxPct = 0;
+  uint8_t rxKind = 255;                                   // tipo dell'oggetto in arrivo (0 testo, 1 file, 2 immagine); 255 = non noto (25/12/2026: lo schermo diceva «messaggio» anche per un'immagine)
   double rssi = 0, snr = 0;
   // ultimo oggetto ricevuto
   bool haveLast = false;
@@ -284,7 +285,9 @@ inline void buildScreen(const Input& in, Screen* s) {
     if (in.sendPct > 0 && !in.linkLost) s->bar = in.sendPct > 100 ? 100 : in.sendPct;
   } else if (in.receiving) {
     std::snprintf(s->big, sizeof(s->big), "RX %s", in.rxCall[0] ? in.rxCall : "...");
-    if (in.rxPct > 0) std::snprintf(b, sizeof(b), "Ricevo messaggio %d%%", in.rxPct > 100 ? 100 : in.rxPct);
+    const char* rk = in.rxKind <= 2 ? kindName(in.rxKind) : "messaggio";
+    if (in.rxPct > 0) std::snprintf(b, sizeof(b), "Ricevo %s %d%%", rk, in.rxPct > 100 ? 100 : in.rxPct);
+    else if (in.rxKind <= 2) std::snprintf(b, sizeof(b), "Ricevo %s", rk);
     else std::snprintf(b, sizeof(b), "Ricevo il messaggio");
     put(s->l38, sizeof(s->l38), b);
     if (in.distText[0]) std::snprintf(b, sizeof(b), "%s  RSSI %d", in.distText, static_cast<int>(std::lround(in.rssi)));   // come la v2 col messaggio: distanza e RSSI

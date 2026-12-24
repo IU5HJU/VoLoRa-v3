@@ -98,6 +98,7 @@ int main() {
   CHECK(std::strcmp(s.big, "RX IZ5FSN") == 0 && s.bigFits && std::strcmp(s.l38, "Ricevo il messaggio") == 0 && std::strcmp(s.l47, "RSSI -97  SNR 7.5") == 0, "ricezione all'inizio");
   in.rxPct = 63; in.rssi = -120.2; in.snr = -15.0; build(in, &s); dump("ricezione 63%, caso peggiore", s);
   CHECK(std::strcmp(s.l38, "Ricevo messaggio 63%") == 0 && std::strcmp(s.l47, "RSSI -120  SNR -15.0") == 0 && fits(s), "ricezione al 63%%, riga peggiore da 20 caratteri");
+  { auto q = in; q.rxKind = 2; build(q, &s); CHECK(std::strcmp(s.l38, "Ricevo immagine 63%") == 0, "l'OLED dice «immagine» quando l'oggetto in arrivo e' un'immagine"); }
   in.rxCall = "IU5HJU/P"; build(in, &s);
   CHECK(!s.bigFits && std::strcmp(s.big, "RX IU5HJU/P") == 0 && fits(s), "nominativo di 8 caratteri: la riga grande passa al testo piccolo (come la v2)");
   in.receiving = false;

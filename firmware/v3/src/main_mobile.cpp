@@ -538,6 +538,7 @@ static void updateDisplay(double now) {
     in.receiving = rx.receiving() && now - station->lastRxAt() < 30.0;
     in.rxCall = reinterpret_cast<const char*>(rx.peerCall());
     in.rxPct = rx.piecesOffered() > 0 ? 100 * rx.piecesHave() / rx.piecesOffered() : 0;
+    in.rxKind = rx.objType();
     if (in.receiving) { rxSet(4, static_cast<uint8_t>(in.rxPct > 100 ? 100 : in.rxPct), in.rxCall, rxWhat, ""); }                                                // ricevo: l'OLED mostra gia' RX e percento
     else if (rxPh == 4 || (rxPh == 3 && nowSec() - rxPh3At > 60.0)) rxSet(0, 0, "", "", "");                                                       // finita (arrivata o persa) o nessuno e' venuto
     in.rssi = station->lastRssi(); in.snr = station->lastSnr();
