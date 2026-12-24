@@ -930,7 +930,7 @@
       };
       window.VLBle.onArrivo(drena); drena();
     }
-    window.VLCHAT = { openMap: openMap, mapFollow: function () { return mapFollow; }, mapBg: function () { return mapBg; }, mapNote: function () { return mapNote; }, mapXY: function (call) { var p = mapStz.filter(function (x) { return x.call === call; })[0]; return p && mapView ? mapView.px(p) : null; }, openMedia: openMedia, openZoom: openZoom, store: S, openChat: openChat, renderList: renderList, loadSample: loadSample };      // loadSample: solo per le prove di pagina (la voce di menu e' stata tolta il 23/12/2026)
+    window.VLCHAT = { mapDbg: function () { return JSON.stringify({ bg: mapBg, note: mapNote, mode: mapMode, tileOk: tileOk, tileErr: tileErr, follow: mapFollow, free: !!mapFree, pts: mapPts.length, stz: mapStz.length, pack: !!mapPack, online: navigator.onLine, seq: renderMap.seq }); }, openMap: openMap, mapFollow: function () { return mapFollow; }, mapBg: function () { return mapBg; }, mapNote: function () { return mapNote; }, mapXY: function (call) { var p = mapStz.filter(function (x) { return x.call === call; })[0]; return p && mapView ? mapView.px(p) : null; }, openMedia: openMedia, openZoom: openZoom, store: S, openChat: openChat, renderList: renderList, loadSample: loadSample };      // loadSample: solo per le prove di pagina (la voce di menu e' stata tolta il 23/12/2026)
     await renderList();
   })();
 })();

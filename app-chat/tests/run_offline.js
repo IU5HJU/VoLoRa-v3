@@ -307,6 +307,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   // punto fuori zona: ripiega su Internet, e senza rete sui quadrati
   await p2.click('.mctl button:has-text("Tutto")');
   await p2.evaluate(() => { window.__ptx = [...window.__ptx, (Date.now() - 1000) + ';0;1;450000000;90000000']; }); await p2.click('#s-map .top'); await p2.evaluate(() => window.VLCHAT.openMap());
+  console.log('DIAG fuori zona: ' + await p2.evaluate(() => window.VLCHAT.mapDbg()));
   check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'osm' && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Fuori dalla zona'), 'punto fuori zona: sfondo da Internet e la mappa lo dice');
   allowTiles = false; await p2.evaluate(() => { window.__online = false; }); await p2.evaluate(() => window.VLCHAT.openMap()); await p2.waitForTimeout(400);
   check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'quad' && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Fuori dalla zona'), 'fuori zona e senza Internet: quadrati');
