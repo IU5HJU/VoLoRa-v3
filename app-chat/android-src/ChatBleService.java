@@ -1072,6 +1072,10 @@ public class ChatBleService extends Service {
         if (v.length < p + 9 || v.length != p + 9 + (v[p + 8] & 255)) { log("E_TEXT_RX malformato (" + v.length + " byte)"); return; }
         String da = new String(v, 4, cl, java.nio.charset.StandardCharsets.US_ASCII);
         byte[] testo = java.util.Arrays.copyOfRange(v, p + 9, v.length);
+        // Messaggi di SERVIZIO (25/12/2026): non sono per l'utente e non vanno in chat. Per ora il «PRONTO» del destinatario che si e' riavviato in Dati («V3 B>A PRONTO»):
+        // lo usa la scheda del mittente per partire subito; qui resta solo nel diario.
+        String tx = new String(testo, java.nio.charset.StandardCharsets.UTF_8);
+        if (tx.matches("V3 [A-Z0-9/]{1,8}>[A-Z0-9/]{1,8} PRONTO")) { log("servizio (non in chat): " + tx + " da " + da + " (RSSI " + v[1] + ", SNR " + v[2] + ") = il destinatario e' pronto"); return; }
         java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(testo);
         nRicevuti++;
         int n = ChatInbox.aggiungi(this, "text", da, "", testo, c.getValue(), v[1], v[2], true);
