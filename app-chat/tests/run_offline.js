@@ -114,6 +114,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.addInitScript(() => {
     let ls4 = [], ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
     const fire = () => ls.forEach(f => f(Object.assign({}, st)));
+    window.__ev = e => ls3.forEach(f => f(e));                       // prova: la scheda manda un evento di invio
     window.__rx = o => { st = Object.assign({}, st, o, { rxT: Date.now() }); fire(); };       // prova: la scheda manda E_RXSTATE
     const P = {
       stato: async () => Object.assign({}, st),
@@ -134,6 +135,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
       inboxDati: async o => ({ b64: btoa('Ciao dal mare!') }),
       inboxTogli: async o => { (window.__tolti = window.__tolti || []).push(o.n); },
       puntiTx: async () => ({ testo: (window.__ptx || []).join('\n') }),
+      telFatti: async () => { const r = { ids: (window.__telIds || []).join(',') }; window.__telIds = []; return r; },
       viste: async () => ({ testo: (window.__viste || []).join('\n') }),
       puntiTxSvuota: async () => { window.__ptx = []; },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
@@ -250,6 +252,17 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check(/scale\(1\)/.test(await p2.evaluate(() => document.getElementById('z-img').style.transform)), 'un secondo doppio tocco torna a 1x');
   await p2.click('#z-back'); await p2.waitForSelector('#s-chat.on');
   await p2.click('#back'); await p2.waitForSelector('#s-list.on');
+  // tre spunte (25/12/2026): 1 grigia = trasmesso, 1 verde = la scheda del destinatario ha risposto, 2 verdi = il TELEFONO del destinatario l'ha ricevuto
+  { const ids = await p2.evaluate(async () => { const S = window.VLCHAT.store; const a = await S.addMessage({ dir: 'out', kind: 'text', to: 'IZ5FSN', text: 'spunte uno', state: 'sent' }), b = await S.addMessage({ dir: 'out', kind: 'text', to: 'IZ5FSN', text: 'spunte due', state: 'delivered' }); await window.VLCHAT.openChat('IZ5FSN'); return [a, b]; });
+    await p2.waitForSelector('#msgs .b:has-text("spunte due")');
+    const tk = async t => (await p2.locator('#msgs .b:has-text("' + t + '") .tick').first().textContent()).trim();
+    check(await tk('spunte uno') === '\u2713' && await tk('spunte due') === '\u2713', 'trasmesso e consegnato alla scheda: una spunta ciascuno (' + await tk('spunte uno') + ' ' + await tk('spunte due') + ')');
+    check((await p2.locator('#msgs .b:has-text("spunte due")').textContent()).includes('alla scheda del destinatario'), 'la spunta verde dice «alla scheda del destinatario»');
+    const id2 = typeof ids[1] === 'object' ? ids[1].id : ids[1];
+    await p2.evaluate(id => { window.__telIds = [id]; window.__ev({ id: id, fase: 'telefono', pct: 100, esito: 0, codice: 0, motivo: 0, eta: 0, rung: -1 }); }, id2);
+    await p2.waitForFunction(() => [...document.querySelectorAll('#msgs .b')].some(b => b.textContent.includes('spunte due') && b.querySelector('.tick') && b.querySelector('.tick').textContent.trim() === '\u2713\u2713'), null, { timeout: 5000 });
+    check((await p2.locator('#msgs .b:has-text("spunte due")').textContent()).includes('ricevuto dal telefono'), 'conferma del telefono: due spunte verdi e «ricevuto dal telefono»');
+    await p2.click('#back'); await p2.waitForSelector('#s-list.on'); }
   // ricezione in corso: scheda con le fasi sopra l'elenco (E_RXSTATE, v35)
   await p2.evaluate(() => window.__rx({ stato: 'pronto', schedaCall: 'IU5HJU', rxFase: 1, rxValore: 4, rxDa: 'IZ5FSN', rxCosa: 'IMG 15KB' }));
   await p2.waitForSelector('#s-list .rxcard:not([hidden])');

@@ -25,6 +25,8 @@ namespace msg {
 constexpr double kCopyGapS = 1.0;            // pausa fra la fine della prima copia e la seconda
 constexpr double kAckGuardS = 0.8;           // margine, oltre l'aria dell'ACK, in cui si aspetta l'ACK
 constexpr double kAckDelayS = 0.4;           // il ricevente risponde dopo un attimo
+constexpr double kAwaitPhoneS = 1800.0;         // il mittente aspetta il secondo ACK (telefono) 30 minuti
+constexpr double kPhoneAckRepeatS = 8.0;      // il secondo ACK (telefono) si ripete 2 volte a 8 s
 constexpr double kReAckGapS = 3.0;           // una copia arrivata meno di 3 s dopo l'ultimo ACK non ne provoca un altro
 constexpr double kRetryDelayS[] = {10.0, 30.0, 120.0, 600.0};   // fra l'inizio di un tentativo e l'inizio del successivo
 constexpr int kAttempts = 5;
@@ -45,7 +47,7 @@ class Air {
 
 struct Incoming { char frm[9], to[9]; uint8_t ident = 0; bool cq = false, meshcom = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
 // Copy (23/12/2026): una copia e' uscita a questo gradino (campo heard = codice del gradino 0 R5, 1 R10, 2 R11; attempts = numero del tentativo, da 1): l'app mostra a quale gradino e' stato trasmesso
-enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy };
+enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone };       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
 
 class Engine {
@@ -83,6 +85,7 @@ class Engine {
   }
 
   void tick(double now) {
+    lastNow_ = now;
     sendAcks(now);
     if (nq_ == 0) return;
     Out& o = q_[0];
@@ -99,6 +102,7 @@ class Engine {
   }
 
   void onFrame(const uint8_t* f, size_t n, uint8_t rung, int rssi, int snr, double now) {
+    lastNow_ = now;
     if (rung > mesh::kMsgRungR11) return;
     mesh::MsgAck a;
     if (mesh::decodeMsgAck(f, n, &a)) { onAck(a, rung, rssi, snr, now); return; }
@@ -109,6 +113,16 @@ class Engine {
   // Primo identificativo dopo l'accensione (24/12/2026): un riavvio (ogni cambio di modo riavvia la scheda!) rimetteva il contatore a 0 e, nei 15 minuti di scarto delle copie, i primi messaggi
   // nuovi del mittente passavano per copie dei vecchi: ACK mandato, niente al telefono. Dalla main si passa un valore casuale.
   void setFirstIdent(uint8_t v) { ident_ = v; }
+  // Il telefono ha SALVATO il messaggio di `frm` con quell'identificativo (C_MSG_RX_ACK): si manda il secondo ACK (25/12/2026). Se il primo ACK non e' ancora partito, i due si fondono.
+  void phoneHas(const char* frm, uint8_t ident) {
+    for (auto& e : seen_) {
+      if (!(e.used && e.ident == ident && e.ackReq && !strcasecmp(e.frm, frm) && lastNow_ - e.t <= kDedupeS)) continue;
+      e.phone = true;
+      for (auto& p : pend_) if (p.due > 0 && p.ident == ident && !strcasecmp(p.to, frm)) { p.phone = true; p.again = 2; return; }
+      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.to, sizeof p.to, "%s", frm); p.ident = ident; p.heard = e.mask ? e.mask : 1; p.rung = e.rung; p.rssi = e.rssi; p.snr = e.snr; p.phone = true; p.again = 2; p.due = lastNow_ + 0.05; return; }
+      return;                                                                  // nessun posto: il secondo ACK partira' con il prossimo duplicato (il flag e' in e.phone)
+    }
+  }
   uint32_t droppedFull() const { return dropFull_; }                          // messaggi arrivati e ACKati ma persi perche' la coda verso il telefono era piena
   uint32_t dupCount() const { return dupN_; }                                 // copie scartate (stesso mittente, identificativo e testo)
   bool takeIncoming(Incoming* o) { if (!nin_) return false; *o = in_[0]; for (int i = 1; i < nin_; i++) in_[i - 1] = in_[i]; nin_--; return true; }
@@ -121,8 +135,9 @@ class Engine {
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { char to[9]; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
-  struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; };
-  struct PendAck { char to[9]; uint8_t ident, heard, rung; double due; int rssi, snr; };
+  struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
+  struct AwaitPhone { char to[9]; uint8_t ident; double t; bool used; };
+  struct PendAck { char to[9]; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; };
 
   static void up(char* d, const char* s) { size_t i = 0; for (; s[i] && i < 8; i++) d[i] = static_cast<char>(toupper(static_cast<unsigned char>(s[i]))); d[i] = 0; }
   Peer* findPeer(const char* call) { char c[9]; up(c, call); for (auto& p : peers_) if (p.used && !strcmp(p.call, c)) return &p; return nullptr; }
@@ -194,12 +209,18 @@ class Engine {
   void onAck(const mesh::MsgAck& a, uint8_t rung, int rssi, int snr, double now) {
     if (strcasecmp(a.to, me_) != 0) return;
     notePeer(a.frm, a.heard, rssi, snr, now);
-    if (nq_ == 0) return;
-    Out& o = q_[0];
-    if (o.cq || o.ident != a.ident || strcasecmp(a.frm, o.to) != 0) return;
     (void)rung;
-    pushStatus(o.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, attempt_ + (ph_ == Ph::WaitAttempt || ph_ == Ph::Idle ? 0 : 1));
-    finish(now);
+    if (nq_ > 0) {
+      Out& o = q_[0];
+      if (!o.cq && o.ident == a.ident && !strcasecmp(a.frm, o.to)) {
+        pushStatus(o.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, attempt_ + (ph_ == Ph::WaitAttempt || ph_ == Ph::Idle ? 0 : 1));
+        if (a.phone) pushStatus(o.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0);
+        else { AwaitPhone* w = &aw_[0]; for (auto& e : aw_) { if (!e.used || now - e.t > kAwaitPhoneS) { w = &e; break; } if (e.t < w->t) w = &e; } snprintf(w->to, sizeof w->to, "%s", o.to); w->ident = o.ident; w->t = now; w->used = true; }       // il secondo ACK puo' arrivare dopo
+        finish(now);
+        return;
+      }
+    }
+    if (a.phone) for (auto& e : aw_) if (e.used && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) { pushStatus(e.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0); e.used = false; return; }       // ACK tardivo: il telefono ha il messaggio
   }
   void onMsg(const mesh::Msg& m, uint8_t rung, int rssi, int snr, double now) {
     const bool forMe = strcasecmp(m.to, me_) == 0, cq = mesh::isCqCall(m.to);
@@ -213,7 +234,7 @@ class Engine {
     if (!s) {
       Seen* old = &seen_[0];
       for (auto& e : seen_) { if (!e.used || now - e.t > kDedupeS) { old = &e; break; } if (e.t < old->t) old = &e; }
-      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->h = th; s->t = now; s->lastAck = -1e9; s->mask = 0;
+      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->h = th; s->t = now; s->lastAck = -1e9; s->mask = 0; s->phone = false; s->ackReq = forMe && m.ack;
       if (nin_ >= kInbox) dropFull_++;
       if (nin_ < kInbox) {
         Incoming& in = in_[nin_++];
@@ -223,20 +244,20 @@ class Engine {
       }
     }
     if (s && s->mask) dupN_++;
-    s->mask |= bit;
+    s->mask |= bit; s->rung = rung; s->rssi = rssi; s->snr = snr;
     if (forMe && m.ack && now - s->lastAck > kReAckGapS) {
-      for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm)) { p.heard |= bit; return; }       // ACK gia' in programma: si aggiunge il gradino
-      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.to, sizeof p.to, "%s", m.frm); p.ident = m.ident; p.heard = s->mask; p.rung = rung; p.rssi = rssi; p.snr = snr; p.due = now + kAckDelayS; return; }
+      for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm)) { p.heard |= bit; if (s->phone) { p.phone = true; if (!p.again) p.again = 2; } return; }       // ACK gia' in programma: si aggiunge il gradino
+      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.to, sizeof p.to, "%s", m.frm); p.ident = m.ident; p.heard = s->mask; p.rung = rung; p.rssi = rssi; p.snr = snr; p.phone = s->phone; p.again = s->phone ? 2 : 0; p.due = now + kAckDelayS; return; }
     }
   }
   void sendAcks(double now) {
     for (auto& p : pend_) {
       if (p.due <= 0 || now < p.due) continue;
       uint8_t b[32];
-      const size_t n = mesh::encMsgAck(b, sizeof b, me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr));
+      const size_t n = mesh::encMsgAck(b, sizeof b, me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr), p.phone);
       if (n && air_->send(b, n, p.rung)) {
         for (auto& e : seen_) if (e.used && e.ident == p.ident && !strcasecmp(e.frm, p.to)) e.lastAck = now;
-        p.due = 0;
+        if (p.phone && p.again) { p.again--; p.due = now + kPhoneAckRepeatS; } else { p.due = 0; p.phone = false; p.again = 0; }       // il secondo ACK si ripete: il mittente potrebbe non ascoltare in quel momento
       }
     }
   }
@@ -244,7 +265,8 @@ class Engine {
   Air* air_;
   char me_[9];
   uint8_t pos_[7];
-  uint8_t ident_ = 0; uint32_t dropFull_ = 0, dupN_ = 0;
+  uint8_t ident_ = 0; uint32_t dropFull_ = 0, dupN_ = 0; double lastNow_ = 0;
+  AwaitPhone aw_[4] = {};
   Out q_[kQueueMax]; int nq_ = 0;
   Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0; bool sentEmitted_ = false;
   uint8_t step_[6]; int ns_ = 0, si_ = 0; uint8_t copied_ = 0;

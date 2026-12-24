@@ -21,7 +21,8 @@
   }
   function tickOf(m) {
     if (m.dir !== 'out') return null;
-    if (m.state === 'delivered') return ['\u2713\u2713', 'tick'];
+    if (m.state === 'phone') return ['\u2713\u2713', 'tick'];                       // il TELEFONO del destinatario ha il messaggio
+    if (m.state === 'delivered') return ['\u2713', 'tick'];                         // la scheda del destinatario ha risposto (ACK radio)
     if (m.state === 'sent') return ['\u2713', 'tick w'];
     if (m.state === 'failed' || m.state === 'interrupted') return ['!', 'tick x'];
     return null;
@@ -90,7 +91,7 @@
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
     if (m.state === 'sending') { var pr = progress[m.id] || {}, t0 = (radio[m.id] || {}).t0; return 'in invio' + (pr.pct ? ' ' + pr.pct + '%' : '') + (t0 ? ' \u00b7 da ' + Math.round((Date.now() - t0) / 1000) + ' s' : ''); }
     if (m.state === 'failed' && m.meta && m.meta.err) return 'non consegnato: ' + m.meta.err;
-    return { queued: 'in coda', sent: 'inviato', delivered: 'consegnato', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
+    return { queued: 'in coda', sent: 'inviato', delivered: m.kind === 'text' ? 'alla scheda del destinatario' : 'consegnato alla scheda', phone: 'ricevuto dal telefono', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
 
   var PLAY_SVG = '<svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg>', STOP_SVG = '<svg viewBox="0 0 10 12"><path d="M1 1h8v10H1z"/></svg>', suonando = null;
@@ -650,15 +651,28 @@
   }
   Array.prototype.forEach.call(document.querySelectorAll('.modobar button'), function (b) { b.addEventListener('click', tornaInVoce); });
   async function refreshOpen() { if (cur) { await renderChat(); } else { await renderList(); } }
+  // operazioni sui messaggi inviati in fila (la conferma del telefono non deve sorpassare la «consegnato alla scheda»)
+  var codaOp = Promise.resolve();
+  function coda(fn) { codaOp = codaOp.then(fn).catch(function () { /* una alla volta */ }); return codaOp; }
+  // il telefono del destinatario ha il messaggio (secondo ACK): gli id arrivano dal servizio, anche se l'app era chiusa quando e' successo
+  async function consumaTel() {
+    var ids = []; try { ids = await window.VLBle.telFatti(); } catch (e) { return; }
+    for (var i = 0; i < ids.length; i++) {
+      var m = await S.getMessage(ids[i]); if (!m || m.state === 'phone') continue;
+      var meta = Object.assign({}, m.meta || {}); if (meta.radio && meta.radio.righe) meta.radio.righe = meta.radio.righe.concat([{ t: Date.now(), txt: 'Il telefono del destinatario ha ricevuto il messaggio' }]).slice(-12);
+      await S.updateMessage(m.id, { state: 'phone', meta: meta });
+    }
+    if (ids.length) await refreshOpen();
+  }
   async function fineInvio(e) {
     var m = await S.getMessage(e.id); if (!m) { sendingId = null; return; }
     var meta = Object.assign({}, m.meta || {}), st;
     delete progress[e.id];
-    if (e.esito === 0) st = m.to === 'CQ' ? 'sent' : 'delivered';
+    if (e.esito === 0) st = m.to === 'CQ' ? 'sent' : (m.state === 'phone' ? 'phone' : 'delivered');
     else { st = 'failed'; meta.err = e.esito === 2 ? 'annullato' : (e.codice && ERRORI[e.codice]) || (e.motivo && DIAG[e.motivo]) || 'trasmissione radio fallita'; }
     var rd = radio[e.id]; delete radio[e.id];
     if (rd && e.esito === 0 && e.motivo && m.kind === 'text') { var hs = []; if (e.motivo & 1) hs.push('R5'); if (e.motivo & 2) hs.push('R10'); if (e.motivo & 4) hs.push('R11'); radioRiga2(rd, 'Il destinatario ha sentito la copia a: ' + hs.join(', ')); }
-    if (rd) { radioRiga2(rd, e.esito === 0 ? 'Consegnato' : e.esito === 2 ? 'Annullato' : 'Fallito' + (meta.err ? ': ' + meta.err : '')); meta.radio = { rung: rd.rung, eta: rd.eta, durataS: Math.round((Date.now() - rd.t0) / 1000), righe: rd.righe.slice(-16) }; }
+    if (rd) { radioRiga2(rd, e.esito === 0 ? (m.kind === 'text' ? 'La scheda del destinatario ha risposto (ACK): aspetto il telefono' : 'Consegnato alla scheda del destinatario') : e.esito === 2 ? 'Annullato' : 'Fallito' + (meta.err ? ': ' + meta.err : '')); meta.radio = { rung: rd.rung, eta: rd.eta, durataS: Math.round((Date.now() - rd.t0) / 1000), righe: rd.righe.slice(-16) }; }
     await S.updateMessage(e.id, { state: st, meta: meta });
     if (sendingId === e.id) sendingId = null;
     await refreshOpen(); nextSend();
@@ -674,7 +688,8 @@
         var rc = radioDi(e.id); if (e.rung >= 0) rc.rung = e.rung;
         radioRiga(e.id, 'Tentativo ' + e.pct + ': copia trasmessa a R' + e.rung + ' (' + rungKind(e.rung) + ')'); radioOra(e.id, 'Copia a R' + e.rung + ' trasmessa (tentativo ' + e.pct + '): aspetto l\'ACK'); refreshOpen(); return;
       }
-      if (e.fase === 'fine') { if (e.rung >= 0 && e.esito === 0) radioDi(e.id).rung = e.rung; fineInvio(e); return; }
+      if (e.fase === 'fine') { if (e.rung >= 0 && e.esito === 0) radioDi(e.id).rung = e.rung; coda(function () { return fineInvio(e); }); return; }
+      if (e.fase === 'telefono') { coda(consumaTel); return; }
       if (e.fase === 'trasmesso') {                         // messaggio corto trasmesso: «inviato»; la conferma (ACK) arriva dopo e la coda puo' proseguire
         radioRiga(e.id, 'Trasmesso: aspetto la conferma (ACK) del destinatario'); radioOra(e.id, 'Trasmesso: aspetto l\'ACK; se non arriva la scheda ritenta dopo 10 s, 30 s, 2 min e 10 min');
         S.updateMessage(e.id, { state: 'sent' }).then(function () { if (sendingId === e.id) sendingId = null; refreshOpen(); nextSend(); }); return;
@@ -691,7 +706,8 @@
       if (r.rung !== vecchio && r.rung >= 0 && r.size) { r.eta = Math.max(1, Math.round(r.size * 8 / NETBPS[r.rung])); }          // il tempo dei dati si rifa' per il gradino in uso (prima restava quello di R10: «lento, 9 min» anche a R1)
       radioRiga(e.id, t); radioOra(e.id, faseOra(e, r)); refreshOpen();
     });
-    window.VLBle.onStato(function () { nextSend(); continuaPassaggio(); });
+    window.VLBle.onStato(function () { nextSend(); continuaPassaggio(); coda(consumaTel); });
+    coda(consumaTel);
     window.VLBle.onRiproduzione(function () { fineSuono(); });
     setInterval(function () { nextSend(); continuaPassaggio(); }, 5000);
   }

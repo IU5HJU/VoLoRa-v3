@@ -663,8 +663,35 @@ public class ChatBleService extends Service {
     }
 
     // E_MSG_STATE 0x99: [0x99, identificativo, 0 trasmesso / 1 consegnato / 2 non consegnato, gradini sentiti, rssi, snr, tentativi]
+    // SECONDO ACK (25/12/2026): E_MSG_STATE di tipo 4 = il TELEFONO del destinatario ha salvato il messaggio. Puo' arrivare molto dopo la consegna alla scheda (anche dopo un riavvio dell'app):
+    // si tiene l'elenco dei messaggi consegnati alla scheda (identificativo -> id dell'app, 30 minuti, file msgtel.txt) e, a conferma ricevuta, l'id va in telfatti.txt finche' la pagina lo legge.
+    private static java.io.File fileTel(String n) { return ctxDiario == null ? null : new java.io.File(ctxDiario.getFilesDir(), n); }
+    private static synchronized String leggiFile(java.io.File f) {
+        if (f == null || !f.exists()) return "";
+        try { byte[] b = new byte[(int) f.length()]; java.io.FileInputStream in = new java.io.FileInputStream(f); int n = 0; while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; } in.close(); return new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8); } catch (java.io.IOException e) { return ""; }
+    }
+    private static synchronized void scriviFile(java.io.File f, String t) { if (f == null) return; try { java.io.FileOutputStream o = new java.io.FileOutputStream(f, false); o.write(t.getBytes(java.nio.charset.StandardCharsets.UTF_8)); o.close(); } catch (java.io.IOException e) { /* niente */ } }
+    private static synchronized void attesaTelAggiungi(int ident, long id) {
+        long ora = System.currentTimeMillis(); StringBuilder sb = new StringBuilder();
+        for (String r : leggiFile(fileTel("msgtel.txt")).split("\n")) { String[] c = r.split(";"); if (c.length < 3) continue; try { if (ora - Long.parseLong(c[2]) > 1800000L || Integer.parseInt(c[0]) == ident) continue; } catch (NumberFormatException e) { continue; } sb.append(r).append('\n'); }
+        sb.append(ident).append(';').append(id).append(';').append(ora).append('\n'); scriviFile(fileTel("msgtel.txt"), sb.toString());
+    }
+    private static synchronized long attesaTelPrendi(int ident) {
+        long ora = System.currentTimeMillis(), trovato = -1; StringBuilder sb = new StringBuilder();
+        for (String r : leggiFile(fileTel("msgtel.txt")).split("\n")) { String[] c = r.split(";"); if (c.length < 3) continue; try { if (ora - Long.parseLong(c[2]) > 1800000L) continue; if (Integer.parseInt(c[0]) == ident) { trovato = Long.parseLong(c[1]); continue; } } catch (NumberFormatException e) { continue; } sb.append(r).append('\n'); }
+        scriviFile(fileTel("msgtel.txt"), sb.toString()); return trovato;
+    }
+    /** Gli id dei messaggi il cui telefono ha confermato e che la pagina non ha ancora letto: «12,15» (vuoto se nessuno). Si svuota alla lettura. */
+    public static synchronized String telFattiPrendi() { String t = leggiFile(fileTel("telfatti.txt")).trim(); if (!t.isEmpty()) scriviFile(fileTel("telfatti.txt"), ""); return t.replace('\n', ','); }
     private void msgStato(byte[] v) {
         if (v.length < 7) return;
+        if ((v[2] & 255) == 4) {                                              // secondo ACK: il telefono del destinatario ha il messaggio
+            long id = attesaTelPrendi(v[1] & 255);
+            if (id < 0) { log("secondo ACK (telefono) per un messaggio che non conosco (identificativo " + (v[1] & 255) + ")"); return; }
+            synchronized (ChatBleService.class) { scriviFile(fileTel("telfatti.txt"), leggiFile(fileTel("telfatti.txt")) + id + "\n"); }
+            log("messaggio " + id + ": il TELEFONO del destinatario l'ha ricevuto (secondo ACK)");
+            Msg m = new Msg(); m.id = id; avvisoMsg(m, "telefono", 100, 0, 0, 0); return;
+        }
         Msg m = msgInCorso.get(v[1] & 255);
         if (m == null) { log("E_MSG_STATE per un messaggio sconosciuto (" + (v[1] & 255) + ")"); return; }
         int kind = v[2] & 255, heard = v[3] & 255;
@@ -680,6 +707,7 @@ public class ChatBleService extends Service {
             else avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
         } else if (kind == 1) {
             m.rung = (heard & 1) != 0 ? 5 : (heard & 2) != 0 ? 10 : 11;
+            attesaTelAggiungi(m.ident, m.id);                                                       // il secondo ACK (telefono) puo' arrivare dopo
             msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 0, 0, heard);        // motivo = maschera dei gradini sentiti (bit 0 R5, bit 1 R10, bit 2 R11)
         } else { msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 1, 100, 0); }
     }

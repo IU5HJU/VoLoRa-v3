@@ -264,18 +264,18 @@ inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
   memcpy(m->text, b + base + 1, n); m->text[n] = 0; m->len = n;
   return true;
 }
-struct MsgAck { char frm[9], to[9]; uint8_t ident = 0, heard = 0; int8_t rssi = 0, snr = 0; };
-inline size_t encMsgAck(uint8_t* out, size_t cap, const char* frm, const char* to, uint8_t ident, uint8_t heard, int8_t rssi, int8_t snr) {
+struct MsgAck { char frm[9], to[9]; uint8_t ident = 0, heard = 0; int8_t rssi = 0, snr = 0; bool phone = false; };       // phone: secondo ACK, «il telefono del destinatario ha salvato il messaggio» (25/12/2026)
+inline size_t encMsgAck(uint8_t* out, size_t cap, const char* frm, const char* to, uint8_t ident, uint8_t heard, int8_t rssi, int8_t snr, bool phone = false) {
   uint8_t f[6], t[6];
   if (cap < 18 || heard < 1 || heard > 7 || !packCall(frm, f) || !packCall(to, t)) return 0;
   out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubMsgAck;
-  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); out[14] = ident; out[15] = heard; out[16] = static_cast<uint8_t>(rssi); out[17] = static_cast<uint8_t>(snr);
+  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); out[14] = ident; out[15] = static_cast<uint8_t>(heard | (phone ? 8 : 0)); out[16] = static_cast<uint8_t>(rssi); out[17] = static_cast<uint8_t>(snr);
   return 18;
 }
 inline bool decodeMsgAck(const uint8_t* b, size_t len, MsgAck* a) {
-  if (len != 18 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubMsgAck || b[15] < 1 || b[15] > 7) return false;
+  if (len != 18 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubMsgAck || (b[15] & 0xF0) != 0 || (b[15] & 7) < 1) return false;
   if (!unpackCall(b + 2, a->frm) || !unpackCall(b + 8, a->to) || !a->frm[0] || !a->to[0]) return false;
-  a->ident = b[14]; a->heard = b[15]; a->rssi = static_cast<int8_t>(b[16]); a->snr = static_cast<int8_t>(b[17]);
+  a->ident = b[14]; a->heard = static_cast<uint8_t>(b[15] & 7); a->phone = (b[15] & 8) != 0; a->rssi = static_cast<int8_t>(b[16]); a->snr = static_cast<int8_t>(b[17]);
   return true;
 }
 

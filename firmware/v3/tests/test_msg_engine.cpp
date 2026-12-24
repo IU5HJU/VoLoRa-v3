@@ -103,6 +103,34 @@ int main() {
     CHECK(got == 1 && got2 == 1 && tx == "secondo", "dopo un riavvio del mittente il messaggio con lo stesso identificativo ma testo diverso arriva (%d, %d)", got, got2);
     CHECK(b.droppedFull() == 0, "nessun messaggio perso per coda piena");
   }
+  { // 2e. tre spunte (25/12/2026): primo ACK = la scheda del destinatario ha il messaggio; secondo ACK = il TELEFONO l'ha salvato (anche molto dopo); ripetuto, ma il mittente lo segna una volta sola
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]);
+    const int id = a.submit("IZ5FSN", T("tre spunte"), 10, false, 0);
+    run(w, a, b, 10.0);
+    msg::Status st; int d = countKind(a, msg::StatusKind::Delivered, &st);
+    CHECK(d == 1, "primo ACK: la scheda del destinatario ha il messaggio (%d)", d);
+    run(w, a, b, 60.0);
+    CHECK(countKind(a, msg::StatusKind::Phone) == 0, "senza conferma del telefono nessun secondo ACK");
+    b.phoneHas("IU5HJU", static_cast<uint8_t>(id));
+    run(w, a, b, 120.0);                                                   // il secondo ACK parte e si ripete 2 volte
+    CHECK(countKind(a, msg::StatusKind::Phone) == 1, "il mittente segna «telefono» UNA volta anche se l'ACK si ripete");
+  }
+  { // 2f. se il telefono conferma subito, i due ACK si fondono: Delivered e Phone insieme
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]);
+    const int id = a.submit("IZ5FSN", T("subito"), 6, false, 0);
+    bool done = false;
+    for (double t = 0.05; t < 30 && !done; t += 0.05) { run(w, a, b, t); msg::Incoming in; if (b.takeIncoming(&in)) { b.phoneHas("IU5HJU", static_cast<uint8_t>(id)); done = true; } }
+    run(w, a, b, 40.0);
+    int d = 0, ph = 0; msg::Status s; while (a.takeStatus(&s)) { if (s.kind == msg::StatusKind::Delivered) d++; if (s.kind == msg::StatusKind::Phone) ph++; }
+    CHECK(done && d == 1 && ph == 1, "conferma pronta prima del primo ACK: un solo ACK con il bit del telefono (Delivered %d, Phone %d)", d, ph);
+  }
+  { // 2g. frame: il bit del telefono e la compatibilita' (un byte > 7 lo rifiuta un decodificatore vecchio, i bit alti restano vietati)
+    uint8_t f[18]; CHECK(mesh::encMsgAck(f, sizeof f, "IZ5FSN", "IU5HJU", 7, 2, -50, 9, true) == 18 && f[15] == 0x0A, "gradini R10 + telefono = 0x0A");
+    mesh::MsgAck a; CHECK(mesh::decodeMsgAck(f, 18, &a) && a.phone && a.heard == 2, "decodifica: telefono e gradini");
+    f[15] = 0x1A; CHECK(!mesh::decodeMsgAck(f, 18, &a), "bit alti a 1: rifiutato");
+    f[15] = 0x08; CHECK(!mesh::decodeMsgAck(f, 18, &a), "solo il bit del telefono senza gradini: rifiutato");
+    CHECK(mesh::encMsgAck(f, sizeof f, "IZ5FSN", "IU5HJU", 7, 2, -50, 9) == 18 && f[15] == 2, "senza telefono il frame e' identico a prima");
+  }
   { // 3. memoria: il messaggio dopo, se B ci ha sentito a R5, parte solo a R5
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;      // B in Voce: R10 non lo sente
     a.submit("IZ5FSN", T("uno"), 3, false, 0); run(w, a, b, 20);

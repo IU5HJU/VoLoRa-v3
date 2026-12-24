@@ -175,7 +175,7 @@ class LiveBridge : public img::ObjectSource {
         ok = msgCommand(b, n);
       } else if (c == C_MSG_RX_ACK) {                                // [identificativo, lunghezza mittente, mittente]: il telefono ha SALVATO il messaggio, la scheda lo libera (25/12/2026)
         if (n < 3 || n != static_cast<size_t>(3 + b[2])) ok = false;
-        else for (auto& m : pm_) if (m.used && m.ident == b[1] && strlen(m.frm) == b[2] && !strncasecmp(m.frm, reinterpret_cast<const char*>(b + 3), b[2])) { m.used = false; break; }
+        else for (auto& m : pm_) if (m.used && m.ident == b[1] && strlen(m.frm) == b[2] && !strncasecmp(m.frm, reinterpret_cast<const char*>(b + 3), b[2])) { m.used = false; if (msg_) msg_->phoneHas(m.frm, m.ident); break; }
       } else if (c == C_RX_FROM) {                                   // [obj(2), offset(3)]: il telefono ha perso dei pezzi: si rimanda da quel punto
         if (n != 6) ok = false;
         else {
@@ -232,10 +232,11 @@ class LiveBridge : public img::ObjectSource {
     return true;
   }
   // gli eventi del motore verso il telefono (solo a telefono collegato: altrimenti restano nelle code del motore)
+  // (gli stati dei messaggi propri, E_MSG_STATE, escono solo dopo il saluto C_HELLO: prima l'app non e' abbonata e andrebbero persi, 25/12/2026)
   void pollMsg(double now) {
     if (!msg_) return;
     msg::Status s;
-    while (connected_ && msg_->takeStatus(&s)) { const uint8_t o[7] = {E_MSG_STATE, s.ident, static_cast<uint8_t>(s.kind), s.heard, static_cast<uint8_t>(static_cast<int8_t>(s.rssi)), static_cast<uint8_t>(static_cast<int8_t>(s.snr)), static_cast<uint8_t>(s.attempts)}; notify(o, 7); }
+    while (connected_ && helloSeen_ && msg_->takeStatus(&s)) { const uint8_t o[7] = {E_MSG_STATE, s.ident, static_cast<uint8_t>(s.kind), s.heard, static_cast<uint8_t>(static_cast<int8_t>(s.rssi)), static_cast<uint8_t>(static_cast<int8_t>(s.snr)), static_cast<uint8_t>(s.attempts)}; notify(o, 7); }
     { static uint32_t lastFull = 0; const uint32_t df = msg_->droppedFull(); if (df != lastFull) { lastFull = df; char l[96]; snprintf(l, sizeof l, "messaggi: %u persi, coda verso il telefono piena", static_cast<unsigned>(df)); sink_->log(l); } }
     // MESSAGGI ARRIVATI DALLA RADIO (25/12/2026): non si buttano piu' appena passati al telefono. Prima uscivano nel momento in cui il telefono si collegava, quando l'app non aveva ancora
     // fatto l'abbonamento agli eventi: sparivano senza traccia (la scheda li aveva ACKati, il mittente vedeva la doppia spunta). Ora restano nella scheda finche' il telefono li CONFERMA

@@ -51,5 +51,9 @@ check(fm.decode(bytes(bad2)) is None, "un frame con la spunta MeshCom ma testo n
 # copie: stesso mittente e identificativo entro 60 s = la seconda copia
 dd = testi.TextDedupe()
 check(not dd.is_copy("IU5HJU", 7, 0.0) and dd.is_copy("IU5HJU", 7, 1.0) and not dd.is_copy("IU5HJU", 8, 2.0), "la seconda copia (stesso mittente e identificativo) si scarta, un altro identificativo no")
+# secondo ACK (telefono, 25/12/2026): bit 3 del byte dei gradini, gli altri bit alti restano zero
+fa = fm.enc_msg_ack("IZ5FSN", "IU5HJU", 7, 2, -50, 9, phone=True)
+check(fa[15] == 0x0A and len(fa) == 18, "MSG_ACK con il bit del telefono: byte dei gradini 0x0A")
+check(fm.enc_msg_ack("IZ5FSN", "IU5HJU", 7, 2, -50, 9)[15] == 2, "senza telefono il frame e' identico a prima")
 print("TUTTE LE PROVE PASSATE" if not fails else "FALLITE: %d" % fails)
 sys.exit(1 if fails else 0)

@@ -721,6 +721,10 @@ int main() {
     const auto& e = r.pB.msgRx[0]; std::vector<uint8_t> ack = {C_MSG_RX_ACK, e[5], e[6]}; ack.insert(ack.end(), e.begin() + 7, e.begin() + 7 + e[6]);
     r.brB.onCommand(ack.data(), ack.size()); r.brB.poll(r.w.t + 20.0); r.brB.poll(r.w.t + 40.0);
     CHECK(r.pB.msgRx.size() == 2, "con la conferma del telefono non si rimanda piu' (%zu)", r.pB.msgRx.size());
+    g_cond = [&r] { for (const auto& e : r.pA.msgStates) if (e[2] == 4) return true; return false; };
+    r.w.run(r.w.t + 80.0, condStop);
+    int ph = 0; for (const auto& e : r.pA.msgStates) if (e[2] == 4) ph++;
+    CHECK(ph == 1, "il mittente riceve lo stato 4: il telefono del destinatario ha il messaggio (%d)", ph);
   }
   // 10g. dopo «SI RIAVVIO» la scheda riparte e il Bluetooth torna dopo ~10 s, la sessione radio dura di piu' (23/12/2026): finestra senza telefono, oggetto tenuto, poi consegnato
   {

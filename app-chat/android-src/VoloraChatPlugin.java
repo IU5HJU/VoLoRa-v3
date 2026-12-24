@@ -278,6 +278,9 @@ public class VoloraChatPlugin extends Plugin {
     public void puntiTx(PluginCall call) { JSObject o = new JSObject(); o.put("testo", ChatBleService.puntiTxTesto()); call.resolve(o); }
 
     @PluginMethod
+    public void telFatti(PluginCall call) { JSObject o = new JSObject(); o.put("ids", ChatBleService.telFattiPrendi()); call.resolve(o); }
+
+    @PluginMethod
     public void viste(PluginCall call) { JSObject o = new JSObject(); o.put("testo", ChatBleService.visteTesto()); call.resolve(o); }
 
     @PluginMethod
