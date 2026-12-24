@@ -2,6 +2,7 @@
 // Tre motori (mittente M, nodo N, destinatario D) su una radio simulata: la portata si sceglie per gradino. Prova sul PC; mai su schede.
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "../src/msg_engine.h"
@@ -17,17 +18,19 @@ struct Node : msg::Air {
   void rest() override { listenRung = 1; }
 };
 struct Radio {
-  std::vector<Node*> n; double t = 0; bool reach[3][3][3];      // reach[rung][da][a]
+  std::vector<Node*> n; double t = 0; bool reach[3][4][4];      // reach[rung][da][a]
+  struct Pend { double at; int from, rung; std::vector<uint8_t> f; }; std::vector<Pend> pend;
+  void deliver() { for (size_t i = 0; i < pend.size();) { if (pend[i].at > t) { i++; continue; } Pend p = pend[i]; pend.erase(pend.begin() + static_cast<long>(i)); const int g = p.rung; for (Node* o : n) if (o->id != p.from && reach[g][p.from][o->id] && o->listenRung == g) o->e->onFrame(p.f.data(), p.f.size(), static_cast<uint8_t>(p.rung), -60, 8, t); } }
   std::vector<std::pair<int,int>> log;                           // (da, gradino) di ogni frame in aria
   std::vector<std::vector<uint8_t>> frames;
   Radio() { memset(reach, 0, sizeof reach); }
 };
 bool Node::send(const uint8_t* f, size_t len, uint8_t rung) {
   w->log.push_back({id, rung}); w->frames.push_back(std::vector<uint8_t>(f, f + len));
-  for (Node* o : w->n) if (o != this && w->reach[rung == 0 ? 0 : rung == 1 ? 1 : 2][id][o->id] && o->listenRung == (rung == 0 ? 0 : rung == 1 ? 1 : 2)) o->e->onFrame(f, len, static_cast<uint8_t>(rung), -60, 8, w->t);
+  w->pend.push_back({w->t + frameAirtimeS(msg::kRungId[rung], static_cast<int>(len)), id, rung, std::vector<uint8_t>(f, f + len)});       // il frame arriva a FINE trasmissione (come in aria)
   return true;
 }
-static void run(Radio& r, double secs) { const double end = r.t + secs; while (r.t < end) { for (Node* x : r.n) x->e->tick(r.t); r.t += 0.05; } }
+static void run(Radio& r, double secs) { const double end = r.t + secs; while (r.t < end) { for (Node* x : r.n) x->e->tick(r.t); r.deliver(); r.t += 0.05; } }
 int main() {
   Radio r; Node M(&r, 0), N(&r, 1), D(&r, 2); r.n = {&M, &N, &D};
   msg::Engine eM("IU5HJU", &M), eN("IU5HJU/N", &N), eD("IZ5FSN", &D); M.e = &eM; N.e = &eN; D.e = &eD; eN.setRelay(true);
@@ -61,5 +64,45 @@ int main() {
     const size_t k = mesh::encMsg(buf, sizeof buf, "IU5HJU", "IZ5FSN", pos, 5, reinterpret_cast<const uint8_t*>("x"), 1, true, mesh::kMsgRungR5, nullptr, false, true);
     b.onFrame(buf, k, 0, -60, 8, 1.0); run(r2, 5.0);
     CHECK(b.relayedCount() == 0); }                                                           // frame con il bit «ripetuto»: il nodo non lo ripete
+  // INSTRADAMENTO VERSO IL REFLECTOR (25/12/2026): S vicino al nodo N1, D vicino al nodo N2, S e D lontani e N1 non sente D; N1 e N2 si parlano solo attraverso il reflector (rete finta)
+  { Radio r3; Node S(&r3, 0), N1(&r3, 1), D(&r3, 2), N2(&r3, 3); r3.n = {&S, &N1, &D, &N2};
+    msg::Engine eS("IU5HJU", &S), e1("IU5HJU/N", &N1), eD("IZ5FSN", &D), e2("IK5PWR/N", &N2); S.e = &eS; N1.e = &e1; D.e = &eD; N2.e = &e2; e1.setRelay(true); e2.setRelay(true);
+    for (int g = 0; g < 3; g++) { r3.reach[g][0][1] = r3.reach[g][1][0] = true; r3.reach[g][3][2] = r3.reach[g][2][3] = true; }
+    struct Net : msg::RelayNet {
+      msg::Engine *a, *b; const char* ca; const char* cb; bool bHearsD = true; std::vector<std::string> log; double* t; int esito = 0;
+      struct Side : msg::RelayNet { Net* n; bool second; bool online() override { return true; } bool heardRecently(const char* c, double) override { return second && !strcasecmp(c, "IZ5FSN"); }
+        bool forward(const char* dest, const uint8_t* f, size_t len) override { return n->fwd(second, dest, f, len); } };
+      Side sa, sb;
+      bool online() override { return true; } bool heardRecently(const char*, double) override { return false; } bool forward(const char*, const uint8_t*, size_t) override { return false; }
+      bool fwd(bool fromB, const char* dest, const uint8_t* f, size_t len) {
+        msg::Engine* from = fromB ? b : a; msg::Engine* to = fromB ? a : b; const char* origin = fromB ? cb : ca;
+        const bool known = fromB ? !strcasecmp(dest, ca) : (bHearsD ? true : false);
+        log.push_back(std::string(fromB ? "N2>" : "N1>") + dest + (f[1] == 15 ? " MSG" : " ACK"));
+        if (!known) { from->onNetResult(dest, 1, *t); return true; }
+        if (f[1] == mesh::kSubMsg) to->onNetMsg(f, len, origin, *t); else to->onFrame(f, len, 0, -100, 0, *t);
+        from->onNetResult(dest, esito, *t); return true; }
+    } net; net.a = &e1; net.b = &e2; net.ca = "IU5HJU/N"; net.cb = "IK5PWR/N"; net.t = &r3.t; net.sa.n = &net; net.sa.second = false; net.sb.n = &net; net.sb.second = true;
+    e1.setRelayNet(&net.sa); e2.setRelayNet(&net.sb);
+    CHECK(eS.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("dal monte"), 9, false, 0, "IU5HJU/N") >= 0);
+    run(r3, 25.0);
+    msg::Incoming in2; CHECK(eD.takeIncoming(&in2) && !strcmp(in2.frm, "IU5HJU") && !strcmp((char*)in2.text, "dal monte"));             // D riceve, da N2, il messaggio di S
+    msg::Status st; bool node2 = false, deliv2 = false; while (eS.takeStatus(&st)) { if (st.kind == msg::StatusKind::Node) node2 = true; if (st.kind == msg::StatusKind::Delivered) deliv2 = true; }
+    CHECK(node2 && deliv2);                                                                    // S: «preso in carico» da N1 e poi «consegnato» (ACK di D via N2, reflector, N1)
+    CHECK(net.log.size() >= 2 && net.log[0] == "N1>IZ5FSN MSG");                                  // il messaggio e' andato al reflector subito, prima della radio di N1
+    bool ackVia = false; for (auto& l : net.log) if (l == "N2>IU5HJU/N ACK") ackVia = true; CHECK(ackVia);
+    int n1Copies = 0; for (auto& l : r3.log) if (l.first == 1) { mesh::Msg x; (void)x; n1Copies++; }
+    CHECK(n1Copies >= 1);                                                                      // N1 ha trasmesso almeno il «preso in carico»; le sue copie in radio sono rimaste in attesa (hold) fino all'ACK
+  }
+  // destinatario non trovato dal reflector: il nodo ripete in radio subito (esito 1)
+  { Radio r4; Node S(&r4, 0), N1(&r4, 1), D(&r4, 2); r4.n = {&S, &N1, &D};
+    msg::Engine eS("IU5HJU", &S), e1("IU5HJU/N", &N1), eD("IZ5FSN", &D); S.e = &eS; N1.e = &e1; D.e = &eD; e1.setRelay(true);
+    for (int g = 0; g < 3; g++) { r4.reach[g][0][1] = r4.reach[g][1][0] = true; r4.reach[g][1][2] = r4.reach[g][2][1] = true; }
+    struct Net2 : msg::RelayNet { msg::Engine* e = nullptr; double* t = nullptr; bool online() override { return true; } bool heardRecently(const char*, double) override { return false; }
+      bool forward(const char* dest, const uint8_t*, size_t) override { e->onNetResult(dest, 1, *t); return true; } } n2; n2.e = &e1; n2.t = &r4.t; e1.setRelayNet(&n2);
+    D.listenRung = 0;
+    CHECK(eS.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("prova"), 5, false, 0, "IU5HJU/N") >= 0);
+    run(r4, 30.0);
+    msg::Incoming in3; CHECK(eD.takeIncoming(&in3) && !strcmp((char*)in3.text, "prova"));      // NON TROVATO dal reflector: arriva comunque via radio, senza attendere i 90 s
+  }
   TEST_MAIN_END();
 }

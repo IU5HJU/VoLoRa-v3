@@ -108,3 +108,21 @@ Il messaggio della chat e' stato progettato perche' **la stessa chat possa manda
 **Correzione e seguito (25/12/2026, richiesta dell'autore):** il nodo non e' mai «in modo Dati» stabilmente: a riposo sta a R10 (nel codice `Mode::Data` e' solo il nome della configurazione a R10), con il risveglio voce passa a R5 per la tenuta. Il motore lavora in **entrambe**: **a riposo a R10** con la radio dei dati (tutti i gradini R5/R10/R11); **in voce a R5** (`NodeRadio::VoiceMsgAir`) riceve i MSG/MSG_ACK dal ripetitore (`onOtherFrame`), trasmette **solo a R5 e solo a voce ferma e a canale libero** (`Repeater::sendOther`), **non esce mai da R5** durante la tenuta (`Air::supports`: le copie a R10/R11 le fa a riposo). Prova: `test_node_radio.cpp` `messagesInVoice` (A manda a C via nodo in voce: «preso in carico», ripetizione a R5 con bit ripetuto, ACK girato).
 **Limiti dichiarati:** l'arbitro voce/dati e la macchina del riposo non sono interpellati per la ripetizione a R10 dal riposo (la stazione dati cambia gradino da sola, `msgSwitchTo`); il nodo non sa dove ascolta il destinatario (rubrica); niente inoltro al reflector (instradamento verso Internet) ne' lista dei nodi in radio. **Mai provato su schede.**
 
+## 14. Il caso «vicino al nodo / lontano dal nodo» e l'instradamento verso il reflector (ragionamento del 25/12/2026)
+
+### 14.1 Caso: IU5HJU vicino al nodo, IZ5FSN lontana e sentita dal nodo SOLO a R10
+Domanda dell'autore: il messaggio puo' essere consegnato? **Si', a una condizione sulla scheda di IZ5FSN.** Percorso come e' scritto nel codice (provato sul PC, non su schede):
+1. IU5HJU manda il messaggio via nodo; il nodo lo sente (anche una sola copia, R10 o R5 basta).
+2. Il nodo risponde subito **«preso in carico»** (stato `Node`, tipo 5): da qui il mittente smette di ritentare, ritenta il nodo.
+3. Il nodo ripete a IZ5FSN con le copie **intercalate R5, R10, R5, R10** (dal 3° tentativo anche R11): la copia a R5 non arriva, quella a R10 esce 2-3 s dopo (R10, SF12/125 kHz, e' molto piu' sensibile di R5).
+4. IZ5FSN risponde con l'ACK sul gradino dove ha sentito (R10); il nodo, in ascolto a R10 dopo la copia, lo sente e lo **gira a IU5HJU** sul gradino dove aveva sentito lui (R5): «consegnato».
+**La condizione:** la scheda di IZ5FSN deve ASCOLTARE a R10, cioe' essere in **Dati** (ascolta R10, e R11 un blocco su quattro). Una mobile in **Voce** ascolta solo R5: se e' lontana dal nodo non sente la copia a R5 e non ha la radio a R10 (non e' un problema di portata). Il nodo ritenta a scalare (10 s, 30 s, 2 min, 10 min) per circa 12 minuti, poi «non consegnato».
+**Nodo sveglio in voce (tenuta 40 s a R5):** non esce da R5, quindi le copie a R10 aspettano; i ritentativi ricalcolano il piano e, tornato il nodo a riposo a R10, le copie a R10 partono: arriva, con ritardo.
+**Miglioria possibile (non fatta):** il nodo non ricorda dove ascolta IZ5FSN; potrebbe impararlo dai beacon (sentita solo a R10) e saltare R5.
+
+### 14.2 Instradamento verso il reflector (destinatario che il nodo NON sente) — fatto sul PC, non su schede
+- **Quando:** il nodo che ha preso in carico un messaggio e **non ha sentito il destinatario negli ultimi 10 minuti** (`RelayNet::heardRecently`, rubrica del nodo) lo manda **anche al reflector**: busta `REFL_INOLTRO` (dest = destinatario, src = il nodo) con dentro il frame MSG (mittente originale, bit «ripetuto»). Il reflector lo manda al nodo che ha annunciato di sentire il destinatario (rubrica a 10 minuti) e risponde con `REFL_ESITO`.
+- **ESITO consegnato:** il nodo aspetta fino a **90 s** (`kNetAckWaitS`) l'ACK del destinatario girato dall'altro nodo; se non arriva, ripete in radio come al solito. **Non trovato / rifiutato:** ripete in radio subito.
+- **L'altro nodo** (`NodeNet` -> `Engine::onNetMsg`) ripete il MSG in radio al destinatario (R5, R10, R11, bit «ripetuto», ritentativi a scalare); l'ACK del destinatario torna **al nodo di origine** con un altro INOLTRO (dest = nodo di origine: ogni nodo annuncia anche se stesso); il nodo di origine lo gira al mittente in radio (`onRelayAck`). Il mittente vede «consegnato» e, dal telefono, le tre spunte.
+- **Non fatto:** il **CQ via nodo** non va in rete (solo la ridistribuzione in radio del nodo che lo sente); limite del reflector sugli inoltri; nessuna prova con il vero reflector e nessuna su schede.
+

@@ -440,7 +440,7 @@ static v3::node::Shell* ensureShell() {
                                  kBoardSx1262 ? 0 : static_cast<uint16_t>(1u << 3), radio.frequencyKhz());          // R3 sull'SX1278 non c'e', come sulla mobile
   nodeData = new v3::node::NodeData(station, &sdFs, nodeFsStore);
   if (nodeHasPos) nodeData->setPosition(nodePos);
-  nodeData->enableMessages(nodeCall());                    // messaggi di testo: il nodo ripete quelli «via nodo» (25/12/2026, docs/messaggi-testo-v3.md §13); lavora in modo Dati (a riposo a R10)
+  nodeData->enableMessages(nodeCall());                    // messaggi di testo: il nodo ripete quelli «via nodo» (25/12/2026, docs/messaggi-testo-v3.md §13): a riposo a R10 e in voce a R5
   v3::node::NetLink* netLink = &benchNet;                                // senza reflector configurato (REFLETTORE ...) la rete e' quella simulata dal banco
   if (reflHost[0] && reflPort && reflNodeId && strlen(reflKey) == 32) {
     v3::refl::ReflClient::Config rc; rc.nodeId = reflNodeId; rc.reflectorId = 1000;
@@ -448,6 +448,7 @@ static v3::node::Shell* ensureShell() {
     wifiUdp.config(reflHost, reflPort);
     nodeNet = new v3::node::NodeNet(nodeCall(), rc, esp_random(), espRng, &wifiUdp, &sdFs, &sdEnv);
     nodeNet->setLog([](const char* m) { Serial.printf("[rete] %s\n", m); });
+    if (nodeData) nodeNet->setMessages(nodeData->messages());          // via nodo verso un destinatario che questo nodo non sente: al reflector (25/12/2026)
     nodeNet->setNodiStore(&sdNodi);                          // la lista dei nodi dal reflector: RAM e, con la SD, /nodi/lista.txt
     netLink = nodeNet;
     Serial.printf("[nodo] reflector %s:%u, id nodo %u: la rete e' VERA\n", reflHost, static_cast<unsigned>(reflPort), static_cast<unsigned>(reflNodeId));

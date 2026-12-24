@@ -22,6 +22,7 @@
 namespace v3 {
 namespace msg {
 
+constexpr double kNetAckWaitS = 90.0;        // un messaggio mandato al reflector aspetta l'ACK del destinatario girato da un altro nodo, poi riprova in radio
 constexpr double kCopyGapS = 1.0;            // pausa fra la fine della prima copia e la seconda
 constexpr double kAckGuardS = 0.8;           // margine, oltre l'aria dell'ACK, in cui si aspetta l'ACK
 constexpr double kAckDelayS = 0.4;           // il ricevente risponde dopo un attimo
@@ -51,6 +52,15 @@ struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = 
 enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone, Node };       // Node (25/12/2026): il NODO scelto a mano ha preso in carico il messaggio (ACK del nodo), poi lo gira lui       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
 
+// Il nodo in rete (25/12/2026): per un destinatario che il nodo NON sente il messaggio va al reflector (busta REFL_INOLTRO con il frame MSG dentro), che lo manda al nodo che l'ha sentito.
+class RelayNet {
+ public:
+  virtual ~RelayNet() = default;
+  virtual bool online() = 0;
+  virtual bool forward(const char* dest, const uint8_t* frame, size_t n) = 0;       // INOLTRO verso la stazione `dest` (o il nodo `dest`): il reflector sceglie il gateway
+  virtual bool heardRecently(const char* call, double now) = 0;                       // il nodo ha sentito questa stazione da poco (rubrica)?
+};
+
 class Engine {
  public:
   Engine(const char* me, Air* air) : air_(air) { snprintf(me_, sizeof me_, "%.8s", me); for (char* p = me_; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p))); memset(pos_, 0, sizeof pos_); }
@@ -59,6 +69,29 @@ class Engine {
   // RUOLO NODO (25/12/2026): ripete i messaggi che gli sono indirizzati «via nodo» (campo nodo = il suo nominativo) verso il destinatario, con l'ordine dei gradini rovesciato (R5, R10, R11: le mobili
   // stanno per lo piu' in Voce), il bit «ripetuto» e senza campo nodo; conferma «preso in carico» al mittente e gira al mittente gli ACK del destinatario. Un CQ via nodo si ridistribuisce senza ACK.
   void setRelay(bool on) { relay_ = on; }
+  void setRelayNet(RelayNet* n) { net_ = n; }
+  // Un MSG arrivato dal reflector da un altro nodo (busta INOLTRO, 25/12/2026): lo ripeto in radio al destinatario; l'ACK del destinatario lo rimando a quel nodo (`origin`) via reflector.
+  void onNetMsg(const uint8_t* f, size_t n, const char* origin, double now) {
+    lastNow_ = now; mesh::Msg m;
+    if (!relay_ || !mesh::decodeMsg(f, n, &m) || !m.relayed || !strcasecmp(m.to, me_) || nq_ >= kQueueMax) return;
+    for (auto& e : seen_) if (e.used && e.ident == m.ident && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS && e.h == textHash(m)) return;       // gia' preso
+    Seen* old = &seen_[0]; for (auto& e : seen_) { if (!e.used || now - e.t > kDedupeS) { old = &e; break; } if (e.t < old->t) old = &e; }
+    old->used = true; snprintf(old->frm, sizeof old->frm, "%s", m.frm); old->ident = m.ident; old->h = textHash(m); old->t = now; old->lastAck = -1e9; old->mask = 0; old->phone = false; old->ackReq = false;
+    Out& o = q_[nq_]; memset(&o, 0, sizeof o);
+    snprintf(o.frm, sizeof o.frm, "%s", m.frm); snprintf(o.to, sizeof o.to, "%s", m.to); snprintf(o.origin, sizeof o.origin, "%s", origin); o.relay = true; o.ident = m.ident; o.cq = false; o.ack = m.ack; o.meshcom = m.meshcom; o.len = m.len;
+    memcpy(o.text, m.text, m.len); memcpy(o.pos, m.pos, 7); nq_++; relayN_++;
+    if (o.ack) { Relayed* r = &rel_[0]; for (auto& e : rel_) { if (!e.used || now - e.t > kAwaitPhoneS) { r = &e; break; } if (e.t < r->t) r = &e; } snprintf(r->frm, sizeof r->frm, "%s", m.frm); snprintf(r->to, sizeof r->to, "%s", m.to); snprintf(r->origin, sizeof r->origin, "%s", origin); r->ident = m.ident; r->t = now; r->used = true; r->lastFwd = -1e9; r->srcRung = 0; }
+  }
+  // L'esito del reflector per un messaggio che ho mandato in rete: consegnato a un gateway (aspetto l'ACK) oppure destinatario non trovato / rifiutato (si ripete in radio subito).
+  void onNetResult(const char* dest, uint8_t code, double now) {
+    for (int i = 0; i < nq_; i++) {
+      Out& o = q_[i];
+      if (!o.relay || !o.net || o.netDone || strcasecmp(o.to, dest)) continue;
+      o.netDone = true;
+      if (code != 0) { o.holdUntil = now; if (i == 0 && ph_ == Ph::WaitAttempt) t_ = now; }
+      return;
+    }
+  }
   uint32_t relayedCount() const { return relayN_; }
   // Richiesta «NODI» da una mobile (25/12/2026): il nodo la prende con takeNodiRequest e risponde con reply() (un MSG con ACK al richiedente, testo compatto ASCII)
   struct NodiReq { char frm[9] = ""; uint8_t ident = 0, pos[7] = {0}, rung = 1; double t = 0; bool used = false; };
@@ -144,11 +177,11 @@ class Engine {
 
  private:
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
-  struct Out { char to[9]; char via[9]; char frm[9]; bool hasVia, relay; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
+  struct Out { char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
   struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
   struct AwaitPhone { char to[9]; uint8_t ident; double t; bool used; bool final_ = false; };       // final_: dopo l'ACK del nodo si aspetta l'ACK del destinatario girato dal nodo
-  struct Relayed { char frm[9], to[9]; uint8_t ident; double t; bool used; double lastFwd; uint8_t srcRung; };       // srcRung: il gradino su cui ho sentito il mittente (li' ascolta: gli giro l'ACK su quello)
+  struct Relayed { char frm[9], to[9], origin[9]; uint8_t ident; double t; bool used; double lastFwd; uint8_t srcRung; };       // srcRung: il gradino su cui ho sentito il mittente (li' ascolta: gli giro l'ACK su quello)
   struct PendAck { char to[9]; char from[9]; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; };       // from: vuoto = io; pieno = ACK del destinatario girato dal nodo
 
   static void up(char* d, const char* s) { size_t i = 0; for (; s[i] && i < 8; i++) d[i] = static_cast<char>(toupper(static_cast<unsigned char>(s[i]))); d[i] = 0; }
@@ -169,8 +202,7 @@ class Engine {
   // ---- invio
   void start(double now) {
     Out& o = q_[0];
-    attempt_ = 0; t0_ = now; t_ = now; sentEmitted_ = false;
-    (void)o;
+    attempt_ = 0; t0_ = now; t_ = now > o.holdUntil ? now : o.holdUntil; sentEmitted_ = false;       // un messaggio mandato in rete aspetta l'esito e l'ACK prima di usare la radio (holdUntil)
     ph_ = Ph::WaitAttempt;
   }
   void plan(double now) {
@@ -313,7 +345,12 @@ class Engine {
       snprintf(o.frm, sizeof o.frm, "%s", m.frm); snprintf(o.to, sizeof o.to, "%s", m.to); o.relay = true; o.hasVia = false; o.ident = m.ident; o.cq = cq; o.ack = m.ack && !cq; o.meshcom = m.meshcom; o.len = m.len;
       memcpy(o.text, m.text, m.len); memcpy(o.pos, m.pos, 7);
       nq_++; relayN_++;
-      if (o.ack) { Relayed* r = &rel_[0]; for (auto& e : rel_) { if (!e.used || now - e.t > kAwaitPhoneS) { r = &e; break; } if (e.t < r->t) r = &e; } snprintf(r->frm, sizeof r->frm, "%s", m.frm); snprintf(r->to, sizeof r->to, "%s", m.to); r->ident = m.ident; r->t = now; r->used = true; r->lastFwd = -1e9; r->srcRung = rung; }
+      if (!cq && net_ && net_->online() && !net_->heardRecently(m.to, now)) {            // il destinatario non e' fra le stazioni sentite da questo nodo: lo cerco via reflector (un altro nodo puo' sentirlo)
+        uint8_t b[256]; const size_t k = mesh::encMsg(b, sizeof b, m.frm, m.to, m.pos, m.ident, m.text, m.len, m.ack, mesh::kMsgRungR5, nullptr, m.meshcom, true);
+        o.net = true; o.holdUntil = now + kNetAckWaitS;                                  // prima di mandare: l'esito potrebbe tornare subito
+        if (!(k && net_->forward(m.to, b, k))) { o.net = false; o.holdUntil = 0; }
+      }
+      if (o.ack) { Relayed* r = &rel_[0]; for (auto& e : rel_) { if (!e.used || now - e.t > kAwaitPhoneS) { r = &e; break; } if (e.t < r->t) r = &e; } snprintf(r->frm, sizeof r->frm, "%s", m.frm); snprintf(r->to, sizeof r->to, "%s", m.to); r->origin[0] = 0; r->ident = m.ident; r->t = now; r->used = true; r->lastFwd = -1e9; r->srcRung = rung; }
     }
     s->mask |= bit; s->rung = rung; s->rssi = rssi; s->snr = snr;
     if (m.ack && !cq && now - s->lastAck > kReAckGapS) {                    // «preso in carico»: ACK al mittente (da me, il nodo)
@@ -327,6 +364,11 @@ class Engine {
       if (now - r.lastFwd < kReAckGapS) return;
       r.lastFwd = now;
       if (nq_ > 0 && q_[0].relay && q_[0].ident == a.ident && !strcasecmp(q_[0].to, a.frm) && !a.phone) finish(now);      // il destinatario ha risposto: basta ripetere
+      if (r.origin[0]) {                                                  // il messaggio mi e' arrivato dal reflector: l'ACK torna al nodo di origine, che lo girera' al mittente
+        uint8_t b[32]; const size_t k = mesh::encMsgAck(b, sizeof b, a.frm, a.to, a.ident, a.heard, a.rssi, a.snr, a.phone);
+        if (k && net_) net_->forward(r.origin, b, k);
+        return;
+      }
       for (auto& p : pend_) if (p.due <= 0) { snprintf(p.from, sizeof p.from, "%s", a.frm); snprintf(p.to, sizeof p.to, "%s", a.to); p.ident = a.ident; p.heard = a.heard; p.rung = r.srcRung; p.rssi = a.rssi; p.snr = a.snr; p.phone = a.phone; p.again = 0; p.due = now + kAckDelayS; return; }
       return;
     }
@@ -334,6 +376,8 @@ class Engine {
 
   static constexpr int kNodiPend = 4;
   NodiReq nodiReq_[8] = {}, pendReq_[kNodiPend] = {}; int nreq_ = 0;
+  static uint16_t textHash(const mesh::Msg& m) { uint16_t th = static_cast<uint16_t>(2166136261u); for (size_t i = 0; i < m.len; i++) th = static_cast<uint16_t>((th ^ static_cast<uint8_t>(m.text[i])) * 16777619u); return static_cast<uint16_t>(th ^ m.len); }
+  RelayNet* net_ = nullptr;
   Air* air_;
   bool relay_ = false; uint32_t relayN_ = 0; Relayed rel_[4] = {};
   char me_[9];

@@ -38,7 +38,7 @@ struct Udp {
   virtual int recv(uint8_t* buf, size_t cap) = 0;          // byte ricevuti, 0 se non c'e' niente
 };
 
-class NodeNet : public NetLink, public vs::VoiceUplink {
+class NodeNet : public NetLink, public vs::VoiceUplink, public msg::RelayNet {
  private:
   struct Tx { bool active = false, started = false; Res res = Res::Fail; uint16_t sess = 0, id = 0; uint32_t size = 0, crc = 0, acked = 0, sent = 0; uint8_t kind = 2; char from[13] = "", fin[13] = ""; double lastProgress = 0, lastSend = 0; };
   struct Rx { bool active = false; uint16_t sess = 0, id = 0; uint32_t size = 0, crc = 0, next = 0, runCrc = 0; uint8_t kind = 2; bool radioOnly = false; int chunks = 0; char from[9] = "", fin[9] = "", origin[9] = ""; double lastAct = 0, lastAck = -1e9; };
@@ -114,6 +114,16 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   };
   // La lista dei nodi collegati al reflector (nominativo, frequenza, posizione): tenuta in RAM e, se il firmware da' un Store, nella SD (/nodi/). Si rilegge subito all'avvio.
   void setNodiStore(nodes::Store* st) { nodi_ = nodes::List(st); if (nodi_.restore()) note("lista dei nodi riletta dalla SD: %d nodi", nodi_.size()); applySelf(); }
+  // I messaggi di testo via nodo verso un destinatario che questo nodo non sente (25/12/2026): il motore manda il MSG al reflector (INOLTRO); qui arrivano i MSG e gli ACK degli altri nodi e gli esiti.
+  void setMessages(msg::Engine* e) { eng_ = e; if (eng_) eng_->setRelayNet(this); }
+  bool forward(const char* dest, const uint8_t* f, size_t n) override { return client_.sendInoltro(dest, call_, kNobjTtl, f, n); }
+  bool heardRecently(const char* call, double now) override {
+    if (!shell_) return false;
+    char calls[refl::kMaxAnnounce * 3][13]; uint32_t ages[refl::kMaxAnnounce * 3];
+    const int h = shell_->heardList(calls, ages, refl::kMaxAnnounce * 3, now);
+    for (int i = 0; i < h; i++) if (!strcasecmp(calls[i], call) && ages[i] <= 600) return true;
+    return false;
+  }
   const nodes::List& nodeList() const { return nodi_; }
   const nodes::List* nodesPtr() override { return nodi_.usable() ? &nodi_ : nullptr; }
   bool reflectorV3() const { return client_.reflectorIsV3(); }
@@ -126,11 +136,16 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     if (ev.type == refl::ReflClient::Event::GotNodi) { if (nodi_.onFrame(ev.nodi, now)) { nodiAt_ = now; nodiDone_ = true; note("lista dei nodi dal reflector: %d nodi", nodi_.size()); } return; }
     if (ev.type == refl::ReflClient::Event::GotVoice) { if (rep_) rep_->downlink(ev.voice, ev.voiceLen, now); return; }
     if (ev.type == refl::ReflClient::Event::GotEsito) {
+      if (eng_) eng_->onNetResult(ev.dest, ev.code, now);
       if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; note("inoltro per %s: il reflector dice %s", tx_.fin, ev.code == refl::kEsitoNonTrovato ? "NON TROVATO (nessun nodo l'ha sentita di recente)" : "RIFIUTATO"); }
       return;
     }
     if (ev.type != refl::ReflClient::Event::GotInoltro) return;
     const uint8_t* in = ev.inoltro.inner; const size_t len = ev.inoltro.innerLen;
+    if (len >= 2 && in[0] == static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh) && (in[1] == mesh::kSubMsg || in[1] == mesh::kSubMsgAck)) {      // un messaggio di testo di un altro nodo, o l'ACK del destinatario
+      if (eng_) { if (in[1] == mesh::kSubMsg) eng_->onNetMsg(in, len, ev.inoltro.src, now); else eng_->onFrame(in, len, 0, -100, 0, now); }
+      return;
+    }
     if (len < 3 || in[0] != static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh) || in[1] != kSubNobj) return;
     char src[9]; std::snprintf(src, sizeof(src), "%s", ev.inoltro.src);
     const uint16_t sess = len >= 5 ? static_cast<uint16_t>((in[3] << 8) | in[4]) : 0;
@@ -275,6 +290,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     nodiDone_ = false;
   }
   void applySelf() { if (!infoOn_) return; refl::NodoRef r; memset(&r, 0, sizeof r); snprintf(r.call, sizeof r.call, "%.8s", call_); r.freqKhz = infoKhz_; r.latE7 = infoLat_; r.lonE7 = infoLon_; r.v3 = true; nodi_.setSelf(r); }
+  msg::Engine* eng_ = nullptr;
   nodes::List nodi_; bool nodiUp_ = false, nodiDone_ = false; double nodiNext_ = 0, nodiAt_ = -1;
   Shell* shell_ = nullptr;
   void (*log_)(const char*) = nullptr; int annLastN_ = -1;
