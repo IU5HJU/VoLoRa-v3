@@ -327,6 +327,7 @@ static void rebuild() {
   bridge = new ble::LiveBridge(&phone, station, call, kBoardSx1262, rungMask(kBoardSx1262, kTcxo, radio.frequencyKhz()) & ~(kBoardSx1262 ? 0u : (1u << 3)), &store, rxCap);
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
   msgEngine = new v3::msg::Engine(call, station->msgAir());
+  if (msgEngine) msgEngine->setFirstIdent(static_cast<uint8_t>(esp_random() & 0xFF));
   station->attachMsg(msgEngine);
   bridge->setMsgEngine(msgEngine);
   Serial.printf("[avvio] heap libero dopo il motore dei messaggi (%u byte): %u byte\n", static_cast<unsigned>(sizeof(v3::msg::Engine)), static_cast<unsigned>(ESP.getFreeHeap()));

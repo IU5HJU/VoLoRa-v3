@@ -342,7 +342,9 @@
   $('m-pack').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) caricaPacchetto(f); });
   async function openMap() { show('s-map'); if (tileErr >= 3 && tileOk === 0 && navigator.onLine !== false) tileErr = 0; await apriPacchetto(); statoZona(); await renderMap(); }
   async function renderMap() {
-    var u = BT.ultimo(); mapPts = parsePts(await BT.puntiTx()); mapStz = parseViste(await BT.viste());
+    var mio = ++renderMap.seq, u = BT.ultimo(), pts = parsePts(await BT.puntiTx()), stz = parseViste(await BT.viste());
+    if (mio !== renderMap.seq) return;                                   // e' partito un ridisegno piu' recente: questo risultato e' vecchio
+    mapPts = pts; mapStz = stz; u = BT.ultimo();
     var now = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon, etaS: u.latEtaS | 0 } : null, last = mapPts[mapPts.length - 1] || null;
     $('m-sum').textContent = mapPts.length + ' punti trasmessi \u00b7 ' + mapStz.length + ' stazioni';
     var info = $('m-info'); info.textContent = '';
@@ -352,6 +354,7 @@
     } else info.appendChild(el('small', '', 'Nessun punto trasmesso finora. Compaiono qui quando la scheda manda il beacon di posizione (R10) o parla in voce (R5).' + (now ? '' : ' Il telefono non ha ancora una posizione GPS.')));
     drawMap(now, last);
   }
+  renderMap.seq = 0;
   function drawMap(now, last) {
     mapLast = [now, last];     var cv = $('m-cv'), w = cv.clientWidth || 320, h = cv.clientHeight || 360, dpr = window.devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#eef2ee'; g.fillRect(0, 0, w, h);

@@ -1,5 +1,6 @@
 // Motore dei messaggi di testo (src/msg_engine.h) con una radio simulata: due stazioni, perdite per gradino, ACK, ritentativi, CQ, scarto delle copie. Solo PC, niente schede.
 #include <cstdio>
+#include <string>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -91,6 +92,16 @@ int main() {
     std::printf("  destinatario in Voce, primo messaggio: consegnato dopo %.1f s\n", done);
     CHECK(done > 0 && done <= 7.0, "primo messaggio verso uno in Voce: ACK entro 7 s (%.1f)", done);
     CHECK(w.n[0].sent[1] == 1 && w.n[0].sent[0] == 1, "una sola copia a R10 e una a R5 prima dell'ACK (R10 %d, R5 %d)", w.n[0].sent[1], w.n[0].sent[0]);
+  }
+  { // 2d. un riavvio rimette a 0 l'identificativo: stesso mittente e stesso identificativo ma testo DIVERSO nei 15 minuti = messaggio nuovo (24/12/2026), non una copia
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]);
+    a.submit("IZ5FSN", T("primo"), 5, false, 0); for (double t = 0.5; t <= 12.0; t += 0.5) run(w, a, b, t);
+    msg::Incoming in; int got = 0; while (b.takeIncoming(&in)) got++;
+    msg::Engine a2("IU5HJU", &w.n[0]); w.n[0].eng = &a2;                                     // «riavviata»: l'identificativo ricomincia da 0
+    a2.submit("IZ5FSN", T("secondo"), 7, false, 0); for (double t = 12.5; t <= 25.0; t += 0.5) run(w, a2, b, t);
+    int got2 = 0; std::string tx; while (b.takeIncoming(&in)) { got2++; tx = (const char*)in.text; }
+    CHECK(got == 1 && got2 == 1 && tx == "secondo", "dopo un riavvio del mittente il messaggio con lo stesso identificativo ma testo diverso arriva (%d, %d)", got, got2);
+    CHECK(b.droppedFull() == 0, "nessun messaggio perso per coda piena");
   }
   { // 3. memoria: il messaggio dopo, se B ci ha sentito a R5, parte solo a R5
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;      // B in Voce: R10 non lo sente

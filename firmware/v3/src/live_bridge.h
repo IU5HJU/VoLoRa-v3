@@ -232,8 +232,10 @@ class LiveBridge : public img::ObjectSource {
     if (!msg_ || !connected_) return;
     msg::Status s;
     while (msg_->takeStatus(&s)) { const uint8_t o[7] = {E_MSG_STATE, s.ident, static_cast<uint8_t>(s.kind), s.heard, static_cast<uint8_t>(static_cast<int8_t>(s.rssi)), static_cast<uint8_t>(static_cast<int8_t>(s.snr)), static_cast<uint8_t>(s.attempts)}; notify(o, 7); }
+    { static uint32_t lastFull = 0; const uint32_t df = msg_->droppedFull(); if (df != lastFull) { lastFull = df; char l[96]; snprintf(l, sizeof l, "messaggi: %u persi, coda verso il telefono piena", static_cast<unsigned>(df)); sink_->log(l); } }
     msg::Incoming in;
     while (msg_->takeIncoming(&in)) {
+      { char l[96]; snprintf(l, sizeof l, "messaggio da %.8s (identificativo %u, R%d) passato al telefono", in.frm, static_cast<unsigned>(in.ident), in.rung == 0 ? 5 : in.rung == 1 ? 10 : 11); sink_->log(l); }
       uint8_t o[210]; size_t p = 0;
       const size_t fl = strlen(in.frm), tl = strlen(in.to);
       o[p++] = E_MSG_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.rssi)); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.snr)); o[p++] = in.rung;

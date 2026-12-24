@@ -106,6 +106,11 @@ class Engine {
     if (mesh::decodeMsg(f, n, &m)) onMsg(m, rung, rssi, snr, now);
   }
 
+  // Primo identificativo dopo l'accensione (24/12/2026): un riavvio (ogni cambio di modo riavvia la scheda!) rimetteva il contatore a 0 e, nei 15 minuti di scarto delle copie, i primi messaggi
+  // nuovi del mittente passavano per copie dei vecchi: ACK mandato, niente al telefono. Dalla main si passa un valore casuale.
+  void setFirstIdent(uint8_t v) { ident_ = v; }
+  uint32_t droppedFull() const { return dropFull_; }                          // messaggi arrivati e ACKati ma persi perche' la coda verso il telefono era piena
+  uint32_t dupCount() const { return dupN_; }                                 // copie scartate (stesso mittente, identificativo e testo)
   bool takeIncoming(Incoming* o) { if (!nin_) return false; *o = in_[0]; for (int i = 1; i < nin_; i++) in_[i - 1] = in_[i]; nin_--; return true; }
   bool takeStatus(Status* s) { if (!nst_) return false; *s = st_[0]; for (int i = 1; i < nst_; i++) st_[i - 1] = st_[i]; nst_--; return true; }
   // Dove ASCOLTA il corrispondente: la maschera dei gradini che l'ultimo ACK ha detto di aver sentito (10 minuti). Solo R10 = in modo Dati; solo R5 = in Voce.
@@ -116,7 +121,7 @@ class Engine {
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { char to[9]; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
-  struct Seen { char frm[9]; uint8_t ident; double t, lastAck; uint8_t mask; bool used; };
+  struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; };
   struct PendAck { char to[9]; uint8_t ident, heard, rung; double due; int rssi, snr; };
 
   static void up(char* d, const char* s) { size_t i = 0; for (; s[i] && i < 8; i++) d[i] = static_cast<char>(toupper(static_cast<unsigned char>(s[i]))); d[i] = 0; }
@@ -203,11 +208,13 @@ class Engine {
     const uint8_t bit = static_cast<uint8_t>(1u << rung);
     // NON si ricorda il gradino su cui si e' sentita la sua copia: dice dove sentiamo LUI (e un mittente in Voce manda sempre anche la copia a R5), non dove ascolta lui. Solo gli ACK dicono dove ascolta (23/12/2026).
     Seen* s = nullptr;
-    for (auto& e : seen_) if (e.used && e.ident == m.ident && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) { s = &e; break; }
+    uint16_t th = static_cast<uint16_t>(2166136261u); for (size_t i = 0; i < m.len; i++) th = static_cast<uint16_t>((th ^ static_cast<uint8_t>(m.text[i])) * 16777619u); th = static_cast<uint16_t>(th ^ m.len);
+    for (auto& e : seen_) if (e.used && e.ident == m.ident && e.h == th && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) { s = &e; break; }       // stesso mittente, identificativo E testo: una copia (stesso identificativo con testo diverso e' un messaggio nuovo)
     if (!s) {
       Seen* old = &seen_[0];
       for (auto& e : seen_) { if (!e.used || now - e.t > kDedupeS) { old = &e; break; } if (e.t < old->t) old = &e; }
-      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->t = now; s->lastAck = -1e9; s->mask = 0;
+      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->h = th; s->t = now; s->lastAck = -1e9; s->mask = 0;
+      if (nin_ >= kInbox) dropFull_++;
       if (nin_ < kInbox) {
         Incoming& in = in_[nin_++];
         in = Incoming();
@@ -215,6 +222,7 @@ class Engine {
         memcpy(in.pos, m.pos, 7); memcpy(in.text, m.text, m.len); in.text[m.len] = 0; in.len = m.len;
       }
     }
+    if (s && s->mask) dupN_++;
     s->mask |= bit;
     if (forMe && m.ack && now - s->lastAck > kReAckGapS) {
       for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm)) { p.heard |= bit; return; }       // ACK gia' in programma: si aggiunge il gradino
@@ -236,7 +244,7 @@ class Engine {
   Air* air_;
   char me_[9];
   uint8_t pos_[7];
-  uint8_t ident_ = 0;
+  uint8_t ident_ = 0; uint32_t dropFull_ = 0, dupN_ = 0;
   Out q_[kQueueMax]; int nq_ = 0;
   Ph ph_ = Ph::Idle; double t_ = 0, t0_ = 0, airS_ = 0; int attempt_ = 0; bool sentEmitted_ = false;
   uint8_t step_[6]; int ns_ = 0, si_ = 0; uint8_t copied_ = 0;
