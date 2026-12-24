@@ -57,9 +57,26 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await enter('#list .it >> nth=0');
   check((await page.textContent('#msgs')).includes('Prova senza rete'), 'e il testo scritto e\' ancora li\'');
 
-  await page.fill('#txt', 'Ciao \u00e8 tutto ok'); await page.check('#mc'); await page.click('#send'); await page.waitForTimeout(150);
+  // MeshCom e' nel menu (sezione MeshCom), non piu' sotto la chat
+  check(await page.isHidden('#mc') || (await page.$('#mc')) === null, 'la spunta MeshCom non e\' piu\' sotto la chat');
+  await page.click('#back'); await page.waitForSelector('#s-list.on #list .it');
+  await openMenu('MeshCom'); check(await page.isVisible('#mc'), 'il menu ha la sezione MeshCom con la spunta');
+  await page.check('#mc'); await page.click('#m-btns button:has-text("Chiudi")');
+  check(await page.evaluate(() => localStorage.getItem('vl_meshcom')) === '1', 'la spunta MeshCom si ricorda');
+  await enter('#list .it >> nth=0');
+  await page.fill('#txt', 'Ciao \u00e8 tutto ok'); await page.click('#send'); await page.waitForTimeout(150);
   check(await page.inputValue('#txt') === 'Ciao \u00e8 tutto ok', 'compatibile MeshCom: un testo con l\'accento non parte e resta nella casella');
-  await page.uncheck('#mc'); await page.fill('#txt', '');
+  await page.evaluate(() => { localStorage.setItem('vl_meshcom', '0'); }); await page.fill('#txt', '');
+  // via nodo: Diretto / Via nodo, campo del nodo, ricordato per chat
+  check(await page.isHidden('#v-call'), 'di base: invio diretto, il campo del nodo non si vede');
+  await page.click('#v-nodo'); check(await page.isVisible('#v-call'), 'Via nodo: compare il campo del nodo');
+  await page.fill('#txt', 'senza nodo'); await page.click('#send'); await page.waitForTimeout(150);
+  check(await page.inputValue('#txt') === 'senza nodo', 'via nodo senza nominativo: il testo non parte');
+  await page.fill('#v-call', 'iu5hju/n'); await page.click('#send'); await page.waitForTimeout(200);
+  check(await page.inputValue('#txt') === '' && (await page.textContent('#msgs')).includes('senza nodo'), 'via nodo con nominativo: il testo parte');
+  check(await page.evaluate(() => localStorage.getItem('vl_via:' + document.getElementById('c-name').textContent) !== null || Object.keys(localStorage).some(k => k.indexOf('vl_via:') === 0)), 'il nodo si ricorda per la chat');
+  await page.click('#v-dir'); check(await page.isHidden('#v-call'), 'Diretto: il campo sparisce');
+  await page.fill('#txt', '');
   await page.fill('#txt', 'bozza non inviata'); await page.click('#back'); await page.waitForSelector('#s-list.on #list .it');
   await enter('#list .it >> nth=0');
   check(await page.inputValue('#txt') === 'bozza non inviata', 'la bozza si salva uscendo dalla chat e torna riaprendola');
@@ -90,14 +107,14 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#modal .mi:has-text("Esporta")')]);
   const tmp = path.join(os.tmpdir(), 'vlchat-export-' + Date.now() + '.json'); await dl.saveAs(tmp);
   const exp = JSON.parse(fs.readFileSync(tmp, 'utf8'));
-  check(exp.format === 'vl-chat-export-1' && exp.messages.length === 9 && /^volora-chat-\d{8}\.json$/.test(dl.suggestedFilename()), 'l\'esportazione e\' un file con 9 messaggi (' + dl.suggestedFilename() + ')');
+  check(exp.format === 'vl-chat-export-1' && exp.messages.length === 10 && /^volora-chat-\d{8}\.json$/.test(dl.suggestedFilename()), 'l\'esportazione e\' un file con 10 messaggi (' + dl.suggestedFilename() + ')');
   await openMenu('Cancella tutto'); await page.click('#m-btns button:has-text("Cancella tutto")');
   await page.waitForSelector('#list .empty');
   check(await items().count() === 0, 'cancella tutto: elenco vuoto');
   await page.setInputFiles('#imp', tmp); await page.waitForSelector('#list .it');
-  check(await items().count() >= 5 && (await page.textContent('#mem')).includes('9 messaggi'), 'importando il file tornano le chat e i 9 messaggi');
+  check(await items().count() >= 5 && (await page.textContent('#mem')).includes('10 messaggi'), 'importando il file tornano le chat e i 10 messaggi');
   await page.setInputFiles('#imp', tmp); await page.waitForTimeout(500);
-  check((await page.textContent('#mem')).includes('9 messaggi'), 'importare di nuovo lo stesso file non crea doppioni');
+  check((await page.textContent('#mem')).includes('10 messaggi'), 'importare di nuovo lo stesso file non crea doppioni');
   fs.rmSync(tmp, { force: true });
 
   await enter('#list .it:has-text("IU5SEK/N")');

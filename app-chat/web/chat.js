@@ -91,6 +91,8 @@
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
     if (m.state === 'sending') { var pr = progress[m.id] || {}, t0 = (radio[m.id] || {}).t0; return 'in invio' + (pr.pct ? ' ' + pr.pct + '%' : '') + (t0 ? ' \u00b7 da ' + Math.round((Date.now() - t0) / 1000) + ' s' : ''); }
     if (m.state === 'failed' && m.meta && m.meta.err) return 'non consegnato: ' + m.meta.err;
+    var vn = m.meta && m.meta.via ? ' \u00b7 via nodo ' + m.meta.via : '';
+    if (m.state === 'sent' && vn) return 'al nodo ' + m.meta.via;
     return { queued: 'in coda', sent: 'inviato', delivered: m.kind === 'text' ? 'alla scheda del destinatario' : 'consegnato alla scheda', phone: 'ricevuto dal telefono', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
 
@@ -216,7 +218,7 @@
   async function openChat(key) {
     cur = key; var c = (await S.listChats()).filter(function (x) { return x.id === key; })[0] || { id: key, name: R.chatName(key), kind: R.chatKind(key) };
     $('c-av').className = 'av ' + avCls(c); $('c-av').textContent = avText(c); $('c-name').textContent = c.name; $('c-sub').textContent = c.kind === 'cq' ? 'messaggi a tutti' : c.kind === 'node' ? 'nodo' : 'chat diretta';
-    $('via-b').textContent = key === 'CQ' ? 'CQ di gruppo' : 'diretto';
+    viaCarica(key);
     $('txt').value = await S.getDraft(key); updateSend();
     await S.markRead(key); await renderChat(); show('s-chat');
   }
@@ -483,13 +485,29 @@
   // ----- scrivere
   function updateSend() { var has = $('txt').value.trim().length > 0; $('send').hidden = !has; $('mic').hidden = has; }
   $('txt').addEventListener('input', updateSend);
+  // ----- invio diretto / via nodo (25/12/2026): il nodo si sceglie a mano, per chat; vale anche per i CQ. La spunta MeshCom e' nel menu (sezione MeshCom).
+  function meshcomOn() { try { return localStorage.getItem('vl_meshcom') === '1'; } catch (e) { return false; } }
+  function viaMem(key) { try { return localStorage.getItem('vl_via:' + key) || ''; } catch (e) { return ''; } }
+  function viaMemSet(key, v) { try { if (v) localStorage.setItem('vl_via:' + key, v); else localStorage.removeItem('vl_via:' + key); } catch (e) { /* senza memoria */ } }
+  function viaOn() { return $('v-nodo').classList.contains('on'); }
+  function viaScelto() { if (!viaOn()) return ''; var v = $('v-call').value.trim().toUpperCase(); return /^[A-Z0-9\/-]{1,8}$/.test(v) ? v : null; }
+  function viaMostra(on) { $('v-dir').classList.toggle('on', !on); $('v-nodo').classList.toggle('on', on); $('v-call').hidden = !on; }
+  async function viaSuggerimenti() {
+    var l = $('v-list'); l.textContent = '';
+    try { parseViste(await BT.viste()).filter(function (p) { return /\//.test(p.call || ''); }).slice(0, 8).forEach(function (p) { var o = document.createElement('option'); o.value = p.call; l.appendChild(o); }); } catch (e) { /* senza stazioni sentite */ }
+  }
+  function viaCarica(key) { var v = viaMem(key); $('v-call').value = v; viaMostra(!!v); viaSuggerimenti(); }
+  $('v-dir').addEventListener('click', function () { viaMostra(false); if (cur) viaMemSet(cur, ''); });
+  $('v-nodo').addEventListener('click', function () { viaMostra(true); $('v-call').focus(); viaSuggerimenti(); });
+  $('v-call').addEventListener('input', function () { var v = $('v-call').value.trim().toUpperCase(); if (cur && /^[A-Z0-9\/-]{1,8}$/.test(v)) viaMemSet(cur, v); });
   async function sendText() {
     var t = $('txt').value.trim(); if (!t || !cur) return; $('txt').value = ''; updateSend(); await S.setDraft(cur, '');
     // il messaggio nasce «in coda»; parte da solo appena la scheda e' pronta (nextSend)
     if (new TextEncoder().encode(t).length > 1024) { toast('Testo troppo lungo: al massimo 1 kB'); $('txt').value = t; updateSend(); return; }
-    var mc = $('mc') && $('mc').checked;
+    var mc = meshcomOn(), via = viaScelto();
+    if (via === null) { toast('Via nodo: scrivi il nominativo del nodo'); $('txt').value = t; updateSend(); return; }
     if (mc && !/^[\x20-\x7E]{1,150}$/.test(t)) { toast('Compatibile MeshCom: solo lettere ASCII senza accenti, al massimo 150 caratteri'); $('txt').value = t; updateSend(); return; }
-    await S.addMessage({ dir: 'out', kind: 'text', to: cur === 'CQ' ? 'CQ' : cur, text: t, state: 'queued', meta: mc ? { meshcom: true } : undefined });
+    await S.addMessage({ dir: 'out', kind: 'text', to: cur === 'CQ' ? 'CQ' : cur, text: t, state: 'queued', meta: (mc || via) ? { meshcom: mc || undefined, via: via || undefined } : undefined });
     await renderChat();
     nextSend();
   }
@@ -591,7 +609,7 @@
       try {
         if (oldest.kind === 'image' && window.VLBle.ultimo().modo !== 'dati') { avviaPassaggio(oldest); return; }      // la scheda e' in Voce: per le immagini deve passare ai Dati (si riavvia)
         if (oldest.kind === 'image') { var ab = await S.getData(oldest.id); radioDi(oldest.id).size = ab.byteLength; await window.VLBle.inviaOggetto(oldest.id, oldest.to, 2, ab, oldest.meta || {}); }
-        else if (new TextEncoder().encode(oldest.text).length <= ((oldest.meta || {}).meshcom ? 150 : 140)) await window.VLBle.inviaMsg(oldest.id, oldest.to, oldest.text, !!(oldest.meta || {}).meshcom);      // messaggio corto: pacchetto autonomo con ACK
+        else if (new TextEncoder().encode(oldest.text).length <= ((oldest.meta || {}).meshcom ? 150 : 140)) await window.VLBle.inviaMsg(oldest.id, oldest.to, oldest.text, !!(oldest.meta || {}).meshcom, (oldest.meta || {}).via || '');      // messaggio corto: pacchetto autonomo con ACK
         else await window.VLBle.invia(oldest.id, oldest.to, oldest.text);
       }
       catch (e) { sendingId = null; lastSendErr = String(e && e.message || e); $('via').lastChild.textContent = 'invio non partito: ' + lastSendErr; await S.updateMessage(oldest.id, { state: 'queued' }); await refreshOpen(); }
@@ -785,6 +803,7 @@
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(datiOk() ? 'Immagini: chiedi prima di passare ai Dati' : 'Immagini: passa ai Dati senza chiedere', datiOk() ? 'adesso passa da solo; tocca per tornare a chiedere' : 'adesso chiede conferma; tocca per passare da solo', function () { datiOkSet(!datiOk()); toast(datiOk() ? 'Le immagini portano la scheda in Dati senza chiedere' : 'Prima di passare ai Dati chiedero\' conferma'); }));
+    body.appendChild(item('MeshCom', meshcomOn() ? 'messaggi compatibili: acceso (ASCII, 150); qui in futuro l\'escursione' : 'messaggi compatibili: spento; qui in futuro l\'escursione', meshcomDlg));
     body.appendChild(item('Diario', 'che cosa ha fatto l\'app: scheda, invii, posizione, aggiornamenti', diarioDlg));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Aggiorna l\'app', 'scarica l\'ultima versione e la installa sopra questa', aggiornaApp));
@@ -851,6 +870,13 @@
   }
 
   // ----- posizione (3c2): GPS del telefono (principale) e locatore (riserva), come la vecchia app
+  function meshcomDlg() {
+    var body = el('div'), lab = el('label'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = meshcomOn(); cb.id = 'mc'; cb.style.marginRight = '8px';
+    lab.appendChild(cb); lab.appendChild(document.createTextNode('Messaggi compatibili MeshCom')); body.appendChild(lab);
+    body.appendChild(el('div', 'muted', 'Solo lettere ASCII senza accenti, al massimo 150 caratteri. Vale per tutti i testi che scrivi.'));
+    body.appendChild(el('div', 'muted', 'In preparazione: qui ci sara\' la configurazione dell\'escursione MeshCom per i messaggi.'));
+    modal('MeshCom', body, [{ label: 'Chiudi', fn: function () { try { localStorage.setItem('vl_meshcom', cb.checked ? '1' : '0'); } catch (e) { /* senza memoria */ } } }]);
+  }
   async function posizioneDlg() {
     if (!BT.disponibile) { modal('Posizione', el('div', 'muted', 'La posizione per la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }
     var body = el('div'), st = el('div', 'muted'), inp = document.createElement('input'), err = el('div', 'err');

@@ -609,17 +609,21 @@ public class ChatBleService extends Service {
     private final java.util.HashMap<Integer, Msg> msgInCorso = new java.util.HashMap<>();        // con identificativo, in attesa di trasmesso / consegnato / non consegnato
 
     /** Un messaggio corto (fino a 140 byte UTF-8; con mc ASCII fino a 150, senza graffe). Restituisce null se e' partito il comando, altrimenti il motivo. */
-    public String inviaMsg(final long id, String dest, byte[] testo, boolean mc) {
-        log("messaggio " + id + " richiesto dalla pagina: a '" + dest + "', " + testo.length + " byte" + (mc ? ", compatibile MeshCom" : "") + " (stato " + stato + ")");
+    public String inviaMsg(final long id, String dest, byte[] testo, boolean mc, String via) {
+        if (via == null) via = "";
+        log("messaggio " + id + " richiesto dalla pagina: a '" + dest + "', " + testo.length + " byte" + (mc ? ", compatibile MeshCom" : "") + (via.isEmpty() ? "" : ", VIA NODO " + via) + " (stato " + stato + ")");
         if (!"pronto".equals(stato) || !infoRicevuto || gatt == null) return "la scheda non e' collegata";
         byte[] d = dest.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         if (d.length == 0 || d.length > 8) return "destinatario non valido";
         if (testo.length == 0 || testo.length > (mc ? 150 : 140)) return "testo vuoto o troppo lungo (al massimo " + (mc ? 150 : 140) + " byte)";
         if (msgAttesa.size() + msgInCorso.size() >= 8) return "troppi messaggi in attesa di conferma";
         final Msg m = new Msg(); m.id = id; m.dest = dest; m.testo = testo; m.mc = mc; m.t = SystemClock.elapsedRealtime();
-        byte[] b = new byte[4 + d.length + testo.length];
-        b[0] = 0x23; b[1] = (byte) (mc ? 1 : 0); b[2] = (byte) d.length; System.arraycopy(d, 0, b, 3, d.length);
+        byte[] v = via.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        if (v.length > 8) return "nodo non valido";
+        byte[] b = new byte[4 + d.length + testo.length + (v.length > 0 ? 1 + v.length : 0)];
+        b[0] = 0x23; b[1] = (byte) ((mc ? 1 : 0) | (v.length > 0 ? 2 : 0)); b[2] = (byte) d.length; System.arraycopy(d, 0, b, 3, d.length);
         b[3 + d.length] = (byte) testo.length; System.arraycopy(testo, 0, b, 4 + d.length, testo.length);
+        if (v.length > 0) { b[4 + d.length + testo.length] = (byte) v.length; System.arraycopy(v, 0, b, 5 + d.length + testo.length, v.length); }
         posTick(true);
         msgAttesa.addLast(m);
         aggPendenti();

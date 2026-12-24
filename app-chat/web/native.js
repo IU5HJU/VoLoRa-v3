@@ -52,7 +52,7 @@
     // messaggio corto come pacchetto autonomo con ACK (C_MSG_SEND, 22/12/2026); meshcom = modo compatibile (ASCII, 150 caratteri)
     scrivi: function (t) { try { if (P) P.diarioRiga({ testo: String(t) }).catch(function () { /* senza diario */ }); } catch (e) { /* senza diario */ } },
     comando: function (t) { return P.comando({ testo: t }); },
-    inviaMsg: function (id, dest, testo, meshcom) { return P.invia({ id: id, dest: dest, testo: testo, msg: true, meshcom: !!meshcom }); },
+    inviaMsg: function (id, dest, testo, meshcom, via) { return P.invia({ id: id, dest: dest, testo: testo, msg: true, meshcom: !!meshcom, via: via || '' }); },
     onInvio: function (f) { if (P) P.addListener('invio', f); },
     onFase: function (f) { if (P) P.addListener('fase', f); },
     versione: async function () { return P.versione(); },
