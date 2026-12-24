@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Mockup: invio diretto / via nodo e sezione MeshCom</title>
+<style>
+:root{--acc:#1a6fd6;--navy:#14304f;--line:#d9dee5;--mut:#5b6773;--ok:#1b9a46}
+*{box-sizing:border-box}body{margin:0;background:#e9edf2;font:15px/1.35 system-ui,sans-serif;color:#17202a}
+h1{font-size:18px;margin:16px 20px 4px}p.n{margin:0 20px 12px;color:var(--mut);font-size:13px}
+.row{display:flex;gap:18px;padding:0 20px 24px;align-items:flex-start}
+.ph{width:300px;background:#fff;border-radius:22px;border:8px solid #222;overflow:hidden;position:relative;height:620px;display:flex;flex-direction:column}
+.cap{width:300px;text-align:center;font-weight:700;font-size:13px;margin:0 0 6px}
+.top{background:var(--navy);color:#fff;padding:10px 12px;display:flex;align-items:center;gap:10px}.top b{font-size:16px}.top small{display:block;opacity:.8;font-size:11px}
+.av{width:34px;height:34px;border-radius:50%;background:var(--acc);display:flex;align-items:center;justify-content:center;font-weight:700}
+.chat{flex:1;padding:10px;background:#f4f6f8;overflow:hidden}
+.b{max-width:80%;padding:7px 10px;border-radius:12px;margin:6px 0;font-size:14px}.b.in{background:#fff}.b.out{background:#dcf5d3;margin-left:auto}
+.meta{font-size:11px;color:var(--mut);margin-top:3px;display:flex;justify-content:space-between;gap:10px}.tk{color:var(--ok);font-weight:700}
+.via{padding:8px 10px;background:#fff;border-top:1px solid var(--line);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.seg{display:flex}.seg span{border:1px solid var(--line);padding:4px 11px;font-size:12px;color:var(--mut);background:#fff}.seg span:first-child{border-radius:14px 0 0 14px}.seg span:last-child{border-radius:0 14px 14px 0;border-left:0}.seg .on{background:var(--acc);border-color:var(--acc);color:#fff}
+.in2{border:1px solid var(--acc);border-radius:14px;padding:4px 10px;font-size:13px;width:150px;color:#17202a}
+.sug{position:absolute;left:92px;bottom:118px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.25);font-size:13px;width:170px}.sug div{padding:7px 10px;border-bottom:1px solid #eef1f4}.sug div:last-child{border:0}.sug small{color:var(--mut)}
+.mut{color:var(--mut);font-size:12px}
+.comp{display:flex;gap:8px;padding:8px 10px;background:#fff;align-items:center}.inp{flex:1;border:1px solid var(--line);border-radius:20px;padding:8px 12px;color:#94a0ac}.mic{width:38px;height:38px;border-radius:50%;background:var(--acc)}
+.nav{display:flex;border-top:1px solid var(--line);font-size:11px;color:var(--mut)}.nav div{flex:1;text-align:center;padding:8px 0}.nav .on{color:var(--acc);font-weight:700}
+.menu{position:absolute;top:52px;right:8px;background:#fff;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.3);width:230px;font-size:14px}.menu div{padding:10px 14px;border-bottom:1px solid #eef1f4}.menu div:last-child{border:0}.menu small{display:block;color:var(--mut);font-size:11px}.menu .new{background:#eaf2fd}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+.modal{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;padding:16px;font-size:14px}.modal h3{margin:0 0 8px;font-size:17px}
+.chk{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.box{width:20px;height:20px;border:2px solid var(--acc);border-radius:4px;flex:none;color:var(--acc);font-weight:900;line-height:16px;text-align:center}
+.btn{display:inline-block;background:#eef1f4;border-radius:12px;padding:9px 18px;font-weight:700;margin-top:6px}
+.note{background:#fff7e0;border:1px solid #f0d98a;border-radius:8px;padding:8px 10px;font-size:12px;margin:10px 0}
+</style></head><body>
+<h1>Mockup: scelta dell'invio e sezione MeshCom (proposta, niente codice di interfaccia ancora)</h1>
+<p class="n">Sotto la chat, al posto della spunta «compatibile MeshCom»: <b>Diretto / Via nodo</b>. La spunta MeshCom passa nel menu ⋮, in una sezione «MeshCom».</p>
+<div class="row">
+ <div><p class="cap">1 · Chat: invio diretto (di partenza)</p>
+ <div class="ph"><div class="top"><span>&larr;</span><div class="av">IZ</div><div><b>IZ5FSN</b><small>chat diretta</small></div><span style="margin-left:auto">&#8942;</span></div>
+  <div class="chat"><div class="b in">ciao, mi senti?<div class="meta"><span>R5 &middot; -42 dBm</span><span>14:20</span></div></div>
+  <div class="b out">Ti sento bene<div class="meta"><span>ricevuto dal telefono</span><span>14:21 <span class="tk">&#10003;&#10003;</span></span></div></div></div>
+  <div class="via"><span>Invio</span><div class="seg"><span class="on">Diretto</span><span>Via nodo</span></div><span class="mut">i testi partono da soli appena la scheda &egrave; pronta</span></div>
+  <div class="comp"><div class="inp">Messaggio</div><div class="mic"></div></div>
+  <div class="nav"><div class="on">Chat</div><div>File e immagini</div><div>Mappa</div><div>Scheda</div></div></div></div>
+
+ <div><p class="cap">2 · Chat: via nodo</p>
+ <div class="ph"><div class="top"><span>&larr;</span><div class="av">IZ</div><div><b>IZ5FSN</b><small>chat diretta</small></div><span style="margin-left:auto">&#8942;</span></div>
+  <div class="chat"><div class="b out">Sei fuori portata, passo dal nodo<div class="meta"><span>al nodo IU5HJU/N</span><span>14:30 <span class="tk">&#10003;</span></span></div></div></div>
+  <div class="sug"><div>IU5HJU/N <small>sentito 2 min fa</small></div><div>IK5PWR/N <small>sentito 40 min fa</small></div></div>
+  <div class="via"><span>Invio</span><div class="seg"><span>Diretto</span><span class="on">Via nodo</span></div><div class="in2">IU5HJU/N</div><span class="mut">il nodo lo gira al destinatario</span></div>
+  <div class="comp"><div class="inp">Messaggio</div><div class="mic"></div></div>
+  <div class="nav"><div class="on">Chat</div><div>File e immagini</div><div>Mappa</div><div>Scheda</div></div></div></div>
+
+ <div><p class="cap">3 · Menu ⋮ con la nuova voce</p>
+ <div class="ph"><div class="top"><b>VoLoRa Chat</b><span style="margin-left:auto">&#8942;</span></div>
+  <div class="chat" style="background:#fff"><div class="mut" style="padding:8px">Elenco delle chat…</div></div>
+  <div class="dim"></div>
+  <div class="menu"><div>Scheda Bluetooth<small>scegli la scheda, stato e diario</small></div><div>Posizione<small>GPS del telefono o locatore</small></div><div class="new"><b>MeshCom</b><small>messaggi compatibili e, in futuro, l'escursione</small></div><div>Diario<small>le ultime righe</small></div><div>Esci dall'app</div></div>
+  <div class="nav" style="margin-top:auto;position:relative"><div class="on">Chat</div><div>File e immagini</div><div>Mappa</div><div>Scheda</div></div></div></div>
+
+ <div><p class="cap">4 · Sezione MeshCom</p>
+ <div class="ph"><div class="top"><b>VoLoRa Chat</b><span style="margin-left:auto">&#8942;</span></div>
+  <div class="chat" style="background:#fff"></div><div class="dim"></div>
+  <div class="modal"><h3>MeshCom</h3>
+   <div class="chk"><div class="box">&#10003;</div><div><b>Messaggi compatibili MeshCom</b><br><span class="mut">Solo lettere ASCII senza accenti, al massimo 150 caratteri. Vale per tutti i testi che scrivi.</span></div></div>
+   <div class="note"><b>In preparazione.</b> Qui ci sar&agrave; la configurazione dell'escursione MeshCom (frequenza, quando andare, quanto restare) per i messaggi. Per ora c'&egrave; solo il formato compatibile.</div>
+   <span class="btn">Chiudi</span></div></div></div>
+</div>
+</body></html>
