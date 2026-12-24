@@ -703,8 +703,8 @@ static void testNodi() {
   Rig r;
   Client& v2 = r.add(2, false, 0, "IK5PWR");
   Client& a = r.add(3, true, kV3CapFrames | kV3CapDirectory, "IU5HJU/N");
-  Client& b = r.add(4, true, kV3CapFrames | kV3CapDirectory, "IZ5FSN/N");
-  r.add(5, true, kV3CapFrames | kV3CapDirectory, "x y");        // nome non valido: non compare
+  Client& b = r.add(4, true, kV3CapFrames | kV3CapDirectory, "IZ5FSN/N nodoB");        // etichetta dopo il nominativo, come in clients.conf
+  r.add(5, true, kV3CapFrames | kV3CapDirectory, "x y");        // nominativo non valido: non compare
   r.run(8000);
   for (auto* c : {&a, &b}) c->raw.clear();
   r.send(a, Bytes{kV3FrameByte0, kV3SubNodiRichiesta});

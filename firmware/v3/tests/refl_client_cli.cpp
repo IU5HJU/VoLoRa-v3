@@ -27,11 +27,11 @@ static std::vector<uint8_t> fromHex(const std::string& h) { std::vector<uint8_t>
 static std::string toHex(const uint8_t* d, size_t n) { std::string s; char b[3]; for (size_t i = 0; i < n; i++) { std::snprintf(b, sizeof(b), "%02x", d[i]); s += b; } return s; }
 
 int main(int argc, char** argv) {
-  int port = 0; uint32_t id = 0, rid = 1000; std::string key, announce; std::vector<std::string> sends, voices; double wait = 8; bool voiceOn = false; std::string info;
+  int port = 0; uint32_t id = 0, rid = 1000; std::string key, announce; std::vector<std::string> sends, voices; double wait = 8; bool voiceOn = false; std::string info; bool wantNodi = false, nodiSent = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i], v = argv[i + 1];
     if (a == "--port") port = std::stoi(v); else if (a == "--id") id = static_cast<uint32_t>(std::stoul(v)); else if (a == "--key") key = v; else if (a == "--reflector-id") rid = static_cast<uint32_t>(std::stoul(v));
-    else if (a == "--announce") announce = v; else if (a == "--send") sends.push_back(v); else if (a == "--wait") wait = std::stod(v); else if (a == "--voice") voiceOn = v == "1"; else if (a == "--info") info = v; else if (a == "--send-voice") voices.push_back(v);
+    else if (a == "--announce") announce = v; else if (a == "--send") sends.push_back(v); else if (a == "--wait") wait = std::stod(v); else if (a == "--voice") voiceOn = v == "1"; else if (a == "--info") info = v; else if (a == "--send-voice") voices.push_back(v); else if (a == "--nodi") wantNodi = v == "1";
   }
   srandom(static_cast<unsigned>(getpid()) ^ id);
   ReflClient::Config cfg; cfg.nodeId = id; cfg.reflectorId = rid;
@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
         const ReflClient::Event ev = c.onDatagram(buf, static_cast<size_t>(n), nowMs());
         if (ev.type == ReflClient::Event::GotInoltro) std::printf("INOLTRO %s %s %u %s\n", ev.inoltro.dest, ev.inoltro.src, ev.inoltro.ttl, toHex(ev.inoltro.inner, ev.inoltro.innerLen).c_str());
         else if (ev.type == ReflClient::Event::GotEsito) std::printf("ESITO %s %u\n", ev.dest, ev.code);
+        else if (ev.type == ReflClient::Event::GotNodi) for (int k = 0; k < ev.nodi.n; k++) std::printf("NODO %s %u %d %d %d\n", ev.nodi.nodo[k].call, ev.nodi.nodo[k].freqKhz, static_cast<int>(ev.nodi.nodo[k].hasPos() ? ev.nodi.nodo[k].latE7 : 0), static_cast<int>(ev.nodi.nodo[k].hasPos() ? ev.nodi.nodo[k].lonE7 : 0), ev.nodi.nodo[k].v3 ? 1 : 0);
         else if (ev.type == ReflClient::Event::GotVoice) std::printf("VOCE %s\n", toHex(ev.voice, ev.voiceLen).c_str());
       }
     }
@@ -63,6 +64,7 @@ int main(int argc, char** argv) {
     if (!up && c.linkUp(t)) { up = true; upAt = t; std::printf("LINK UP\n"); }
     if (up && !v3 && c.reflectorIsV3()) { v3 = true; std::printf("V3 1\n"); }
     if (up && !ann.empty() && (lastAnn == 0 || t - lastAnn >= 5000)) { lastAnn = t ? t : 1; c.sendAnnuncio(ann.data(), static_cast<int>(ann.size())); }
+    if (up && wantNodi && !nodiSent && t - upAt >= 4000) { nodiSent = true; c.sendNodiRichiesta(); }
     if (up && !sentAll && t - upAt >= 3000) {
       sentAll = true;
       for (const std::string& sd : sends) {

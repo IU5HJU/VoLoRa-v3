@@ -3,6 +3,7 @@
 A riceve CONSEGNATO per IK5PWR e NON TROVATO per l'altra; i due client sono riconosciuti come V3.   python3 tests/interop/test_refl_client.py"""
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -40,9 +41,9 @@ try:
         proc = start_refl(port)
         time.sleep(0.8)
         try:
-            b = subprocess.Popen([cli, "--port", str(port), "--id", "11", "--key", KB, "--announce", "IK5PWR:5", "--wait", "14"], stdout=subprocess.PIPE, text=True)
+            b = subprocess.Popen([cli, "--port", str(port), "--id", "11", "--key", KB, "--announce", "IK5PWR:5", "--info", "43.7696,10.8807,440000,10,Nodo B", "--wait", "14"], stdout=subprocess.PIPE, text=True)
             time.sleep(4.5)                                   # B si collega e annuncia
-            a = subprocess.run([cli, "--port", str(port), "--id", "12", "--key", KA, "--send", "IK5PWR,IU5HJU/N,3,deadbeef0102", "--send", "ZZ9ZZ,IU5HJU/N,3,aa55", "--wait", "9"], capture_output=True, text=True, timeout=30)
+            a = subprocess.run([cli, "--port", str(port), "--id", "12", "--key", KA, "--nodi", "1" if "C++" in nome else "0", "--send", "IK5PWR,IU5HJU/N,3,deadbeef0102", "--send", "ZZ9ZZ,IU5HJU/N,3,aa55", "--wait", "11"], capture_output=True, text=True, timeout=30)
             ob = b.communicate(timeout=30)[0]
         finally:
             proc.terminate()
@@ -55,6 +56,8 @@ try:
         check("ESITO IK5PWR 0" in a.stdout, f"[{nome}] il mittente riceve CONSEGNATO per la destinazione che il gateway ha annunciato")
         check("ESITO ZZ9ZZ 1" in a.stdout, f"[{nome}] e NON TROVATO per una stazione che nessuno sente")
         check("INOLTRO IK5PWR IU5HJU/N 2 deadbeef0102" in ob, f"[{nome}] il gateway che sente la destinazione riceve la busta: frame intatto, ttl ridotto di uno, nominativo con /N")
+        if "C++" in nome:                                     # la lista dei nodi (REFL_NODI_RICHIESTA 85 / REFL_NODI 86, 25/12/2026): solo il reflector C++ con la patch
+            check(re.search(r"NODO IK5PWR/N 440000 43769[56]\d{3} 10880[67]\d{3} 1", a.stdout) is not None and "NODO IU5HJU/N" not in a.stdout, f"[{nome}] la lista dei nodi: l'altro nodo con frequenza e posizione, mai chi chiede")
         check("INOLTRO ZZ9ZZ" not in ob, f"[{nome}] la busta per la stazione sconosciuta non arriva a nessuno")
 
     py = [sys.executable, os.path.join(ROOT, "tools", "reflector_v3.py")]

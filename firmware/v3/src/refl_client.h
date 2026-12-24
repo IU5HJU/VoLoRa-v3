@@ -17,6 +17,9 @@ namespace refl {
 
 constexpr uint8_t kSubVoceFrame = 13;                    // VOCE 14/13
 constexpr uint8_t kSubAnnuncio = 80, kSubInoltro = 81, kSubEsito = 82, kSubPosizione = 83, kSubCollegamento = 84;      // 83 (18/12/2026): il nodo dice al reflector dove ha sentito una mobile e con che qualita'
+constexpr uint8_t kSubNodiRichiesta = 85, kSubNodi = 86;      // 25/12/2026: il nodo chiede la lista dei nodi collegati al reflector (nominativo, frequenza, posizione) e la riceve in frame da 12 voci
+constexpr size_t kNodiVoceBytes = 18, kNodiPerFrame = 12;
+constexpr int32_t kPosIgnota = static_cast<int32_t>(0x80000000u);
 constexpr uint8_t kEsitoConsegnato = 0, kEsitoNonTrovato = 1, kEsitoRifiutato = 2;
 constexpr uint8_t kRevision = 1, kCapFrames = 1, kCapDirectory = 2, kCapVoice = 4;     // kCapVoice (09/12/2026): il nodo scambia la VOCE col ponte del reflector (reflector-v3.md punto 12)
 constexpr size_t kMaxInner = 235;                     // un frame V3 dentro la busta (un datagramma)
@@ -60,6 +63,25 @@ inline bool decPosizione(const uint8_t* f, size_t n, Posizione* p) {
   if (n != kPosizioneBytes || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubPosizione || !mesh::unpackCall(f + 2, p->mobile)) return false;
   std::memcpy(p->pos, f + 8, 7); p->rung = f[15];
   p->rssi = static_cast<int16_t>((f[16] << 8) | f[17]); p->snr2 = static_cast<int8_t>(f[18]); p->ageS = static_cast<uint16_t>((f[19] << 8) | f[20]);
+  return true;
+}
+
+// REFL_NODI (86): [0x3E, 86, totale frame, indice, quanti, voci...]; una voce: nominativo compatto (6), frequenza kHz (3), latitudine E7 (4), longitudine E7 (4), flag (1: bit 0 = nodo V3)
+struct NodoRef { char call[9]; uint32_t freqKhz; int32_t latE7, lonE7; bool v3; bool hasPos() const { return latE7 != kPosIgnota && lonE7 != kPosIgnota; } };
+struct NodiFrame { uint8_t tot, idx, n; NodoRef nodo[kNodiPerFrame]; };
+inline size_t encNodiRichiesta(uint8_t* out, size_t cap) { if (cap < 2) return 0; out[0] = static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh); out[1] = kSubNodiRichiesta; return 2; }
+inline bool decNodi(const uint8_t* f, size_t n, NodiFrame* o) {
+  if (n < 5 || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubNodi) return false;
+  o->tot = f[2]; o->idx = f[3]; o->n = f[4];
+  if (o->tot == 0 || o->idx >= o->tot || o->n > kNodiPerFrame || n != 5 + static_cast<size_t>(o->n) * kNodiVoceBytes) return false;
+  for (int i = 0; i < o->n; i++) {
+    const uint8_t* e = f + 5 + i * kNodiVoceBytes; NodoRef& r = o->nodo[i];
+    if (!mesh::unpackCall(e, r.call)) return false;
+    r.freqKhz = (static_cast<uint32_t>(e[6]) << 16) | (static_cast<uint32_t>(e[7]) << 8) | e[8];
+    r.latE7 = static_cast<int32_t>((static_cast<uint32_t>(e[9]) << 24) | (static_cast<uint32_t>(e[10]) << 16) | (static_cast<uint32_t>(e[11]) << 8) | e[12]);
+    r.lonE7 = static_cast<int32_t>((static_cast<uint32_t>(e[13]) << 24) | (static_cast<uint32_t>(e[14]) << 16) | (static_cast<uint32_t>(e[15]) << 8) | e[16]);
+    r.v3 = (e[17] & 1) != 0;
+  }
   return true;
 }
 
@@ -118,7 +140,8 @@ class ReflClient {
  public:
   struct Config { uint32_t nodeId = 0, reflectorId = 0; uint8_t key[lcr::kNodeKeyBytes] = {0}; };
   struct Event {
-    enum Type : uint8_t { None, GotInoltro, GotEsito, GotVoice } type = None;
+    enum Type : uint8_t { None, GotInoltro, GotEsito, GotVoice, GotNodi } type = None;
+    NodiFrame nodi{};                                 // GotNodi: un frame della lista dei nodi collegati
     const uint8_t* voice = nullptr; size_t voiceLen = 0;            // GotVoice: un frame VOCE 14/13 (gia' RELAYED dal reflector); valido finche' il buffer resta
     Inoltro inoltro{};                                // valido finche' il buffer del datagramma ricevuto resta (copiare prima di tornare)
     char dest[9] = ""; uint8_t code = 0;              // GotEsito
@@ -165,6 +188,7 @@ class ReflClient {
     uint8_t f[kCollegamentoBytes]; const size_t k = encCollegamento(f, sizeof f, c);
     return k && queuePacket(f, k);
   }
+  bool sendNodiRichiesta() { if (!link_.linkUp(lastMs_) || qn_ > kQ - 4) return false; uint8_t f[2]; const size_t k = encNodiRichiesta(f, sizeof f); return k && queuePacket(f, k); }
   bool sendAnnuncio(const AnnEntry* e, int n) { uint8_t f[3 + 8 * kMaxAnnounce]; const size_t k = encAnnuncio(f, sizeof(f), e, n); return k && queuePacket(f, k); }
   bool sendInoltro(const char* dest, const char* src, uint8_t ttl, const uint8_t* inner, size_t len) { uint8_t f[15 + kMaxInner]; const size_t k = encInoltro(f, sizeof(f), dest, src, ttl, inner, len); return k && queuePacket(f, k); }
 
@@ -182,6 +206,7 @@ class ReflClient {
     if (voice_ && rx.packetLen >= 4 && rx.packet[0] == static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh) && rx.packet[1] == kSubVoceFrame) { ev.type = Event::GotVoice; ev.voice = rx.packet; ev.voiceLen = rx.packetLen; return ev; }
     if (decInoltro(rx.packet, rx.packetLen, &ev.inoltro)) { ev.type = Event::GotInoltro; return ev; }
     if (decEsito(rx.packet, rx.packetLen, ev.dest, &ev.code)) { ev.type = Event::GotEsito; return ev; }
+    if (decNodi(rx.packet, rx.packetLen, &ev.nodi)) { ev.type = Event::GotNodi; return ev; }
     return ev;
   }
 
