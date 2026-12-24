@@ -104,5 +104,14 @@ int main() {
     run(r4, 30.0);
     msg::Incoming in3; CHECK(eD.takeIncoming(&in3) && !strcmp((char*)in3.text, "prova"));      // NON TROVATO dal reflector: arriva comunque via radio, senza attendere i 90 s
   }
+  // a ogni ritentativo il nodo riprova anche via Internet (il destinatario non risponde mai): in 40 s almeno 3 invii al reflector (tentativi a 0, 10 e 30 s)
+  { Radio r5; Node S(&r5, 0), N1(&r5, 1); r5.n = {&S, &N1};
+    msg::Engine eS("IU5HJU", &S), e1("IU5HJU/N", &N1); S.e = &eS; N1.e = &e1; e1.setRelay(true);
+    for (int g = 0; g < 3; g++) { r5.reach[g][0][1] = r5.reach[g][1][0] = true; }
+    struct Net3 : msg::RelayNet { int fwd = 0; bool online() override { return true; } bool heardRecently(const char*, double) override { return false; } bool forward(const char*, const uint8_t*, size_t) override { fwd++; return true; } } n3; e1.setRelayNet(&n3);
+    CHECK(eS.submit("OK8GG", reinterpret_cast<const uint8_t*>("ciao Praga"), 10, false, 0, "IU5HJU/N") >= 0);
+    run(r5, 5.0); CHECK(n3.fwd == 1);                                  // SUBITO, senza aspettare esiti ne' la radio
+    run(r5, 40.0); CHECK(n3.fwd >= 3);                                 // e a ogni ritentativo
+  }
   TEST_MAIN_END();
 }

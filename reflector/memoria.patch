@@ -1,0 +1,79 @@
+diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
+--- a/lib/voicecore/reflector_core.cpp	2026-12-24 21:46:02.548562149 +0000
++++ b/lib/voicecore/reflector_core.cpp	2026-12-24 21:46:02.628569861 +0000
+@@ -610,6 +610,18 @@
+       memcpy(en.call, e, kV3CallBytes);
+       en.seenMs = static_cast<int64_t>(nowMs) - static_cast<int64_t>((e[6] << 8) | e[7]) * 1000;
+       c.dir.push_back(en);
++      {   // la memoria a 24 ore: l'ultimo nodo che ha sentito questa stazione (non si tocca una voce piu' recente di un altro nodo)
++        const std::string key(reinterpret_cast<const char*>(e), kV3CallBytes);
++        auto it = lastHeard_.find(key);
++        if (it == lastHeard_.end() || it->second.seenMs <= en.seenMs) {
++          if (it == lastHeard_.end() && lastHeard_.size() >= kV3LastHeardMax) {          // piena: si toglie la voce piu' vecchia
++            auto old = lastHeard_.begin();
++            for (auto j = lastHeard_.begin(); j != lastHeard_.end(); ++j) if (j->second.seenMs < old->second.seenMs) old = j;
++            lastHeard_.erase(old);
++          }
++          lastHeard_[key] = LastHeard{c.id, en.seenMs};
++        }
++      }
+     }
+     stats_.v3Announces++;
+     return;
+@@ -705,6 +717,13 @@
+         }
+       }
+     }
++    uint8_t okCode = kV3EsitoConsegnato;
++    if (!best && ttl != 0) {                                                  // niente nella rubrica fresca: l'ultimo nodo che ha sentito la stazione nelle ultime 24 ore (se e' collegato ora)
++      auto it = lastHeard_.find(std::string(reinterpret_cast<const char*>(dest), kV3CallBytes));
++      if (it != lastHeard_.end() && static_cast<int64_t>(nowMs) - it->second.seenMs <= kV3LastHeardLifeMs) {
++        for (auto& o : clients_) if (o->id == it->second.clientId && o->id != c.id && o->v3 && o->haveEndpoint && o->link->linkUp(nowMs)) { best = o.get(); okCode = kV3EsitoConsegnatoVecchio; }
++      }
++    }
+     if (ttl == 0 || !best) {
+       noteRoute(d + 2 + kV3CallBytes, dest, c.id, 0, ttl == 0 ? kV3EsitoRifiutato : kV3EsitoNonTrovato, nowMs);
+       sendEsito(c, dest, ttl == 0 ? kV3EsitoRifiutato : kV3EsitoNonTrovato);
+@@ -721,8 +740,8 @@
+     net_.send(best->endpoint, out, k);
+     best->packetsOut++;
+     stats_.v3Forwarded++;
+-    noteRoute(d + 2 + kV3CallBytes, dest, c.id, best->id, kV3EsitoConsegnato, nowMs);
+-    sendEsito(c, dest, kV3EsitoConsegnato);
++    noteRoute(d + 2 + kV3CallBytes, dest, c.id, best->id, okCode, nowMs);
++    sendEsito(c, dest, okCode);
+     return;
+   }
+   stats_.v3Refused++;  // l'esito lo manda solo il reflector; altri sottotipi non si instradano
+diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
+--- a/lib/voicecore/reflector_core.h	2026-12-24 21:46:02.547402919 +0000
++++ b/lib/voicecore/reflector_core.h	2026-12-24 21:46:02.628054203 +0000
+@@ -14,6 +14,7 @@
+ #include <functional>
+ #include <memory>
+ #include <string>
++#include <map>
+ #include <vector>
+ 
+ #include "node_link.h"
+@@ -49,6 +50,11 @@
+ constexpr size_t kV3NodiVoce = 18, kV3NodiPerFrame = 12, kV3NodiMax = 48;
+ constexpr uint8_t kV3SubCollegamento = 84;           // REFL_COLLEGAMENTO (19/12/2026): il nodo ha sentito a R10 il collegamento in voce diretta fra due mobili (18 byte)
+ constexpr size_t kV3CollegamentoBytes = 18;
++// MEMORIA dell'ultimo nodo che ha sentito una stazione (25/12/2026, docs/messaggi-testo-v3.md §14): la rubrica a 10 minuti non basta (una mobile in ascolto, ferma, trasmette un beacon ogni 10 minuti e uscirebbe
++// dalla rubrica proprio quando sta per tornare). Si ricorda l'ultimo nodo per 24 ore; se la rubrica fresca non ha la stazione si manda a quello e l'ESITO e' CONSEGNATO_VECCHIO (3).
++constexpr int64_t kV3LastHeardLifeMs = 24LL * 3600 * 1000;
++constexpr size_t kV3LastHeardMax = 2048;
++constexpr uint8_t kV3EsitoConsegnatoVecchio = 3;
+ constexpr uint8_t kV3EsitoConsegnato = 0, kV3EsitoNonTrovato = 1, kV3EsitoRifiutato = 2;
+ constexpr size_t kV3CallBytes = 6;               // nominativo compatto (6 bit per carattere), confrontato come 6 byte
+ constexpr size_t kV3MaxDirectory = 20;
+@@ -259,6 +265,8 @@
+   bool v3Allow(Client& c, bool inoltro, size_t bytes, uint32_t nowMs);
+   void onV3(Client& c, const uint8_t* d, size_t n, uint32_t nowMs);
+   void sendEsito(Client& to, const uint8_t* dest, uint8_t code);
++  struct LastHeard { uint32_t clientId; int64_t seenMs; };
++  std::map<std::string, LastHeard> lastHeard_;      // nominativo compatto (6 byte) -> ultimo nodo che l'ha sentita
+   void sendNodi(Client& to, uint32_t nowMs);
+   bool voiceBridged(const Client& c) const { return bridgeOn_ && c.v3 && (c.v3Caps & kV3CapVoice); }   // riceve la voce come frame V3, non come pacchetti v2
+   void bridgeFromV2(const Client& from, const Packet& p, uint32_t nowMs);

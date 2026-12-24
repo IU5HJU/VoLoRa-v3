@@ -22,7 +22,6 @@
 namespace v3 {
 namespace msg {
 
-constexpr double kNetAckWaitS = 90.0;        // un messaggio mandato al reflector aspetta l'ACK del destinatario girato da un altro nodo, poi riprova in radio
 constexpr double kCopyGapS = 1.0;            // pausa fra la fine della prima copia e la seconda
 constexpr double kAckGuardS = 0.8;           // margine, oltre l'aria dell'ACK, in cui si aspetta l'ACK
 constexpr double kAckDelayS = 0.4;           // il ricevente risponde dopo un attimo
@@ -84,11 +83,11 @@ class Engine {
   }
   // L'esito del reflector per un messaggio che ho mandato in rete: consegnato a un gateway (aspetto l'ACK) oppure destinatario non trovato / rifiutato (si ripete in radio subito).
   void onNetResult(const char* dest, uint8_t code, double now) {
+    (void)now;
     for (int i = 0; i < nq_; i++) {
       Out& o = q_[i];
       if (!o.relay || !o.net || o.netDone || strcasecmp(o.to, dest)) continue;
-      o.netDone = true;
-      if (code != 0) { o.holdUntil = now; if (i == 0 && ph_ == Ph::WaitAttempt) t_ = now; }
+      o.netDone = true; o.netCode = code;                               // 0 consegnato, 3 consegnato all'ultimo nodo che l'ha sentita (vecchio), 1 non trovata, 2 rifiutata: la radio parte comunque, non si aspetta
       return;
     }
   }
@@ -177,7 +176,7 @@ class Engine {
 
  private:
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
-  struct Out { char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
+  struct Out { uint8_t netCode; char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone, netEligible; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
   struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
   struct AwaitPhone { char to[9]; uint8_t ident; double t; bool used; bool final_ = false; };       // final_: dopo l'ACK del nodo si aspetta l'ACK del destinatario girato dal nodo
@@ -213,6 +212,10 @@ class Engine {
     else if (attempt_ < 2) { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; }                    // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
     else { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR11; }         // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
     { int k = 0; for (int i = 0; i < nr; i++) if (air_->supports(r[i])) r[k++] = r[i]; nr = k; if (nr == 0) r[nr++] = mesh::kMsgRungR5; }       // solo i gradini che la radio puo' usare adesso
+    if (o.relay && o.netEligible && attempt_ > 0 && net_ && net_->online() && !net_->heardRecently(o.to, now)) {         // a ogni ritentativo si riprova anche via Internet: nel frattempo un nodo potrebbe aver sentito il destinatario
+      uint8_t nb[256]; const size_t nk = mesh::encMsg(nb, sizeof nb, o.frm, o.to, o.pos, o.ident, o.text, o.len, o.ack, mesh::kMsgRungR5, nullptr, o.meshcom, true);
+      if (nk) { o.netDone = false; o.net = net_->forward(o.to, nb, nk); }
+    }
     ns_ = 0; si_ = 0; copied_ = 0;
     for (int pass = 0; pass < 2; pass++) for (int k = 0; k < nr; k++) step_[ns_++] = r[k];                 // INTERCALATE: R10, R5, R10, R5 (due copie per gradino come prima): chi e' in Voce riceve la prima copia a R5 dopo circa 4 s invece di 9
     t_ = now; airS_ = 0;
@@ -347,8 +350,7 @@ class Engine {
       nq_++; relayN_++;
       if (!cq && net_ && net_->online() && !net_->heardRecently(m.to, now)) {            // il destinatario non e' fra le stazioni sentite da questo nodo: lo cerco via reflector (un altro nodo puo' sentirlo)
         uint8_t b[256]; const size_t k = mesh::encMsg(b, sizeof b, m.frm, m.to, m.pos, m.ident, m.text, m.len, m.ack, mesh::kMsgRungR5, nullptr, m.meshcom, true);
-        o.net = true; o.holdUntil = now + kNetAckWaitS;                                  // prima di mandare: l'esito potrebbe tornare subito
-        if (!(k && net_->forward(m.to, b, k))) { o.net = false; o.holdUntil = 0; }
+        o.netEligible = true; o.net = k && net_->forward(m.to, b, k);                    // SUBITO e in parallelo alla radio (decisione dell'autore 25/12/2026: Internet e' il caso piu' semplice)
       }
       if (o.ack) { Relayed* r = &rel_[0]; for (auto& e : rel_) { if (!e.used || now - e.t > kAwaitPhoneS) { r = &e; break; } if (e.t < r->t) r = &e; } snprintf(r->frm, sizeof r->frm, "%s", m.frm); snprintf(r->to, sizeof r->to, "%s", m.to); r->origin[0] = 0; r->ident = m.ident; r->t = now; r->used = true; r->lastFwd = -1e9; r->srcRung = rung; }
     }

@@ -210,9 +210,9 @@ static void testDirectoryExpires() {
   g2.raw.clear();
   r.send(g2, inoltro(kA, 3, Bytes{0x3E, 1}));
   bool nf = false;
-  for (const Bytes& p : g2.raw) nf = nf || isEsito(p, kA, kV3EsitoNonTrovato);
+  for (const Bytes& p : g2.raw) nf = nf || isEsito(p, kA, kV3EsitoConsegnatoVecchio);
   CHECK(r.allUp());
-  CHECK(nf);  // la rubrica scade dopo 10 minuti senza un nuovo annuncio
+  CHECK(nf);  // la rubrica fresca scade dopo 10 minuti, ma la MEMORIA a 24 ore manda comunque all'ultimo nodo: ESITO 3 (consegnato vecchio), 25/12/2026
 }
 
 static void testAnnouncementWithOldAge() {
@@ -222,7 +222,7 @@ static void testAnnouncementWithOldAge() {
   r.run(8000);
   r.send(g1, annuncio({{kA, 65535}}));  // eta' di 18 ore (piu' del tempo trascorso): il calcolo con segno non deve rompersi
   r.send(g2, inoltro(kA, 3, Bytes{0x3E, 1}));
-  CHECK(r.core.stats().v3Forwarded == 0);
+  CHECK(r.core.stats().v3Forwarded == 1);   // fuori dalla rubrica fresca (10 min) ma dentro la memoria a 24 ore: va all'ultimo nodo (ESITO 3). Con 25 ore no (testMemoria24Ore)
   CHECK(r.core.stats().v3Announces == 1);
 }
 
@@ -731,7 +731,47 @@ static void testNodi() {
   CHECK(r.core.stats().badPacket == 0);
 }
 
+// MEMORIA a 24 ore (25/12/2026): dopo la scadenza della rubrica (10 minuti) la busta va all'ULTIMO nodo che ha sentito la stazione, con ESITO 3 (consegnato vecchio); oltre le 24 ore e' NON TROVATO
+static Bytes inoltroA(const char* dest, const char* src) {
+  uint8_t d6[6] = {0}, s6[6] = {0};
+  bridge::packCall(dest, d6); bridge::packCall(src, s6);
+  Bytes f = {kV3FrameByte0, kV3SubInoltro};
+  f.insert(f.end(), d6, d6 + 6); f.insert(f.end(), s6, s6 + 6); f.push_back(3);
+  f.push_back(0x3E); f.push_back(15); f.push_back(0x01); f.push_back(0x02);                 // un frame qualunque dentro
+  return f;
+}
+static uint8_t ultimoEsito(Client& c, const char* dest) {
+  uint8_t d6[6] = {0}; bridge::packCall(dest, d6); uint8_t code = 255;
+  for (const Bytes& raw : c.raw) if (raw.size() == 9 && raw[0] == kV3FrameByte0 && raw[1] == kV3SubEsito && memcmp(raw.data() + 2, d6, 6) == 0) code = raw[8];
+  return code;
+}
+static void testMemoria24Ore() {
+  Rig r;
+  Client& a = r.add(3, true, kV3CapFrames | kV3CapDirectory, "OK8GG/N");
+  Client& b = r.add(4, true, kV3CapFrames | kV3CapDirectory, "IU5HJU/N");
+  r.run(8000);
+  a.raw.clear(); b.raw.clear();
+  uint8_t c6[6] = {0}; bridge::packCall("OK8GG", c6);
+  Bytes ann = {kV3FrameByte0, kV3SubAnnuncio, 1}; ann.insert(ann.end(), c6, c6 + 6); ann.push_back(0); ann.push_back(5);       // OK8GG sentita 5 s fa da OK8GG/N
+  r.send(a, ann);
+  r.send(b, inoltroA("OK8GG", "IU5HJU/N"));
+  CHECK(ultimoEsito(b, "OK8GG") == kV3EsitoConsegnato);                      // rubrica fresca: consegnato (0)
+  Bytes vuoto = {kV3FrameByte0, kV3SubAnnuncio, 0};
+  r.run(120000, 10000); r.send(a, vuoto);                                     // dopo 2 minuti il nodo annuncia senza di lei (non la sente piu')
+  r.run(600000, 10000);                                                       // la rubrica fresca scade (10 minuti)
+  r.send(b, inoltroA("OK8GG", "IU5HJU/N"));
+  CHECK(ultimoEsito(b, "OK8GG") == kV3EsitoConsegnatoVecchio);               // la memoria a 24 ore: all'ultimo nodo che l'ha sentita (ESITO 3)
+  bool arrivata = false; for (const Bytes& raw : a.raw) if (raw.size() > 14 && raw[0] == kV3FrameByte0 && raw[1] == kV3SubInoltro) arrivata = true;
+  CHECK(arrivata);                                                            // e la busta e' arrivata a OK8GG/N
+  r.run(25LL * 3600 * 1000, 20000);                                           // passano piu' di 24 ore dall'ultimo ascolto
+  r.send(b, inoltroA("OK8GG", "IU5HJU/N"));
+  CHECK(ultimoEsito(b, "OK8GG") == kV3EsitoNonTrovato);                       // oltre le 24 ore: non trovata
+  r.send(b, inoltroA("ZZ9ZZ", "IU5HJU/N"));
+  CHECK(ultimoEsito(b, "ZZ9ZZ") == kV3EsitoNonTrovato);                       // mai sentita da nessuno: non trovata
+}
+
 int main() {
+  testMemoria24Ore();
   testNodi();
   testCollegamento();
   testPosizione();

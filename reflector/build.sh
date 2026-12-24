@@ -25,6 +25,7 @@ patch -p1 -d "$out" < "$here/posizioni.patch" > /dev/null   # REFL_POSIZIONE (83
 patch -p1 -d "$out" < "$here/copertura.patch" > /dev/null   # coperture dei nodi: archivio su disco, rotazione di 6 mesi, /copertura/... (18/12/2026)
 patch -p1 -d "$out" < "$here/collegamenti.patch" > /dev/null   # REFL_COLLEGAMENTO (84): due mobili collegate in voce diretta, `links` in /status.json (19/12/2026)
 patch -p1 -d "$out" < "$here/nodi.patch" > /dev/null   # REFL_NODI_RICHIESTA (85) / REFL_NODI (86): la lista dei nodi collegati, a richiesta di un nodo V3 (25/12/2026)
+patch -p1 -d "$out" < "$here/memoria.patch" > /dev/null   # memoria a 24 ore dell'ultimo nodo che ha sentito una stazione; ESITO consegnato vecchio (3) (25/12/2026)
 python3 "$here/gen_map_header.py" "$out/tools/vlreflector_map.h"   # pagina /mappa (sola visualizzazione): pagina e Leaflet diventano stringhe C++
 cd "$out"
 make build/vlreflector > /dev/null
