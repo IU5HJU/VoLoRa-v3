@@ -233,7 +233,7 @@ struct Msg { char frm[9], to[9], via[9]; uint8_t pos[7]; uint8_t ident = 0; bool
 inline size_t encMsg(uint8_t* out, size_t cap, const char* frm, const char* to, const uint8_t* pos7, uint8_t ident, const uint8_t* text, size_t n, bool ack, uint8_t rung, const char* via, bool meshcom = false) {
   uint8_t f[6], t[6], v[6];
   if (!(meshcom ? isValidText(reinterpret_cast<const char*>(text), n) : isValidMsgText(text, n)) || rung > kMsgRungR11 || !packCall(frm, f) || !packCall(to, t)) return 0;
-  if (isCqCall(to) && (ack || via)) return 0;
+  if (isCqCall(to) && ack) return 0;                       // un CQ non ha ACK; PUO' andare via nodo (i nodi lo ridistribuiscono: decisione dell'autore 25/12/2026)
   if (via && !packCall(via, v)) return 0;
   const size_t base = 21 + (via ? 6 : 0);
   if (cap < base + 1 + n) return 0;
@@ -255,7 +255,7 @@ inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
   const bool mc = (fl & kMsgFMeshcom) != 0;
   if (!(mc ? isValidText(reinterpret_cast<const char*>(b + base + 1), n) : isValidMsgText(b + base + 1, n))) return false;
   if (!unpackCall(b + 2, m->frm) || !unpackCall(b + 8, m->to) || !m->frm[0] || !m->to[0]) return false;
-  if (isCqCall(m->to) && (fl & (kMsgFAck | kMsgFVia))) return false;
+  if (isCqCall(m->to) && (fl & kMsgFAck)) return false;
   if (b[14] > 1) return false;                                                   // tipo di posizione: 0 locatore, 1 GPS
   if (b[14] == 0) for (int i = 15; i < 21; i++) if (b[i] > 0x7F) return false;   // il locatore e' ASCII
   m->hasVia = via; m->meshcom = mc; m->via[0] = 0;

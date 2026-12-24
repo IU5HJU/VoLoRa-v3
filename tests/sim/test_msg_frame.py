@@ -20,10 +20,11 @@ check(d and d["nome"] == "MSG" and d["text"] == t and d["frm"] == "IU5HJU" and d
 check(len(r) == 23 + 1 + len(t.encode("utf-8")), "lunghezza del frame: 23 byte di intestazione e campi + 1 di lunghezza + testo (%d)" % len(r))
 c = fm.decode(fm.enc_msg("IU5HJU", "CQ", POS, 9, "CQ a tutti"))
 check(c and c["to"] == "CQ" and not c["ack"] and c["rung"] == "R10", "CQ: nessun ACK, gradino di partenza R10")
-for kw in (dict(ack=True), dict(via="IU5SEK/N")):
-    try: fm.enc_msg("IU5HJU", "CQ", POS, 1, "x", **kw); ok = False
-    except ValueError: ok = True
-    check(ok, "un CQ rifiuta %s" % list(kw)[0])
+try: fm.enc_msg("IU5HJU", "CQ", POS, 1, "x", ack=True); ok = False
+except ValueError: ok = True
+check(ok, "un CQ rifiuta l'ACK")
+cv = fm.decode(fm.enc_msg("IU5HJU", "CQ", POS, 1, "x", via="IU5SEK/N"))
+check(cv and cv["to"] == "CQ" and cv["via"] == "IU5SEK/N" and not cv["ack"], "un CQ PUO' andare via nodo (decisione dell'autore, 25/12/2026): i nodi lo ridistribuiscono")
 v = fm.decode(fm.enc_msg("IU5HJU", "IZ5FSN", POS, 1, "via nodo", ack=True, via="IU5SEK/N", rung="R11"))
 check(v and v["via"] == "IU5SEK/N" and v["rung"] == "R11", "via nodo: il nodo e il gradino R11 viaggiano nel frame")
 check(fm.valid_msg_text("x" * 140) and not fm.valid_msg_text("x" * 141) and not fm.valid_msg_text("") and fm.valid_msg_text("a\nb"), "limite di 140 byte e a capo ammesso")

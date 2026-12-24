@@ -434,8 +434,8 @@ def enc_msg(frm, to, pos, ident, text, ack=False, rung="R10", via=None, meshcom=
         raise ValueError("testo non valido (1-140 byte UTF-8, niente caratteri di controllo)")
     if not 0 <= ident <= 255 or rung not in MSG_RUNGS:
         raise ValueError("identificativo 0-255, gradino R5, R10 o R11")
-    if to.upper() == "CQ" and (ack or via):
-        raise ValueError("un CQ non ha ACK ne' via nodo")
+    if to.upper() == "CQ" and ack:
+        raise ValueError("un CQ non ha ACK (puo' andare via nodo: i nodi lo ridistribuiscono, 25/12/2026)")
     flags = (MSG_F_ACK if ack else 0) | (MSG_F_VIA if via else 0) | (MSG_F_MESHCOM if meshcom else 0) | (MSG_RUNGS[rung] << MSG_RUNG_SHIFT)
     tb = text.encode("utf-8")
     return _mesh("MSG", pack_call(frm) + pack_call(to) + pack_pos(pos) + bytes([ident, flags]) + (pack_call(via) if via else b"") + bytes([len(tb)]) + tb)
@@ -717,7 +717,7 @@ def decode(b):
             elif not valid_msg_bytes(tb):
                 return None
             frm, to = unpack_call(x[0:6]), unpack_call(x[6:12])
-            if not frm or not to or (to == "CQ" and fl & (MSG_F_ACK | MSG_F_VIA)):
+            if not frm or not to or (to == "CQ" and fl & MSG_F_ACK):
                 return None
             d.update(frm=frm, to=to, pos=unpack_pos(x[12:19]), ident=x[19], ack=bool(fl & MSG_F_ACK), rung=("R5", "R10", "R11")[(fl >> MSG_RUNG_SHIFT) & 3], meshcom=mc, via=unpack_call(x[21:27]) if via else None, text=tb.decode("utf-8"))
         elif n == "OBJ_PHONE":
