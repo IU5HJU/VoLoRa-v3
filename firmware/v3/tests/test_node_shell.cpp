@@ -294,13 +294,20 @@ static void callRecipient() {
   x.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
   x.deliverNow(7, 10.0); x.step(10.0); x.onText("V3 IK5FKA>IU5HJU/N NO", 11.0); x.step(11.5);
   CHECK(x.manualState() == Shell::Manual::Denied && w.sent.empty() && w.r10Texts.empty() && x.store().count() == 1 && "NO: niente dati e niente R10");
-  // 7) la chiamata da sola (a ogni tentativo dell'archivio), poi l'inoltro via Internet
-  FakePorts y; Shell z("IU5HJU/N", &y); z.setColdCall(true);
+  // 7) INTERNET PER PRIMO (25/12/2026): la destinataria non e' sotto il nodo e c'e' Internet: l'oggetto parte subito verso il reflector; se il reflector non la trova (o l'inoltro fallisce) si chiama in radio (R5, poi R10)
+  FakePorts y; Shell z("IU5HJU/N", &y); z.setColdCall(true); y.net = true;
   z.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
   z.step(1.0); z.step(1.5);
-  CHECK(y.said(kReq) && z.act() == Shell::Act::Ask && y.fwds.empty() && "da sola: il nodo chiama la destinataria senza che nessuno la senta");
-  for (double d = 2.0; d < 200.0 && y.fwds.empty(); d += 1.0) z.step(d);
-  CHECK(!y.r10Texts.empty() && y.fwds.size() == 1 && y.fwds[0].viaNet && "dopo R5 e R10 senza risposta, con Internet, parte l'inoltro all'altro nodo");
+  CHECK(y.fwds.size() == 1 && y.fwds[0].viaNet && !y.said(kReq) && z.act() == Shell::Act::Fwd && "con Internet l'inoltro al reflector parte per primo, senza chiamare in radio");
+  y.fwdRes = Res::Fail; z.step(2.0); z.step(2.5);                          // il reflector risponde «non trovata»
+  CHECK(y.said(kReq) && z.act() == Shell::Act::Ask && "non trovata via Internet: il nodo la chiama in radio");
+  for (double d = 3.0; d < 200.0 && y.r10Texts.empty(); d += 1.0) z.step(d);
+  CHECK(!y.r10Texts.empty() && y.fwds.size() == 1 && "dopo R5 e R10 senza risposta NON rimanda a Internet nello stesso tentativo (gia' provato)");
+  // 7b) senza Internet: la chiamata in radio come prima
+  FakePorts y2; Shell z2("IU5HJU/N", &y2); z2.setColdCall(true); y2.net = false;
+  z2.onObjectReceived("IZ5FSN", "IK5FKA", 9000, 2, 7, 1.0);
+  z2.step(1.0); z2.step(1.5);
+  CHECK(y2.said(kReq) && z2.act() == Shell::Act::Ask && y2.fwds.empty() && "senza Internet: il nodo chiama la destinataria in radio come prima");
   // 8) un oggetto per un CQ non si chiama
   CHECK(s.onObjectReceived("IK5ABC", "CQ", 500, 2, 8, 210.0) && s.deliverNow(8, 211.0) == Shell::DeliverStart::NoObject && "un CQ non si consegna a mano");
 }

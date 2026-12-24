@@ -235,7 +235,9 @@ class Shell {
     const int i = a.idx; const nodestore::Entry e = store_.entry(i);
     switch (a.type) {
       case nodestore::Action::TryForward:
+        netTried_ = false;
         if (isHeard(e.fin, now)) { asker_.timing(dr::kAskWaitS, dr::kRetryS, dr::kTextTryS); asker_.begin(call_, e.fin, e.kind, e.size, now, e.from); r10_ = false; act_ = Act::Ask; idx_ = i; }
+        else if (!e.inbound && !e.radioOnly && p_->online()) { netTried_ = true; startForward(i, now); }   // INTERNET PER PRIMO (25/12/2026, decisione dell'autore): la destinataria non e' sotto questo nodo, il reflector sa quale nodo l'ha sentita (memoria a 24 ore); se non la trova o fallisce, la si chiama in radio
         else if (coldCall_) startCall(i, now, false);                  // la destinataria non si e' fatta sentire: la si chiama (avviso a R5 e, se non risponde, a R10)
         else if (!e.inbound) startForward(i, now);
         break;
@@ -289,7 +291,7 @@ class Shell {
         act_ = Act::Idle;
         if (r10_) { r10_ = false; p_->noticeR10(false); }
         if (manual_) { manual_ = false; manualState_ = Manual::NoAnswer; }
-        else if (!e.inbound) startForward(i, now);                     // non e' qui: se c'e' Internet si prova l'altro nodo
+        else if (!e.inbound && !netTried_) startForward(i, now);       // non e' qui: se c'e' Internet si prova l'altro nodo (se l'Internet e' gia' stato provato per primo, si aspetta il prossimo tentativo)
       }
     }
   }
@@ -311,6 +313,7 @@ class Shell {
     if (r == Res::Pending) return;
     act_ = Act::Idle;
     if (r == Res::Ok) store_.forwarded(idx_);                          // niente piu' tentativi: si aspetta l'avviso di consegna fino alla scadenza
+    else if (netTried_ && coldCall_) { netTried_ = true; startCall(idx_, now, false); }      // il reflector non la trova (o l'inoltro e' fallito): la si chiama in radio, come prima del 25/12/2026
   }
   void runCqSend(double now) {
     Res r = p_->sendResult(); if (r == Res::Pending && now - actAt_ > kSendTimeoutS) r = Res::Fail;
@@ -339,6 +342,7 @@ class Shell {
   double actAt_ = 0, goAt_ = 0, now_ = 0;
   struct CqRetry { bool used = false; uint16_t id = 0; char fin[13] = ""; } cqRetry_;       // la seconda stazione del reinvio dopo un CQ
   bool listening_ = false;
+  bool netTried_ = false;                                                 // in questo tentativo l'Internet e' gia' stato provato per primo
   bool manual_ = false, r10_ = false, coldCall_ = false, callR10_ = true;      // coldCall_: la chiamata da sola la accende il firmware (setColdCall)
   Manual manualState_ = Manual::None; Stage manualStage_ = Stage::R5; char manualFin_[13] = "";
   Heard heard_[kHeardN];
