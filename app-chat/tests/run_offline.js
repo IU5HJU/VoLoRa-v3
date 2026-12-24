@@ -26,7 +26,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, offline: true, acceptDownloads: true });
   const net = [];
   let allowTiles = true; const tiles = [];       // le tessere OpenStreetMap si accettano solo se la prova le aspetta (mappa di zona assente o punto fuori zona)
-  await ctx.route('**/*', route => { const u = route.request().url(); if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('about:') || u.startsWith('blob:')) route.continue(); else if (allowTiles && u.startsWith('https://tile.openstreetmap.org/')) { tiles.push(u); route.abort(); } else { net.push(u); route.abort(); } });
+  await ctx.route('**/*', route => { const u = route.request().url(); if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('about:') || u.startsWith('blob:')) route.continue(); else if (allowTiles && u.startsWith('https://tile.openstreetmap.org/')) { tiles.push(u); route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }); } else { net.push(u); route.abort(); } });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', e => errs.push(String(e))); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   const items = () => page.locator('#list .it');
