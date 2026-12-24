@@ -110,6 +110,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check((await page.textContent('#m-body')).includes('solo nell\'app per Android'), 'nel browser la voce «Scheda Bluetooth» dice che serve l\'app per Android');
   await page.click('#m-btns button:has-text("Chiudi")');
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(String(e)));
+  await p2.addInitScript(() => { window.__attesaTelMs = 2500; });       // la prova non aspetta 15 s
   await p2.addInitScript(() => { Object.defineProperty(navigator, 'onLine', { get: () => window.__online !== false, configurable: true }); });       // la prova decide se «c'e' rete»
   await p2.addInitScript(() => {
     let ls4 = [], ls3 = [], ls2 = [], st = { stato: 'spento', dettaglio: '', addr: '', nome: '', mtu: 0, ricolleghi: 0, etaS: 0 }, ls = [];
@@ -231,8 +232,10 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   const oi = await p2.evaluate(() => window.__inv);
   check(oi.kind === 2 && oi.dest === 'IZ5FSN' && oi.ends.length === 3 && oi.w > 0 && oi.h > 0 && oi.b64.length > 500, 'l\'invio passa al plugin: tipo immagine, 3 livelli, ' + oi.w + 'x' + oi.h + ', ' + Math.round(oi.b64.length * 0.75) + ' byte');
   await p2.waitForTimeout(500);
+  await p2.waitForFunction(() => [...document.querySelectorAll('.modobar button')].some(b => b.disabled && b.textContent.includes('Aspetto la conferma del telefono')), null, { timeout: 3000 });
+  check(true, 'a invio finito il pulsante «Torna in Voce standard» aspetta la conferma del telefono (disabilitato)');
   await p2.waitForSelector('#m-title:has-text("Immagine inviata")', { timeout: 8000 });
-  check(true, 'a invio finito l\'app chiede se tornare in Voce standard (non torna da sola)');
+  check(await p2.evaluate(() => [...document.querySelectorAll('.modobar button')].every(b => !b.disabled && b.textContent.includes('Torna in Voce standard'))), 'passato il tempo (senza conferma) il pulsante si riattiva e l\'app chiede se tornare in Voce standard (non torna da sola)');
   await p2.click('#m-btns button:has-text("Resto in Dati")');
   await p2.click('.modobar:visible button'); await p2.waitForFunction(() => (window.__cmd || []).includes('MODO VSTD'), null, { timeout: 5000 });
   check(true, 'il pulsante della barra manda MODO VSTD (ritorno in Voce solo a comando)');

@@ -646,7 +646,14 @@
     try { var ab = await S.getData(id); radioDi(id).size = ab.byteLength; await window.VLBle.inviaOggetto(id, m.to, 2, ab, m.meta || {}); }
     catch (e) { await fallisciInvio(id, 0, 'invio non partito: ' + String(e && e.message || e)); }
   }
+  // Dopo un'immagine/file consegnato a una persona, il ritorno in Voce aspetta la conferma del TELEFONO del destinatario (secondo ACK): tornare subito in Voce farebbe perdere il frame
+  // (la scheda non ascolterebbe piu' a R10). Al massimo 15 s (25/12/2026): poi il pulsante si riattiva da solo.
+  var attesaTel = null; function attesaTelMs() { return window.__attesaTelMs || 15000; }       // __attesaTelMs: solo per la prova di pagina
+  function telInAttesa() { if (attesaTel && Date.now() - attesaTel.t0 >= attesaTelMs()) attesaTel = null; return !!attesaTel; }
+  function aggiornaBarra() { var a = telInAttesa(); Array.prototype.forEach.call(document.querySelectorAll('.modobar button'), function (b) { b.disabled = a; b.textContent = a ? 'Aspetto la conferma del telefono\u2026' : 'Torna in Voce standard'; }); }
+  setInterval(aggiornaBarra, 500);
   function tornaInVoce() {
+    if (telInAttesa()) { toast('Aspetto la conferma del telefono del destinatario (al massimo 15 s)'); return; }
     window.VLBle.comando('MODO VSTD').then(function () { toast('La scheda torna in Voce standard: si riavvia'); passatoIo = false; }).catch(function (e) { toast('Comando non partito: ' + String(e && e.message || e)); });
   }
   Array.prototype.forEach.call(document.querySelectorAll('.modobar button'), function (b) { b.addEventListener('click', tornaInVoce); });
@@ -661,6 +668,7 @@
       var m = await S.getMessage(ids[i]); if (!m || m.state === 'phone') continue;
       var meta = Object.assign({}, m.meta || {}); if (meta.radio && meta.radio.righe) meta.radio.righe = meta.radio.righe.concat([{ t: Date.now(), txt: 'Il telefono del destinatario ha ricevuto il messaggio' }]).slice(-12);
       await S.updateMessage(m.id, { state: 'phone', meta: meta });
+      if (attesaTel && attesaTel.id === m.id) { attesaTel = null; aggiornaBarra(); }
     }
     if (ids.length) await refreshOpen();
   }
@@ -676,10 +684,14 @@
     await S.updateMessage(e.id, { state: st, meta: meta });
     if (sendingId === e.id) sendingId = null;
     await refreshOpen(); nextSend();
+    if ((m.kind === 'image' || m.kind === 'file') && e.esito === 0 && m.to !== 'CQ') { attesaTel = { id: m.id, t0: Date.now() }; aggiornaBarra(); }
     if (m.kind === 'image' && e.esito === 0 && passatoIo && window.VLBle.ultimo().modo === 'dati') {      // immagine inviata dopo che l'app ha portato la scheda in Dati: si propone il ritorno, che resta a comando
       passatoIo = false;
-      var rv = await chiedi('Immagine inviata', 'La scheda e\' ancora in modo Dati e la voce e\' spenta. Torno in Voce standard (la scheda si riavvia)?', [{ label: 'Resto in Dati', v: 'no' }, { label: 'Torna in Voce standard', cls: 'p', v: 'si' }]);
-      if (rv === 'si') tornaInVoce();
+      (async function () {                                                   // senza bloccare la coda delle operazioni: la conferma del telefono passa da li'
+        while (telInAttesa()) await new Promise(function (r3) { setTimeout(r3, 300); });                      // prima la conferma del telefono (o 15 s), poi la domanda
+        var rv = await chiedi('Immagine inviata', 'La scheda e\' ancora in modo Dati e la voce e\' spenta. Torno in Voce standard (la scheda si riavvia)?', [{ label: 'Resto in Dati', v: 'no' }, { label: 'Torna in Voce standard', cls: 'p', v: 'si' }]);
+        if (rv === 'si') tornaInVoce();
+      })();
     }
   }
   if (window.VLBle && window.VLBle.disponibile) {
