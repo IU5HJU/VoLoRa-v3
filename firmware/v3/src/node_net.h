@@ -57,7 +57,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
   void qualityUp(const uint8_t* r, size_t n) override { client_.sendQuality(r, n); }
   uint32_t uplinkAccepted() const { return upOk_; }                      // pacchetti di voce che il collegamento col reflector ha davvero accettato (il contatore del ripetitore conta anche i tentativi a collegamento giu')
   // La presentazione al reflector (mappa e distanza): si manda 3 s dopo che il collegamento e' su e poi ogni 10 minuti. Senza posizione non parte (la posizione si imposta con LOC).
-  void setInfo(int32_t latE7, int32_t lonE7, uint32_t freqKhz, uint8_t ssid, const char* text) { infoOn_ = true; infoLat_ = latE7; infoLon_ = lonE7; infoKhz_ = freqKhz; infoSsid_ = ssid; std::snprintf(infoText_, sizeof(infoText_), "%.40s", text); infoSent_ = false; }
+  void setInfo(int32_t latE7, int32_t lonE7, uint32_t freqKhz, uint8_t ssid, const char* text) { infoOn_ = true; infoLat_ = latE7; infoLon_ = lonE7; infoKhz_ = freqKhz; applySelf(); infoLat_ = latE7; infoLon_ = lonE7; infoKhz_ = freqKhz; infoSsid_ = ssid; std::snprintf(infoText_, sizeof(infoText_), "%.40s", text); infoSent_ = false; }
 
   // ----- il giro: da chiamare spesso -----
   void service(double now) {
@@ -113,8 +113,9 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     bool sendLink(const refl::Collegamento& c) override { return n->client_.sendCollegamento(c); }
   };
   // La lista dei nodi collegati al reflector (nominativo, frequenza, posizione): tenuta in RAM e, se il firmware da' un Store, nella SD (/nodi/). Si rilegge subito all'avvio.
-  void setNodiStore(nodes::Store* st) { nodi_ = nodes::List(st); if (nodi_.restore()) note("lista dei nodi riletta dalla SD: %d nodi", nodi_.size()); }
+  void setNodiStore(nodes::Store* st) { nodi_ = nodes::List(st); if (nodi_.restore()) note("lista dei nodi riletta dalla SD: %d nodi", nodi_.size()); applySelf(); }
   const nodes::List& nodeList() const { return nodi_; }
+  const nodes::List* nodesPtr() override { return nodi_.usable() ? &nodi_ : nullptr; }
   bool reflectorV3() const { return client_.reflectorIsV3(); }
   const refl::ReflClient& client() const { return client_; }
 
@@ -273,6 +274,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink {
     if (client_.sendNodiRichiesta()) nodiNext_ = now + (nodiDone_ ? kNodiEveryS : kNodiRetryS); else nodiNext_ = now + 1.0;
     nodiDone_ = false;
   }
+  void applySelf() { if (!infoOn_) return; refl::NodoRef r; memset(&r, 0, sizeof r); snprintf(r.call, sizeof r.call, "%.8s", call_); r.freqKhz = infoKhz_; r.latE7 = infoLat_; r.lonE7 = infoLon_; r.v3 = true; nodi_.setSelf(r); }
   nodes::List nodi_; bool nodiUp_ = false, nodiDone_ = false; double nodiNext_ = 0, nodiAt_ = -1;
   Shell* shell_ = nullptr;
   void (*log_)(const char*) = nullptr; int annLastN_ = -1;

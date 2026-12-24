@@ -155,6 +155,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
       puntiTx: async () => ({ testo: (window.__ptx || []).join('\n') }),
       telFatti: async () => { const r = { ids: (window.__telIds || []).join(',') }; window.__telIds = []; return r; },
       viste: async () => ({ testo: (window.__viste || []).join('\n') }),
+      nodi: async () => ({ testo: window.__nodi || '' }),
       puntiTxSvuota: async () => { window.__ptx = []; },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
@@ -170,6 +171,13 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check((await p2.textContent('#list')).includes('Ciao dal mare!') && await p2.evaluate(() => (window.__tolti || []).includes(7)), 'un arrivo della cassetta entra nella chat del mittente e viene tolto dalla cassetta');
   check((await p2.textContent('#ver')).includes('versione v-prova'), 'l\'elenco mostra «versione» e il numero dato dal plugin');
   check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');
+  // Nodi vicini (lista dei nodi come messaggio di servizio, 25/12/2026)
+  await p2.evaluate(() => { window.__nodi = Date.now() + '\nIK5PWR/N\nNODI IU5HJU/N 440000 JN53kt46;IK5PWR/N 433475 -'; });
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Nodi vicini")');
+  await p2.waitForSelector('#m-body .it');
+  const nb = await p2.textContent('#m-body');
+  check(nb.includes('IU5HJU/N') && nb.includes('440.000 MHz') && nb.includes('JN53kt46') && nb.includes('IK5PWR/N') && nb.includes('posizione ?') && nb.includes('Lista di IK5PWR/N'), 'Nodi vicini: la lista del nodo con frequenza, locatore e «posizione ?» per chi non la dice');
+  await p2.click('#m-btns button:has-text("Chiudi")');
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');
   check((await p2.textContent('#m-body')).includes('nessuna scheda scelta'), 'la finestra dice che nessuna scheda e\' scelta');
   await p2.click('#m-btns button:has-text("Cerca schede")'); await p2.waitForSelector('#m-body .mi:has-text("VoLoRa-T3")');

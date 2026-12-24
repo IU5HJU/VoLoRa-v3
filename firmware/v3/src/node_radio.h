@@ -15,6 +15,7 @@
 
 #include "mesh_group.h"
 #include "node_data.h"
+#include "node_list.h"
 #include "node_rest.h"
 #include "node_shell.h"
 #include "node_v2text.h"
@@ -36,6 +37,7 @@ struct NetLink {
   virtual void forward(const char* from, const char* fin, uint16_t id, uint32_t size, uint8_t kind) = 0;      // all'altro nodo via reflector; l'esito si legge con forwardResult()
   virtual Res forwardResult() = 0;
   virtual void notifyDelivered(const char* from, const char* fin) = 0;
+  virtual const nodes::List* nodesPtr() { return nullptr; }        // la lista dei nodi collegati al reflector (25/12/2026), se completa; nullptr = non la conosce
 };
 struct NodeEnv {                              // la SD
   virtual ~NodeEnv() {}
@@ -104,6 +106,10 @@ class NodeRadio : public Ports {
         if (onRestLog) { char l[120]; std::snprintf(l, sizeof l, "[collegamento] %s <-> %s voce diretta, RSSI %.0f dBm", lh.a, lh.b, static_cast<double>(lh.rssi)); onRestLog(l); }
       }
     }
+    if (msg::Engine* me = data_->messages()) {            // richieste «NODI» delle mobili (25/12/2026): risposta con i 6 nodi piu' vicini, un messaggio con ACK, testo compatto ASCII
+      msg::Engine::NodiReq rq;
+      while (me->takeNodiRequest(&rq)) answerNodi(*me, rq, now);
+    }
     if (rep_ && curMode_ == Mode::Voice) rep_->loop(now);                                       // la stazione legge la radio (porta) e ripete; con i dati la radio e' sorda
     if (copiesLeft_ > 0 && !txBusy_ && now >= copyAt_ && !mode_->voiceBusy() && curMode_ == Mode::Voice && !repActive(now)) {      // la seconda copia aspetta che il ripetitore sia libero
       if (tx_->transmit(wire_, wireLen_)) { copiesLeft_--; txBusy_ = true; }
@@ -126,6 +132,15 @@ class NodeRadio : public Ports {
         if (shell_) shell_->onObjectReceived(rx.from, rx.fin, rx.size, rx.kind, rx.id, now, false, rx.radioOnly);
       }
     }
+  }
+  void answerNodi(msg::Engine& me, const msg::Engine::NodiReq& rq, double now) {
+    Position pr; const bool havePos = positionFromBlock(rq.pos, pr) && pr.valid;
+    nodes::Entry e[nodes::kTextMaxNodes]; int k = 0;
+    const nodes::List* l = net_ ? net_->nodesPtr() : nullptr;
+    if (l) k = l->nearest(pr.latE7, pr.lonE7, havePos, e, nodes::kTextMaxNodes);
+    char t[nodes::kTextMax + 1]; const size_t n = nodes::encodeText(e, k, t, sizeof t);
+    const int id = n ? me.submit(rq.frm, reinterpret_cast<const uint8_t*>(t), n, true, now) : -1;
+    if (onRestLog) { char ln[200]; std::snprintf(ln, sizeof ln, "[nodi] richiesta di %s (R%d): %d nodi, risposta %s: %s", rq.frm, rq.rung == 0 ? 5 : rq.rung == 1 ? 10 : 11, k, id >= 0 ? "in coda" : "NON accodata", t); onRestLog(ln); }
   }
   bool inDataMode() const { return curMode_ == Mode::Data; }
   bool inVoiceMode() const { return curMode_ == Mode::Voice; }

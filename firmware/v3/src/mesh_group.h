@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <strings.h>
 
 #include "estimate.h"
 
@@ -228,6 +229,7 @@ inline bool isValidMsgText(const uint8_t* s, size_t n) {
   }
   return true;
 }
+inline bool isNodiCall(const char* c) { return strncasecmp(c, "NODI", 5) == 0; }        // destinatario riservato «NODI» (25/12/2026): la richiesta della lista dei nodi, senza ACK; la raccolgono solo i nodi
 inline bool isCqCall(const char* c) { return (c[0] == 'C' || c[0] == 'c') && (c[1] == 'Q' || c[1] == 'q') && c[2] == 0; }
 struct Msg { char frm[9], to[9], via[9]; uint8_t pos[7]; uint8_t ident = 0; bool ack = false, hasVia = false, meshcom = false, relayed = false; uint8_t rung = 1; uint8_t text[kTextMax + 1]; size_t len = 0; };
 // via = nullptr se non c'e'. rung: kMsgRungR5/R10/R11. Restituisce la lunghezza del frame (0 = non valido).
@@ -235,7 +237,8 @@ inline size_t encMsg(uint8_t* out, size_t cap, const char* frm, const char* to, 
   uint8_t f[6], t[6], v[6];
   if (relayed && via) return 0;                              // un frame ripetuto dal nodo non porta il campo nodo
   if (!(meshcom ? isValidText(reinterpret_cast<const char*>(text), n) : isValidMsgText(text, n)) || rung > kMsgRungR11 || !packCall(frm, f) || !packCall(to, t)) return 0;
-  if (isCqCall(to) && ack) return 0;                       // un CQ non ha ACK; PUO' andare via nodo (i nodi lo ridistribuiscono: decisione dell'autore 25/12/2026)
+  if ((isCqCall(to) || isNodiCall(to)) && ack) return 0;
+  if (isNodiCall(to) && (via || relayed)) return 0;                       // un CQ non ha ACK; PUO' andare via nodo (i nodi lo ridistribuiscono: decisione dell'autore 25/12/2026)
   if (via && !packCall(via, v)) return 0;
   const size_t base = 21 + (via ? 6 : 0);
   if (cap < base + 1 + n) return 0;
@@ -257,7 +260,8 @@ inline bool decodeMsg(const uint8_t* b, size_t len, Msg* m) {
   const bool mc = (fl & kMsgFMeshcom) != 0;
   if (!(mc ? isValidText(reinterpret_cast<const char*>(b + base + 1), n) : isValidMsgText(b + base + 1, n))) return false;
   if (!unpackCall(b + 2, m->frm) || !unpackCall(b + 8, m->to) || !m->frm[0] || !m->to[0]) return false;
-  if (isCqCall(m->to) && (fl & kMsgFAck)) return false;
+  if ((isCqCall(m->to) || isNodiCall(m->to)) && (fl & kMsgFAck)) return false;
+  if (isNodiCall(m->to) && ((fl & kMsgFVia) || (fl & kMsgFRelayed))) return false;
   if (b[14] > 1) return false;                                                   // tipo di posizione: 0 locatore, 1 GPS
   if (b[14] == 0) for (int i = 15; i < 21; i++) if (b[i] > 0x7F) return false;   // il locatore e' ASCII
   if (via && (fl & kMsgFRelayed)) return false;

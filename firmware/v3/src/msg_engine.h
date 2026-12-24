@@ -59,6 +59,9 @@ class Engine {
   // stanno per lo piu' in Voce), il bit «ripetuto» e senza campo nodo; conferma «preso in carico» al mittente e gira al mittente gli ACK del destinatario. Un CQ via nodo si ridistribuisce senza ACK.
   void setRelay(bool on) { relay_ = on; }
   uint32_t relayedCount() const { return relayN_; }
+  // Richiesta «NODI» da una mobile (25/12/2026): il nodo la prende con takeNodiRequest e risponde con reply() (un MSG con ACK al richiedente, testo compatto ASCII)
+  struct NodiReq { char frm[9] = ""; uint8_t ident = 0, pos[7] = {0}, rung = 1; double t = 0; bool used = false; };
+  bool takeNodiRequest(NodiReq* r) { if (!nreq_) return false; *r = pendReq_[0]; for (int i = 1; i < nreq_; i++) pendReq_[i - 1] = pendReq_[i]; nreq_--; return true; }
 
   // Mette un messaggio in coda. Restituisce l'identificativo (0-255) o -1 se non valido o la coda e' piena.
   // via: il NODO a cui si manda il messaggio perche' lo giri al destinatario (nominativo, per esempio «IU5HJU/N»); nullptr = diretto. Nel frame sono il bit «via nodo» e il campo nodo (25/12/2026).
@@ -71,8 +74,8 @@ class Engine {
     uint8_t probe[200];
     if (via && !via[0]) via = nullptr;
     if (via) { snprintf(o.via, sizeof o.via, "%.8s", via); for (char* p = o.via; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p))); o.hasVia = true; }
-    if (mesh::encMsg(probe, sizeof probe, me_, o.to, pos_, 0, text, n, !mesh::isCqCall(o.to), mesh::kMsgRungR10, o.hasVia ? o.via : nullptr, meshcom) == 0) return -1;
-    o.cq = mesh::isCqCall(o.to); o.ack = !o.cq; o.meshcom = meshcom; o.len = n; memcpy(o.text, text, n); memcpy(o.pos, pos_, 7);
+    if (mesh::encMsg(probe, sizeof probe, me_, o.to, pos_, 0, text, n, !(mesh::isCqCall(o.to) || mesh::isNodiCall(o.to)), mesh::kMsgRungR10, o.hasVia ? o.via : nullptr, meshcom) == 0) return -1;
+    o.cq = mesh::isCqCall(o.to) || mesh::isNodiCall(o.to); o.ack = !o.cq; o.meshcom = meshcom; o.len = n; memcpy(o.text, text, n); memcpy(o.pos, pos_, 7);
     o.ident = ident_++;
     nq_++;
     return o.ident;
@@ -172,7 +175,7 @@ class Engine {
   void plan(double now) {
     Out& o = q_[0];
     uint8_t r[3]; int nr = 0;
-    if (o.relay) { r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR10; if (attempt_ >= 2) r[nr++] = mesh::kMsgRungR11; }                 // il nodo rovescia l'ordine: R5 (mobili in Voce), R10, R11 di riserva
+    if (o.relay || relay_) { r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR10; if (attempt_ >= 2) r[nr++] = mesh::kMsgRungR11; }                 // il nodo rovescia l'ordine: R5 (mobili in Voce), R10, R11 di riserva
     else if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5
     else if (attempt_ < 2) { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; }                    // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
     else { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR11; }         // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
@@ -243,6 +246,14 @@ class Engine {
     if (a.phone) for (auto& e : aw_) if (e.used && !e.final_ && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) { pushStatus(e.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0); e.used = false; return; }       // ACK tardivo: il telefono ha il messaggio
   }
   void onMsg(const mesh::Msg& m, uint8_t rung, int rssi, int snr, double now) {
+    if (mesh::isNodiCall(m.to)) {                                            // richiesta della lista dei nodi: la raccolgono solo i nodi (dedupe come le altre copie)
+      if (!relay_ || strcasecmp(m.frm, me_) == 0) return;
+      for (auto& e : nodiReq_) if (e.used && e.ident == m.ident && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) return;
+      NodiReq* o = &nodiReq_[0]; for (auto& e : nodiReq_) { if (!e.used || now - e.t > kDedupeS) { o = &e; break; } if (e.t < o->t) o = &e; }
+      *o = NodiReq(); o->used = true; o->t = now; o->ident = m.ident; snprintf(o->frm, sizeof o->frm, "%s", m.frm); memcpy(o->pos, m.pos, 7); o->rung = rung;
+      if (nreq_ < kNodiPend) { pendReq_[nreq_++] = *o; }
+      return;
+    }
     const bool forMe = strcasecmp(m.to, me_) == 0, cq = mesh::isCqCall(m.to);
     if (relay_ && !m.relayed && !forMe && m.hasVia && !strcasecmp(m.via, me_)) { onRelayRequest(m, rung, rssi, snr, now); return; }       // un messaggio che mi e' stato affidato (via nodo)
     if (relay_ && m.relayed) return;                                         // gia' ripetuto da un altro nodo: non si ripete mai due volte
@@ -319,6 +330,8 @@ class Engine {
     }
   }
 
+  static constexpr int kNodiPend = 4;
+  NodiReq nodiReq_[8] = {}, pendReq_[kNodiPend] = {}; int nreq_ = 0;
   Air* air_;
   bool relay_ = false; uint32_t relayN_ = 0; Relayed rel_[4] = {};
   char me_[9];

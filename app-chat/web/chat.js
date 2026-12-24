@@ -494,7 +494,10 @@
   function viaMostra(on) { $('v-dir').classList.toggle('on', !on); $('v-nodo').classList.toggle('on', on); $('v-call').hidden = !on; }
   async function viaSuggerimenti() {
     var l = $('v-list'); l.textContent = '';
-    try { parseViste(await BT.viste()).filter(function (p) { return /\//.test(p.call || ''); }).slice(0, 8).forEach(function (p) { var o = document.createElement('option'); o.value = p.call; l.appendChild(o); }); } catch (e) { /* senza stazioni sentite */ }
+    var visti = {};
+    try { var dn = parseNodi(await BT.nodi()); if (dn) dn.nodi.forEach(function (n) { visti[n.call] = 1; }); } catch (e0) { /* senza lista dei nodi */ }
+    try { parseViste(await BT.viste()).filter(function (p) { return /\//.test(p.call || ''); }).slice(0, 8).forEach(function (p) { visti[p.call] = 1; }); } catch (e) { /* senza stazioni sentite */ }
+    Object.keys(visti).forEach(function (c) { var o = document.createElement('option'); o.value = c; l.appendChild(o); });
   }
   function viaCarica(key) { var v = viaMem(key); $('v-call').value = v; viaMostra(!!v); viaSuggerimenti(); }
   $('v-dir').addEventListener('click', function () { viaMostra(false); if (cur) viaMemSet(cur, ''); });
@@ -715,6 +718,7 @@
   }
   if (window.VLBle && window.VLBle.disponibile) {
     window.VLBle.onInvio(function (e) {
+      if (e.id >= 900000000) return;                           // richiesta di servizio (lista dei nodi): non e' un messaggio della chat
       if (e.fase === 'copia') {                              // messaggio corto: una copia e' uscita a questo gradino
         var rc = radioDi(e.id); if (e.rung >= 0) rc.rung = e.rung;
         radioRiga(e.id, 'Tentativo ' + e.pct + ': copia trasmessa a R' + e.rung + ' (' + rungKind(e.rung) + ')'); radioOra(e.id, 'Copia a R' + e.rung + ' trasmessa (tentativo ' + e.pct + '): aspetto l\'ACK'); refreshOpen(); return;
@@ -804,6 +808,7 @@
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(datiOk() ? 'Immagini: chiedi prima di passare ai Dati' : 'Immagini: passa ai Dati senza chiedere', datiOk() ? 'adesso passa da solo; tocca per tornare a chiedere' : 'adesso chiede conferma; tocca per passare da solo', function () { datiOkSet(!datiOk()); toast(datiOk() ? 'Le immagini portano la scheda in Dati senza chiedere' : 'Prima di passare ai Dati chiedero\' conferma'); }));
     body.appendChild(item('MeshCom', meshcomOn() ? 'messaggi compatibili: acceso (ASCII, 150); qui in futuro l\'escursione' : 'messaggi compatibili: spento; qui in futuro l\'escursione', meshcomDlg));
+    if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Nodi vicini', 'chiedi al nodo la lista dei nodi (nominativo, frequenza, posizione)', nodiDlg));
     body.appendChild(item('Diario', 'che cosa ha fatto l\'app: scheda, invii, posizione, aggiornamenti', diarioDlg));
     body.appendChild(item('Scheda Bluetooth', 'scegli la scheda, stato e diario del collegamento', schedaBt));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Aggiorna l\'app', 'scarica l\'ultima versione e la installa sopra questa', aggiornaApp));
@@ -876,6 +881,49 @@
     body.appendChild(el('div', 'muted', 'Solo lettere ASCII senza accenti, al massimo 150 caratteri. Vale per tutti i testi che scrivi.'));
     body.appendChild(el('div', 'muted', 'In preparazione: qui ci sara\' la configurazione dell\'escursione MeshCom per i messaggi.'));
     modal('MeshCom', body, [{ label: 'Chiudi', fn: function () { try { localStorage.setItem('vl_meshcom', cb.checked ? '1' : '0'); } catch (e) { /* senza memoria */ } } }]);
+  }
+  // ----- NODI VICINI (25/12/2026): la mobile chiede la lista al nodo che la sente (messaggio alla destinazione riservata «NODI», senza ACK); il nodo risponde con un messaggio «NODI CALL FREQ_KHZ LOCATORE8;...»
+  // (i 6 piu' vicini a lei). L'app non lo mostra in chat: lo tiene e lo mostra qui, e ne fa i suggerimenti del campo «Via nodo» (che resta LIBERO).
+  function locToLatLon(loc) {
+    if (!/^[A-Ra-r]{2}\d\d([A-Xa-x]{2}(\d\d)?)?$/.test(loc)) return null;
+    var L = loc.toUpperCase(), lon = (L.charCodeAt(0) - 65) * 20 - 180 + (+L[2]) * 2, lat = (L.charCodeAt(1) - 65) * 10 - 90 + (+L[3]), w = 2, h = 1;
+    if (L.length >= 6) { w = 2 / 24; h = 1 / 24; lon += (L.charCodeAt(4) - 65) * w; lat += (L.charCodeAt(5) - 65) * h; }
+    if (L.length === 8) { w /= 10; h /= 10; lon += (+L[6]) * w; lat += (+L[7]) * h; }
+    return { lat: lat + h / 2, lon: lon + w / 2 };
+  }
+  function parseNodi(raw) {
+    var r = (raw || '').split('\n'); if (r.length < 3) return null;
+    var tx = r[2].trim(); if (tx !== 'NODI' && tx.indexOf('NODI ') !== 0) return null;
+    var out = { ts: +r[0], da: r[1], nodi: [] };
+    tx.slice(5).split(';').forEach(function (e) {
+      var a = e.trim().split(/\s+/); if (a.length < 3 || !a[0]) return;
+      var p = a[2] === '-' ? null : locToLatLon(a[2]); out.nodi.push({ call: a[0], khz: +a[1], loc: a[2], lat: p ? p.lat : null, lon: p ? p.lon : null });
+    });
+    return out;
+  }
+  var nodiIdSeq = 900000000;                                              // gli identificativi dell'app per le richieste di servizio: la pagina non li segue (onInvio li ignora)
+  async function nodiDlg() {
+    if (!BT.disponibile) { modal('Nodi', el('div', 'muted', 'Il collegamento con la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }
+    var body = el('div'), st = el('div', 'muted'), lst = el('div');
+    async function mostra() {
+      lst.textContent = ''; var d = parseNodi(await BT.nodi());
+      if (!d) { st.textContent = 'Nessuna lista ricevuta. Tocca «Chiedi ai nodi» e aspetta qualche secondo.'; return; }
+      var u = BT.ultimo(), mia = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon } : null, eta = Math.max(0, Math.round((Date.now() - d.ts) / 60000));
+      st.textContent = 'Lista di ' + d.da + ', ' + (eta < 1 ? 'adesso' : eta + ' min fa') + (d.nodi.length ? '' : ': nessun nodo noto al nodo.');
+      d.nodi.forEach(function (n) {
+        var dist = (mia && n.lat != null) ? fmtD(distM(mia, n)) : '';
+        var r = el('div', 'it'); r.appendChild(el('div', 'nm', n.call)); r.appendChild(el('div', 'muted', (n.khz ? (n.khz / 1000).toFixed(3) + ' MHz' : 'frequenza ?') + (n.lat != null ? ' \u00b7 ' + n.loc : ' \u00b7 posizione ?') + (dist ? ' \u00b7 ' + dist : '')));
+        r.addEventListener('click', function () { if (cur) { $('v-call').value = n.call; viaMostra(true); viaMemSet(cur, n.call); } closeModal(); });
+        lst.appendChild(r);
+      });
+    }
+    body.appendChild(el('div', 'muted', 'I nodi che il nodo vicino conosce, i 6 piu\' vicini a te. Il campo «Via nodo» resta libero: qui puoi solo sceglierne uno.'));
+    body.appendChild(st); body.appendChild(lst); await mostra();
+    modal('Nodi', body, [{ label: 'Chiudi' }, { label: 'Chiedi ai nodi', cls: 'p', keep: true, fn: async function () {
+      try { await window.VLBle.inviaMsg(++nodiIdSeq, 'NODI', 'NODI?', false, ''); st.textContent = 'Richiesta mandata: aspetto la risposta del nodo...'; } catch (e) { st.textContent = 'Richiesta non partita: ' + (e && e.message || e); return; }
+      for (var i = 0; i < 30; i++) { await new Promise(function (r2) { setTimeout(r2, 1000); }); var d = parseNodi(await BT.nodi()); if (d && Date.now() - d.ts < 40000) { await mostra(); return; } }
+      st.textContent = 'Nessuna risposta: nessun nodo ti sente, o e\' occupato. Riprova.';
+    } }]);
   }
   async function posizioneDlg() {
     if (!BT.disponibile) { modal('Posizione', el('div', 'muted', 'La posizione per la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }

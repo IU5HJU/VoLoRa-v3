@@ -686,6 +686,8 @@ public class ChatBleService extends Service {
         scriviFile(fileTel("msgtel.txt"), sb.toString()); return trovato;
     }
     /** Gli id dei messaggi il cui telefono ha confermato e che la pagina non ha ancora letto: «12,15» (vuoto se nessuno). Si svuota alla lettura. */
+    /** L'ultima lista dei nodi ricevuta: «ora in ms\nnodo\ntesto NODI ...» (vuoto se non c'e'). */
+    public static synchronized String nodiTesto() { return leggiFile(fileTel("nodi.txt")); }
     public static synchronized String telFattiPrendi() { String t = leggiFile(fileTel("telfatti.txt")).trim(); if (!t.isEmpty()) scriviFile(fileTel("telfatti.txt"), ""); return t.replace('\n', ','); }
     private void msgStato(byte[] v) {
         if (v.length < 7) return;
@@ -714,7 +716,7 @@ public class ChatBleService extends Service {
             return;
         }
         if (kind == 0) {
-            if ("CQ".equals(m.dest)) { msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 0, 0, 0); }        // un CQ non ha ACK: finito
+            if ("CQ".equals(m.dest) || "NODI".equals(m.dest)) { msgInCorso.remove(m.ident); aggPendenti(); avvisoMsg(m, "fine", 100, 0, 0, 0); }        // un CQ non ha ACK: finito
             else avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
         } else if (kind == 1) {
             m.rung = (heard & 1) != 0 ? 5 : (heard & 2) != 0 ? 10 : 11;
@@ -735,6 +737,12 @@ public class ChatBleService extends Service {
             java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update(testo);
             nRicevuti++;
             int ident = v[5] & 255; final byte[] ackMsg = new byte[3 + fl]; ackMsg[0] = 0x24; ackMsg[1] = (byte) ident; ackMsg[2] = (byte) fl; System.arraycopy(da.getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, ackMsg, 3, fl);
+            String tx0 = new String(testo, java.nio.charset.StandardCharsets.UTF_8);
+            if (tx0.equals("NODI") || tx0.startsWith("NODI ")) {                       // la LISTA DEI NODI (25/12/2026): messaggio di servizio, non va in chat; si tiene l'ultima e si conferma
+                synchronized (ChatBleService.class) { scriviFile(fileTel("nodi.txt"), System.currentTimeMillis() + "\n" + da + "\n" + tx0 + "\n"); }
+                log("lista dei nodi da " + da + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + "): " + tx0);
+                accoda(ackMsg); return;
+            }
             if (!messaggioNuovo(da, ident, c.getValue())) { log("MESSAGGIO da " + da + " (identificativo " + ident + ") gia' ricevuto: rimandato dalla scheda, solo conferma"); accoda(ackMsg); return; }       // la scheda lo rimanda finche' non lo confermiamo (25/12/2026)
             int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true, new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)]);
             log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));

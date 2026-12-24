@@ -20,3 +20,11 @@ Idea dell'autore: la mobile non sa quale nodo ha vicino. Il nodo, che e' collega
 2. Radio: frame «richiesta nodi» (mobile → nodo) e «nodi» (nodo → mobile, i 6 piu' vicini), copie intercalate R10/R5, bit «ripetuto» per non rispondere in due.
 3. Ponte Bluetooth e app: tasto «Cerca nodi», elenco con distanza e frequenza, suggerimenti nel campo «Via nodo» (campo libero).
 4. Prova interop con il vero reflector (come `test_nodo_info.py`), poi su schede.
+
+## Fatto il 25/12/2026: la lista viaggia come MESSAGGIO (strada 1), solo PC
+- **Richiesta:** MSG alla destinazione riservata **«NODI»** (`mesh::isNodiCall`), senza ACK, senza nodo, senza bit «ripetuto» (come un CQ). Solo i **nodi** la raccolgono (`Engine::takeNodiRequest`); le mobili la ignorano e non finisce mai in una chat. Dedupe delle copie.
+- **Risposta:** il nodo manda alla mobile un MSG **con ACK**, testo compatibile ASCII **`NODI CALL FREQ_KHZ LOCATORE8;CALL FREQ LOC;...`** (al massimo 6 nodi e 150 caratteri; `-` = posizione non dichiarata), i **piu' vicini alla posizione della mobile** (dal blocco posizione della richiesta), **compreso il nodo stesso** (`List::setSelf`). Tutti i messaggi del nodo escono con l'ordine rovesciato **R5, R10, R11**. Codice: `node_list.h` (`encodeText`, `parseText`, `toLocator8`), `NodeRadio::answerNodi`, `NetLink::nodesPtr`.
+- **App:** il messaggio «NODI ...» **non va in chat**: `ChatBleService.msgRx` lo salva (`nodi.txt`), lo conferma (`C_MSG_RX_ACK`) e lo scrive nel diario. Menu ⋮ → **«Nodi vicini»**: tasto «Chiedi ai nodi», elenco con nominativo, frequenza, locatore e distanza; toccando un nodo lo mette nel campo «Via nodo» (che **resta libero**); i nodi della lista sono anche i suggerimenti del campo.
+- **Prove:** `tests/test_nodi_msg.cpp` (testo, richiesta, risposta, ordine R5), `make test` 70 file, `run_offline.js` (finestra «Nodi vicini»).
+- **Non fatto / non provato:** niente su schede; la richiesta arriva al nodo solo se e' in modo Dati (a riposo a R10); se il nodo non ha ancora la lista dal reflector risponde con se' stesso; lista vecchia riletta dalla SD senza eta'.
+
