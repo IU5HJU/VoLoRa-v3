@@ -266,7 +266,7 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   await p2.click('#s-list .nav [data-tab=map]'); await p2.waitForSelector('#s-map.on #m-info b');
   check((await p2.textContent('#m-info')).includes('Ultimo punto trasmesso') && (await p2.textContent('#m-info')).includes('voce a R5'), 'mappa: ultimo punto trasmesso con ora e tipo');
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'mappa: tre punti trasmessi (nessun punto GPS in piu\')');
-  check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('tu ora') && (await p2.textContent('#m-leg')).includes('solo via nodo'), 'mappa: legenda');
+  check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('IU5HJU') && (await p2.textContent('#m-leg')).includes('solo via nodo'), 'mappa: legenda');
   check((await p2.textContent('#m-sum')).includes('2 stazioni'), 'mappa: due stazioni sentite');
   { const bx2 = await p2.locator('#m-cv').boundingBox();
     const a = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); await p2.mouse.click(bx2.x + a[0], bx2.y + a[1]); await p2.waitForTimeout(150);
