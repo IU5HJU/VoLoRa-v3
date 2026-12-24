@@ -1,7 +1,29 @@
 diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
---- a/lib/voicecore/reflector_core.cpp	2026-12-24 21:46:02.548562149 +0000
-+++ b/lib/voicecore/reflector_core.cpp	2026-12-24 21:46:02.628569861 +0000
-@@ -610,6 +610,18 @@
+--- a/lib/voicecore/reflector_core.cpp	2026-12-24 22:14:46.160394816 +0000
++++ b/lib/voicecore/reflector_core.cpp	2026-12-24 22:14:53.049652836 +0000
+@@ -389,13 +389,18 @@
+   }
+ }
+ 
+-void ReflectorCore::sendEsito(Client& to, const uint8_t* dest, uint8_t code) {
+-  uint8_t f[2 + kV3CallBytes + 1], out[kNodeMaxDatagram];
++void ReflectorCore::sendEsito(Client& to, const uint8_t* dest, uint8_t code, int32_t ageMin) {
++  uint8_t f[2 + kV3CallBytes + 1 + 2], out[kNodeMaxDatagram];
+   f[0] = kV3FrameByte0;
+   f[1] = kV3SubEsito;
+   memcpy(f + 2, dest, kV3CallBytes);
+   f[2 + kV3CallBytes] = code;
+-  const size_t k = to.link->makePacket(f, sizeof(f), out, sizeof(out));
++  size_t flen = 2 + kV3CallBytes + 1;
++  if (code == kV3EsitoConsegnatoVecchio && ageMin >= 0) {              // solo il codice 3 porta l'eta' in minuti dall'ultimo ascolto (2 byte): i nodi che non lo conoscono ignorano il frame piu' lungo (25/12/2026)
++    const uint32_t m = static_cast<uint32_t>(ageMin > 65535 ? 65535 : ageMin);
++    f[flen++] = static_cast<uint8_t>(m >> 8); f[flen++] = static_cast<uint8_t>(m);
++  }
++  const size_t k = to.link->makePacket(f, flen, out, sizeof(out));
+   if (k && to.haveEndpoint) net_.send(to.endpoint, out, k);
+ }
+ 
+@@ -610,6 +615,18 @@
        memcpy(en.call, e, kV3CallBytes);
        en.seenMs = static_cast<int64_t>(nowMs) - static_cast<int64_t>((e[6] << 8) | e[7]) * 1000;
        c.dir.push_back(en);
@@ -20,34 +42,35 @@ diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
      }
      stats_.v3Announces++;
      return;
-@@ -705,6 +717,13 @@
+@@ -705,6 +722,14 @@
          }
        }
      }
 +    uint8_t okCode = kV3EsitoConsegnato;
++    int32_t okAgeMin = -1;
 +    if (!best && ttl != 0) {                                                  // niente nella rubrica fresca: l'ultimo nodo che ha sentito la stazione nelle ultime 24 ore (se e' collegato ora)
 +      auto it = lastHeard_.find(std::string(reinterpret_cast<const char*>(dest), kV3CallBytes));
 +      if (it != lastHeard_.end() && static_cast<int64_t>(nowMs) - it->second.seenMs <= kV3LastHeardLifeMs) {
-+        for (auto& o : clients_) if (o->id == it->second.clientId && o->id != c.id && o->v3 && o->haveEndpoint && o->link->linkUp(nowMs)) { best = o.get(); okCode = kV3EsitoConsegnatoVecchio; }
++        for (auto& o : clients_) if (o->id == it->second.clientId && o->id != c.id && o->v3 && o->haveEndpoint && o->link->linkUp(nowMs)) { best = o.get(); okCode = kV3EsitoConsegnatoVecchio; okAgeMin = static_cast<int32_t>((static_cast<int64_t>(nowMs) - it->second.seenMs) / 60000); }
 +      }
 +    }
      if (ttl == 0 || !best) {
        noteRoute(d + 2 + kV3CallBytes, dest, c.id, 0, ttl == 0 ? kV3EsitoRifiutato : kV3EsitoNonTrovato, nowMs);
        sendEsito(c, dest, ttl == 0 ? kV3EsitoRifiutato : kV3EsitoNonTrovato);
-@@ -721,8 +740,8 @@
+@@ -721,8 +746,8 @@
      net_.send(best->endpoint, out, k);
      best->packetsOut++;
      stats_.v3Forwarded++;
 -    noteRoute(d + 2 + kV3CallBytes, dest, c.id, best->id, kV3EsitoConsegnato, nowMs);
 -    sendEsito(c, dest, kV3EsitoConsegnato);
 +    noteRoute(d + 2 + kV3CallBytes, dest, c.id, best->id, okCode, nowMs);
-+    sendEsito(c, dest, okCode);
++    sendEsito(c, dest, okCode, okAgeMin);
      return;
    }
    stats_.v3Refused++;  // l'esito lo manda solo il reflector; altri sottotipi non si instradano
 diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
---- a/lib/voicecore/reflector_core.h	2026-12-24 21:46:02.547402919 +0000
-+++ b/lib/voicecore/reflector_core.h	2026-12-24 21:46:02.628054203 +0000
+--- a/lib/voicecore/reflector_core.h	2026-12-24 22:14:46.158572023 +0000
++++ b/lib/voicecore/reflector_core.h	2026-12-24 22:14:53.049766398 +0000
 @@ -14,6 +14,7 @@
  #include <functional>
  #include <memory>
@@ -68,10 +91,12 @@ diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
  constexpr uint8_t kV3EsitoConsegnato = 0, kV3EsitoNonTrovato = 1, kV3EsitoRifiutato = 2;
  constexpr size_t kV3CallBytes = 6;               // nominativo compatto (6 bit per carattere), confrontato come 6 byte
  constexpr size_t kV3MaxDirectory = 20;
-@@ -259,6 +265,8 @@
+@@ -258,7 +264,9 @@
+   void learnV3(Client& c);
    bool v3Allow(Client& c, bool inoltro, size_t bytes, uint32_t nowMs);
    void onV3(Client& c, const uint8_t* d, size_t n, uint32_t nowMs);
-   void sendEsito(Client& to, const uint8_t* dest, uint8_t code);
+-  void sendEsito(Client& to, const uint8_t* dest, uint8_t code);
++  void sendEsito(Client& to, const uint8_t* dest, uint8_t code, int32_t ageMin = -1);
 +  struct LastHeard { uint32_t clientId; int64_t seenMs; };
 +  std::map<std::string, LastHeard> lastHeard_;      // nominativo compatto (6 byte) -> ultimo nodo che l'ha sentita
    void sendNodi(Client& to, uint32_t nowMs);

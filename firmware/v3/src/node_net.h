@@ -136,7 +136,7 @@ class NodeNet : public NetLink, public vs::VoiceUplink, public msg::RelayNet {
     if (ev.type == refl::ReflClient::Event::GotNodi) { if (nodi_.onFrame(ev.nodi, now)) { nodiAt_ = now; nodiDone_ = true; note("lista dei nodi dal reflector: %d nodi", nodi_.size()); } return; }
     if (ev.type == refl::ReflClient::Event::GotVoice) { if (rep_) rep_->downlink(ev.voice, ev.voiceLen, now); return; }
     if (ev.type == refl::ReflClient::Event::GotEsito) {
-      if (eng_) eng_->onNetResult(ev.dest, ev.code, now);
+      if (eng_) eng_->onNetResult(ev.dest, ev.code, ev.ageMin, now);
       if (tx_.active && tx_.res == Res::Pending && !std::strcmp(ev.dest, tx_.fin) && (ev.code == refl::kEsitoNonTrovato || ev.code == refl::kEsitoRifiutato)) { tx_.res = Res::Fail; tx_.active = false; note("inoltro per %s: il reflector dice %s", tx_.fin, ev.code == refl::kEsitoNonTrovato ? "NON TROVATO (nessun nodo l'ha sentita di recente)" : "RIFIUTATO"); }
       return;
     }

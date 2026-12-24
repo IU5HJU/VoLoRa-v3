@@ -69,7 +69,7 @@ int main() {
     msg::Engine eS("IU5HJU", &S), e1("IU5HJU/N", &N1), eD("IZ5FSN", &D), e2("IK5PWR/N", &N2); S.e = &eS; N1.e = &e1; D.e = &eD; N2.e = &e2; e1.setRelay(true); e2.setRelay(true);
     for (int g = 0; g < 3; g++) { r3.reach[g][0][1] = r3.reach[g][1][0] = true; r3.reach[g][3][2] = r3.reach[g][2][3] = true; }
     struct Net : msg::RelayNet {
-      msg::Engine *a, *b; const char* ca; const char* cb; bool bHearsD = true; std::vector<std::string> log; double* t; int esito = 0;
+      msg::Engine *a, *b; const char* ca; const char* cb; bool bHearsD = true; std::vector<std::string> log; double* t; int esito = 0, esitoEta = -1;
       struct Side : msg::RelayNet { Net* n; bool second; bool online() override { return true; } bool heardRecently(const char* c, double) override { return second && !strcasecmp(c, "IZ5FSN"); }
         bool forward(const char* dest, const uint8_t* f, size_t len) override { return n->fwd(second, dest, f, len); } };
       Side sa, sb;
@@ -78,15 +78,17 @@ int main() {
         msg::Engine* from = fromB ? b : a; msg::Engine* to = fromB ? a : b; const char* origin = fromB ? cb : ca;
         const bool known = fromB ? !strcasecmp(dest, ca) : (bHearsD ? true : false);
         log.push_back(std::string(fromB ? "N2>" : "N1>") + dest + (f[1] == 15 ? " MSG" : " ACK"));
-        if (!known) { from->onNetResult(dest, 1, *t); return true; }
+        if (!known) { from->onNetResult(dest, 1, -1, *t); return true; }
         if (f[1] == mesh::kSubMsg) to->onNetMsg(f, len, origin, *t); else to->onFrame(f, len, 0, -100, 0, *t);
-        from->onNetResult(dest, esito, *t); return true; }
+        from->onNetResult(dest, esito, esitoEta, *t); return true; }
     } net; net.a = &e1; net.b = &e2; net.ca = "IU5HJU/N"; net.cb = "IK5PWR/N"; net.t = &r3.t; net.sa.n = &net; net.sa.second = false; net.sb.n = &net; net.sb.second = true;
     e1.setRelayNet(&net.sa); e2.setRelayNet(&net.sb);
+    net.esito = 3; net.esitoEta = 125;                                                     // il reflector: consegnato all'ultimo nodo che l'ha sentita 125 minuti fa
     CHECK(eS.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("dal monte"), 9, false, 0, "IU5HJU/N") >= 0);
     run(r3, 25.0);
     msg::Incoming in2; CHECK(eD.takeIncoming(&in2) && !strcmp(in2.frm, "IU5HJU") && !strcmp((char*)in2.text, "dal monte"));             // D riceve, da N2, il messaggio di S
-    msg::Status st; bool node2 = false, deliv2 = false; while (eS.takeStatus(&st)) { if (st.kind == msg::StatusKind::Node) node2 = true; if (st.kind == msg::StatusKind::Delivered) deliv2 = true; }
+    msg::Status st; bool node2 = false, deliv2 = false; int cls = -1; while (eS.takeStatus(&st)) { if (st.kind == msg::StatusKind::Node) node2 = true; if (st.kind == msg::StatusKind::Delivered) deliv2 = true; if (st.kind == msg::StatusKind::NetInfo) cls = st.heard; }
+    CHECK(cls == mesh::netClassFromAgeMin(125) && cls == 4);                                     // S sa che il destinatario e' stato sentito da 1-3 ore (fascia 4)
     CHECK(node2 && deliv2);                                                                    // S: «preso in carico» da N1 e poi «consegnato» (ACK di D via N2, reflector, N1)
     CHECK(net.log.size() >= 2 && net.log[0] == "N1>IZ5FSN MSG");                                  // il messaggio e' andato al reflector subito, prima della radio di N1
     bool ackVia = false; for (auto& l : net.log) if (l == "N2>IU5HJU/N ACK") ackVia = true; CHECK(ackVia);
@@ -98,7 +100,7 @@ int main() {
     msg::Engine eS("IU5HJU", &S), e1("IU5HJU/N", &N1), eD("IZ5FSN", &D); S.e = &eS; N1.e = &e1; D.e = &eD; e1.setRelay(true);
     for (int g = 0; g < 3; g++) { r4.reach[g][0][1] = r4.reach[g][1][0] = true; r4.reach[g][1][2] = r4.reach[g][2][1] = true; }
     struct Net2 : msg::RelayNet { msg::Engine* e = nullptr; double* t = nullptr; bool online() override { return true; } bool heardRecently(const char*, double) override { return false; }
-      bool forward(const char* dest, const uint8_t*, size_t) override { e->onNetResult(dest, 1, *t); return true; } } n2; n2.e = &e1; n2.t = &r4.t; e1.setRelayNet(&n2);
+      bool forward(const char* dest, const uint8_t*, size_t) override { e->onNetResult(dest, 1, -1, *t); return true; } } n2; n2.e = &e1; n2.t = &r4.t; e1.setRelayNet(&n2);
     D.listenRung = 0;
     CHECK(eS.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("prova"), 5, false, 0, "IU5HJU/N") >= 0);
     run(r4, 30.0);
@@ -112,6 +114,18 @@ int main() {
     CHECK(eS.submit("OK8GG", reinterpret_cast<const uint8_t*>("ciao Praga"), 10, false, 0, "IU5HJU/N") >= 0);
     run(r5, 5.0); CHECK(n3.fwd == 1);                                  // SUBITO, senza aspettare esiti ne' la radio
     run(r5, 40.0); CHECK(n3.fwd >= 3);                                 // e a ogni ritentativo
+  }
+  // le altre fasce: rubrica fresca (esito 0) -> 1; non trovata (esito 1) -> 14
+  for (int caso = 0; caso < 2; caso++) {
+    Radio r6; Node S(&r6, 0), N1(&r6, 1); r6.n = {&S, &N1};
+    msg::Engine eS("IU5HJU", &S), e1("IU5HJU/N", &N1); S.e = &eS; N1.e = &e1; e1.setRelay(true);
+    for (int g = 0; g < 3; g++) { r6.reach[g][0][1] = r6.reach[g][1][0] = true; }
+    struct Net4 : msg::RelayNet { msg::Engine* e = nullptr; double* t = nullptr; uint8_t code = 0; bool online() override { return true; } bool heardRecently(const char*, double) override { return false; }
+      bool forward(const char* dest, const uint8_t*, size_t) override { e->onNetResult(dest, code, -1, *t); return true; } } n4; n4.e = &e1; n4.t = &r6.t; n4.code = caso == 0 ? 0 : 1; e1.setRelayNet(&n4);
+    CHECK(eS.submit("OK8GG", reinterpret_cast<const uint8_t*>("x"), 1, false, 0, "IU5HJU/N") >= 0);
+    run(r6, 6.0);
+    msg::Status st2; int cls2 = -1; while (eS.takeStatus(&st2)) if (st2.kind == msg::StatusKind::NetInfo) cls2 = st2.heard;
+    CHECK(cls2 == (caso == 0 ? mesh::kNetFresh : mesh::kNetNotFound));
   }
   TEST_MAIN_END();
 }

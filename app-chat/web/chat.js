@@ -87,11 +87,20 @@
   }
   setInterval(function () { var sd = document.querySelectorAll('#msgs .sdur'); for (var k = 0; k < sd.length; k++) { var t0 = parseInt(sd[k].dataset.t0, 10); if (t0) sd[k].textContent = sd[k].textContent.replace(/da \d+ s/, 'da ' + Math.max(0, Math.round((Date.now() - t0) / 1000)) + ' s'); } var l = document.querySelectorAll('#msgs .now'); for (var i = 0; i < l.length; i++) { var da = parseInt(l[i].dataset.da, 10), sp = l[i].querySelector('.sec'); if (sp && da) sp.textContent = ' \u00b7 da ' + Math.max(0, Math.round((Date.now() - da) / 1000)) + ' s'; } }, 1000);
   var progress = {};      // percentuale dell'invio in corso, per messaggio (non si salva)
+  // via nodo (25/12/2026): che cosa il nodo ha saputo dal reflector sul destinatario (fascia nel nibble alto dell'ACK del nodo; l'ultimo nodo che l'ha sentita, fino a 24 ore)
+  function reteTxt(c) {
+    if (!c) return '';
+    if (c === 1) return ' \u00b7 destinatario sentito da un nodo da meno di 10 min';
+    if (c === 14) return ' \u00b7 destinatario non trovato in rete, provo in radio';
+    var f = { 2: '10-30 min', 3: '30-60 min', 4: '1-3 ore', 5: '3-6 ore', 6: '6-12 ore', 7: '12-24 ore' }[c];
+    return f ? ' \u00b7 via Internet, destinatario sentito da un nodo ' + f + ' fa' : '';
+  }
   function stateText(m) {
     if (m.dir === 'in') return m.state === 'partial' ? 'incompleto' : '';
     if (m.state === 'sending') { var pr = progress[m.id] || {}, t0 = (radio[m.id] || {}).t0; return 'in invio' + (pr.pct ? ' ' + pr.pct + '%' : '') + (t0 ? ' \u00b7 da ' + Math.round((Date.now() - t0) / 1000) + ' s' : ''); }
     if (m.state === 'failed' && m.meta && m.meta.err) return 'non consegnato: ' + m.meta.err;
     var vn = m.meta && m.meta.via ? ' \u00b7 via nodo ' + m.meta.via : '';
+    if ((m.state === 'sent' || m.state === 'sending') && m.meta && m.meta.nodo) return 'al nodo ' + (m.meta.via || '') + reteTxt(m.meta.rete);
     if (m.state === 'sent' && vn) return 'al nodo ' + m.meta.via;
     return { queued: 'in coda', sent: 'inviato', delivered: m.kind === 'text' ? 'alla scheda del destinatario' : 'consegnato alla scheda', phone: 'ricevuto dal telefono', failed: 'non consegnato', interrupted: 'interrotto' }[m.state] || '';
   }
@@ -722,6 +731,10 @@
       if (e.fase === 'copia') {                              // messaggio corto: una copia e' uscita a questo gradino
         var rc = radioDi(e.id); if (e.rung >= 0) rc.rung = e.rung;
         radioRiga(e.id, 'Tentativo ' + e.pct + ': copia trasmessa a R' + e.rung + ' (' + rungKind(e.rung) + ')'); radioOra(e.id, 'Copia a R' + e.rung + ' trasmessa (tentativo ' + e.pct + '): aspetto l\'ACK'); refreshOpen(); return;
+      }
+      if (e.fase === 'nodo' || e.fase === 'rete') {            // via nodo: il nodo ha preso in carico / dice che cosa ha saputo dal reflector
+        coda(async function () { var mm = await S.getMessage(e.id); if (!mm) return; var meta = Object.assign({}, mm.meta || {}); meta.nodo = true; if (e.fase === 'rete') meta.rete = e.pct; await S.updateMessage(e.id, { meta: meta }); radioRiga2(radioDi(e.id), e.fase === 'rete' ? 'Il nodo dice' + reteTxt(e.pct).replace(' \u00b7', ':') : 'Il nodo ha preso in carico il messaggio'); await refreshOpen(); });
+        return;
       }
       if (e.fase === 'fine') { if (e.rung >= 0 && e.esito === 0) radioDi(e.id).rung = e.rung; coda(function () { return fineInvio(e); }); return; }
       if (e.fase === 'telefono') { coda(consumaTel); return; }

@@ -120,10 +120,13 @@ inline bool decInoltro(const uint8_t* f, size_t n, Inoltro* o) {
   o->ttl = f[14]; o->inner = f + 15; o->innerLen = n - 15;
   return true;
 }
-inline bool decEsito(const uint8_t* f, size_t n, char dest[9], uint8_t* code) {
-  if (n != 9 || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubEsito) return false;
+// Il codice 3 (consegnato all'ultimo nodo che l'ha sentita, da piu' di 10 minuti) porta in coda l'eta' in minuti (2 byte, big endian); ageMin = -1 se non c'e' (25/12/2026)
+inline bool decEsito(const uint8_t* f, size_t n, char dest[9], uint8_t* code, int* ageMin = nullptr) {
+  if (ageMin) *ageMin = -1;
+  if ((n != 9 && !(n == 11 && f[8] == 3)) || (f[0] >> 4) != mesh::kVersion || (f[0] & 15) != mesh::kTMesh || f[1] != kSubEsito) return false;
   if (!mesh::unpackCall(f + 2, dest)) return false;
   *code = f[8];
+  if (n == 11 && ageMin) *ageMin = (f[9] << 8) | f[10];
   return true;
 }
 inline bool decAnnuncio(const uint8_t* f, size_t n, AnnEntry* e, int cap, int* count) {      // serve ai test (il nodo non riceve annunci dal reflector)
@@ -144,7 +147,7 @@ class ReflClient {
     NodiFrame nodi{};                                 // GotNodi: un frame della lista dei nodi collegati
     const uint8_t* voice = nullptr; size_t voiceLen = 0;            // GotVoice: un frame VOCE 14/13 (gia' RELAYED dal reflector); valido finche' il buffer resta
     Inoltro inoltro{};                                // valido finche' il buffer del datagramma ricevuto resta (copiare prima di tornare)
-    char dest[9] = ""; uint8_t code = 0;              // GotEsito
+    char dest[9] = ""; uint8_t code = 0; int ageMin = -1;      // GotEsito (ageMin: solo con il codice 3)
   };
 
   ReflClient(const Config& cfg, uint32_t bootId, uint32_t (*rng)()) : cfg_(cfg), link_(toLink(cfg), bootId, rng) {}
@@ -205,7 +208,7 @@ class ReflClient {
     if (rx.kind != lcr::NodeLink::Kind::Packet || !rx.packet || rx.packetLen < 2) return ev;
     if (voice_ && rx.packetLen >= 4 && rx.packet[0] == static_cast<uint8_t>((mesh::kVersion << 4) | mesh::kTMesh) && rx.packet[1] == kSubVoceFrame) { ev.type = Event::GotVoice; ev.voice = rx.packet; ev.voiceLen = rx.packetLen; return ev; }
     if (decInoltro(rx.packet, rx.packetLen, &ev.inoltro)) { ev.type = Event::GotInoltro; return ev; }
-    if (decEsito(rx.packet, rx.packetLen, ev.dest, &ev.code)) { ev.type = Event::GotEsito; return ev; }
+    if (decEsito(rx.packet, rx.packetLen, ev.dest, &ev.code, &ev.ageMin)) { ev.type = Event::GotEsito; return ev; }
     if (decNodi(rx.packet, rx.packetLen, &ev.nodi)) { ev.type = Event::GotNodi; return ev; }
     return ev;
   }

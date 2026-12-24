@@ -154,4 +154,5 @@ La pagina pubblica `/mappa` disegna i **nodi V3 in arancione** e i nodi v2 in gr
 - **`REFL_ESITO` ha un codice in piu':** 3 = **consegnato vecchio** (la stazione non e' nella rubrica fresca, ma l'ultimo nodo che l'ha sentita, nelle ultime 24 ore, e' collegato e la busta e' andata a lui). 0 consegnato, 1 non trovata, 2 rifiutata. Un client che non conosce il 3 lo tratta come «non e' un rifiuto». `reflector/memoria.patch`.
 - **Memoria:** per ogni stazione annunciata si tiene l'ultimo nodo che l'ha sentita (con l'istante), fino a 2048 stazioni (si toglie la piu' vecchia); vale 24 ore. La rubrica fresca (10 minuti) ha sempre la precedenza.
 - **`REFL_NODI_RICHIESTA` (85) / `REFL_NODI` (86):** la lista dei nodi collegati con frequenza e posizione, `reflector/nodi.patch`, `docs/lista-nodi-v3.md`.
+- **`REFL_ESITO` con codice 3 porta l'eta' in minuti** dall'ultimo ascolto (2 byte, big endian: 11 byte in tutto); gli altri codici restano da 9 byte (25/12/2026).
 

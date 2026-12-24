@@ -127,7 +127,8 @@ int main() {
   { // 2g. frame: il bit del telefono e la compatibilita' (un byte > 7 lo rifiuta un decodificatore vecchio, i bit alti restano vietati)
     uint8_t f[18]; CHECK(mesh::encMsgAck(f, sizeof f, "IZ5FSN", "IU5HJU", 7, 2, -50, 9, true) == 18 && f[15] == 0x0A, "gradini R10 + telefono = 0x0A");
     mesh::MsgAck a; CHECK(mesh::decodeMsgAck(f, 18, &a) && a.phone && a.heard == 2, "decodifica: telefono e gradini");
-    f[15] = 0x1A; CHECK(!mesh::decodeMsgAck(f, 18, &a), "bit alti a 1: rifiutato");
+    f[15] = 0x1A; CHECK(mesh::decodeMsgAck(f, 18, &a) && a.net == 1 && a.phone && a.heard == 2, "nibble alto = fascia net (25/12/2026): 0x1A = net 1, telefono, R10");
+    f[15] = 0x10; CHECK(!mesh::decodeMsgAck(f, 18, &a), "nessun gradino sentito: rifiutato");
     f[15] = 0x08; CHECK(!mesh::decodeMsgAck(f, 18, &a), "solo il bit del telefono senza gradini: rifiutato");
     CHECK(mesh::encMsgAck(f, sizeof f, "IZ5FSN", "IU5HJU", 7, 2, -50, 9) == 18 && f[15] == 2, "senza telefono il frame e' identico a prima");
   }

@@ -701,9 +701,14 @@ public class ChatBleService extends Service {
         Msg m = msgInCorso.get(v[1] & 255);
         if (m == null) { log("E_MSG_STATE per un messaggio sconosciuto (" + (v[1] & 255) + ")"); return; }
         int kind = v[2] & 255, heard = v[3] & 255;
+        if (kind == 6) {                                      // via nodo: che cosa il nodo ha saputo dal reflector sul destinatario (fascia 1 fresca, 2-7 eta', 14 non trovata)
+            log("messaggio " + m.id + ": il nodo dice: " + (heard == 1 ? "destinatario sentito da un nodo da meno di 10 minuti" : heard == 14 ? "destinatario NON trovato in rete (provo solo in radio)" : "ultimo nodo che ha sentito il destinatario: fascia " + heard + " (" + (heard == 2 ? "10-30 min" : heard == 3 ? "30-60 min" : heard == 4 ? "1-3 ore" : heard == 5 ? "3-6 ore" : heard == 6 ? "6-12 ore" : "12-24 ore") + " fa)"));
+            avvisoMsg(m, "rete", heard, -1, 0, 0);
+            return;
+        }
         if (kind == 5) {                                      // via nodo (25/12/2026): il NODO ha preso in carico il messaggio e da qui ritenta lui; l'ACK del destinatario arrivera' girato dal nodo (stato 1)
             log("messaggio " + m.id + ": il NODO " + (m.via == null ? "" : m.via + " ") + "ha preso in carico il messaggio (resto in attesa dell'ACK del destinatario)");
-            avvisoMsg(m, "trasmesso", 50, -1, 0, 0);
+            avvisoMsg(m, "nodo", 60, -1, 0, 0);
             final byte idn = (byte) m.ident;
             main.postDelayed(new Runnable() { @Override public void run() { Msg x = msgInCorso.get(idn & 255); if (x == m) { msgInCorso.remove(idn & 255); aggPendenti(); log("messaggio " + m.id + ": nessun ACK del destinatario girato dal nodo dopo 30 minuti"); } } }, 1800000L);
             return;

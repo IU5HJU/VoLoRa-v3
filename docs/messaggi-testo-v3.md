@@ -137,3 +137,10 @@ Domanda dell'autore: il messaggio puo' essere consegnato? **Si', a una condizion
 **Prove:** `test_node_shell.cpp` (punto 7 e 7b riscritti: Internet per primo, poi la chiamata; senza Internet la chiamata come prima), `test_node_net.py` e `test_nodo_finto.py` col vero reflector (verdi), `make test`. **Non provato su schede.**
 **Da verificare / non toccato:** il nodo di destinazione che riceve l'oggetto dalla rete lo gestisce come prima (lo ritenta in radio con lo stesso archivio, `inbound`); l'ESITO 3 non e' un fallimento per l'inoltro degli oggetti; l'eta' dell'informazione non arriva ne' all'app ne' alla pagina del nodo.
 
+### 14.4 L'ETA' DELL'INFORMAZIONE all'app (opzione A scelta dall'autore, 25/12/2026) — PC, non su schede
+- **Reflector:** l'`REFL_ESITO` con codice 3 porta in coda l'**eta' in minuti** dall'ultimo ascolto (11 byte invece di 9; solo il codice 3, quindi un nodo che non lo conosce non si accorge di niente). `reflector/memoria.patch`.
+- **Nodo:** `decEsito` legge l'eta'; `Engine::onNetResult(dest, codice, eta, ora)` calcola la **fascia** e la manda al mittente nel **nibble alto del byte «gradini» del MSG_ACK del nodo**: 0 nessuna informazione, 1 fresca (< 10 min), 2-7 fasce (30 min, 1 h, 3 h, 6 h, 12 h, 24 h), 14 non trovata in rete. Se il «preso in carico» non e' ancora partito la fascia ci viaggia dentro, altrimenti ne parte un altro (e un altro a ogni ritentativo via Internet).
+- **Mobile:** `StatusKind::NetInfo` -> `E_MSG_STATE` tipo 6 -> app. Il bit 4-7 del MSG_ACK non e' piu' «sempre zero» (`decodeMsgAck` lo accetta: serve che le schede si aggiornino insieme).
+- **App (v46):** sotto il messaggio «al nodo IU5HJU/N · via Internet, destinatario sentito da un nodo 1-3 ore fa» oppure «· destinatario non trovato in rete, provo in radio»; la riga resta nel dettaglio radio. Non ancora per gli **oggetti** (immagini, file): la mobile non e' collegata al nodo durante il giro in rete.
+- **Prove:** `test_msg_relay.cpp` (fascia 4 per 125 minuti, 1 per esito 0, 14 per non trovata), `test_msg_engine.cpp`, `test_msg_frame.py` (+ vettori), `testMemoria24Ore` con l'eta' nell'esito, `run_offline.js`.
+

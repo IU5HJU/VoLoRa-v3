@@ -288,18 +288,23 @@ inline bool decodeObjPhone(const uint8_t* b, size_t len, ObjPhone* o) {
   o->crc = (static_cast<uint32_t>(b[14]) << 24) | (static_cast<uint32_t>(b[15]) << 16) | (static_cast<uint32_t>(b[16]) << 8) | b[17];
   return true;
 }
-struct MsgAck { char frm[9], to[9]; uint8_t ident = 0, heard = 0; int8_t rssi = 0, snr = 0; bool phone = false; };       // phone: secondo ACK, «il telefono del destinatario ha salvato il messaggio» (25/12/2026)
-inline size_t encMsgAck(uint8_t* out, size_t cap, const char* frm, const char* to, uint8_t ident, uint8_t heard, int8_t rssi, int8_t snr, bool phone = false) {
+// net (25/12/2026): nibble alto del byte «gradini», SOLO negli ACK del NODO al mittente di un messaggio via nodo: che cosa ha saputo il nodo dal reflector sul destinatario.
+// 0 nessuna informazione; 1 destinatario sentito da un nodo da meno di 10 minuti (rubrica fresca); 2..7 l'ultimo nodo che l'ha sentita l'ha sentita da piu' di 10 minuti: <=30 min, <=1 h, <=3 h, <=6 h, <=12 h, <=24 h; 14 non trovata in rete.
+constexpr uint8_t kNetNone = 0, kNetFresh = 1, kNetNotFound = 14;
+inline uint8_t netClassFromAgeMin(int ageMin) { return ageMin <= 30 ? 2 : ageMin <= 60 ? 3 : ageMin <= 180 ? 4 : ageMin <= 360 ? 5 : ageMin <= 720 ? 6 : 7; }
+inline int netClassMaxMin(uint8_t c) { return c == 2 ? 30 : c == 3 ? 60 : c == 4 ? 180 : c == 5 ? 360 : c == 6 ? 720 : c == 7 ? 1440 : -1; }       // il limite superiore della fascia in minuti (-1 = non e' una fascia)
+struct MsgAck { char frm[9], to[9]; uint8_t ident = 0, heard = 0; int8_t rssi = 0, snr = 0; bool phone = false; uint8_t net = 0; };       // phone: secondo ACK, «il telefono del destinatario ha salvato il messaggio» (25/12/2026)
+inline size_t encMsgAck(uint8_t* out, size_t cap, const char* frm, const char* to, uint8_t ident, uint8_t heard, int8_t rssi, int8_t snr, bool phone = false, uint8_t net = 0) {
   uint8_t f[6], t[6];
-  if (cap < 18 || heard < 1 || heard > 7 || !packCall(frm, f) || !packCall(to, t)) return 0;
+  if (cap < 18 || heard < 1 || heard > 7 || net > 15 || !packCall(frm, f) || !packCall(to, t)) return 0;
   out[0] = static_cast<uint8_t>((kVersion << 4) | kTMesh); out[1] = kSubMsgAck;
-  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); out[14] = ident; out[15] = static_cast<uint8_t>(heard | (phone ? 8 : 0)); out[16] = static_cast<uint8_t>(rssi); out[17] = static_cast<uint8_t>(snr);
+  memcpy(out + 2, f, 6); memcpy(out + 8, t, 6); out[14] = ident; out[15] = static_cast<uint8_t>(heard | (phone ? 8 : 0) | (net << 4)); out[16] = static_cast<uint8_t>(rssi); out[17] = static_cast<uint8_t>(snr);
   return 18;
 }
 inline bool decodeMsgAck(const uint8_t* b, size_t len, MsgAck* a) {
-  if (len != 18 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubMsgAck || (b[15] & 0xF0) != 0 || (b[15] & 7) < 1) return false;
+  if (len != 18 || (b[0] >> 4) != kVersion || (b[0] & 15) != kTMesh || b[1] != kSubMsgAck || (b[15] & 7) < 1) return false;
   if (!unpackCall(b + 2, a->frm) || !unpackCall(b + 8, a->to) || !a->frm[0] || !a->to[0]) return false;
-  a->ident = b[14]; a->heard = static_cast<uint8_t>(b[15] & 7); a->phone = (b[15] & 8) != 0; a->rssi = static_cast<int8_t>(b[16]); a->snr = static_cast<int8_t>(b[17]);
+  a->ident = b[14]; a->heard = static_cast<uint8_t>(b[15] & 7); a->phone = (b[15] & 8) != 0; a->net = static_cast<uint8_t>(b[15] >> 4); a->rssi = static_cast<int8_t>(b[16]); a->snr = static_cast<int8_t>(b[17]);
   return true;
 }
 

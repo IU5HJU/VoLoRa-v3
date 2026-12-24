@@ -127,7 +127,7 @@ static Bytes inoltro(const uint8_t* dest, uint8_t ttl, const Bytes& inner) {
   return f;
 }
 static bool isEsito(const Bytes& b, const uint8_t* dest, uint8_t code) {
-  return b.size() == 9 && b[0] == kV3FrameByte0 && b[1] == kV3SubEsito && memcmp(&b[2], dest, 6) == 0 && b[8] == code;
+  return (b.size() == 9 || (b.size() == 11 && code == kV3EsitoConsegnatoVecchio)) && b[0] == kV3FrameByte0 && b[1] == kV3SubEsito && memcmp(&b[2], dest, 6) == 0 && b[8] == code;
 }
 
 static void testDeclaration() {
@@ -742,8 +742,13 @@ static Bytes inoltroA(const char* dest, const char* src) {
 }
 static uint8_t ultimoEsito(Client& c, const char* dest) {
   uint8_t d6[6] = {0}; bridge::packCall(dest, d6); uint8_t code = 255;
-  for (const Bytes& raw : c.raw) if (raw.size() == 9 && raw[0] == kV3FrameByte0 && raw[1] == kV3SubEsito && memcmp(raw.data() + 2, d6, 6) == 0) code = raw[8];
+  for (const Bytes& raw : c.raw) if ((raw.size() == 9 || raw.size() == 11) && raw[0] == kV3FrameByte0 && raw[1] == kV3SubEsito && memcmp(raw.data() + 2, d6, 6) == 0) code = raw[8];
   return code;
+}
+static int ultimaEtaMin(Client& c, const char* dest) {          // -1 se l'ultimo esito per questa destinazione non porta l'eta' (solo il codice 3 la porta, 11 byte)
+  uint8_t d6[6] = {0}; bridge::packCall(dest, d6); int eta = -1;
+  for (const Bytes& raw : c.raw) if (raw.size() == 11 && raw[1] == kV3SubEsito && memcmp(raw.data() + 2, d6, 6) == 0 && raw[8] == kV3EsitoConsegnatoVecchio) eta = (raw[9] << 8) | raw[10];
+  return eta;
 }
 static void testMemoria24Ore() {
   Rig r;
@@ -761,6 +766,7 @@ static void testMemoria24Ore() {
   r.run(600000, 10000);                                                       // la rubrica fresca scade (10 minuti)
   r.send(b, inoltroA("OK8GG", "IU5HJU/N"));
   CHECK(ultimoEsito(b, "OK8GG") == kV3EsitoConsegnatoVecchio);               // la memoria a 24 ore: all'ultimo nodo che l'ha sentita (ESITO 3)
+  CHECK(ultimaEtaMin(b, "OK8GG") >= 10 && ultimaEtaMin(b, "OK8GG") <= 15);   // e porta l'eta' in minuti (circa 12: dopo l'ultimo annuncio sono passati ~12 minuti)
   bool arrivata = false; for (const Bytes& raw : a.raw) if (raw.size() > 14 && raw[0] == kV3FrameByte0 && raw[1] == kV3SubInoltro) arrivata = true;
   CHECK(arrivata);                                                            // e la busta e' arrivata a OK8GG/N
   r.run(25LL * 3600 * 1000, 20000);                                           // passano piu' di 24 ore dall'ultimo ascolto

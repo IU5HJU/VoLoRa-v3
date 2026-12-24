@@ -60,5 +60,13 @@ check(fm.enc_msg_ack("IZ5FSN", "IU5HJU", 7, 2, -50, 9)[15] == 2, "senza telefono
 fo = fm.enc_obj_phone("IZ5FSN", "IU5HJU", 0xE1B1C89C)
 check(len(fo) == 18 and fo[1] == 17 and fo[14:] == bytes.fromhex("e1b1c89c"), "OBJ_PHONE: 18 byte, sottotipo 17, CRC big endian")
 dd2 = fm.decode(fo); check(dd2 and dd2["nome"] == "OBJ_PHONE" and dd2["frm"] == "IZ5FSN" and dd2["crc"] == 0xE1B1C89C, "OBJ_PHONE si decodifica")
+# net (25/12/2026): nibble alto dell'ACK del nodo
+an = fm.decode(fm.enc_msg_ack("IU5HJU/N", "IU5HJU", 9, 2, -60, 8, net=4))
+check(an and an["net"] == 4 and an["heard"] == 2 and not an["phone"], "MSG_ACK con net: fascia 4 (fino a 3 ore) nel nibble alto")
+a0 = fm.decode(fm.enc_msg_ack("IZ5FSN", "IU5HJU", 9, 1, -60, 8, phone=True))
+check(a0 and a0["net"] == 0 and a0["phone"], "senza net il nibble e' zero e il bit telefono resta")
+try: fm.enc_msg_ack("IZ5FSN", "IU5HJU", 9, 1, -60, 8, net=16); ok = False
+except ValueError: ok = True
+check(ok, "net oltre 15 rifiutato")
 print("TUTTE LE PROVE PASSATE" if not fails else "FALLITE: %d" % fails)
 sys.exit(1 if fails else 0)

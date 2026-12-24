@@ -191,6 +191,11 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.waitForTimeout(600);
   const stFin = await p2.evaluate(async id => (await window.VLCHAT.store.getMessage(id)).state, inv.id);
   check(stFin === (inv.dest === 'CQ' ? 'sent' : 'delivered'), 'a fine invio il messaggio diventa «' + stFin + '» (consegnato per un diretto, inviato per un CQ)');
+  // via nodo: il nodo prende in carico e dice che cosa ha saputo dal reflector (fascia 4 = 1-3 ore)
+  const idN = await p2.evaluate(async () => { const m = await window.VLCHAT.store.addMessage({ dir: 'out', kind: 'text', to: 'IZ5FSN', text: 'via nodo prova', state: 'sending', meta: { via: 'IU5HJU/N' } }); return m.id; });
+  await p2.evaluate(id => { window.__ev({ id: id, fase: 'nodo', pct: 60, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 }); window.__ev({ id: id, fase: 'rete', pct: 4, esito: -1, codice: 0, motivo: 0, eta: 0, rung: -1 }); }, idN);
+  let mN = {}; for (let k = 0; k < 40 && mN.rete !== 4; k++) { await p2.waitForTimeout(100); mN = await p2.evaluate(async id => (await window.VLCHAT.store.getMessage(id)).meta, idN); }
+  check(mN.nodo === true && mN.rete === 4 && mN.via === 'IU5HJU/N', 'via nodo: il nodo ha preso in carico (nodo) e la fascia di eta\' del destinatario e\' nel messaggio (rete 4)');
   await p2.evaluate(() => { window.__inv = null; });
   const mem = await p2.evaluate(async () => (await window.VLCHAT.store.listChats()).length);
   check(mem > 0, 'la memoria ha le chat dopo l\'invio');

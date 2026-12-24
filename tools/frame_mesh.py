@@ -451,12 +451,15 @@ def enc_obj_phone(frm, to, crc):
     return _mesh("OBJ_PHONE", pack_call(frm) + pack_call(to) + struct.pack(">I", crc))
 
 
-def enc_msg_ack(frm, to, ident, heard, rssi, snr, phone=False):
+def enc_msg_ack(frm, to, ident, heard, rssi, snr, phone=False, net=0):
     """MSG_ACK (14/16, 18 byte): chi conferma (6), a chi (6), identificativo (1), gradini sentiti (1: bit 0 R5, 1 R10, 2 R11), RSSI e SNR (con segno)."""
     if not 0 <= ident <= 255 or not 1 <= heard <= 7:
         raise ValueError("identificativo 0-255, gradini sentiti 1-7")
     # bit 3 del byte dei gradini (25/12/2026): 1 = «il TELEFONO del destinatario ha salvato il messaggio» (secondo ACK); i bit 4-7 restano a zero. Un decodificatore vecchio rifiuta il frame (byte > 7).
-    return _mesh("MSG_ACK", pack_call(frm) + pack_call(to) + bytes([ident, heard | (8 if phone else 0)]) + _s8(rssi) + _s8(snr))
+    # nibble alto (25/12/2026): `net`, solo negli ACK del nodo al mittente di un messaggio via nodo: 0 nessuna informazione, 1 destinatario sentito da meno di 10 minuti, 2-7 fasce di eta' (30 min, 1 h, 3 h, 6 h, 12 h, 24 h), 14 non trovata in rete
+    if not 0 <= net <= 15:
+        raise ValueError("net 0-15")
+    return _mesh("MSG_ACK", pack_call(frm) + pack_call(to) + bytes([ident, heard | (8 if phone else 0) | (net << 4)]) + _s8(rssi) + _s8(snr))
 
 
 GRAFO_SENDER, GRAFO_DEST = 254, 255      # posizioni riservate nella GRAFO: il mittente e il destinatario (i ripetitori hanno la posizione dell'elenco, 0-63)
@@ -731,12 +734,12 @@ def decode(b):
                 return None
             d.update(frm=frm, to=to, crc=struct.unpack(">I", x[12:16])[0])
         elif n == "MSG_ACK":
-            if len(x) != 16 or (x[13] & 0xF0) or not 1 <= (x[13] & 7):       # bit 3 = telefono (25/12/2026), bit 4-7 a zero
+            if len(x) != 16 or not 1 <= (x[13] & 7):       # bit 3 = telefono, bit 4-7 = net (25/12/2026)
                 return None
             frm, to = unpack_call(x[0:6]), unpack_call(x[6:12])
             if not frm or not to:
                 return None
-            d.update(frm=frm, to=to, ident=x[12], heard=x[13] & 7, phone=bool(x[13] & 8), rssi=struct.unpack("b", x[14:15])[0], snr=struct.unpack("b", x[15:16])[0])
+            d.update(frm=frm, to=to, ident=x[12], heard=x[13] & 7, phone=bool(x[13] & 8), net=x[13] >> 4, rssi=struct.unpack("b", x[14:15])[0], snr=struct.unpack("b", x[15:16])[0])
         elif n == "POLL":
             d.update(caller=unpack_call(x[0:6]), target=unpack_call(x[6:12]))
         elif n == "POLL_REPLY":
