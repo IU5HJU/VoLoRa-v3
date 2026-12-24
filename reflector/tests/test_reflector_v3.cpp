@@ -54,11 +54,11 @@ struct Rig {
   std::vector<std::unique_ptr<Client>> cl;
   uint32_t t = 1000;
   explicit Rig(uint8_t voiceMode = kModeCodec2_3200) : core(net, kRefId, voiceMode, 0x5000, rngFn) {}
-  Client& add(uint32_t id, bool v3, uint8_t caps = kV3CapFrames | kV3CapDirectory) {
+  Client& add(uint32_t id, bool v3, uint8_t caps = kV3CapFrames | kV3CapDirectory, const char* name = nullptr) {
     cl.emplace_back(new Client(id, 5000 + id, v3, caps));
     uint8_t k[kNodeKeyBytes];
     memset(k, static_cast<int>(id), sizeof(k));
-    core.addClient(id, k, ("c" + std::to_string(id)).c_str());
+    core.addClient(id, k, name ? name : ("c" + std::to_string(id)).c_str());
     return *cl.back();
   }
   void pump() {
@@ -697,7 +697,42 @@ static void testCollegamento() {   // REFL_COLLEGAMENTO (19/12/2026): due mobili
   CHECK(r.core.stats().badPacket == 0);
 }
 
+
+// REFL_NODI (85/86, 25/12/2026): la lista dei nodi collegati, con frequenza e posizione, a richiesta di un nodo V3
+static void testNodi() {
+  Rig r;
+  Client& v2 = r.add(2, false, 0, "IK5PWR");
+  Client& a = r.add(3, true, kV3CapFrames | kV3CapDirectory, "IU5HJU/N");
+  Client& b = r.add(4, true, kV3CapFrames | kV3CapDirectory, "IZ5FSN/N");
+  r.add(5, true, kV3CapFrames | kV3CapDirectory, "x y");        // nome non valido: non compare
+  r.run(8000);
+  for (auto* c : {&a, &b}) c->raw.clear();
+  r.send(a, Bytes{kV3FrameByte0, kV3SubNodiRichiesta});
+  CHECK(r.core.stats().v3NodiRichieste == 1);
+  int voci = 0, frames = 0; bool vistoB = false, vistoV2 = false, vistoSe = false;
+  for (const auto& raw : a.raw) {
+    if (raw.size() < 5 || raw[0] != kV3FrameByte0 || raw[1] != kV3SubNodi) continue;
+    frames++;
+    CHECK(raw[2] == 1 && raw[3] == 0 && raw.size() == 5u + raw[4] * kV3NodiVoce);
+    for (int i = 0; i < raw[4]; i++) {
+      const uint8_t* e = raw.data() + 5 + i * kV3NodiVoce; char cs[9];
+      CHECK(bridge::unpackCall(e, cs));
+      voci++;
+      if (!strcmp(cs, "IZ5FSN/N")) { vistoB = true; CHECK(e[17] == 1 && e[9] == 0x80 && e[13] == 0x80); }       // posizione e frequenza non dichiarate
+      if (!strcmp(cs, "IK5PWR")) { vistoV2 = true; CHECK(e[17] == 0); }
+      if (!strcmp(cs, "IU5HJU/N")) vistoSe = true;
+    }
+  }
+  CHECK(frames == 1 && voci == 2 && vistoB && vistoV2 && !vistoSe);          // il nodo che chiede non compare; il nome non valido neppure
+  r.send(v2, Bytes{kV3FrameByte0, kV3SubNodiRichiesta});                     // un client v2 non puo' chiedere
+  CHECK(r.core.stats().v3NodiRichieste == 1);
+  r.send(a, Bytes{kV3FrameByte0, kV3SubNodiRichiesta, 0});                   // frame con byte in piu': scartato
+  CHECK(r.core.stats().v3NodiRichieste == 1);
+  CHECK(r.core.stats().badPacket == 0);
+}
+
 int main() {
+  testNodi();
   testCollegamento();
   testPosizione();
   testAprsNodoV3();

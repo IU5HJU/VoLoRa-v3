@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, mappa.patch, collettore.patch, zone.patch, tracce.patch, qualita.patch, posizioni.patch, collegamenti.patch e copertura.patch (+ zone_files.h) ai file della v2 del submodule, in una
+# Costruisce il reflector V3 con la mappa pubblica (e prova le sue regole) applicando reflector/v3.patch, nodi.patch, mappa.patch, collettore.patch, zone.patch, tracce.patch, qualita.patch, posizioni.patch, collegamenti.patch e copertura.patch (+ zone_files.h) ai file della v2 del submodule, in una
 # cartella di compilazione: il submodule non si tocca.
 #   reflector/build.sh <cartella-di-compilazione> [cartella-della-v2]
 # Produce <cartella>/build/vlreflector (il reflector V3, stesse opzioni della v2, in piu' --public-apk URL e la pagina <porta pubblica>/mappa) e
@@ -24,6 +24,7 @@ patch -p1 -d "$out" < "$here/qualita.patch" > /dev/null   # tolleranza del 5% su
 patch -p1 -d "$out" < "$here/posizioni.patch" > /dev/null   # REFL_POSIZIONE (83): mobili sentite da un nodo, nella traccia della mappa (18/12/2026)
 patch -p1 -d "$out" < "$here/copertura.patch" > /dev/null   # coperture dei nodi: archivio su disco, rotazione di 6 mesi, /copertura/... (18/12/2026)
 patch -p1 -d "$out" < "$here/collegamenti.patch" > /dev/null   # REFL_COLLEGAMENTO (84): due mobili collegate in voce diretta, `links` in /status.json (19/12/2026)
+patch -p1 -d "$out" < "$here/nodi.patch" > /dev/null   # REFL_NODI_RICHIESTA (85) / REFL_NODI (86): la lista dei nodi collegati, a richiesta di un nodo V3 (25/12/2026)
 python3 "$here/gen_map_header.py" "$out/tools/vlreflector_map.h"   # pagina /mappa (sola visualizzazione): pagina e Leaflet diventano stringhe C++
 cd "$out"
 make build/vlreflector > /dev/null

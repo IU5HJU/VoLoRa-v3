@@ -1,0 +1,84 @@
+diff -ruN a/lib/voicecore/reflector_core.cpp b/lib/voicecore/reflector_core.cpp
+--- a/lib/voicecore/reflector_core.cpp	2026-12-24 14:46:03.034206063 +0000
++++ b/lib/voicecore/reflector_core.cpp	2026-12-24 14:46:03.036267347 +0000
+@@ -399,6 +399,34 @@
+   if (k && to.haveEndpoint) net_.send(to.endpoint, out, k);
+ }
+ 
++// La lista dei nodi collegati (25/12/2026): nominativo, frequenza, posizione. Solo i collegamenti attivi con un nominativo valido, mai chi chiede; al massimo kV3NodiMax, in frame da kV3NodiPerFrame voci.
++void ReflectorCore::sendNodi(Client& to, uint32_t nowMs) {
++  struct Voce { uint8_t b[kV3NodiVoce]; };
++  std::vector<Voce> v;
++  for (const auto& p : clients_) {
++    if (p.get() == &to || !p->link->linkUp(nowMs) || v.size() >= kV3NodiMax) continue;
++    Voce e;
++    memset(e.b, 0, sizeof e.b);
++    if (!bridge::packCall(p->name.c_str(), e.b)) continue;
++    const uint32_t f = p->info.valid ? p->info.freqKhz : 0;
++    e.b[6] = static_cast<uint8_t>(f >> 16); e.b[7] = static_cast<uint8_t>(f >> 8); e.b[8] = static_cast<uint8_t>(f);
++    const bool pos = p->info.valid && isValidCoordinate(p->info.latE7, p->info.lonE7);
++    const uint32_t la = pos ? static_cast<uint32_t>(p->info.latE7) : 0x80000000u, lo = pos ? static_cast<uint32_t>(p->info.lonE7) : 0x80000000u;
++    for (int i = 0; i < 4; i++) { e.b[9 + i] = static_cast<uint8_t>(la >> (8 * (3 - i))); e.b[13 + i] = static_cast<uint8_t>(lo >> (8 * (3 - i))); }
++    e.b[17] = p->v3 ? 1 : 0;
++    v.push_back(e);
++  }
++  const size_t tot = v.empty() ? 1 : (v.size() + kV3NodiPerFrame - 1) / kV3NodiPerFrame;
++  for (size_t k = 0; k < tot; k++) {
++    uint8_t f[5 + kV3NodiPerFrame * kV3NodiVoce], out[kNodeMaxDatagram];
++    const size_t first = k * kV3NodiPerFrame, cnt = first >= v.size() ? 0 : std::min(kV3NodiPerFrame, v.size() - first);
++    f[0] = kV3FrameByte0; f[1] = kV3SubNodi; f[2] = static_cast<uint8_t>(tot); f[3] = static_cast<uint8_t>(k); f[4] = static_cast<uint8_t>(cnt);
++    for (size_t i = 0; i < cnt; i++) memcpy(f + 5 + i * kV3NodiVoce, v[first + i].b, kV3NodiVoce);
++    const size_t m = to.link->makePacket(f, 5 + cnt * kV3NodiVoce, out, sizeof(out));
++    if (m && to.haveEndpoint) net_.send(to.endpoint, out, m);
++  }
++}
++
+ // Limiti di velocita' e di byte per client V3. true = si puo' procedere.
+ bool ReflectorCore::v3Allow(Client& c, bool inoltro, size_t bytes, uint32_t nowMs) {
+   auto& l = c.lim;
+@@ -585,6 +613,15 @@
+     stats_.v3Announces++;
+     return;
+   }
++  if (sub == kV3SubNodiRichiesta) {
++    if (n != 2 || !v3Allow(c, false, n, nowMs)) {
++      stats_.v3Refused++;
++      return;
++    }
++    stats_.v3NodiRichieste++;
++    sendNodi(c, nowMs);
++    return;
++  }
+   if (sub == kV3SubPosizione) {
+     // nominativo della mobile (6), posizione (7), gradino (1), RSSI (2, con segno), SNR in mezzi dB (1, con segno), secondi dall'ascolto (2)
+     if (n != kV3PosizioneBytes) {
+diff -ruN a/lib/voicecore/reflector_core.h b/lib/voicecore/reflector_core.h
+--- a/lib/voicecore/reflector_core.h	2026-12-24 14:46:03.034306126 +0000
++++ b/lib/voicecore/reflector_core.h	2026-12-24 14:46:03.036365607 +0000
+@@ -43,6 +43,10 @@
+ constexpr uint8_t kV3FrameByte0 = 0x3E, kV3SubAnnuncio = 80, kV3SubInoltro = 81, kV3SubEsito = 82;
+ constexpr uint8_t kV3SubPosizione = 83;               // REFL_POSIZIONE (18/12/2026): il nodo dice dove ha sentito una mobile e con che qualita' (21 byte, docs/copertura-nodi-v3.md)
+ constexpr size_t kV3PosizioneBytes = 21;
++// REFL_NODI_RICHIESTA (85, nodo -> reflector, 25/12/2026): [0x3E, 85]. REFL_NODI (86, reflector -> nodo): [0x3E, 86, totale frame, indice, quanti, voci...]. Una voce = 18 byte: nominativo compatto (6),
++// frequenza in kHz (3, big endian, 0 = non dichiarata), latitudine e longitudine in gradi E7 (4+4 con segno, 0x80000000 = posizione non dichiarata), flag (1: bit 0 = nodo V3).
++constexpr uint8_t kV3SubNodiRichiesta = 85, kV3SubNodi = 86;
++constexpr size_t kV3NodiVoce = 18, kV3NodiPerFrame = 12, kV3NodiMax = 48;
+ constexpr uint8_t kV3SubCollegamento = 84;           // REFL_COLLEGAMENTO (19/12/2026): il nodo ha sentito a R10 il collegamento in voce diretta fra due mobili (18 byte)
+ constexpr size_t kV3CollegamentoBytes = 18;
+ constexpr uint8_t kV3EsitoConsegnato = 0, kV3EsitoNonTrovato = 1, kV3EsitoRifiutato = 2;
+@@ -83,6 +87,7 @@
+     uint32_t badPacket = 0;       // non e' un pacchetto radio valido
+     uint32_t talks = 0;           // trasmissioni iniziate
+     uint32_t v3Forwarded = 0;     // buste V3 inoltrate
++    uint32_t v3NodiRichieste = 0;   // REFL_NODI_RICHIESTA servite
+     uint32_t v3Positions = 0;     // REFL_POSIZIONE accettati (mobili sentite da un nodo V3)
+     uint32_t v3Refused = 0;       // frame V3 scartati (da un client v2, o non del reflector)
+     uint32_t v3Announces = 0;     // annunci della rubrica ricevuti
+@@ -254,6 +259,7 @@
+   bool v3Allow(Client& c, bool inoltro, size_t bytes, uint32_t nowMs);
+   void onV3(Client& c, const uint8_t* d, size_t n, uint32_t nowMs);
+   void sendEsito(Client& to, const uint8_t* dest, uint8_t code);
++  void sendNodi(Client& to, uint32_t nowMs);
+   bool voiceBridged(const Client& c) const { return bridgeOn_ && c.v3 && (c.v3Caps & kV3CapVoice); }   // riceve la voce come frame V3, non come pacchetti v2
+   void bridgeFromV2(const Client& from, const Packet& p, uint32_t nowMs);
+   void onV3Voice(Client& c, const uint8_t* d, size_t n, uint32_t nowMs);
