@@ -4,7 +4,9 @@ const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const site = path.resolve(process.argv[2] || '_site');
+let site = path.resolve(process.argv[2] || '_site');
+// La pagina del telefono non e' piu' pubblicata (25/12/2026: nel sito c'e' solo un rimando alla Home): serve ancora alla vecchia app e a queste prove, quindi si prende dal repository.
+try { if (/http-equiv="refresh"/.test(require('fs').readFileSync(path.join(site, 'telefono.html'), 'utf8'))) site = path.resolve(__dirname, '..', '..', 'site'); } catch (e) { /* si usa la cartella data */ }
 let fails = 0;
 const check = (c, m) => { if (!c) { console.log('FALLITO: ' + m); fails++; } else console.log('ok: ' + m); };
 
