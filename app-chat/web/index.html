@@ -30,7 +30,7 @@
 
   <!-- mappa: i punti realmente trasmessi dalla scheda mobile (E_POSTX), senza Internet -->
   <section id="s-map" class="screen">
-    <header class="top"><b class="grow">Mappa <small id="m-sum"></small></b><button id="m-clear" class="ic" aria-label="Cancella la traccia" title="Cancella la traccia">&#128465;</button></header>
+    <header class="top"><b class="grow">Mappa <small id="m-sum"></small></b><div class="seg" id="m-mode"><button type="button" data-m="quad" class="on">Quadrati</button><button type="button" data-m="osm">Mappa</button></div><button id="m-clear" class="ic" aria-label="Cancella la traccia" title="Cancella la traccia">&#128465;</button></header>
     <div id="m-info" class="minfo"></div>
     <canvas id="m-cv" class="mcv"></canvas>
     <div id="m-leg" class="mleg"></div>
@@ -67,6 +67,7 @@
 <input id="imp" type="file" accept=".json,application/json" hidden>
 <div id="toast" class="toast" hidden></div>
 <div class="banner">IN SVILUPPO: vocale e inoltro non ancora provati</div>
+<script src="mappa-osm.js"></script>
 <script src="routing.js"></script>
 <script src="store.js"></script>
 <script src="jpeg_prog.js"></script>

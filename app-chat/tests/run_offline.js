@@ -14,14 +14,17 @@ check(fs.readFileSync(path.join(__dirname, '..', 'web', 'jpeg_prog.js'), 'utf8')
 // 1) nessun indirizzo di rete scritto nel codice
 const web = path.join(root, 'web');
 const bad = [];
-fs.readdirSync(web).forEach(f => { const t = fs.readFileSync(path.join(web, f), 'utf8'); (t.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []).forEach(u => bad.push(f + ': ' + u)); });
+fs.readdirSync(web).filter(f => f !== 'mappa-osm.js').forEach(f => { const t = fs.readFileSync(path.join(web, f), 'utf8'); (t.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []).forEach(u => bad.push(f + ': ' + u)); });
 check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (bad.length ? ': ' + bad.join(' | ') : ''));
+// unica eccezione: le tessere OpenStreetMap (mappa-osm.js), usate SOLO se l'utente sceglie «Mappa»; nel file ci deve stare un solo indirizzo, quello delle tessere
+{ const o = fs.readFileSync(path.join(web, 'mappa-osm.js'), 'utf8'); const us = (o.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []); check(us.length === 1 && us[0].startsWith('https://tile.openstreetmap.org/'), 'mappa-osm.js contiene solo l\'indirizzo delle tessere OpenStreetMap'); }
 
 (async () => {
   const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, offline: true, acceptDownloads: true });
   const net = [];
-  await ctx.route('**/*', route => { const u = route.request().url(); if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('about:') || u.startsWith('blob:')) route.continue(); else { net.push(u); route.abort(); } });
+  let allowTiles = false; const tiles = [];
+  await ctx.route('**/*', route => { const u = route.request().url(); if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('about:') || u.startsWith('blob:')) route.continue(); else if (allowTiles && u.startsWith('https://tile.openstreetmap.org/')) { tiles.push(u); route.abort(); } else { net.push(u); route.abort(); } });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', e => errs.push(String(e))); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   const items = () => page.locator('#list .it');
@@ -273,6 +276,14 @@ check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (b
   const box = await p2.locator('#m-cv').boundingBox(); await p2.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await p2.waitForTimeout(150);
   check((await p2.textContent('#m-info')).length > 10, 'toccando un punto compaiono i dettagli');
+  // modalita' «Mappa» (OpenStreetMap, un di piu'): le tessere si chiedono SOLO scegliendola; senza rete lo sfondo manca e la mappa lo dice
+  check(tiles.length === 0, 'in modalita\' Quadrati nessuna tessera richiesta');
+  allowTiles = true; await p2.click('#m-mode [data-m=osm]'); await p2.waitForTimeout(800);
+  check(tiles.length >= 1 && tiles.every(u => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(u)), 'scegliendo «Mappa» partono solo richieste di tessere OpenStreetMap (' + tiles.length + ')');
+  check(await p2.evaluate(() => document.querySelector('#m-mode [data-m=osm]').classList.contains('on')), 'il selettore mostra «Mappa»');
+  await p2.click('#m-mode [data-m=quad]'); allowTiles = false; await p2.waitForTimeout(200);
+  const nT = tiles.length; await p2.mouse.click(1, 1); await p2.waitForTimeout(300);
+  check(tiles.length === nT, 'tornando a «Quadrati» non partono altre richieste');
   await p2.click('#s-map .nav [data-tab=chat]'); await p2.waitForSelector('#s-list.on');
   await p2.click('#s-list .nav [data-tab=media]'); await p2.waitForSelector('#s-files.on #f-grid .ft');
   check(await p2.locator('#f-grid .ft img').count() >= 1 && (await p2.textContent('#f-sum')).includes('immagin'), 'la scheda File e immagini mostra le immagini di tutte le chat con il riepilogo');
