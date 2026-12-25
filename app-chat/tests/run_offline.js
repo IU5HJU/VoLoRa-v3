@@ -352,6 +352,16 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
       check(d1 > d0 * 1.12 && d1 < d0 * 1.27, 'il pulsante + ingrandisce di UN QUARTO di livello (x1,19, non x2) anche senza aver scelto un nominativo (distanza fra due stazioni ' + Math.round(d0) + ' -> ' + Math.round(d1) + ' px)');
       for (let k = 0; k < 3; k++) await p2.click('.mctl button:has-text("+")'); const f2 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')), g1b = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); const d2 = Math.hypot(g1b[0] - f2[0], g1b[1] - f2[1]);
       check(d2 > d0 * 1.8 && d2 < d0 * 2.2, 'quattro volte + fanno un livello intero (x2): ' + Math.round(d0) + ' -> ' + Math.round(d2) + ' px');
+      { // PIZZICO IN DIRETTA: due puntatori finti, le dita si allargano a 1,41 e poi a 2 volte la distanza di partenza: lo zoom segue a quarti di livello e alla fine e' x2 (x1,41 a meta')
+        const dz = () => p2.evaluate(() => { const a = window.VLCHAT.mapXY('IZ5FSN'), b = window.VLCHAT.mapXY('IK5PWR'); return Math.hypot(a[0] - b[0], a[1] - b[1]); });
+        const ev = (t, id, x, y) => p2.evaluate(([t2, id2, x2, y2]) => { document.getElementById('m-cv').dispatchEvent(new PointerEvent(t2, { pointerId: id2, clientX: x2, clientY: y2, bubbles: true, pointerType: 'touch' })); }, [t, id, x, y]);
+        const base = await dz(); const cxp = c2.x + c2.width / 2, cyp = c2.y + c2.height / 2;
+        await ev('pointerdown', 11, cxp - 50, cyp); await ev('pointerdown', 12, cxp + 50, cyp);
+        await ev('pointermove', 12, cxp + 50 * 1.41 * 1 + 20, cyp); await p2.waitForTimeout(100); const meta = await dz();
+        await ev('pointermove', 12, cxp + 150, cyp); await p2.waitForTimeout(100); const fine = await dz();
+        await ev('pointerup', 12, cxp + 150, cyp); await ev('pointerup', 11, cxp - 50, cyp); await p2.waitForTimeout(100); const dopo = await dz();
+        check(meta > base * 1.1 && meta < base * 1.9 && Math.abs(fine / base - 2) < 0.12 && Math.abs(dopo - fine) < 2, 'pizzico in diretta: la mappa segue le dita (x' + (meta / base).toFixed(2) + ' a meta\', x' + (fine / base).toFixed(2) + ' alla fine, e al rilascio resta cosi\')');
+      }
       const g1x = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
       await p2.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2); await p2.mouse.down(); await p2.mouse.move(c2.x + c2.width / 2 + 70, c2.y + c2.height / 2 + 10, { steps: 5 }); await p2.mouse.up(); await p2.waitForTimeout(150);
       const g2 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));

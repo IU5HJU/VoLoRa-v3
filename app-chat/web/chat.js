@@ -511,16 +511,21 @@
     cbtn('Tutto', function () { mapFollow = null; mapFree = null; mapSelStz = null; renderMap(); }, !vistaLibera); lg.appendChild(ct);
   }
   (function () {                                                       // trascinamento con un dito, pizzico con due
-    var cv = $('m-cv'), pan = null, pinch0 = 0, raf = 0;
+    var cv = $('m-cv'), pan = null, pinch0 = 0, pinchDone = 0, raf = 0;       // pizzico: pinchDone = quarti di livello gia' applicati dall'inizio del gesto
     function dist() { var k = Object.keys(mapPtr); if (k.length < 2) return 0; var a = mapPtr[k[0]], b = mapPtr[k[1]]; return Math.hypot(a.x - b.x, a.y - b.y); }
     cv.addEventListener('pointerdown', function (e) {
-      cv.setPointerCapture(e.pointerId); mapPtr[e.pointerId] = { x: e.clientX, y: e.clientY }; mapDragged = false;
-      if (Object.keys(mapPtr).length === 2) { pinch0 = dist(); pan = null; return; }
+      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* puntatore non piu' attivo */ } mapPtr[e.pointerId] = { x: e.clientX, y: e.clientY }; mapDragged = false;
+      if (Object.keys(mapPtr).length === 2) { pinch0 = dist(); pinchDone = 0; pan = null; return; }
       if (!mapView) return; if (!mapFollow && !mapFree && mapAuto) { mapFree = { lat: mapAuto.lat, lon: mapAuto.lon }; mapZoom = null; mapAdj = 0; redrawMap(); }
       pan = { x: e.clientX, y: e.clientY, inv: mapView.inv, w: cv.clientWidth, h: cv.clientHeight, c: mapFollow ? mapFollow : null };
     });
     cv.addEventListener('pointermove', function (e) {
       if (!mapPtr[e.pointerId]) return; mapPtr[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (Object.keys(mapPtr).length === 2 && pinch0 > 0) {        // PIZZICO IN DIRETTA (25/12/2026): lo zoom segue le dita a scalini di un quarto di livello, gli stessi dei tasti + e −, senza saltare
+        mapDragged = true; var tgt = Math.round(Math.log2(Math.max(0.1, dist()) / pinch0) * 4) / 4, dlt = tgt - pinchDone;
+        if (dlt) { pinchDone = tgt; zoomBy(dlt); }
+        return;
+      }
       if (pan && Object.keys(mapPtr).length === 1) {
         var dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) < 8 && !mapDragged) return; mapDragged = true;
         var p = pan.inv(pan.w / 2 - dx, pan.h / 2 - dy); mapFollow = null; mapFree = { lat: p.lat, lon: p.lon };
@@ -529,11 +534,9 @@
     });
     function su(e) {
       var era2 = Object.keys(mapPtr).length === 2; delete mapPtr[e.pointerId];
-      if (era2 && pinch0 > 0) { mapDragged = true; var d = 0; var k = Object.keys(mapPtr); if (k.length === 1) { /* altro dito ancora giu': il rapporto si e' chiuso */ } d = Math.round(Math.log2(Math.max(0.1, (pinch1(e))) / pinch0) * 4) / 4; pinch0 = 0; lastPinch = 0; if (d) zoomBy(d); }
+      if (era2 && pinch0 > 0) { mapDragged = true; pinch0 = 0; pinchDone = 0; }                 // lo zoom e' gia' stato applicato mentre le dita si muovevano
       if (!Object.keys(mapPtr).length) pan = null;
     }
-    function pinch1(e) { return lastPinch || pinch0; }
-    var lastPinch = 0; cv.addEventListener('pointermove', function () { if (Object.keys(mapPtr).length === 2) lastPinch = dist(); });
     cv.addEventListener('pointerup', su); cv.addEventListener('pointercancel', su);
   })();
   $('m-cv').addEventListener('click', function (e) {
