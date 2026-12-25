@@ -361,7 +361,7 @@
   $('m-pack').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) caricaPacchetto(f); });
   // ----- mappa INTERNET = copia della mappa del reflector (25/12/2026): nodi (frequenza, posizione), stazioni con le tracce, collegamenti in voce diretta, da /status.json. Solo con la mappa «Internet» scelta e con rete;
   // la lettura la fa la parte Android (nessun CORS sulla porta pubblica). Quello che il reflector sa e la scheda non ha sentito via radio e' in un colore diverso.
-  var reflData = null, reflAt = 0, reflErr = '', reflBusy = false, mapEmpty = '';
+  var reflData = null, reflAt = 0, reflErr = '', reflBusy = false, mapEmpty = '', mapAny = null;
   // TEMPO DI VISUALIZZAZIONE DELLE TRACCE (25/12/2026, come il menu «Tracce» della mappa del reflector): 15 min, 1 ora, 6 ore, sempre. Vale per i punti trasmessi dalla scheda e per le tracce del reflector.
   var traceWin = 0; try { var tw0 = localStorage.getItem('mapTrace'); if (['900000', '3600000', '21600000'].indexOf(tw0) >= 0) traceWin = +tw0; } catch (e) { /* di base: sempre */ }
   function intervalloTxt() { return traceWin === 900000 ? 'negli ultimi 15 min' : traceWin === 3600000 ? 'nell\'ultima ora' : traceWin === 21600000 ? 'nelle ultime 6 ore' : ''; }
@@ -397,6 +397,7 @@
   async function renderMap() {
     var mio = ++renderMap.seq, u = BT.ultimo(), pts = parsePts(await BT.puntiTx()), stz = parseViste(await BT.viste());
     if (mio !== renderMap.seq) return;                                   // e' partito un ridisegno piu' recente: questo risultato e' vecchio
+    mapAny = pts.length ? pts[pts.length - 1] : stz.length ? stz[0] : null;
     var nTutti = pts.length, nStzTutte = stz.length; pts = pts.filter(function (p) { return inFinestra(p.ts); }); stz = stz.filter(function (p) { return inFinestra(p.ts); });         // anche le stazioni SENTITE: l'ultimo segnale dev'essere dentro l'intervallo «Tracce» (prova dell'autore: IZ5FSN sentita 18 ore prima restava sulla mappa con 15 min)
     mapPts = pts; mapStz = stz; u = BT.ultimo();
     var now = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon, etaS: u.latEtaS | 0 } : null, last = mapPts[mapPts.length - 1] || null;
@@ -420,9 +421,14 @@
   function drawMap(now, last) {
     mapLast = [now, last]; lblRects = [];     var cv = $('m-cv'), w = cv.clientWidth || 320, h = cv.clientHeight || 360, dpr = window.devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#eef2ee'; g.fillRect(0, 0, w, h);
-    var all = mapPts.concat(mapStz); if (now) all.push(now); if (mapMode === 'osm' && reflData) all = all.concat(reflData.pts); if (!all.length) { g.fillStyle = '#789'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText(mapEmpty || 'Nessuna posizione', w / 2, h / 2); mapView = null; return; }
+    var all = mapPts.concat(mapStz); if (now) all.push(now); if (mapMode === 'osm' && reflData) all = all.concat(reflData.pts); var fb = null;
+    if (!all.length) {                                                                             // LA MAPPA SI VEDE SEMPRE (richiesta dell'autore 25/12/2026: senza punti sembrava rotta): centrata sul GPS del telefono (gia' in `now`), altrimenti sul locatore impostato, sull'ultimo punto noto (anche fuori dall'intervallo «Tracce») o sull'Italia
+      var ul = BT.ultimo(), pl = ul && ul.posLoc ? locToLatLon(ul.posLoc) : null;
+      fb = pl ? { lat: pl.lat, lon: pl.lon, msg: 'Senza GPS: mappa centrata sul locatore ' + ul.posLoc.toUpperCase() } : mapAny ? { lat: mapAny.lat, lon: mapAny.lon, msg: 'Senza GPS: mappa centrata sull\'ultimo punto noto' } : { lat: 42.5, lon: 12.5, big: true, msg: 'Nessuna posizione: accendi il GPS del telefono' };
+      all = [fb];
+    }
     var la0 = Math.min.apply(null, all.map(function (p) { return p.lat; })), la1 = Math.max.apply(null, all.map(function (p) { return p.lat; })), lo0 = Math.min.apply(null, all.map(function (p) { return p.lon; })), lo1 = Math.max.apply(null, all.map(function (p) { return p.lon; }));
-    var cl = (la0 + la1) / 2, kx = Math.cos(cl * Math.PI / 180), spanY = Math.max(la1 - la0, 0.0015), spanX = Math.max((lo1 - lo0) * kx, 0.0015), pad = 34;
+    var cl = (la0 + la1) / 2, kx = Math.cos(cl * Math.PI / 180), minSp = fb && fb.big ? 7 : all.length <= 1 ? 0.045 : 0.0015, spanY = Math.max(la1 - la0, minSp), spanX = Math.max((lo1 - lo0) * kx, minSp), pad = 34;
     var sc = Math.min((w - 2 * pad) / spanX, (h - 2 * pad) / spanY), cx = (lo0 + lo1) / 2, cy = (la0 + la1) / 2, fol = null;
     mapAuto = { lat: cy, lon: cx };
     // SEGUI: con un nominativo scelto (o la propria scheda) la mappa resta CENTRATA su di lui, come quella del reflector, con lo zoom di quando e' stato scelto (+ e - per cambiarlo); «Tutto» torna alla vista che li contiene tutti
@@ -440,6 +446,7 @@
       if (cov) oz = Math.min(fz, pk.maxzoom);
       else { var osmDead = tileErr >= 3 && tileOk === 0; bg = (navigator.onLine !== false && !!window.VLOSM && !osmDead) ? 'osm' : 'quad'; note = (pk ? 'Fuori dalla zona caricata' : 'Nessuna mappa di zona') + ': ' + (bg === 'osm' ? 'sfondo da Internet' : (osmDead ? 'senza Internet, quadrati' : 'quadrati')); }
     }
+    if (fb && !note) note = fb.msg;                                                              // la mappa dice perche' e' centrata li'
     mapBg = bg; mapNote = note;
     function px(p) { return [w / 2 + (p.lon - cx) * kx * sc, h / 2 - (p.lat - cy) * sc]; }
     var osm = bg !== 'quad';

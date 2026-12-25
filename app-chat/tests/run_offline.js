@@ -462,6 +462,16 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');
   await p2.click('#m-btns button:has-text("Scollega")'); await p2.waitForFunction(() => document.getElementById('conn-t').textContent.includes('non collegata'));
   check(true, 'Scollega riporta la barra a «non collegata»');
+  // LA MAPPA SI VEDE SEMPRE, anche senza punti e senza GPS (richiesta dell'autore 25/12/2026): centrata sul GPS, sul locatore, sull'ultimo punto noto o sull'Italia, con la scritta che dice perche'
+  await p2.evaluate(() => { window.__salva = { ptx: window.__ptx, viste: window.__viste }; window.__ptx = []; window.__viste = []; window.__rx({ lat: null, lon: null, posLoc: '' }); });
+  await p2.evaluate(() => { document.querySelector('#m-mode [data-m=quad]').click(); }); await p2.evaluate(() => window.VLCHAT.openMap()); await p2.waitForTimeout(300); await p2.selectOption('#m-trace', '900000'); await p2.waitForTimeout(300);
+  check((await p2.evaluate(() => window.VLCHAT.mapNote())).includes('accendi il GPS') && await p2.evaluate(() => document.getElementById('m-cv').dataset.loc.length > 2), 'senza punti e senza GPS la mappa a quadrati SI VEDE (Italia) e dice di accendere il GPS');
+  await p2.evaluate(() => { window.__rx({ posLoc: 'JN53ml' }); }); await p2.evaluate(() => window.VLCHAT.openMap()); await p2.waitForTimeout(400);
+  check((await p2.evaluate(() => window.VLCHAT.mapNote())).includes('JN53ML') && /^6:JN53/.test(await p2.evaluate(() => document.getElementById('m-cv').dataset.loc)), 'senza GPS ma con il locatore la mappa e\' centrata li\' (quadrati a 6 caratteri JN53..)');
+  await p2.evaluate(() => { window.__rx({ posLoc: '', lat: 43.8, lon: 10.9, latEtaS: 3 }); }); await p2.evaluate(() => window.VLCHAT.openMap()); await p2.waitForTimeout(400);
+  check(!(await p2.evaluate(() => window.VLCHAT.mapNote())).includes('GPS') && /^6:JN53/.test(await p2.evaluate(() => document.getElementById('m-cv').dataset.loc)), 'con il GPS del telefono e nessun punto la mappa e\' centrata su di te (quadrati a 6 caratteri, nessun avviso)');
+  if (process.env.VL_SHOT4) await p2.screenshot({ path: process.env.VL_SHOT4 });
+  await p2.evaluate(() => { window.__ptx = window.__salva.ptx; window.__viste = window.__salva.viste; }); await p2.selectOption('#m-trace', '0');
   // AVVIO con la mappa «Internet» gia' scelta (errore della v48-v51: all'avvio chiamava la lettura del reflector prima che esistesse il plugin e l'app restava BIANCA: nessuna chat, nessuna versione)
   for (const modo of ['osm', 'quad', 'zona']) {
     await p2.evaluate(m => { localStorage.setItem('mapMode', m); localStorage.setItem('mapTrace', m === 'osm' ? '900000' : m === 'quad' ? '21600000' : '0'); }, modo);
