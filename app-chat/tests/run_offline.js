@@ -355,7 +355,9 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check(/^(2|4|6):[A-R]{2}/.test(locInfo), 'Quadrati: scacchiera dei locatori Maidenhead con il locatore scritto in ogni quadrato (livello:primo = ' + locInfo + ')');
   if (process.env.VL_SHOT) await p2.screenshot({ path: process.env.VL_SHOT });                  // per guardare la mappa a quadrati (non e' una prova)
   // INTERNET = copia della mappa del reflector (nodi, stazioni con le tracce, collegamenti), letta dalla parte Android
+  const reflReale = process.env.REFL_FILE ? fs.readFileSync(process.env.REFL_FILE, 'utf8') : null;      // per guardare la mappa con il /status.json vero (non e' una prova)
   await p2.evaluate(() => { window.__refl = JSON.stringify({ reflector: { name: 'prova' }, clients: [{ call: 'IU5HJU/N', lat: 43.77, lon: 10.88, freqKhz: 440000, v3: true }, { call: 'OK8GG/N', lat: 50.08, lon: 14.43, freqKhz: 433475, v3: true }, { call: 'IK5OLD', seenS: 3 }], tracks: { OK8GG: [[50.08, 14.42, 60], [50.081, 14.43, 10]], IZ5FSN: [[43.8, 10.9, 20]] }, links: [{ a: 'OK8GG', b: 'IZ5FSN', age: 30, rssi: -80 }] }); });
+  if (reflReale) await p2.evaluate(t => { window.__refl = t; }, reflReale);
   await p2.click('#m-mode [data-m=osm]'); await p2.waitForTimeout(500);
   check(await p2.evaluate(() => window.__reflUrl) === 'https://volora.iu5hju.it/status.json', 'Internet: l\'app chiede /status.json all\'indirizzo di partenza del reflector');
   for (let k = 0; k < 20 && !(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl)); k++) await p2.waitForTimeout(150);

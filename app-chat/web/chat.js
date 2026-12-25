@@ -320,7 +320,14 @@
   function parsePts(t) { return (t || '').split('\n').filter(Boolean).map(function (r) { var a = r.split(';'); return { ts: +a[0], kind: +a[1], gps: +a[2] === 1, lat: +a[3] / 1e7, lon: +a[4] / 1e7 }; }).filter(function (p) { return isFinite(p.lat) && isFinite(p.lon); }); }
   function parseViste(t) { return (t || '').split('\n').filter(Boolean).map(function (r) { var a = r.split(';'); return { call: a[0], lat: +a[1] / 1e7, lon: +a[2] / 1e7, gps: +a[3] === 1, ts: +a[4], kind: +a[5], rung: +a[6], rssi: +a[7], snr: +a[8], tsDir: +a[9], tsVia: +a[10] }; }).filter(function (p) { return isFinite(p.lat) && isFinite(p.lon); }); }
   // diretta = almeno una copia NON ripetuta sentita da poco (15 min prima dell'ultimo segnale); altrimenti si sente solo via nodo: vale la pena provare un collegamento diretto in voce standard
-  function lbl(g, w, text, x, y) { var tw = g.measureText(text).width; if (x + tw > w - 4) { g.textAlign = 'right'; g.fillText(text, x - 22, y); g.textAlign = 'left'; } else g.fillText(text, x, y); }
+  // Etichette della mappa leggibili (25/12/2026, prova dell'autore): alone bianco intorno alle lettere e, se una scritta ne copre un'altra, si sposta sopra o sotto (le prime disegnate hanno la precedenza)
+  var lblRects = [];
+  function lbl(g, w, text, x, y) {
+    var tw = g.measureText(text).width, ax = x + tw > w - 4 ? x - 22 - tw : x, by = y, cand = [0, 14, -14, 28, -28, 42, -42];
+    for (var ci = 0; ci < cand.length; ci++) { var ry = y + cand[ci], hit = false; for (var ri = 0; ri < lblRects.length; ri++) { var r = lblRects[ri]; if (ax < r.x + r.w && ax + tw > r.x && ry - 11 < r.y + r.h && ry + 3 > r.y) { hit = true; break; } } if (!hit) { by = ry; break; } }
+    lblRects.push({ x: ax, y: by - 11, w: tw, h: 14 });
+    g.save(); g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.95)'; g.strokeText(text, ax, by); g.fillText(text, ax, by); g.restore();
+  }
   function miaSigla() { var c = (BT.ultimo().schedaCall || '').trim(); return c || 'tu'; }       // il nominativo della scheda collegata (era «tu ora»)
   function isDiretta(p) { return p.tsDir > 0 && p.tsDir >= p.ts - 15 * 60000; }
   function distM(a, b) { var R = 6371000, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dn = (b.lon - a.lon) * r, x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dn / 2) * Math.sin(dn / 2); return 2 * R * Math.asin(Math.sqrt(x)); }
@@ -394,7 +401,7 @@
   }
   renderMap.seq = 0;
   function drawMap(now, last) {
-    mapLast = [now, last];     var cv = $('m-cv'), w = cv.clientWidth || 320, h = cv.clientHeight || 360, dpr = window.devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    mapLast = [now, last]; lblRects = [];     var cv = $('m-cv'), w = cv.clientWidth || 320, h = cv.clientHeight || 360, dpr = window.devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#eef2ee'; g.fillRect(0, 0, w, h);
     var all = mapPts.concat(mapStz); if (now) all.push(now); if (mapMode === 'osm' && reflData) all = all.concat(reflData.pts); if (!all.length) { g.fillStyle = '#789'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('Nessuna posizione', w / 2, h / 2); mapView = null; return; }
     var la0 = Math.min.apply(null, all.map(function (p) { return p.lat; })), la1 = Math.max.apply(null, all.map(function (p) { return p.lat; })), lo0 = Math.min.apply(null, all.map(function (p) { return p.lon; })), lo1 = Math.max.apply(null, all.map(function (p) { return p.lon; }));
@@ -472,8 +479,10 @@
         g.setLineDash([6, 5]); g.strokeStyle = '#7c3aed'; g.lineWidth = 2;
         reflData.links.forEach(function (l) { var A = lastOf[l.a], B = lastOf[l.b]; if (!A || !B) return; var qa = px(A), qb = px(B); g.beginPath(); g.moveTo(qa[0], qa[1]); g.lineTo(qb[0], qb[1]); g.stroke(); });
         g.setLineDash([]);
-        reflData.stz.forEach(function (s) { if (heard[s.call]) return; var q = px(s); g.beginPath(); g.arc(q[0], q[1], 5, 0, 7); g.fillStyle = '#0d9488'; g.fill(); g.fillStyle = '#115e59'; g.font = '11px sans-serif'; g.textAlign = 'left'; lbl(g, w, s.call, q[0] + 8, q[1] + 4); });
-        reflData.nodes.forEach(function (n) { var q = px(n); g.save(); g.translate(q[0], q[1]); g.rotate(Math.PI / 4); g.fillStyle = n.v3 ? '#f97316' : '#6b7280'; g.fillRect(-6, -6, 12, 12); g.restore(); g.fillStyle = '#7c2d12'; g.font = 'bold 11px sans-serif'; g.textAlign = 'left'; lbl(g, w, n.call + (n.khz ? ' ' + (n.khz / 1000).toFixed(3) : ''), q[0] + 10, q[1] - 6); });
+        reflData.stz.forEach(function (s) { if (heard[s.call]) return; var q = px(s); g.beginPath(); g.arc(q[0], q[1], 6, 0, 7); g.fillStyle = '#0d9488'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke(); });
+        reflData.nodes.forEach(function (n) { var q = px(n); g.save(); g.translate(q[0], q[1]); g.rotate(Math.PI / 4); g.fillStyle = n.v3 ? '#f97316' : '#6b7280'; g.fillRect(-7, -7, 14, 14); g.lineWidth = 2; g.strokeStyle = '#fff'; g.strokeRect(-7, -7, 14, 14); g.restore(); });
+        reflData.nodes.forEach(function (n) { var q = px(n); g.fillStyle = n.v3 ? '#9a3412' : '#374151'; g.font = 'bold 13px sans-serif'; g.textAlign = 'left'; lbl(g, w, n.call + (n.khz ? ' ' + (n.khz / 1000).toFixed(3) : ''), q[0] + 12, q[1] - 6); });
+        reflData.stz.forEach(function (s) { if (heard[s.call]) return; var q = px(s); g.fillStyle = '#0f766e'; g.font = 'bold 12px sans-serif'; g.textAlign = 'left'; lbl(g, w, s.call, q[0] + 10, q[1] + 4); });
         g.canvas.dataset.refl = reflData.nodes.length + ':' + reflData.stz.length + ':' + reflData.links.length;
       }
       var nt = reflErr ? 'Internet: reflector non raggiungibile (' + reflErr + ')' : reflData ? 'Dati dal reflector (Internet), non dalla radio \u00b7 ' + hhmm(reflData.ts) : 'Internet: cerco i dati del reflector...';
@@ -485,7 +494,7 @@
     mapPts.forEach(function (p, i) { var q = px(p), isLast = last && p === last, rr = isLast ? 8 : 5; g.beginPath(); g.arc(q[0], q[1], rr, 0, 7); g.fillStyle = p.kind === 1 ? '#c2410c' : '#1d4ed8'; g.globalAlpha = isLast ? 1 : 0.35 + 0.5 * (i + 1) / mapPts.length; g.fill(); g.globalAlpha = 1; if (i === mapSel) { g.lineWidth = 2; g.strokeStyle = '#000'; g.stroke(); } });
     if (last) { var ql = px(last); g.fillStyle = '#123'; g.font = 'bold 12px sans-serif'; g.textAlign = 'left'; lbl(g, w, hhmm(last.ts), ql[0] + 11, ql[1] - 8); }
     if (now) { var qn = px(now); g.beginPath(); g.arc(qn[0], qn[1], 9, 0, 7); g.lineWidth = 3; g.strokeStyle = '#16a34a'; g.stroke(); g.beginPath(); g.arc(qn[0], qn[1], 3, 0, 7); g.fillStyle = '#16a34a'; g.fill(); g.fillStyle = '#166534'; g.font = 'bold 12px sans-serif'; g.textAlign = 'left'; lbl(g, w, miaSigla(), qn[0] + 12, qn[1] + 14); }
-    var lg = $('m-leg'); lg.textContent = ''; lg.appendChild(el('span', 'k1', '\u25cf beacon R10')); lg.appendChild(el('span', 'k2', '\u25cf voce R5')); lg.appendChild(el('span', 'k3', '\u25ef ' + miaSigla())); lg.appendChild(el('span', 'k4', '\u25a0 diretta')); lg.appendChild(el('span', 'k5', '\u25a1 solo via nodo'));
+    var lg = $('m-leg'); lg.textContent = ''; if (mapMode === 'osm' && bg === 'osm' && reflData) { lg.appendChild(el('span', 'k6', '\u25c6 nodo V3')); lg.appendChild(el('span', 'k7', '\u25c6 nodo v2')); lg.appendChild(el('span', 'k8', '\u25cf dal reflector')); } lg.appendChild(el('span', 'k1', '\u25cf beacon R10')); lg.appendChild(el('span', 'k2', '\u25cf voce R5')); lg.appendChild(el('span', 'k3', '\u25ef ' + miaSigla())); lg.appendChild(el('span', 'k4', '\u25a0 diretta')); lg.appendChild(el('span', 'k5', '\u25a1 solo via nodo'));
     var ct = el('span', 'mctl'), vistaLibera = !!(mapFollow || mapFree);
     function cbtn(t, fn, off) { var b = el('button', '', t); b.type = 'button'; b.disabled = !!off; b.addEventListener('click', fn); ct.appendChild(b); }
     cbtn('\u2212', function () { zoomBy(-1); }); cbtn('+', function () { zoomBy(1); });
