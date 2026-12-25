@@ -85,5 +85,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view chat-dev >/dev/null 2>&1 || gh release create chat-dev --target "$GITHUB_SHA" --prerelease --title "VoLoRa Chat (sviluppo)" --notes "APK di sviluppo dell'app VoLoRa Chat: si aggiorna a ogni compilazione. NON e' l'app VoLoRa V3 esistente."
-          gh release upload chat-dev dist-apk/VoLoRa-Chat.apk dist-apk/SHA256SUMS --clobber
-          gh release edit chat-dev --target "$GITHUB_SHA" --notes "APK di sviluppo dell'app VoLoRa Chat, versione $(tr -d '[:space:]' < app-chat/versione.txt) (commit ${GITHUB_SHA::7}). NON e' l'app VoLoRa V3 esistente."
+          N=$(tr -d '[:space:]' < app-chat/versione.txt)
+          # Il file ha la VERSIONE NEL NOME (25/12/2026: sul telefono si era installato un file vecchio con lo stesso nome): VoLoRa-Chat.apk resta l'indirizzo stabile (lo usa «Aggiorna l'app»), VoLoRa-Chat-v$N.apk e' quello da scaricare a mano
+          cp dist-apk/VoLoRa-Chat.apk "dist-apk/VoLoRa-Chat-v$N.apk"
+          for old in $(gh release view chat-dev --json assets -q '.assets[].name' | grep -E '^VoLoRa-Chat-v[0-9]+\.apk$' | grep -v "^VoLoRa-Chat-v$N\.apk$" || true); do gh release delete-asset chat-dev "$old" -y; done
+          (cd dist-apk && sha256sum VoLoRa-Chat.apk "VoLoRa-Chat-v$N.apk" > SHA256SUMS)
+          gh release upload chat-dev dist-apk/VoLoRa-Chat.apk "dist-apk/VoLoRa-Chat-v$N.apk" dist-apk/SHA256SUMS --clobber
+          gh release edit chat-dev --target "$GITHUB_SHA" --title "VoLoRa Chat v$N (sviluppo)" --notes "APK di sviluppo dell'app VoLoRa Chat, VERSIONE $N (commit ${GITHUB_SHA::7}). Dopo l'installazione l'app mostra «versione $N» sotto il titolo «Chat»: se vedi un altro numero hai installato un file vecchio (cancellalo dai Download e riscarica). NON e' l'app VoLoRa V3 esistente."
+      - name: Controlla il file PUBBLICATO (quello che l'utente scarica)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          N=$(tr -d '[:space:]' < app-chat/versione.txt)
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          for f in VoLoRa-Chat.apk "VoLoRa-Chat-v$N.apk"; do
+            curl -sSL --retry 3 -o "pub-$f" "https://github.com/${GITHUB_REPOSITORY}/releases/download/chat-dev/$f"
+            "$AAPT" dump badging "pub-$f" | grep -q "versionName='$N'" || { echo "ERRORE: $f pubblicato non e' la versione $N"; "$AAPT" dump badging "pub-$f" | head -2; exit 1; }
+            echo "ok: $f pubblicato e' la versione $N"
+          done

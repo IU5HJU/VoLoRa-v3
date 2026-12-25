@@ -49,6 +49,16 @@ L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le sch
 - **Prova automatica obbligatoria** per ogni nuova schermata: la prova di pagina blocca ogni richiesta di rete e fallisce se la pagina ne tenta una (`app-chat/tests/run_offline.js`).
 - Non proporre di «scaricare dal sito» cio' che serve all'app per lavorare.
 
+## Regola ferma: app e versione (25/12/2026): NON dire mai «aggiorna» senza aver verificato il file pubblicato
+**Errore commesso piu' volte da un assistente:** si modifica l'app (`app-chat/`) senza alzare `app-chat/versione.txt`, la CI ricostruisce un APK con lo STESSO numero, «Aggiorna l'app» dice «scaricata la 44, installata la 44», e l'utente non puo' aggiornare; poi si dice «aggiorna» o «scarica» senza guardare che cosa c'e' davvero nel rilascio. L'utente prova su schede e telefoni veri: una versione sbagliata gli fa perdere la prova.
+**Ogni volta che si cambia qualcosa in `app-chat/` (pagine, Java, prove, immagini, qualunque file):**
+1. **Alzare `app-chat/versione.txt` NELLO STESSO commit** (un numero intero, sempre crescente; versionCode = 1000 + numero). Nessuna eccezione, nemmeno per un ritocco di una riga.
+2. Spingere e **aspettare che il workflow «App VoLoRa Chat» sia verde** (`gh run list --workflow app-chat.yml`).
+3. **Verificare il file pubblicato**, quello che l'utente scarica: `sh tools/verifica_apk_pubblicato.sh <N>` (scarica `https://github.com/IU5HJU/VoLoRa-v3/releases/download/chat-dev/VoLoRa-Chat.apk` e legge la versione; la CI ora lo controlla anche da sola, passo «Controlla il file PUBBLICATO»). Se non coincide, NON dire all'utente di aggiornare: indagare.
+4. **Solo dopo, dire all'utente il numero** («aggiorna alla v49») e il nome del file da scaricare (`VoLoRa-Chat-v49.apk`, il file ha la versione nel nome).
+5. Se l'utente riferisce un numero diverso da quello atteso: non dare la colpa a lui ne' a se stessi a occhi chiusi. Controllare (a) l'asset del rilascio, (b) la versione dentro l'APK, (c) il testo che mostra l'app («versione N» sotto «Chat»; il banner «ANTEPRIMA: la scheda non e' collegata» e' dell'APK v1 del 21/12), (d) un file vecchio nei Download del telefono con lo stesso nome. Poi dirgli cosa fare, passo per passo.
+**Non cambiare** l'indirizzo stabile `.../releases/download/chat-dev/VoLoRa-Chat.apk` (lo usa «Aggiorna l'app» e il sito) e non toccare il controllo di versione della CI. I link del sito devono sempre portare al rilascio `chat-dev`.
+
 ## Appunti di progetto da rileggere
 - `docs/stato-sessione.md`: **stato per ripartire con una sessione nuova** (regole di lavoro con l'autore, cosa è provato su schede, punti aperti, CI, comandi). Leggerlo subito dopo questo file.
 - `docs/invii-v3-quadro.md`: **quadro vigente degli invii** (diretto, CQ di gruppo, via nodo, reinvii alla migliore e alla peggiore, nodo che ridistribuisce il CQ, inoltro fra nodi via reflector), tempi, parametri, codici e che cosa è provato su schede (14/12/2026). **`docs/connettivita-v3.md`:** Bluetooth, radio, Wi-Fi, reflector, app, sito e sicurezza in un'unica mappa. Da rileggere prima di toccare gli invii o il collegamento con l'app.
