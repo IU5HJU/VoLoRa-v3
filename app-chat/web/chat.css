@@ -22,7 +22,11 @@ body{background:var(--ph);color:var(--ink);font:15px/1.35 system-ui,-apple-syste
 .it .m{flex:1;min-width:0}.it .l1{display:flex;justify-content:space-between;gap:6px}.it .l1 b{font-size:15px}.it .t{color:var(--mut);font-size:12px;white-space:nowrap}
 .it .l2{color:var(--mut);font-size:13px;display:flex;justify-content:space-between;gap:6px;margin-top:2px}.it .l2 span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bd{background:var(--acc);color:#fff;border-radius:10px;font-size:11px;min-width:20px;padding:1px 6px;text-align:center;font-weight:700}
-.nav{display:flex;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);margin-bottom:18px}.nav div{flex:1;text-align:center;padding:9px 0;font-size:12px;color:var(--mut)}.nav .on{color:var(--acc);font-weight:700}
+.nav{display:flex;gap:6px;border-top:1px solid var(--line);padding:6px 8px;padding-bottom:calc(6px + env(safe-area-inset-bottom));margin-bottom:18px;background:#f4f6f8}
+/* le quattro voci sono TASTI (25/12/2026, richiesta dell'autore: piu' visibili): riquadro, ombra leggera, la voce attiva piena e blu */
+.nav div{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:11px 2px;font-size:13px;font-weight:600;color:#334155;background:#fff;border:1px solid #b8c2cc;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.18);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.nav div:active{background:#e2e8f0;box-shadow:none}
+.nav .on{color:#fff;background:var(--acc);border-color:var(--acc);font-weight:700}
 .chat{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:7px}
 .day{align-self:center;background:var(--chip);color:var(--mut);font-size:11px;border-radius:10px;padding:2px 9px}
 .b{max-width:84%;border-radius:12px;padding:7px 9px 5px}.b.in{background:var(--in);align-self:flex-start;border-top-left-radius:4px}.b.out{background:var(--out);align-self:flex-end;border-top-right-radius:4px}

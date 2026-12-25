@@ -321,6 +321,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   // mappa: solo i punti trasmessi (E_POSTX) e il punto di adesso, nessuna scia GPS (v36)
   await p2.evaluate(() => { const n = Date.now(); window.__ptx = [(n - 900000) + ';0;1;438750000;110300000', (n - 300000) + ';0;1;438760000;110310000', (n - 60000) + ';1;1;438770000;110320000']; window.__rx({ stato: 'pronto', lat: 43.878, lon: 11.033, latEtaS: 3 }); });
   await p2.evaluate(() => { const n = Date.now(); window.__viste = ['IZ5FSN;438772000;110325000;1;' + (n - 120000) + ';0;10;-97;6;' + (n - 120000) + ';0', 'IK5PWR;438700000;110200000;1;' + (n - 600000) + ';1;5;-105;1;0;' + (n - 600000)]; });
+  check(await p2.evaluate(() => { const d = document.querySelector('#s-list .nav div'), c = getComputedStyle(d); return parseFloat(c.borderTopLeftRadius) >= 8 && parseFloat(c.borderTopWidth) >= 1 && c.boxShadow !== 'none' && getComputedStyle(document.querySelector('#s-list .nav .on')).backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(c.paddingTop) >= 9; }), 'le voci in basso sono TASTI (riquadro, ombra, voce attiva piena)');
   await p2.click('#s-list .nav [data-tab=map]'); await p2.waitForSelector('#s-map.on #m-info b');
   check((await p2.textContent('#m-info')).includes('Ultimo punto trasmesso') && (await p2.textContent('#m-info')).includes('voce a R5'), 'mappa: ultimo punto trasmesso con ora e tipo');
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'mappa: tre punti trasmessi (nessun punto GPS in piu\')');
