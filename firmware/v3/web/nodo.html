@@ -144,7 +144,8 @@ function otaShow(s) {
   let t = 'Versione in funzione: ' + s.build + ' (' + s.tag + '). SD: ' + (s.sd ? 'si' : 'NO') + ', area OTA ' + (s.area ? 'pronta' : 'NON pronta') + '.';
   if (s.disponibile) t += ' Disponibile: ' + s.disponibile + (s.disponibile > s.build ? ' (più nuova)' : ' (già installata o più vecchia)') + '.';
   if (s.prova === 1) t += ' Firmware nuovo IN PROVA (versione ' + s.nuova + ', avvio ' + s.avvii + ' di 3): si conferma da solo dopo 3 minuti sani. «Cerca» e «Scarica» sono bloccati (arancioni) finché non si conferma.';
-  if (s.prova === 2) t += ' Tornato alla versione di prima: la ' + s.cattiva + ' non si è confermata.';
+  if (s.prova === 2) t += ' Tornato alla versione di prima: la ' + s.cattiva + ' non si è confermata (una versione tornata indietro non si reinstalla da sola: serve una compilazione più nuova).';
+  if (s.causa && s.prova) t += ' Causa degli avvii in prova: ' + s.causa;
   $('otast').textContent = t;
   if (!otaUrlSet && s.url) { $('otaurl').value = s.url; otaUrlSet = true; }
   const busy = s.cerco || s.scarico || s.applico;

@@ -833,7 +833,12 @@ void setup() {
   Serial.printf("[avvio] causa dell'ultimo riavvio: %s\n", resetReasonText(esp_reset_reason()));
   prefs.begin("vl3nodo", false);
   { const String w = prefs.getString("rbwhy", ""); if (w.length()) { Serial.printf("[avvio] il riavvio precedente era voluto dal nodo: %s\n", w.c_str()); prefs.remove("rbwhy"); } }
-  otaMgr.prefs = &prefs; otaMgr.boot(); otaLoadUrl();                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
+  otaMgr.prefs = &prefs; otaMgr.boot(); otaLoadUrl();
+  if (otaMgr.rec.state == v3::ota::BootState::Pending) {                                 // firmware in prova: si segna la CAUSA di ogni avvio (la pagina la mostra), per capire perche' non si conferma
+    String w = otaMgr.rec.tries <= 1 ? String("") : prefs.getString("otawhy", "");
+    if (w.length() < 150) { w += String(otaMgr.rec.tries) + ":" + resetReasonText(esp_reset_reason()) + "; "; prefs.putString("otawhy", w); }
+  }
+                                    // OTA: se il firmware in prova non si e' mai confermato qui si torna indietro (e il nodo riparte)
   Serial.printf("[ota] versione in funzione %u (numero di compilazione); aggiornamento da indirizzo (solo Wi-Fi), non serve nessuna chiave; chiave del sysop (solo per i comandi via radio) %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "non impostata");
   { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
@@ -1349,13 +1354,14 @@ static void webStart() {
   webServer->on("/api/ota", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (!webAuth(r)) return;
     const uint64_t otaBytes = otaFileBytes(); const bool area = otaMgr.areaReady(sdOk, otaBytes);
-    char j[960]; unsigned got = 0, tot = 0; bool valid = false; unsigned ver = 0;
+    char j[1200]; unsigned got = 0, tot = 0; bool valid = false; unsigned ver = 0;
     if (otaMgr.stage) { got = otaMgr.stage->received(); tot = otaMgr.stage->granules(); valid = otaMgr.stage->stagedValid(); ver = otaMgr.stage->stagedVersion(); }
+    char why[200]; { const String w = prefs.getString("otawhy", ""); v3::nodoweb::jsonEsc(why, sizeof(why), w.c_str()); }
     char m[220], u[v3::otafetch::kUrlMax * 2]; v3::nodoweb::jsonEsc(m, sizeof(m), otaMgr.msg); v3::nodoweb::jsonEsc(u, sizeof(u), otaUrl);
-    snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"url\":\"%s\",\"disponibile\":%u,\"ricevuti\":%u,\"pezzi\":%u,\"valida\":%s,\"versione\":%u,\"cerco\":%s,\"scarico\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"msg\":\"%s\"}",
+    snprintf(j, sizeof(j), "{\"build\":%u,\"tag\":\"%s\",\"sd\":%s,\"area\":%s,\"url\":\"%s\",\"disponibile\":%u,\"ricevuti\":%u,\"pezzi\":%u,\"valida\":%s,\"versione\":%u,\"cerco\":%s,\"scarico\":%s,\"applico\":%s,\"pct\":%u,\"prova\":%u,\"avvii\":%u,\"nuova\":%u,\"cattiva\":%u,\"causa\":\"%s\",\"msg\":\"%s\"}",
              static_cast<unsigned>(v3::otaesp::kFwBuild), LCR_VERSION, sdOk ? "true" : "false", area ? "true" : "false", u, otaInfo.ok ? static_cast<unsigned>(otaInfo.build) : static_cast<unsigned>(otaAvailBuild), got, tot, valid ? "true" : "false", ver,
              otaSearchReq ? "true" : "false", otaFetching || otaInstallReq ? "true" : "false", otaMgr.applying || otaMgr.applyReq ? "true" : "false", static_cast<unsigned>(otaMgr.applyPct), static_cast<unsigned>(otaMgr.rec.state), static_cast<unsigned>(otaMgr.rec.tries),
-             static_cast<unsigned>(otaMgr.rec.newVersion), static_cast<unsigned>(otaMgr.rec.badVersion), m);
+             static_cast<unsigned>(otaMgr.rec.newVersion), static_cast<unsigned>(otaMgr.rec.badVersion), why, m);
     r->send(200, "application/json", j);
   });
   // «Cerca aggiornamento»: il lavoro lo fa otaTick(); la pagina chiede /api/ota fino alla risposta.

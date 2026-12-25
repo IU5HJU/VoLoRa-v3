@@ -585,8 +585,8 @@
   $('m-clear').addEventListener('click', function () { confirmBox('Cancellare la traccia?', 'Si cancellano i punti trasmessi salvati sul telefono.', 'Cancella', async function () { await BT.puntiTxSvuota(); mapSel = -1; await renderMap(); }); });
   function zoomBy(d) {
     if (!mapFollow && !mapFree && mapAuto) { mapFree = { lat: mapAuto.lat, lon: mapAuto.lon }; mapZoom = null; mapAdj = 0; redrawMap(); }      // entra nella vista libera con lo zoom di adesso
-    var adj0 = mapAdj; mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();
-    try { if (BT && BT.scrivi) BT.scrivi('mappa: zoom ' + (d > 0 ? '+' : '') + d + ', livello ' + adj0 + ' -> ' + mapAdj + ', ' + (mapMode === 'osm' ? 'Internet' : mapMode === 'quad' ? 'Quadrati' : 'Zona') + ', ' + (($('m-cv').dataset.mpp || '?') + ' m/px')); } catch (e) { /* senza diario */ }       // d in quarti di livello (25/12/2026: 4 scalini per livello, richiesta dell'autore)
+    mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();
+       // d in quarti di livello (25/12/2026: 4 scalini per livello, richiesta dell'autore)
   }
   function redrawMap() { if (mapLast) drawMap(mapLast[0], mapLast[1]); }
   if (window.ResizeObserver) { var roT = 0; new ResizeObserver(function () { clearTimeout(roT); roT = setTimeout(function () { if ($('s-map').classList.contains('on')) redrawMap(); }, 60); }).observe($('m-cv')); }       // la mappa si ridisegna se cambia la misura (testo piu' lungo sotto, rotazione)
@@ -939,6 +939,9 @@
     var s = BT.ultimo(), t = $('conn-t'); t.textContent = ''; var i = el('i', '', '\u25cf');
     i.style.color = s.stato === 'pronto' ? 'var(--ok, #1b9a46)' : s.stato === 'perso' ? 'var(--warn, #d98a0f)' : '';
     Array.prototype.forEach.call(document.querySelectorAll('.modobar'), function (b) { b.hidden = !(s.stato === 'pronto' && s.modo === 'dati'); });          // barra «scheda in Dati» (elenco e chat)
+    var noPerm = s.stato === 'perso' && /permesso Bluetooth/.test(s.dettaglio || '');
+    t.onclick = noPerm ? async function () { try { await BT.permessi(); await BT.rileggi(); } catch (e) { /* rifiutato */ } } : null; t.style.cursor = noPerm ? 'pointer' : '';
+    if (noPerm) { t.appendChild(i); t.appendChild(document.createTextNode(' permesso Bluetooth mancante: tocca qui per concederlo')); return; }
     t.appendChild(i); t.appendChild(document.createTextNode(' scheda ' + (STATI[s.stato] || s.stato) + (s.stato !== 'spento' && (s.schedaCall || s.nome || s.addr) ? ' \u00b7 ' + (s.schedaCall || s.nome || s.addr) : '')));
   }
   BT.onStato(aggiornaConn);
