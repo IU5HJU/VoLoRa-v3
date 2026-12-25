@@ -33,6 +33,7 @@
     <header class="top"><b class="grow">Mappa <small id="m-sum"></small></b><div class="seg" id="m-mode"><button type="button" data-m="zona" class="on">Zona</button><button type="button" data-m="osm">Internet</button><button type="button" data-m="quad">Quadrati</button></div><button id="m-clear" class="ic" aria-label="Cancella la traccia" title="Cancella la traccia">&#128465;</button></header>
     <div id="m-info" class="minfo"></div>
     <canvas id="m-cv" class="mcv"></canvas>
+    <div class="mtr"><label for="m-trace">Tracce</label> <select id="m-trace"><option value="900000">15 min</option><option value="3600000">1 ora</option><option value="21600000">6 ore</option><option value="0" selected>sempre</option></select> <span class="muted" id="m-trace-n"></span></div>
     <div id="m-leg" class="mleg"></div>
     <div class="mzona"><span id="m-zst">Nessuna mappa di zona</span><button type="button" id="m-zbtn">Mappa di zona…</button><input type="file" id="m-pack" accept="*/*" hidden></div>
     <nav class="nav"><div data-tab="chat">Chat</div><div data-tab="media">File e immagini</div><div data-tab="map" class="on">Mappa</div><div data-tab="card">Scheda</div></nav>
