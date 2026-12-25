@@ -395,9 +395,10 @@
   async function renderMap() {
     var mio = ++renderMap.seq, u = BT.ultimo(), pts = parsePts(await BT.puntiTx()), stz = parseViste(await BT.viste());
     if (mio !== renderMap.seq) return;                                   // e' partito un ridisegno piu' recente: questo risultato e' vecchio
-    var nTutti = pts.length; pts = pts.filter(function (p) { return inFinestra(p.ts); }); mapPts = pts; mapStz = stz; u = BT.ultimo();
+    var nTutti = pts.length, nStzTutte = stz.length; pts = pts.filter(function (p) { return inFinestra(p.ts); }); stz = stz.filter(function (p) { return inFinestra(p.ts); });         // anche le stazioni SENTITE: l'ultimo segnale dev'essere dentro l'intervallo «Tracce» (prova dell'autore: IZ5FSN sentita 18 ore prima restava sulla mappa con 15 min)
+    mapPts = pts; mapStz = stz; u = BT.ultimo();
     var now = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon, etaS: u.latEtaS | 0 } : null, last = mapPts[mapPts.length - 1] || null;
-    $('m-sum').textContent = mapPts.length + ' punti trasmessi \u00b7 ' + mapStz.length + ' stazioni'; $('m-trace-n').textContent = traceWin && nTutti > mapPts.length ? (nTutti - mapPts.length) + ' punti piu\' vecchi nascosti' : '';
+    $('m-sum').textContent = mapPts.length + ' punti trasmessi \u00b7 ' + mapStz.length + ' stazioni'; $('m-trace-n').textContent = traceWin && (nTutti > mapPts.length || nStzTutte > mapStz.length) ? [nTutti > mapPts.length ? (nTutti - mapPts.length) + ' punti' : '', nStzTutte > mapStz.length ? (nStzTutte - mapStz.length) + (nStzTutte - mapStz.length === 1 ? ' stazione' : ' stazioni') : ''].filter(Boolean).join(' e ') + ' piu\' vecchi nascosti' : '';
     var info = $('m-info'); info.textContent = '';
     if (last) {
       info.appendChild(el('b', '', 'Ultimo punto trasmesso: ' + hhmm(last.ts) + ' \u00b7 ' + kindName(last.kind)));

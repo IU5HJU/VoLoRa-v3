@@ -324,12 +324,17 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.click('#s-list .nav [data-tab=map]'); await p2.waitForSelector('#s-map.on #m-info b');
   check((await p2.textContent('#m-info')).includes('Ultimo punto trasmesso') && (await p2.textContent('#m-info')).includes('voce a R5'), 'mappa: ultimo punto trasmesso con ora e tipo');
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'mappa: tre punti trasmessi (nessun punto GPS in piu\')');
+  await p2.evaluate(() => { const n = Date.now(); window.__vistaVecchia = 'IZ5OLD;438600000;110100000;1;' + (n - 18 * 3600000) + ';0;10;-97;6;' + (n - 18 * 3600000) + ';0'; window.__viste = [...window.__viste, window.__vistaVecchia]; });
+  await p2.selectOption('#m-trace', '0'); await p2.waitForTimeout(200);
+  check((await p2.textContent('#m-sum')).includes('3 stazioni'), 'Tracce sempre: anche la stazione sentita 18 ore fa si vede (3 stazioni)');
   await p2.selectOption('#m-trace', '900000'); await p2.waitForTimeout(250);
   check((await p2.textContent('#m-sum')).includes('2 punti') && (await p2.textContent('#m-trace-n')).includes('1 punti'), 'Tracce 15 min: i punti piu\' vecchi di 15 minuti non si vedono (2 punti, 1 nascosto)');
+  check((await p2.textContent('#m-sum')).includes('2 stazioni') && (await p2.textContent('#m-trace-n')).includes('1 stazione'), 'Tracce 15 min: la stazione sentita 18 ore fa sparisce dalla mappa (2 stazioni, 1 nascosta)');
   await p2.selectOption('#m-trace', '3600000'); await p2.waitForTimeout(250);
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'Tracce 1 ora: tornano tutti e tre');
   check(await p2.evaluate(() => localStorage.getItem('mapTrace')) === '3600000', 'la scelta del tempo delle tracce si ricorda');
   await p2.selectOption('#m-trace', '0'); await p2.waitForTimeout(150);
+  await p2.evaluate(() => { window.__viste = window.__viste.filter(v => v !== window.__vistaVecchia); }); await p2.evaluate(() => window.VLCHAT.openMap());
   check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('IU5HJU') && (await p2.textContent('#m-leg')).includes('solo via nodo'), 'mappa: legenda');
   check((await p2.textContent('#m-sum')).includes('2 stazioni'), 'mappa: due stazioni sentite');
   { const bx2 = await p2.locator('#m-cv').boundingBox();
