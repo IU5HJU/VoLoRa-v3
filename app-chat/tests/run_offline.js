@@ -391,6 +391,8 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check(await p2.evaluate(() => window.__reflUrl) === 'https://volora.iu5hju.it/status.json', 'Internet: l\'app chiede /status.json all\'indirizzo di partenza del reflector');
   for (let k = 0; k < 20 && !(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl)); k++) await p2.waitForTimeout(150);
   check(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl) === '2:2:1', 'Internet: la mappa disegna i nodi con la posizione (2), le stazioni delle tracce (2) e il collegamento (1)');
+  for (let k = 0; k < 20 && !(await p2.textContent('#m-sum')).includes('(reflector)'); k++) await p2.waitForTimeout(150);
+  check((await p2.textContent('#m-sum')) === '2 nodi \u00b7 2 stazioni (reflector)' && (await p2.textContent('#m-info')).includes('Dal reflector (Internet): 2 nodi, 2 stazioni') && (await p2.textContent('#m-info')).includes('La tua scheda'), 'Internet: l\'intestazione descrive il reflector (2 nodi, 2 stazioni) e la radio e\' una riga a parte («La tua scheda: ...»)');
   if (process.env.VL_SHOT2) { await p2.click('button:has-text("Tutto")'); await p2.waitForTimeout(400); } if (process.env.VL_SHOT2) await p2.screenshot({ path: process.env.VL_SHOT2 });
   await p2.evaluate(() => { localStorage.setItem('reflBase', 'http://esempio.it:8081/mappa/'); });
   check(await p2.evaluate(() => window.VLREFL.statusUrl(localStorage.getItem('reflBase'))) === 'http://esempio.it:8081/status.json', 'l\'indirizzo scritto dall\'utente (con /mappa e barra finale) diventa quello di /status.json');
