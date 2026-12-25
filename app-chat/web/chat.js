@@ -488,9 +488,11 @@
         g.textBaseline = 'alphabetic';
       }
       g.canvas.dataset.loc = L.n + ':' + primo;
+      if (note) { g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(0, 0, w, 22); g.fillStyle = '#7a4f00'; g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText(note, w / 2, 15); }       // la scritta sta SOPRA i quadrati (prima ci finiva sotto e non si leggeva)
     }
     // griglia: passo "tondo" in metri
     var mPerPx = osm ? 156543.03 * Math.cos(cy * Math.PI / 180) / Math.pow(2, oz) : 111320 / sc, steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000], st = steps[0]; for (var i = 0; i < steps.length; i++) { st = steps[i]; if (st / mPerPx >= 50) break; }
+    g.canvas.dataset.mpp = String(Math.round(mPerPx * 100) / 100);       // metri per pixel (per le prove)
     var dg = st / 111320; g.strokeStyle = '#d5ddd5'; g.lineWidth = 1; g.beginPath(); if (!osm && !locGrid) {
     for (var la = Math.floor((cy - h / 2 / sc) / dg) * dg; la < cy + h / 2 / sc; la += dg) { var y = h / 2 - (la - cy) * sc; g.moveTo(0, y); g.lineTo(w, y); }
     for (var lo = Math.floor((cx - w / 2 / sc / kx) / (dg / kx)) * (dg / kx); lo < cx + w / 2 / sc / kx; lo += dg / kx) { var x = w / 2 + (lo - cx) * kx * sc; g.moveTo(x, 0); g.lineTo(x, h); }
@@ -583,7 +585,8 @@
   $('m-clear').addEventListener('click', function () { confirmBox('Cancellare la traccia?', 'Si cancellano i punti trasmessi salvati sul telefono.', 'Cancella', async function () { await BT.puntiTxSvuota(); mapSel = -1; await renderMap(); }); });
   function zoomBy(d) {
     if (!mapFollow && !mapFree && mapAuto) { mapFree = { lat: mapAuto.lat, lon: mapAuto.lon }; mapZoom = null; mapAdj = 0; redrawMap(); }      // entra nella vista libera con lo zoom di adesso
-    mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();       // d in quarti di livello (25/12/2026: 4 scalini per livello, richiesta dell'autore)
+    var adj0 = mapAdj; mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();
+    try { if (BT && BT.scrivi) BT.scrivi('mappa: zoom ' + (d > 0 ? '+' : '') + d + ', livello ' + adj0 + ' -> ' + mapAdj + ', ' + (mapMode === 'osm' ? 'Internet' : mapMode === 'quad' ? 'Quadrati' : 'Zona') + ', ' + (($('m-cv').dataset.mpp || '?') + ' m/px')); } catch (e) { /* senza diario */ }       // d in quarti di livello (25/12/2026: 4 scalini per livello, richiesta dell'autore)
   }
   function redrawMap() { if (mapLast) drawMap(mapLast[0], mapLast[1]); }
   if (window.ResizeObserver) { var roT = 0; new ResizeObserver(function () { clearTimeout(roT); roT = setTimeout(function () { if ($('s-map').classList.contains('on')) redrawMap(); }, 60); }).observe($('m-cv')); }       // la mappa si ridisegna se cambia la misura (testo piu' lungo sotto, rotazione)

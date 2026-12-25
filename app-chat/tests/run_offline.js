@@ -366,6 +366,11 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
         await ev('pointermove', 12, cxp + 150, cyp); await p2.waitForTimeout(100); const fine = await dz();
         await ev('pointerup', 12, cxp + 150, cyp); await ev('pointerup', 11, cxp - 50, cyp); await p2.waitForTimeout(100); const dopo = await dz();
         check(meta > base * 1.1 && meta < base * 1.9 && Math.abs(fine / base - 2) < 0.12 && Math.abs(dopo - fine) < 2, 'pizzico in diretta: la mappa segue le dita (x' + (meta / base).toFixed(2) + ' a meta\', x' + (fine / base).toFixed(2) + ' alla fine, e al rilascio resta cosi\')');
+        // pizzico verso l'interno (zoom INDIETRO): le dita da 200 a 100 px: la mappa si allarga di un livello (x2)
+        const dBefore = await dz(); await ev('pointerdown', 21, cxp - 100, cyp); await ev('pointerdown', 22, cxp + 100, cyp);
+        await ev('pointermove', 22, cxp + 50, cyp); await p2.waitForTimeout(80); await ev('pointermove', 21, cxp - 50, cyp); await p2.waitForTimeout(100);
+        await ev('pointerup', 22, cxp + 50, cyp); await ev('pointerup', 21, cxp - 50, cyp); await p2.waitForTimeout(100); const dOut = await dz();
+        check(Math.abs(dBefore / dOut - 2) < 0.3, 'pizzico verso l\'interno: la mappa si allarga (x' + (dBefore / dOut).toFixed(2) + ', atteso circa x2: le dita da 200 a 100 px)');
       }
       const g1x = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
       await p2.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2); await p2.mouse.down(); await p2.mouse.move(c2.x + c2.width / 2 + 70, c2.y + c2.height / 2 + 10, { steps: 5 }); await p2.mouse.up(); await p2.waitForTimeout(150);
@@ -394,6 +399,11 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   for (let k = 0; k < 20 && !(await p2.textContent('#m-sum')).includes('nodi'); k++) await p2.waitForTimeout(150);
   check((await p2.textContent('#m-sum')) === '2 nodi \u00b7 2 stazioni' && (await p2.textContent('#m-info')).includes('Reflector') && (await p2.textContent('#m-info')).includes('2 nodi \u00b7 2 stazioni') && (await p2.textContent('#m-info')).includes('La tua scheda'), 'Internet: l\'intestazione descrive il reflector (2 nodi, 2 stazioni) e la radio e\' una riga a parte («La tua scheda: ...»)');
   if (process.env.VL_SHOT2) { await p2.click('button:has-text("Tutto")'); await p2.waitForTimeout(400); } if (process.env.VL_SHOT2) await p2.screenshot({ path: process.env.VL_SHOT2 });
+  { // ZOOM INDIETRO: con «Internet» si deve poter allargare fino a decine/centinaia di km (prova dell'autore: si fermava a 2 km)
+    const mpp = () => p2.evaluate(() => +document.getElementById('m-cv').dataset.mpp);
+    const m0 = await mpp(); for (let k = 0; k < 24; k++) await p2.click('.mctl button:has-text("\u2212")'); await p2.waitForTimeout(300); const m1 = await mpp();
+    check(m1 / m0 > 40, 'con «Internet» lo zoom indietro arriva lontano (24 tocchi su − = 6 livelli: x' + (m1 / m0).toFixed(0) + ', atteso circa x64)');
+  }
   // l'intestazione CAMBIA con la mappa (prova dell'autore: il testo in alto era sempre quello dell'ultima mappa disegnata)
   await p2.click('#m-mode [data-m=quad]'); await p2.waitForTimeout(400);
   check(!(await p2.textContent('#m-info')).includes('Reflector') && /punti/.test(await p2.textContent('#m-sum')), 'Quadrati: l\'intestazione parla della radio (punti trasmessi), non del reflector');
