@@ -321,7 +321,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   // mappa: solo i punti trasmessi (E_POSTX) e il punto di adesso, nessuna scia GPS (v36)
   await p2.evaluate(() => { const n = Date.now(); window.__ptx = [(n - 900000) + ';0;1;438750000;110300000', (n - 300000) + ';0;1;438760000;110310000', (n - 60000) + ';1;1;438770000;110320000']; window.__rx({ stato: 'pronto', lat: 43.878, lon: 11.033, latEtaS: 3 }); });
   await p2.evaluate(() => { const n = Date.now(); window.__viste = ['IZ5FSN;438772000;110325000;1;' + (n - 120000) + ';0;10;-97;6;' + (n - 120000) + ';0', 'IK5PWR;438700000;110200000;1;' + (n - 600000) + ';1;5;-105;1;0;' + (n - 600000)]; });
-  check(await p2.evaluate(() => { const d = document.querySelector('#s-list .nav div'), c = getComputedStyle(d); return parseFloat(c.borderTopLeftRadius) >= 8 && parseFloat(c.borderTopWidth) >= 1 && c.boxShadow !== 'none' && getComputedStyle(document.querySelector('#s-list .nav .on')).backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(c.paddingTop) >= 9; }), 'le voci in basso sono TASTI (riquadro, ombra, voce attiva piena)');
+  check(await p2.evaluate(() => { const d = document.querySelector('#s-list .nav div'), c = getComputedStyle(d); return parseFloat(c.borderTopLeftRadius) >= 8 && parseFloat(c.borderTopWidth) >= 1 && c.boxShadow !== 'none' && getComputedStyle(document.querySelector('#s-list .nav .on')).backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(c.minHeight) >= 40; }), 'le voci in basso sono TASTI (riquadro, ombra, voce attiva piena)');
   await p2.click('#s-list .nav [data-tab=map]'); await p2.waitForSelector('#s-map.on #m-info b');
   check((await p2.textContent('#m-info')).includes('Ultimo punto trasmesso') && (await p2.textContent('#m-info')).includes('voce a R5'), 'mappa: ultimo punto trasmesso con ora e tipo');
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'mappa: tre punti trasmessi (nessun punto GPS in piu\')');
@@ -391,9 +391,14 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check(await p2.evaluate(() => window.__reflUrl) === 'https://volora.iu5hju.it/status.json', 'Internet: l\'app chiede /status.json all\'indirizzo di partenza del reflector');
   for (let k = 0; k < 20 && !(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl)); k++) await p2.waitForTimeout(150);
   check(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl) === '2:2:1', 'Internet: la mappa disegna i nodi con la posizione (2), le stazioni delle tracce (2) e il collegamento (1)');
-  for (let k = 0; k < 20 && !(await p2.textContent('#m-sum')).includes('(reflector)'); k++) await p2.waitForTimeout(150);
-  check((await p2.textContent('#m-sum')) === '2 nodi \u00b7 2 stazioni (reflector)' && (await p2.textContent('#m-info')).includes('Dal reflector (Internet): 2 nodi, 2 stazioni') && (await p2.textContent('#m-info')).includes('La tua scheda'), 'Internet: l\'intestazione descrive il reflector (2 nodi, 2 stazioni) e la radio e\' una riga a parte («La tua scheda: ...»)');
+  for (let k = 0; k < 20 && !(await p2.textContent('#m-sum')).includes('nodi'); k++) await p2.waitForTimeout(150);
+  check((await p2.textContent('#m-sum')) === '2 nodi \u00b7 2 stazioni' && (await p2.textContent('#m-info')).includes('Reflector') && (await p2.textContent('#m-info')).includes('2 nodi \u00b7 2 stazioni') && (await p2.textContent('#m-info')).includes('La tua scheda'), 'Internet: l\'intestazione descrive il reflector (2 nodi, 2 stazioni) e la radio e\' una riga a parte («La tua scheda: ...»)');
   if (process.env.VL_SHOT2) { await p2.click('button:has-text("Tutto")'); await p2.waitForTimeout(400); } if (process.env.VL_SHOT2) await p2.screenshot({ path: process.env.VL_SHOT2 });
+  // l'intestazione CAMBIA con la mappa (prova dell'autore: il testo in alto era sempre quello dell'ultima mappa disegnata)
+  await p2.click('#m-mode [data-m=quad]'); await p2.waitForTimeout(400);
+  check(!(await p2.textContent('#m-info')).includes('Reflector') && /punti/.test(await p2.textContent('#m-sum')), 'Quadrati: l\'intestazione parla della radio (punti trasmessi), non del reflector');
+  await p2.click('#m-mode [data-m=osm]'); await p2.waitForTimeout(400);
+  check((await p2.textContent('#m-info')).includes('Reflector') && /nodi/.test(await p2.textContent('#m-sum')), 'tornando a Internet l\'intestazione parla di nuovo del reflector');
   await p2.evaluate(() => { localStorage.setItem('reflBase', 'http://esempio.it:8081/mappa/'); });
   check(await p2.evaluate(() => window.VLREFL.statusUrl(localStorage.getItem('reflBase'))) === 'http://esempio.it:8081/status.json', 'l\'indirizzo scritto dall\'utente (con /mappa e barra finale) diventa quello di /status.json');
   await p2.evaluate(() => { localStorage.removeItem('reflBase'); });

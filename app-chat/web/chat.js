@@ -361,7 +361,7 @@
   $('m-pack').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) caricaPacchetto(f); });
   // ----- mappa INTERNET = copia della mappa del reflector (25/12/2026): nodi (frequenza, posizione), stazioni con le tracce, collegamenti in voce diretta, da /status.json. Solo con la mappa «Internet» scelta e con rete;
   // la lettura la fa la parte Android (nessun CORS sulla porta pubblica). Quello che il reflector sa e la scheda non ha sentito via radio e' in un colore diverso.
-  var reflData = null, reflAt = 0, reflErr = '', reflBusy = false;
+  var reflData = null, reflAt = 0, reflErr = '', reflBusy = false, mapEmpty = '';
   // TEMPO DI VISUALIZZAZIONE DELLE TRACCE (25/12/2026, come il menu «Tracce» della mappa del reflector): 15 min, 1 ora, 6 ore, sempre. Vale per i punti trasmessi dalla scheda e per le tracce del reflector.
   var traceWin = 0; try { var tw0 = localStorage.getItem('mapTrace'); if (['900000', '3600000', '21600000'].indexOf(tw0) >= 0) traceWin = +tw0; } catch (e) { /* di base: sempre */ }
   function intervalloTxt() { return traceWin === 900000 ? 'negli ultimi 15 min' : traceWin === 3600000 ? 'nell\'ultima ora' : traceWin === 21600000 ? 'nelle ultime 6 ore' : ''; }
@@ -401,25 +401,26 @@
     mapPts = pts; mapStz = stz; u = BT.ultimo();
     var now = (u.lat != null && u.lon != null) ? { lat: u.lat, lon: u.lon, etaS: u.latEtaS | 0 } : null, last = mapPts[mapPts.length - 1] || null;
     var inet = mapMode === 'osm';                                                                // mappa INTERNET (25/12/2026, prova dell'autore): l'intestazione descrive quello che si VEDE (il reflector), la radio sta in una riga a parte
-    $('m-sum').textContent = inet ? (reflData ? reflData.nodes.length + ' nodi \u00b7 ' + reflStzVisibili().length + ' stazioni (reflector)' : reflErr ? 'Internet non raggiungibile' : 'Internet: cerco il reflector...') : mapPts.length + ' punti trasmessi \u00b7 ' + mapStz.length + ' stazioni'; $('m-trace-n').textContent = traceWin && (nTutti > mapPts.length || nStzTutte > mapStz.length) ? [nTutti > mapPts.length ? (nTutti - mapPts.length) + ' punti' : '', nStzTutte > mapStz.length ? (nStzTutte - mapStz.length) + (nStzTutte - mapStz.length === 1 ? ' stazione' : ' stazioni') : ''].filter(Boolean).join(' e ') + ' piu\' vecchi nascosti' : '';
+    $('m-sum').textContent = inet ? (reflData ? reflData.nodes.length + ' nodi \u00b7 ' + reflStzVisibili().length + ' stazioni' : reflErr ? 'non raggiungibile' : 'cerco...') : mapPts.length + ' punti \u00b7 ' + mapStz.length + ' stazioni'; $('m-trace-n').textContent = traceWin && (nTutti > mapPts.length || nStzTutte > mapStz.length) ? [nTutti > mapPts.length ? (nTutti - mapPts.length) + ' punti' : '', nStzTutte > mapStz.length ? (nStzTutte - mapStz.length) + (nStzTutte - mapStz.length === 1 ? ' stazione' : ' stazioni') : ''].filter(Boolean).join(' e ') + ' nascosti' : '';
     var info = $('m-info'); info.textContent = '';
     var iv = intervalloTxt(), pre = inet ? 'La tua scheda: ' : '';
     if (inet) {                                                                                  // prima quello che mostra la mappa: i dati del reflector
-      if (reflData) { info.appendChild(el('b', '', 'Dal reflector (Internet): ' + reflData.nodes.length + ' nodi, ' + reflStzVisibili().length + ' stazioni' + (iv ? ' ' + iv : ''))); info.appendChild(el('small', '', 'aggiornato alle ' + hhmm(reflData.ts) + ' \u00b7 non e\' quello che la tua scheda ha sentito via radio')); }
+      if (reflData) { info.appendChild(el('b', '', 'Reflector ' + hhmm(reflData.ts) + ': ' + reflData.nodes.length + ' nodi \u00b7 ' + reflStzVisibili().length + ' stazioni' + (iv ? ' ' + iv : ''))); }
       else info.appendChild(el('b', '', reflErr ? 'Reflector non raggiungibile: ' + reflErr : 'Cerco i dati del reflector...'));
     }
     if (last) {
       if (!inet) info.appendChild(el('b', '', 'Ultimo punto trasmesso: ' + hhmm(last.ts) + ' \u00b7 ' + kindName(last.kind)));
       info.appendChild(el(inet ? 'div' : 'small', inet ? 'muted' : '', (inet ? pre + 'ultimo punto trasmesso ' + hhmm(last.ts) + ' \u00b7 ' + kindName(last.kind) + ' \u00b7 ' : '') + ago(last.ts) + (last.gps ? ' \u00b7 posizione GPS' : ' \u00b7 solo locatore (centro del quadrato)') + (now ? ' \u00b7 da dove sei ora: ' + fmtD(distM(last, now)) : '')));
-    } else if (nTutti) info.appendChild(el(inet ? 'div' : 'small', inet ? 'muted' : '', (inet ? 'La tua scheda: non ha trasmesso punti ' : 'La tua scheda non ha trasmesso punti ') + (iv || 'nell\'intervallo scelto') + ' (' + nTutti + ' piu\' vecchi nascosti): cambia «Tracce» per vederli.'));
+    } else if (nTutti) info.appendChild(el(inet ? 'div' : 'small', inet ? 'muted' : '', (inet ? 'La tua scheda: nessun punto ' : 'Nessun punto trasmesso ') + (iv || 'nell\'intervallo scelto') + ' (' + nTutti + ' piu\' vecchi: cambia «Tracce»)'));
     else info.appendChild(el(inet ? 'div' : 'small', inet ? 'muted' : '', (inet ? 'La tua scheda: nessun punto trasmesso finora. ' : 'Nessun punto trasmesso finora. ') + 'Compaiono qui quando la scheda manda il beacon di posizione (R10) o parla in voce (R5).' + (now ? '' : ' Il telefono non ha ancora una posizione GPS.')));
+    mapEmpty = nTutti && !mapPts.length ? 'Nessun punto ' + (iv || 'nell\'intervallo scelto') : '';
     drawMap(now, last);
   }
   renderMap.seq = 0;
   function drawMap(now, last) {
     mapLast = [now, last]; lblRects = [];     var cv = $('m-cv'), w = cv.clientWidth || 320, h = cv.clientHeight || 360, dpr = window.devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#eef2ee'; g.fillRect(0, 0, w, h);
-    var all = mapPts.concat(mapStz); if (now) all.push(now); if (mapMode === 'osm' && reflData) all = all.concat(reflData.pts); if (!all.length) { g.fillStyle = '#789'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('Nessuna posizione', w / 2, h / 2); mapView = null; return; }
+    var all = mapPts.concat(mapStz); if (now) all.push(now); if (mapMode === 'osm' && reflData) all = all.concat(reflData.pts); if (!all.length) { g.fillStyle = '#789'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText(mapEmpty || 'Nessuna posizione', w / 2, h / 2); mapView = null; return; }
     var la0 = Math.min.apply(null, all.map(function (p) { return p.lat; })), la1 = Math.max.apply(null, all.map(function (p) { return p.lat; })), lo0 = Math.min.apply(null, all.map(function (p) { return p.lon; })), lo1 = Math.max.apply(null, all.map(function (p) { return p.lon; }));
     var cl = (la0 + la1) / 2, kx = Math.cos(cl * Math.PI / 180), spanY = Math.max(la1 - la0, 0.0015), spanX = Math.max((lo1 - lo0) * kx, 0.0015), pad = 34;
     var sc = Math.min((w - 2 * pad) / spanX, (h - 2 * pad) / spanY), cx = (lo0 + lo1) / 2, cy = (la0 + la1) / 2, fol = null;
@@ -516,7 +517,7 @@
     var ct = el('span', 'mctl'), vistaLibera = !!(mapFollow || mapFree);
     function cbtn(t, fn, off) { var b = el('button', '', t); b.type = 'button'; b.disabled = !!off; b.addEventListener('click', fn); ct.appendChild(b); }
     cbtn('\u2212', function () { zoomBy(-0.25); }); cbtn('+', function () { zoomBy(0.25); });
-    cbtn('Tutto', function () { mapFollow = null; mapFree = null; mapSelStz = null; renderMap(); }, !vistaLibera); lg.appendChild(ct);
+    cbtn('Tutto', function () { mapFollow = null; mapFree = null; mapSelStz = null; renderMap(); }, !vistaLibera); var cs = $('m-ctl'); cs.textContent = ''; cs.appendChild(ct);
   }
   (function () {                                                       // trascinamento con un dito, pizzico con due
     var cv = $('m-cv'), pan = null, pinch0 = 0, pinchDone = 0, raf = 0;       // pizzico: pinchDone = quarti di livello gia' applicati dall'inizio del gesto
@@ -569,7 +570,7 @@
     drawMap(now, mapPts[mapPts.length - 1] || null);
   });
   // BT esiste solo piu' avanti nel file: all'avvio con «Internet» gia' scelto la lettura del reflector NON si puo' chiamare (era l'errore della v48-v51: l'app restava bianca)
-  function setMapMode(m) { mapMode = m; if (m === 'osm' && BT) reflRefresh(false); try { localStorage.setItem('mapMode', m); } catch (e) { /* ok */ } Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.classList.toggle('on', b.dataset.m === m); }); if ($('s-map').classList.contains('on') && mapLast) drawMap(mapLast[0], mapLast[1]); }
+  function setMapMode(m) { mapMode = m; if (m === 'osm' && BT) reflRefresh(false); try { localStorage.setItem('mapMode', m); } catch (e) { /* ok */ } Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.classList.toggle('on', b.dataset.m === m); }); if ($('s-map').classList.contains('on')) renderMap(); }       // anche l'intestazione cambia con la mappa (prova dell'autore: il testo in alto restava quello di prima)
   Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.addEventListener('click', function () { setMapMode(b.dataset.m); }); });
   setMapMode(mapMode);
   $('m-clear').addEventListener('click', function () { confirmBox('Cancellare la traccia?', 'Si cancellano i punti trasmessi salvati sul telefono.', 'Cancella', async function () { await BT.puntiTxSvuota(); mapSel = -1; await renderMap(); }); });
