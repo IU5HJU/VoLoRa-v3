@@ -372,7 +372,7 @@
     return { ts: Date.now(), nome: (j.reflector && j.reflector.name) || '', nodes: nodes, stz: stz, links: links, pts: nodes.concat(stz) };
   }
   function reflRefresh(force) {
-    if (mapMode !== 'osm' || reflBusy || navigator.onLine === false) return;
+    if (!BT || mapMode !== 'osm' || reflBusy || navigator.onLine === false) return;
     if (!force && Date.now() - reflAt < 60000) return;
     reflAt = Date.now(); reflBusy = true;
     BT.reflStato(window.VLREFL.statusUrl(reflBase())).then(function (t) { reflData = parseRefl(t); reflErr = ''; }, function (e) { reflErr = String(e && e.message || e); }).then(function () { reflBusy = false; if ($('s-map').classList.contains('on') && mapLast) drawMap(mapLast[0], mapLast[1]); });
@@ -548,7 +548,8 @@
     if (mapFollow && bs) info.appendChild(el('small', '', 'Mappa centrata su ' + bs.call + ' (+ e \u2212 per lo zoom, Tutto per tornare)'));
     drawMap(now, mapPts[mapPts.length - 1] || null);
   });
-  function setMapMode(m) { mapMode = m; if (m === 'osm') reflRefresh(false); try { localStorage.setItem('mapMode', m); } catch (e) { /* ok */ } Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.classList.toggle('on', b.dataset.m === m); }); if ($('s-map').classList.contains('on') && mapLast) drawMap(mapLast[0], mapLast[1]); }
+  // BT esiste solo piu' avanti nel file: all'avvio con «Internet» gia' scelto la lettura del reflector NON si puo' chiamare (era l'errore della v48-v51: l'app restava bianca)
+  function setMapMode(m) { mapMode = m; if (m === 'osm' && BT) reflRefresh(false); try { localStorage.setItem('mapMode', m); } catch (e) { /* ok */ } Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.classList.toggle('on', b.dataset.m === m); }); if ($('s-map').classList.contains('on') && mapLast) drawMap(mapLast[0], mapLast[1]); }
   Array.prototype.forEach.call(document.querySelectorAll('#m-mode button'), function (b) { b.addEventListener('click', function () { setMapMode(b.dataset.m); }); });
   setMapMode(mapMode);
   $('m-clear').addEventListener('click', function () { confirmBox('Cancellare la traccia?', 'Si cancellano i punti trasmessi salvati sul telefono.', 'Cancella', async function () { await BT.puntiTxSvuota(); mapSel = -1; await renderMap(); }); });

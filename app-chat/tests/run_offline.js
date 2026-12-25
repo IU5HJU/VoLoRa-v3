@@ -429,6 +429,13 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Scheda Bluetooth")');
   await p2.click('#m-btns button:has-text("Scollega")'); await p2.waitForFunction(() => document.getElementById('conn-t').textContent.includes('non collegata'));
   check(true, 'Scollega riporta la barra a «non collegata»');
+  // AVVIO con la mappa «Internet» gia' scelta (errore della v48-v51: all'avvio chiamava la lettura del reflector prima che esistesse il plugin e l'app restava BIANCA: nessuna chat, nessuna versione)
+  for (const modo of ['osm', 'quad', 'zona']) {
+    await p2.evaluate(m => { localStorage.setItem('mapMode', m); }, modo);
+    await p2.reload();
+    await p2.waitForFunction(() => document.getElementById('ver').textContent.length > 0, null, { timeout: 8000 }).catch(() => {});
+    check((await p2.textContent('#ver')).length > 0 && (await p2.textContent('#mem')) !== 'memoria: -', 'avvio con la mappa «' + modo + '» gia\' scelta: l\'app parte (versione e memoria mostrate)');
+  }
   await p2.close();
 
   check(net.length === 0, 'NESSUNA richiesta di rete tentata' + (net.length ? ': ' + net.join(' | ') : ''));
