@@ -10,7 +10,7 @@
       else if (c.nativePromise) {
         // Senza il pacchetto core (l'app non usa un bundler) il ponte nativo di Capacitor offre comunque nativePromise e addListener: bastano a chiamare il plugin per nome (21/12/2026: senza questo il telefono diceva «solo nell'app per Android»).
         P = { addListener: function (n, f) { return c.addListener('VoloraChat', n, f); } };
-        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'diarioSvuota', 'puntiTx', 'puntiTxSvuota', 'nodi', 'viste', 'telFatti', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia', 'locatore', 'annulla', 'comando', 'diarioRiga', 'microfono', 'registra', 'fermaRegistra', 'riproduci', 'fermaRiproduci'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
+        ['permessi', 'cerca', 'scegli', 'scollega', 'stato', 'diario', 'diarioSvuota', 'puntiTx', 'puntiTxSvuota', 'nodi', 'reflector', 'viste', 'telFatti', 'esci', 'aggiorna', 'versione', 'inbox', 'inboxDati', 'inboxTogli', 'invia', 'locatore', 'annulla', 'comando', 'diarioRiga', 'microfono', 'registra', 'fermaRegistra', 'riproduci', 'fermaRiproduci'].forEach(function (m) { P[m] = function (o) { return c.nativePromise('VoloraChat', m, o || {}); }; });
       }
     }
   } catch (e) { P = null; }
@@ -58,6 +58,7 @@
     versione: async function () { return P.versione(); },
     aggiorna: function (f) { P.addListener('aggiorna', f); return P.aggiorna(); },
     diarioSvuota: function () { return P.diarioSvuota(); },
+    reflStato: async function (url) { if (!P) throw new Error('solo nell\'app per Android'); var r = await P.reflector({ url: url }); return r.testo || ''; },
     nodi: async function () { if (!P) return ''; var r = await P.nodi(); return r.testo || ''; },
     puntiTx: async function () { if (!P) return ''; var r = await P.puntiTx(); return r.testo || ''; },
     telFatti: async function () { if (!P) return []; var r = await P.telFatti(); return (r.ids || '').split(',').filter(Boolean).map(Number); },

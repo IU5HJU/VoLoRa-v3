@@ -75,3 +75,7 @@ Dal 22/12/2026 il testo corto della chat (fino a 140 byte UTF-8) viaggia come **
 3. **Ripresa dei ritentativi** del nodo dopo un riavvio (archivio in RAM).
 4. **Servizio in primo piano** per il collegamento Bluetooth a schermo spento (oggi c'è solo per la posizione).
 5. **Chiave dell'APK segreta**: oggi l'APK ha una firma stabile (14/12/2026) ma la chiave è nel repository di proposito (`app/signing/`); per una distribuzione aperta va sostituita da una chiave nei segreti del repository.
+
+## La mappa «Internet» dell'app (25/12/2026)
+La mappa dell'app in modalita' **Internet** e' la copia della mappa pubblica del reflector: **https://volora.iu5hju.it/mappa** (indirizzo di partenza, modificabile nell'app). L'app legge **`/status.json`** (nodi con frequenza e posizione, stazioni con le tracce, collegamenti in voce diretta) **una volta al minuto circa**, solo con quella mappa scelta e con rete; la lettura e' fatta dalla **parte Android** (la porta pubblica non manda CORS e puo' essere http). Zona e Quadrati mostrano solo cio' che la scheda riceve via radio. Il file con l'indirizzo e' `app-chat/web/mappa-reflector.js` (l'altro file con un indirizzo di rete e' `mappa-osm.js`).
+

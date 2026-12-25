@@ -14,11 +14,12 @@ check(fs.readFileSync(path.join(__dirname, '..', 'web', 'jpeg_prog.js'), 'utf8')
 // 1) nessun indirizzo di rete scritto nel codice
 const web = path.join(root, 'web');
 const bad = [];
-fs.readdirSync(web).filter(f => f !== 'mappa-osm.js' && f !== 'vendor').forEach(f => { const t = fs.readFileSync(path.join(web, f), 'utf8'); (t.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []).forEach(u => bad.push(f + ': ' + u)); });
+fs.readdirSync(web).filter(f => f !== 'mappa-osm.js' && f !== 'mappa-reflector.js' && f !== 'vendor').forEach(f => { const t = fs.readFileSync(path.join(web, f), 'utf8'); (t.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []).forEach(u => bad.push(f + ': ' + u)); });
 check(bad.length === 0, 'nel codice di web/ nessun indirizzo http/https/ws' + (bad.length ? ': ' + bad.join(' | ') : ''));
 // sql.js (mappa di zona) e' la copia di quello del sito, byte per byte
 for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.join(web, 'vendor', 'sqljs', f)).equals(fs.readFileSync(path.join(root, '..', 'site', 'vendor', 'sqljs', f))), 'web/vendor/sqljs/' + f + ' e\' identico a quello del sito');
 // unica eccezione: le tessere OpenStreetMap (mappa-osm.js), usate SOLO se l'utente sceglie «Mappa»; nel file ci deve stare un solo indirizzo, quello delle tessere
+{ const o2 = fs.readFileSync(path.join(web, 'mappa-reflector.js'), 'utf8'); const us2 = (o2.match(/(https?|wss?):\/\/[^\s"')<;]+/g) || []); check(us2.length === 1 && us2[0] === 'https://volora.iu5hju.it', 'mappa-reflector.js contiene solo l\'indirizzo di partenza del reflector (' + us2.join(' ') + ')'); }
 { const o = fs.readFileSync(path.join(web, 'mappa-osm.js'), 'utf8'); const us = (o.match(/(https?|wss?):\/\/[^\s"')<]+/g) || []); check(us.length === 1 && us[0].startsWith('https://tile.openstreetmap.org/'), 'mappa-osm.js contiene solo l\'indirizzo delle tessere OpenStreetMap'); }
 
 (async () => {
@@ -156,6 +157,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
       telFatti: async () => { const r = { ids: (window.__telIds || []).join(',') }; window.__telIds = []; return r; },
       viste: async () => ({ testo: (window.__viste || []).join('\n') }),
       nodi: async () => ({ testo: window.__nodi || '' }),
+      reflector: async o => { window.__reflUrl = o.url; if (window.__reflFail) throw new Error('nessuna rete o reflector non raggiungibile'); return { testo: window.__refl || '' }; },
       puntiTxSvuota: async () => { window.__ptx = []; },
       versione: async () => ({ nome: 'v-prova', codice: 123 }),
       aggiorna: async () => { window.__agg = true; setTimeout(() => ls2.forEach(f => f({ fase: 'scarico', percento: 40, messaggio: '1600 kB' })), 50); },
@@ -352,6 +354,16 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   const locInfo = await p2.evaluate(() => document.getElementById('m-cv').dataset.loc || '');
   check(/^(2|4|6):[A-R]{2}/.test(locInfo), 'Quadrati: scacchiera dei locatori Maidenhead con il locatore scritto in ogni quadrato (livello:primo = ' + locInfo + ')');
   if (process.env.VL_SHOT) await p2.screenshot({ path: process.env.VL_SHOT });                  // per guardare la mappa a quadrati (non e' una prova)
+  // INTERNET = copia della mappa del reflector (nodi, stazioni con le tracce, collegamenti), letta dalla parte Android
+  await p2.evaluate(() => { window.__refl = JSON.stringify({ reflector: { name: 'prova' }, clients: [{ call: 'IU5HJU/N', lat: 43.77, lon: 10.88, freqKhz: 440000, v3: true }, { call: 'OK8GG/N', lat: 50.08, lon: 14.43, freqKhz: 433475, v3: true }, { call: 'IK5OLD', seenS: 3 }], tracks: { OK8GG: [[50.08, 14.42, 60], [50.081, 14.43, 10]], IZ5FSN: [[43.8, 10.9, 20]] }, links: [{ a: 'OK8GG', b: 'IZ5FSN', age: 30, rssi: -80 }] }); });
+  await p2.click('#m-mode [data-m=osm]'); await p2.waitForTimeout(500);
+  check(await p2.evaluate(() => window.__reflUrl) === 'https://volora.iu5hju.it/status.json', 'Internet: l\'app chiede /status.json all\'indirizzo di partenza del reflector');
+  for (let k = 0; k < 20 && !(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl)); k++) await p2.waitForTimeout(150);
+  check(await p2.evaluate(() => document.getElementById('m-cv').dataset.refl) === '2:2:1', 'Internet: la mappa disegna i nodi con la posizione (2), le stazioni delle tracce (2) e il collegamento (1)');
+  if (process.env.VL_SHOT2) { await p2.click('button:has-text("Tutto")'); await p2.waitForTimeout(400); } if (process.env.VL_SHOT2) await p2.screenshot({ path: process.env.VL_SHOT2 });
+  await p2.evaluate(() => { localStorage.setItem('reflBase', 'http://esempio.it:8081/mappa/'); });
+  check(await p2.evaluate(() => window.VLREFL.statusUrl(localStorage.getItem('reflBase'))) === 'http://esempio.it:8081/status.json', 'l\'indirizzo scritto dall\'utente (con /mappa e barra finale) diventa quello di /status.json');
+  await p2.evaluate(() => { localStorage.removeItem('reflBase'); });
   await p2.click('#m-mode [data-m=zona]'); await p2.waitForTimeout(700);
   check(['osm', 'quad'].includes(await p2.evaluate(() => window.VLCHAT.mapBg())) && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Nessuna mappa di zona') && tiles.length > 0 && tiles.every(u => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(u)), 'senza pacchetto: provo le tessere da Internet (solo OpenStreetMap), la mappa dice che manca la zona e, se non arrivano, ripiega sui quadrati');
   // carico un pacchetto di zona finto: da li' in poi nessuna richiesta di rete

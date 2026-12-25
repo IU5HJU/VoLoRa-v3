@@ -274,6 +274,26 @@ public class VoloraChatPlugin extends Plugin {
         call.resolve(o);
     }
 
+    /** «Internet» della mappa (25/12/2026): scarica il file di stato pubblico del reflector (/status.json). La fa l'app e non la pagina: la porta pubblica non manda CORS e puo' essere http. Un solo GET, 8 s, al massimo 2 MB. */
+    @PluginMethod
+    public void reflector(final PluginCall call) {
+        final String url = call.getString("url", "");
+        new Thread(new Runnable() { @Override public void run() {
+            java.net.HttpURLConnection c = null;
+            try {
+                java.net.URL u = new java.net.URL(url);
+                if (!"https".equals(u.getProtocol()) && !"http".equals(u.getProtocol())) { call.reject("indirizzo non valido"); return; }
+                c = (java.net.HttpURLConnection) u.openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setRequestProperty("Accept", "application/json"); c.setInstanceFollowRedirects(true);
+                int code = c.getResponseCode();
+                if (code != 200) { call.reject("risposta " + code); return; }
+                java.io.InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+                while ((n = in.read(b)) > 0) { bo.write(b, 0, n); if (bo.size() > 2 * 1024 * 1024) { call.reject("risposta troppo grande"); return; } }
+                JSObject o = new JSObject(); o.put("testo", bo.toString("UTF-8")); call.resolve(o);
+            } catch (Exception e) { call.reject("nessuna rete o reflector non raggiungibile"); }
+            finally { if (c != null) c.disconnect(); }
+        } }).start();
+    }
     @PluginMethod
     public void nodi(PluginCall call) { JSObject o = new JSObject(); o.put("testo", ChatBleService.nodiTesto()); call.resolve(o); }
     @PluginMethod
