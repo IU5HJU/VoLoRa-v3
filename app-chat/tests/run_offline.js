@@ -338,9 +338,9 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
       const c2 = await p2.locator('#m-cv').boundingBox(); const e0 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')), e1 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR'));
       await p2.click('.mctl button:has-text("+")'); const f1 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')), g1 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
       const d0 = Math.hypot(e0[0] - e1[0], e0[1] - e1[1]), d1 = Math.hypot(g1[0] - f1[0], g1[1] - f1[1]);
-      check(d1 > d0 * 1.3 && d1 < d0 * 1.55, 'il pulsante + ingrandisce di MEZZO livello (x1,41, non x2) anche senza aver scelto un nominativo (distanza fra due stazioni ' + Math.round(d0) + ' -> ' + Math.round(d1) + ' px)');
-      await p2.click('.mctl button:has-text("+")'); const f2 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')), g1b = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); const d2 = Math.hypot(g1b[0] - f2[0], g1b[1] - f2[1]);
-      check(d2 > d0 * 1.8 && d2 < d0 * 2.2, 'due volte + fanno un livello intero (x2): ' + Math.round(d0) + ' -> ' + Math.round(d2) + ' px');
+      check(d1 > d0 * 1.12 && d1 < d0 * 1.27, 'il pulsante + ingrandisce di UN QUARTO di livello (x1,19, non x2) anche senza aver scelto un nominativo (distanza fra due stazioni ' + Math.round(d0) + ' -> ' + Math.round(d1) + ' px)');
+      for (let k = 0; k < 3; k++) await p2.click('.mctl button:has-text("+")'); const f2 = await p2.evaluate(() => window.VLCHAT.mapXY('IK5PWR')), g1b = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN')); const d2 = Math.hypot(g1b[0] - f2[0], g1b[1] - f2[1]);
+      check(d2 > d0 * 1.8 && d2 < d0 * 2.2, 'quattro volte + fanno un livello intero (x2): ' + Math.round(d0) + ' -> ' + Math.round(d2) + ' px');
       const g1x = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));
       await p2.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2); await p2.mouse.down(); await p2.mouse.move(c2.x + c2.width / 2 + 70, c2.y + c2.height / 2 + 10, { steps: 5 }); await p2.mouse.up(); await p2.waitForTimeout(150);
       const g2 = await p2.evaluate(() => window.VLCHAT.mapXY('IZ5FSN'));

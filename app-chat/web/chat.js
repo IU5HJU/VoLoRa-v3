@@ -430,7 +430,7 @@
       if (bg === 'osm') oz = fz;
       var ocx = wxf(cx, oz), ocy = wyf(cy, oz);
       px = function (p) { return [w / 2 + wxf(p.lon, oz) - ocx, h / 2 + wyf(p.lat, oz) - ocy]; };
-      var tz = Math.floor(oz + 1e-6), ts = 256 * Math.pow(2, oz - tz);                          // SCALINI DI ZOOM PIU' FINI (25/12/2026): le tessere sono a zoom intero (tz) e si disegnano ingrandite di 2^(oz - tz): mezzo livello alla volta
+      var tz = Math.floor(oz + 1e-6), ts = 256 * Math.pow(2, oz - tz);                          // SCALINI DI ZOOM PIU' FINI (25/12/2026): le tessere sono a zoom intero (tz) e si disegnano ingrandite di 2^(oz - tz): un quarto di livello alla volta
       var X0 = ocx - w / 2, Y0 = ocy - h / 2, nT = Math.pow(2, tz), anyT = false, redraw = function () { if (!tileRaf) tileRaf = requestAnimationFrame(function () { tileRaf = 0; if (mapLast && $('s-map').classList.contains('on')) drawMap(mapLast[0], mapLast[1]); }); };
       g.fillStyle = '#e5e3df'; g.fillRect(0, 0, w, h);
       for (var ty = Math.floor(Y0 / ts); ty <= Math.floor((Y0 + h) / ts); ty++) for (var tx = Math.floor(X0 / ts); tx <= Math.floor((X0 + w) / ts); tx++) {
@@ -498,7 +498,7 @@
     var lg = $('m-leg'); lg.textContent = ''; if (mapMode === 'osm' && bg === 'osm' && reflData) { lg.appendChild(el('span', 'k6', '\u25c6 nodo V3')); lg.appendChild(el('span', 'k7', '\u25c6 nodo v2')); lg.appendChild(el('span', 'k8', '\u25cf dal reflector')); } lg.appendChild(el('span', 'k1', '\u25cf beacon R10')); lg.appendChild(el('span', 'k2', '\u25cf voce R5')); lg.appendChild(el('span', 'k3', '\u25ef ' + miaSigla())); lg.appendChild(el('span', 'k4', '\u25a0 diretta')); lg.appendChild(el('span', 'k5', '\u25a1 solo via nodo'));
     var ct = el('span', 'mctl'), vistaLibera = !!(mapFollow || mapFree);
     function cbtn(t, fn, off) { var b = el('button', '', t); b.type = 'button'; b.disabled = !!off; b.addEventListener('click', fn); ct.appendChild(b); }
-    cbtn('\u2212', function () { zoomBy(-0.5); }); cbtn('+', function () { zoomBy(0.5); });
+    cbtn('\u2212', function () { zoomBy(-0.25); }); cbtn('+', function () { zoomBy(0.25); });
     cbtn('Tutto', function () { mapFollow = null; mapFree = null; mapSelStz = null; renderMap(); }, !vistaLibera); lg.appendChild(ct);
   }
   (function () {                                                       // trascinamento con un dito, pizzico con due
@@ -520,7 +520,7 @@
     });
     function su(e) {
       var era2 = Object.keys(mapPtr).length === 2; delete mapPtr[e.pointerId];
-      if (era2 && pinch0 > 0) { mapDragged = true; var d = 0; var k = Object.keys(mapPtr); if (k.length === 1) { /* altro dito ancora giu': il rapporto si e' chiuso */ } d = Math.round(Math.log2(Math.max(0.1, (pinch1(e))) / pinch0) * 2) / 2; pinch0 = 0; lastPinch = 0; if (d) zoomBy(d); }
+      if (era2 && pinch0 > 0) { mapDragged = true; var d = 0; var k = Object.keys(mapPtr); if (k.length === 1) { /* altro dito ancora giu': il rapporto si e' chiuso */ } d = Math.round(Math.log2(Math.max(0.1, (pinch1(e))) / pinch0) * 4) / 4; pinch0 = 0; lastPinch = 0; if (d) zoomBy(d); }
       if (!Object.keys(mapPtr).length) pan = null;
     }
     function pinch1(e) { return lastPinch || pinch0; }
@@ -555,7 +555,7 @@
   $('m-clear').addEventListener('click', function () { confirmBox('Cancellare la traccia?', 'Si cancellano i punti trasmessi salvati sul telefono.', 'Cancella', async function () { await BT.puntiTxSvuota(); mapSel = -1; await renderMap(); }); });
   function zoomBy(d) {
     if (!mapFollow && !mapFree && mapAuto) { mapFree = { lat: mapAuto.lat, lon: mapAuto.lon }; mapZoom = null; mapAdj = 0; redrawMap(); }      // entra nella vista libera con lo zoom di adesso
-    mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();
+    mapAdj = Math.max(-6, Math.min(6, mapAdj + d)); redrawMap();       // d in quarti di livello (25/12/2026: 4 scalini per livello, richiesta dell'autore)
   }
   function redrawMap() { if (mapLast) drawMap(mapLast[0], mapLast[1]); }
   if (window.ResizeObserver) { var roT = 0; new ResizeObserver(function () { clearTimeout(roT); roT = setTimeout(function () { if ($('s-map').classList.contains('on')) redrawMap(); }, 60); }).observe($('m-cv')); }       // la mappa si ridisegna se cambia la misura (testo piu' lungo sotto, rotazione)
