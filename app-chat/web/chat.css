@@ -27,6 +27,8 @@ body{background:var(--ph);color:var(--ink);font:15px/1.35 system-ui,-apple-syste
 .nav div{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:11px 2px;font-size:13px;font-weight:600;color:#334155;background:#fff;border:1px solid #b8c2cc;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.18);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .nav div:active{background:#e2e8f0;box-shadow:none}
 .nav .on{color:#fff;background:var(--acc);border-color:var(--acc);font-weight:700}
+/* lo stesso tasto delle voci in basso, dentro le finestre (25/12/2026: «Carica un pacchetto dal telefono...») */
+.sheet .mi.tasto{margin:12px 0 4px;padding:13px 8px;text-align:center;font-size:15px;font-weight:600;color:#334155;background:#fff;border:1px solid #b8c2cc;border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.18)}.sheet .mi.tasto:active{background:#e2e8f0;box-shadow:none}
 .chat{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:7px}
 .day{align-self:center;background:var(--chip);color:var(--mut);font-size:11px;border-radius:10px;padding:2px 9px}
 .b{max-width:84%;border-radius:12px;padding:7px 9px 5px}.b.in{background:var(--in);align-self:flex-start;border-top-left-radius:4px}.b.out{background:var(--out);align-self:flex-end;border-top-right-radius:4px}

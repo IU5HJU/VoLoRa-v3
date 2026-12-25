@@ -335,6 +335,10 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check((await p2.textContent('#m-sum')).includes('3 punti'), 'Tracce 1 ora: tornano tutti e tre');
   check(await p2.evaluate(() => localStorage.getItem('mapTrace')) === '3600000', 'la scelta del tempo delle tracce si ricorda');
   await p2.selectOption('#m-trace', '0'); await p2.waitForTimeout(150);
+  await p2.click('#m-zbtn'); await p2.waitForSelector('#modal .mi.tasto');
+  check(await p2.evaluate(() => { const d = document.querySelector('#modal .mi.tasto'), c = getComputedStyle(d); return /Carica un/.test(d.textContent) && parseFloat(c.borderTopLeftRadius) >= 8 && parseFloat(c.borderTopWidth) >= 1 && c.boxShadow !== 'none' && c.textAlign === 'center'; }), '«Carica un pacchetto dal telefono...» e\' un TASTO come quelli in basso (riquadro, ombra, centrato)');
+  if (process.env.VL_SHOT3) await p2.screenshot({ path: process.env.VL_SHOT3 });
+  await p2.click('#m-btns button:has-text("Chiudi")');
   await p2.evaluate(() => { window.__viste = window.__viste.filter(v => v !== window.__vistaVecchia); }); await p2.evaluate(() => window.VLCHAT.openMap());
   check((await p2.textContent('#m-leg')).includes('beacon R10') && (await p2.textContent('#m-leg')).includes('IU5HJU') && (await p2.textContent('#m-leg')).includes('solo via nodo'), 'mappa: legenda');
   check((await p2.textContent('#m-sum')).includes('2 stazioni'), 'mappa: due stazioni sentite');

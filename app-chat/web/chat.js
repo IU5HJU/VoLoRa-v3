@@ -354,7 +354,7 @@
   $('m-zbtn').addEventListener('click', function () {
     var body = el('div'), msg = el('div', 'muted', mapPack ? 'Zona caricata: ' + mapPack.name + '. Si usa da sola, senza Internet, finche\' i punti stanno nella zona.' : 'Un pacchetto di mappe (.mbtiles) della tua zona, fatto sul PC con tools/tessere_zona.py (docs/mappa-pacchetto-zona.md). Si carica una volta e funziona senza Internet.');
     body.appendChild(msg);
-    var ld = el('div', 'mi', mapPack ? 'Carica un altro pacchetto...' : 'Carica un pacchetto dal telefono...'); ld.addEventListener('click', function () { closeModal(); $('m-pack').click(); }); body.appendChild(ld);
+    var ld = el('div', 'mi tasto', mapPack ? 'Carica un altro pacchetto...' : 'Carica un pacchetto dal telefono...'); ld.addEventListener('click', function () { closeModal(); $('m-pack').click(); }); body.appendChild(ld);
     if (mapPack) { var rm = el('div', 'mi bad', 'Togli la mappa di zona'); rm.addEventListener('click', async function () { closeModal(); await window.VLZONA.remove(); mapPack = null; tileCache = {}; statoZona(); renderMap(); }); body.appendChild(rm); }
     modal('Mappa di zona', body, [{ label: 'Chiudi' }]);
   });
