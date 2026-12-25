@@ -413,9 +413,27 @@
     }
     if (note) { g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(0, 0, w, 22); g.fillStyle = bg === 'quad' ? '#7a4f00' : '#345'; g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText(note, w / 2, 15); }
     mapView = { px: px, inv: osm ? function (x, y) { var X = ocx + x - w / 2, Y = ocy + y - h / 2, n2 = 256 * Math.pow(2, oz); return { lon: X / n2 * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / n2))) * 180 / Math.PI }; } : function (x, y) { return { lon: cx + (x - w / 2) / (kx * sc), lat: cy - (y - h / 2) / sc }; } };
+    var locGrid = !osm;
+    if (locGrid) {                                                                               // QUADRATI (25/12/2026): scacchiera dei locatori Maidenhead con il locatore scritto al centro di ogni quadrato (6 caratteri, JN53KT), cosi' anche senza mappa l'operatore sa dire dove si trova
+      var lv = [{ dl: 20, dh: 10, n: 2 }, { dl: 2, dh: 1, n: 4 }, { dl: 2 / 24, dh: 1 / 24, n: 6 }], L = lv[0];
+      for (var q = 2; q >= 0; q--) { if (lv[q].dl * kx * sc >= 58) { L = lv[q]; break; } }
+      var i0 = Math.floor((cx - w / 2 / sc / kx + 180) / L.dl), i1 = Math.floor((cx + w / 2 / sc / kx + 180) / L.dl), j0 = Math.floor((cy - h / 2 / sc + 90) / L.dh), j1 = Math.floor((cy + h / 2 / sc + 90) / L.dh);
+      var cwp = L.dl * kx * sc, chp = L.dh * sc, fs = Math.max(9, Math.min(28, cwp / (L.n === 6 ? 4.6 : L.n === 4 ? 3.2 : 2.4), chp * 0.6)), primo = '';
+      if (i1 - i0 < 80 && j1 - j0 < 80) {
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        for (var jj = j0; jj <= j1; jj++) for (var ii = i0; ii <= i1; ii++) {
+          var lo0c = ii * L.dl - 180, la0c = jj * L.dh - 90, x0 = w / 2 + (lo0c - cx) * kx * sc, y1 = h / 2 - (la0c - cy) * sc;
+          g.fillStyle = ((ii + jj) & 1) ? '#e1ecdc' : '#f5f0da'; g.fillRect(x0, y1 - chp, cwp + 0.6, chp + 0.6);
+          var vx0 = Math.max(x0, 0), vx1 = Math.min(x0 + cwp, w), vy0 = Math.max(y1 - chp, 0), vy1 = Math.min(y1, h);              // la parte del quadrato che si vede: la scritta sta al centro di quella (con lo zoom stretto il quadrato e' piu' grande dello schermo)
+          if (vx1 - vx0 > 40 && vy1 - vy0 > 16 && la0c > -90 && la0c < 90) { var lc = latLonToLoc(la0c + L.dh / 2, lo0c + L.dl / 2).slice(0, L.n); if (!primo) primo = lc; g.fillStyle = '#3f564a'; g.font = 'bold ' + fs + 'px sans-serif'; g.fillText(lc, (vx0 + vx1) / 2, (vy0 + vy1) / 2); }
+        }
+        g.textBaseline = 'alphabetic';
+      }
+      g.canvas.dataset.loc = L.n + ':' + primo;
+    }
     // griglia: passo "tondo" in metri
     var mPerPx = osm ? 156543.03 * Math.cos(cy * Math.PI / 180) / Math.pow(2, oz) : 111320 / sc, steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000], st = steps[0]; for (var i = 0; i < steps.length; i++) { st = steps[i]; if (st / mPerPx >= 50) break; }
-    var dg = st / 111320; g.strokeStyle = '#d5ddd5'; g.lineWidth = 1; g.beginPath(); if (!osm) {
+    var dg = st / 111320; g.strokeStyle = '#d5ddd5'; g.lineWidth = 1; g.beginPath(); if (!osm && !locGrid) {
     for (var la = Math.floor((cy - h / 2 / sc) / dg) * dg; la < cy + h / 2 / sc; la += dg) { var y = h / 2 - (la - cy) * sc; g.moveTo(0, y); g.lineTo(w, y); }
     for (var lo = Math.floor((cx - w / 2 / sc / kx) / (dg / kx)) * (dg / kx); lo < cx + w / 2 / sc / kx; lo += dg / kx) { var x = w / 2 + (lo - cx) * kx * sc; g.moveTo(x, 0); g.lineTo(x, h); }
     } g.stroke();
@@ -818,6 +836,7 @@
     body.appendChild(el('div', 'muted', 'Memoria: ' + u.messages + ' messaggi, ' + kb(u.bytes) + '. Tutto resta sul telefono finche\' non lo cancelli.'));
     body.appendChild(item('Esporta le chat', 'salva un file con tutti i messaggi', exportAll));
     body.appendChild(item('Importa un\'esportazione', 'aggiunge i messaggi di un file salvato prima', function () { $('imp').click(); }));
+    body.appendChild(item('La mia posizione', 'locatore e coordinate da dire a voce o copiare (senza rete)', miaPosizioneDlg));
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(datiOk() ? 'Immagini: chiedi prima di passare ai Dati' : 'Immagini: passa ai Dati senza chiedere', datiOk() ? 'adesso passa da solo; tocca per tornare a chiedere' : 'adesso chiede conferma; tocca per passare da solo', function () { datiOkSet(!datiOk()); toast(datiOk() ? 'Le immagini portano la scheda in Dati senza chiedere' : 'Prima di passare ai Dati chiedero\' conferma'); }));
     body.appendChild(item('MeshCom', meshcomOn() ? 'messaggi compatibili: acceso (ASCII, 150); qui in futuro l\'escursione' : 'messaggi compatibili: spento; qui in futuro l\'escursione', meshcomDlg));
@@ -937,6 +956,42 @@
       for (var i = 0; i < 30; i++) { await new Promise(function (r2) { setTimeout(r2, 1000); }); var d = parseNodi(await BT.nodi()); if (d && Date.now() - d.ts < 40000) { await mostra(); return; } }
       st.textContent = 'Nessuna risposta: nessun nodo ti sente, o e\' occupato. Riprova.';
     } }]);
+  }
+  // ----- LA MIA POSIZIONE (25/12/2026): locatore a 6 caratteri e coordinate nei tre formati, da leggere o copiare per comunicarle a terzi anche con altri mezzi (voce, SMS...). Funziona senza rete e senza mappa.
+  function latLonToLoc(lat, lon) {
+    var x = Math.min(359.999999, Math.max(0, lon + 180)), y = Math.min(179.999999, Math.max(0, lat + 90));
+    var A = Math.floor(x / 20), B = Math.floor(y / 10); x -= 20 * A; y -= 10 * B;
+    var c = Math.floor(x / 2), d = Math.floor(y); x -= 2 * c; y -= d;
+    var e = Math.min(23, Math.floor(x / (2 / 24))), f = Math.min(23, Math.floor(y / (1 / 24)));
+    return String.fromCharCode(65 + A, 65 + B) + c + d + String.fromCharCode(65 + e, 65 + f);
+  }
+  function fmtCoord(lat, lon) {
+    var hn = lat >= 0 ? 'N' : 'S', he = lon >= 0 ? 'E' : 'W', a = Math.abs(lat), o = Math.abs(lon);
+    function dm(v) { var g = Math.floor(v), m = +((v - g) * 60).toFixed(3); if (m >= 60) { g += 1; m = 0; } return g + '\u00b0 ' + m.toFixed(3) + '\u2032'; }
+    function dms(v) { var g = Math.floor(v), t = (v - g) * 60, m = Math.floor(t), s = +((t - m) * 60).toFixed(1); if (s >= 60) { s = 0; m += 1; } if (m >= 60) { m = 0; g += 1; } return g + '\u00b0 ' + m + '\u2032 ' + s.toFixed(1) + '\u2033'; }
+    return {
+      dec: a.toFixed(5) + '\u00b0 ' + hn + '   ' + o.toFixed(5) + '\u00b0 ' + he,
+      dm: dm(a) + ' ' + hn + '   ' + dm(o) + ' ' + he,
+      dms: dms(a) + ' ' + hn + '   ' + dms(o) + ' ' + he
+    };
+  }
+  async function miaPosizioneDlg() {
+    var body = el('div'), BTu = BT.disponibile ? BT.ultimo() : {};
+    try { if (BT.disponibile) { await BT.rileggi(); BTu = BT.ultimo(); } } catch (e) { /* senza stato aggiornato */ }
+    function etaTxt(sec) { return sec < 90 ? sec + ' s' : sec < 5400 ? Math.round(sec / 60) + ' min' : Math.round(sec / 360) / 10 + ' ore'; }
+    var lat = null, lon = null, fonte = '';
+    if (BTu.lat != null && BTu.lon != null) { lat = BTu.lat; lon = BTu.lon; var eta = BTu.latEtaS | 0; fonte = 'GPS del telefono, ' + (eta < 5 ? 'adesso' : etaTxt(eta) + ' fa') + (eta > 120 ? ' (punto vecchio: il GPS non da\' un fix nuovo)' : ''); }
+    else if (BTu.posLoc) { var pl = locToLatLon(BTu.posLoc); if (pl) { lat = pl.lat; lon = pl.lon; fonte = 'locatore impostato a mano (' + BTu.posLoc.toUpperCase() + '): il centro del quadrato'; } }
+    if (lat == null) { body.appendChild(el('div', 'muted', 'Nessuna posizione: accendi il GPS del telefono e concedi il permesso (menu \u22ee \u2192 Posizione), oppure imposta un locatore a mano.')); modal('La mia posizione', body, [{ label: 'Chiudi' }]); return; }
+    var loc = latLonToLoc(lat, lon), f = fmtCoord(lat, lon), righe = [['Locatore', loc, true], ['Gradi decimali', f.dec], ['Gradi e minuti decimali', f.dm], ['Gradi, minuti e secondi', f.dms]];
+    var tutto = righe.map(function (r) { return r[0] + ': ' + r[1]; }).join('\n');
+    righe.forEach(function (r) {
+      var box = el('div', 'it'); box.appendChild(el('div', 'muted', r[0])); var v = el('div', 'nm', r[1]); if (r[2]) { v.style.fontSize = '34px'; v.style.letterSpacing = '3px'; v.style.fontWeight = '700'; } box.appendChild(v);
+      box.addEventListener('click', function () { copia(r[1]); }); body.appendChild(box);
+    });
+    body.appendChild(el('div', 'muted', 'Fonte: ' + fonte + '. Tocca una riga per copiarla.'));
+    function copia(t) { try { navigator.clipboard.writeText(t).then(function () { toast('Copiato'); }, function () { toast('Non riesco a copiare'); }); } catch (e) { toast('Non riesco a copiare'); } }
+    modal('La mia posizione', body, [{ label: 'Chiudi' }, { label: 'Copia tutto', cls: 'p', keep: true, fn: function () { copia(tutto); } }]);
   }
   async function posizioneDlg() {
     if (!BT.disponibile) { modal('Posizione', el('div', 'muted', 'La posizione per la scheda funziona solo nell\'app per Android.'), [{ label: 'Chiudi' }]); return; }

@@ -135,7 +135,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
     window.__ev = e => ls3.forEach(f => f(e));                       // prova: la scheda manda un evento di invio
     window.__rx = o => { st = Object.assign({}, st, o, { rxT: Date.now() }); fire(); };       // prova: la scheda manda E_RXSTATE
     const P = {
-      stato: async () => Object.assign({}, st),
+      stato: async () => Object.assign({}, st, window.__setSt || {}),
       permessi: async () => ({ bluetooth: true, notifiche: true }),
       cerca: async () => { await new Promise(r => setTimeout(r, 100)); return { schede: [{ addr: 'AA:BB:CC:DD:EE:FF', nome: 'VoLoRa-T3', rssi: -52 }] }; },
       scegli: async o => { st = { stato: 'collego', dettaglio: o.addr, addr: o.addr, nome: o.nome, mtu: 0, ricolleghi: 0, etaS: 0 }; fire(); setTimeout(() => { st.stato = 'pronto'; st.dettaglio = 'servizio VoLoRa V3 trovato, MTU 247'; st.mtu = 247; fire(); }, 150); return Object.assign({}, st); },
@@ -171,6 +171,12 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check((await p2.textContent('#list')).includes('Ciao dal mare!') && await p2.evaluate(() => (window.__tolti || []).includes(7)), 'un arrivo della cassetta entra nella chat del mittente e viene tolto dalla cassetta');
   check((await p2.textContent('#ver')).includes('versione v-prova'), 'l\'elenco mostra «versione» e il numero dato dal plugin');
   check((await p2.textContent('#conn-t')).includes('non collegata'), 'con il plugin: «scheda non collegata» all\'avvio');
+  // La mia posizione (25/12/2026): locatore a 6 caratteri e coordinate nei tre formati, senza rete
+  await p2.evaluate(() => { window.__setSt = { lat: 43.79944, lon: 10.88019, latEtaS: 7, posSorgente: 'gps' }; });
+  await p2.click('#menu'); await p2.click('#modal .mi:has-text("La mia posizione")');
+  const pb = await p2.textContent('#m-body');
+  check(pb.includes('JN53') && /JN53[A-Z]{2}/.test(pb) && pb.includes('43.79944\u00b0 N') && pb.includes('10.88019\u00b0 E') && pb.includes('43\u00b0 47.966\u2032 N') && pb.includes('43\u00b0 47\u2032 58.0\u2033 N') && pb.includes('GPS del telefono'), 'La mia posizione: locatore a 6 caratteri e i tre formati di coordinate (' + (pb.match(/JN53[A-Z]{2}/) || ['?'])[0] + ')');
+  await p2.click('#m-btns button:has-text("Chiudi")'); await p2.evaluate(() => { window.__setSt = null; });
   // Nodi vicini (lista dei nodi come messaggio di servizio, 25/12/2026)
   await p2.evaluate(() => { window.__nodi = Date.now() + '\nIK5PWR/N\nNODI IU5HJU/N 440000 JN53kt46;IK5PWR/N 433475 -'; });
   await p2.click('#menu'); await p2.click('#modal .mi:has-text("Nodi vicini")');
@@ -211,7 +217,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   await p2.click('#m-btns button:has-text("Aggiorna ora")'); await p2.waitForFunction(() => document.getElementById('m-body').textContent.includes('40%'));
   check(await p2.evaluate(() => window.__agg === true), '«Aggiorna ora» chiama il plugin e mostra l\'avanzamento (40%)');
   await p2.click('#m-btns button:has-text("Chiudi")');
-  await p2.click('#menu'); await p2.click('#modal .mi:has-text("Posizione")');
+  await p2.click('#menu'); await p2.click('#modal .mi:text-matches("^Posizione")');
   check((await p2.textContent('#m-body')).includes('Alla scheda va: nessuna'), 'la finestra Posizione dice che per ora non c\'e\' nessuna posizione');
   await p2.fill('#m-body input', 'jn53ML'); await p2.click('#m-btns button:has-text("Salva locatore")'); await p2.waitForTimeout(200);
   check(await p2.evaluate(() => window.__loc) === 'jn53ML' && (await p2.textContent('#m-body')).includes('locatore di riserva'), 'il locatore si salva e la finestra dice che alla scheda va il locatore');
@@ -343,6 +349,9 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   // SFONDO: predefinito la mappa di zona offline; senza pacchetto, Internet se c'e'; Quadrati a scelta o senza rete (decisione 25/12/2026)
   const nQ = tiles.length; await p2.click('#m-mode [data-m=quad]'); await p2.waitForTimeout(300);
   check(await p2.evaluate(() => window.VLCHAT.mapBg()) === 'quad' && tiles.length === nQ, 'scegliendo «Quadrati» nessuna richiesta di rete e fondo a quadrati');
+  const locInfo = await p2.evaluate(() => document.getElementById('m-cv').dataset.loc || '');
+  check(/^(2|4|6):[A-R]{2}/.test(locInfo), 'Quadrati: scacchiera dei locatori Maidenhead con il locatore scritto in ogni quadrato (livello:primo = ' + locInfo + ')');
+  if (process.env.VL_SHOT) await p2.screenshot({ path: process.env.VL_SHOT });                  // per guardare la mappa a quadrati (non e' una prova)
   await p2.click('#m-mode [data-m=zona]'); await p2.waitForTimeout(700);
   check(['osm', 'quad'].includes(await p2.evaluate(() => window.VLCHAT.mapBg())) && (await p2.evaluate(() => window.VLCHAT.mapNote())).includes('Nessuna mappa di zona') && tiles.length > 0 && tiles.every(u => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(u)), 'senza pacchetto: provo le tessere da Internet (solo OpenStreetMap), la mappa dice che manca la zona e, se non arrivano, ripiega sui quadrati');
   // carico un pacchetto di zona finto: da li' in poi nessuna richiesta di rete
