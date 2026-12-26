@@ -242,6 +242,7 @@ struct SdNodi : v3::nodes::Store {
 };
 static SdNodi sdNodi;
 static uint32_t espRng() { return esp_random(); }
+// 26/12/2026: build di PROVA dell'aggiornamento da pagina (OTA): stesso programma della 735, serve solo un numero di compilazione piu' nuovo
 static char reflHost[48] = "", reflKey[33] = "";
 static AsyncWebServer* webServer = nullptr;                 // la pagina di configurazione sulla rete di casa (vedi sotto, webStart)
 static char webPass[12] = "";
