@@ -148,10 +148,18 @@ class Engine {
     lastNow_ = now;
     if (rung > mesh::kMsgRungR11) return;
     mesh::MsgAck a;
-    if (mesh::decodeMsgAck(f, n, &a)) { onAck(a, rung, rssi, snr, now); return; }
+    if (mesh::decodeMsgAck(f, n, &a)) {
+      if (log_) { char b[120]; snprintf(b, sizeof b, "ACK R%d %s>%s id %u (RSSI %d)%s", rung == 0 ? 5 : rung == 1 ? 10 : 11, a.frm, a.to, static_cast<unsigned>(a.ident), rssi, a.phone ? " telefono" : ""); log_(b); }
+      onAck(a, rung, rssi, snr, now); return;
+    }
     mesh::Msg m;
-    if (mesh::decodeMsg(f, n, &m)) onMsg(m, rung, rssi, snr, now);
+    if (mesh::decodeMsg(f, n, &m)) {
+      if (log_) { char b[140]; snprintf(b, sizeof b, "MSG R%d %s>%s%s%s id %u%s%s (RSSI %d, SNR %d)", rung == 0 ? 5 : rung == 1 ? 10 : 11, m.frm, m.to, m.hasVia ? " via " : "", m.hasVia ? m.via : "", static_cast<unsigned>(m.ident), m.relayed ? " RIPETUTO" : "", m.ack ? "" : " senza ACK", rssi, snr); log_(b); }
+      onMsg(m, rung, rssi, snr, now);
+    }
   }
+  // Diario (opzionale): una riga per ogni MSG/ACK sentito. Nel nodo serve a vedere se ha sentito il messaggio, e a che gradino (26/12/2026).
+  void setLog(void (*fn)(const char*)) { log_ = fn; }
 
   // Primo identificativo dopo l'accensione (24/12/2026): un riavvio (ogni cambio di modo riavvia la scheda!) rimetteva il contatore a 0 e, nei 15 minuti di scarto delle copie, i primi messaggi
   // nuovi del mittente passavano per copie dei vecchi: ACK mandato, niente al telefono. Dalla main si passa un valore casuale.
@@ -175,6 +183,7 @@ class Engine {
   uint8_t peerHeard(const char* call, double now) const { const Peer* p = findPeer(call); return p && now - p->t <= kPeerTtlS ? p->heard : 0; }
 
  private:
+  void (*log_)(const char*) = nullptr;
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { uint8_t netCode; char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone, netEligible; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
