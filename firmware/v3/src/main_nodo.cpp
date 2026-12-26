@@ -842,6 +842,7 @@ void setup() {
   Serial.printf("[ota] versione in funzione %u (numero di compilazione); aggiornamento da indirizzo (solo Wi-Fi), non serve nessuna chiave; chiave del sysop (solo per i comandi via radio) %s\n", static_cast<unsigned>(v3::otaesp::kFwBuild), otaMgr.haveKey ? "impostata" : "non impostata");
   { const String c = prefs.getString("call", ""); if (!v3::node::makeNodeCall(c.c_str(), call, sizeof(call))) call[0] = 0; }      // anche un valore salvato da una versione precedente diventa «<nominativo>/N»
   SPI.begin(pins::kRadioSclk, pins::kRadioMiso, pins::kRadioMosi, pins::kRadioCs);
+  Serial.printf("[avvio] pila del ciclo principale: libera ora %u byte (la riserva minima vista; se scende sotto 1500 si rischia il crash)\n", static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)));
   radioOk = radio.begin();
   Serial.println(radioOk ? "radio pronta a R10" : "ERRORE: la radio non parte");
   { const uint32_t k = prefs.getUInt("khz", 0); if (k && !radio.setFrequencyKhz(k)) Serial.printf("frequenza salvata %u kHz non valida: resta %.3f MHz\n", static_cast<unsigned>(k), radio.frequencyKhz() / 1000.0); }     // frequenza e potenza salvate (pagina di configurazione)
@@ -1550,6 +1551,7 @@ static void loopStatPrint() {
 void loop() {
   const uint32_t loopT0 = micros();
   wdtFeed();
+  { static bool pilaDetta = false; if (!pilaDetta && millis() > 60000) { pilaDetta = true; Serial.printf("[misura] pila del ciclo principale: minimo libero visto %u byte\n", static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t))); } }
   static char line[256];
   static int n = 0;
   while (Serial.available()) {
