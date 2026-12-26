@@ -116,7 +116,7 @@ static bool startSd() {
   Serial.printf("[sd] scheda %s, %llu MB, usati %llu MB\n", t == CARD_MMC ? "MMC" : t == CARD_SD ? "SD" : t == CARD_SDHC ? "SDHC" : "?", SD.cardSize() / (1024ULL * 1024ULL), SD.usedBytes() / (1024ULL * 1024ULL));
   return true;
 }
-static void startBle() {
+[[maybe_unused]] static void startBle() {
   if (bleOn) return;
   NimBLEDevice::init(call[0] ? (String("VoLoRa-nodo ") + call).c_str() : "VoLoRa-nodo");
   bleOn = true;
@@ -730,7 +730,8 @@ static void measureAll() {
                   !two ? "NON c'e' un secondo slot: l'OTA a doppia partizione non e' possibile (serve una tabella con ota_0 e ota_1)" : (nxt->size >= prog ? "BASTA per l'OTA a doppia partizione" : "NON basta: il programma e' piu' grande dello slot"));
   }
   if (!sdOk) { startSd(); stage("dopo la microSD"); }
-  if (!bleOn) { startBle(); stage("dopo il Bluetooth"); }
+  // Bluetooth del nodo: NON si accende (26/12/2026). Non c'e' nessun servizio BLE nel nodo (il Sysop via Bluetooth e' nella roadmap, Road8) e NimBLE::init costava ~19 kB di heap
+  // inutili: con Wi-Fi, pagina web e reflector il libero scendeva a 10 kB e la pagina di configurazione non si caricava (log dell'autore). startBle() resta per quando servira'.
   if (!wifiOn) { WiFi.mode(WIFI_STA); wifiOn = true; stage("dopo l'avvio del Wi-Fi (STA)"); }
 }
 
