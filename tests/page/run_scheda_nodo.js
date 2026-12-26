@@ -129,6 +129,15 @@ const FAKE = () => {
   await page.evaluate(() => { window.__board.oldFw = true; });
   await page.click('#n_idnow');
   check(await wait(() => /firmware vecchio/.test(document.getElementById('n_idnowmsg').textContent)) && /err/.test(await page.getAttribute('#n_idnowmsg', 'class')), 'nodo con firmware vecchio (risponde con l\'elenco dei comandi): la pagina dice «firmware vecchio» e cosa fare, non l\'elenco');
+  { // registro: copia (in ordine di tempo, anche con l'aggiornamento fermo) e salvataggio su file
+    await page.evaluate(() => { window.__copiato = null; navigator.clipboard.writeText = async t => { window.__copiato = t; }; });
+    await page.click('#logpause'); await page.evaluate(() => log('RIGA-DOPO-LA-PAUSA')); await page.click('#logcopy');
+    const cop = await page.evaluate(() => window.__copiato);
+    check(cop && cop.includes('RIGA-DOPO-LA-PAUSA') && cop.split('\n').length > 5, 'registro: «Copia» copia tutto, anche le righe arrivate a finestra ferma (' + (cop ? cop.split('\n').length : 0) + ' righe)');
+    check(!(await page.textContent('#log')).includes('RIGA-DOPO-LA-PAUSA'), 'registro: con «Ferma l\'aggiornamento» la finestra non cambia (si puo\' selezionare)');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#logsave')]);
+    check(/^registro-volora-.*\.txt$/.test(dl.suggestedFilename()), 'registro: «Salva su file» scarica un .txt (' + dl.suggestedFilename() + ')');
+  }
   check(errors.length === 0, 'nessun errore nella pagina ' + errors.join(' | '));
   await browser.close(); server.close();
   console.log(fails ? fails + ' FALLITE' : 'pagina di configurazione del nodo: tutte le prove passate');

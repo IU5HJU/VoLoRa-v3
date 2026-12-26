@@ -221,6 +221,7 @@
 
   <section>
     <h2>Registro della scheda</h2>
+    <p class="actions"><button type="button" id="logcopy" class="sec">Copia il registro</button> <button type="button" id="logsave" class="sec">Salva su file</button> <button type="button" id="logpause" class="sec">Ferma l&rsquo;aggiornamento</button> <button type="button" id="logclear" class="sec">Svuota</button> <span id="logmsg" class="muted"></span></p>
     <pre id="log"></pre>
   </section>
 
@@ -267,7 +268,31 @@ const $ = id => document.getElementById(id);
 const FAST = () => !!window.__schedaFast;
 const S = { port: null, reader: null, writer: null, buf: '', sink: null, cfg: null, bt: null, boot: null };
 const POWERS = [17, 14, 10, 7, 5, 2, 0, -3, -6, -9];
-function log(l) { const e = $('log'); e.textContent = (l + '\n' + e.textContent).slice(0, 8000); }
+// Registro: sullo schermo le righe nuove stanno in alto (ultime 8000 lettere); in memoria si tiene TUTTO (ultime 5000 righe, in ordine di tempo) per «Copia» e «Salva su file».
+// Con «Ferma l'aggiornamento» la finestra non cambia piu' e si puo' selezionare a mano; le righe continuano ad arrivare in memoria.
+const LOGS = []; let logPausa = false;
+function log(l) {
+  LOGS.push(new Date().toTimeString().slice(0, 8) + ' ' + l); if (LOGS.length > 5000) LOGS.shift();
+  if (logPausa) return;
+  const e = $('log'); e.textContent = (l + '\n' + e.textContent).slice(0, 8000);
+}
+function logMsg(t) { $('logmsg').textContent = t; setTimeout(() => { if ($('logmsg').textContent === t) $('logmsg').textContent = ''; }, 4000); }
+async function logCopia() {
+  const t = LOGS.join('\n');
+  if (!t) { logMsg('Il registro e\' vuoto.'); return; }
+  try { await navigator.clipboard.writeText(t); logMsg('Copiate ' + LOGS.length + ' righe.'); return; } catch (e) { /* senza permesso: si prova il metodo vecchio */ }
+  const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.body.removeChild(ta); logMsg(ok ? 'Copiate ' + LOGS.length + ' righe.' : 'Copia non riuscita: usa «Salva su file».');
+}
+function logSalva() {
+  const t = LOGS.join('\n'); if (!t) { logMsg('Il registro e\' vuoto.'); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t + '\n'], { type: 'text/plain' })); a.download = 'registro-volora-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 2000); logMsg('File salvato.');
+}
+$('logcopy').addEventListener('click', logCopia); $('logsave').addEventListener('click', logSalva);
+$('logclear').addEventListener('click', () => { LOGS.length = 0; $('log').textContent = ''; });
+$('logpause').addEventListener('click', () => { logPausa = !logPausa; $('logpause').textContent = logPausa ? 'Riprendi l\u2019aggiornamento' : 'Ferma l\u2019aggiornamento'; if (!logPausa) $('log').textContent = LOGS.slice().reverse().join('\n').slice(0, 8000); });
 function setStato(t, cls) { $('stato').textContent = t; $('stato').className = (cls || 'muted'); }
 function msg(t, cls) { $('msg').textContent = t; $('msg').className = cls || 'muted'; }
 function esc(t) { return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
