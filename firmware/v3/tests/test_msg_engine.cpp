@@ -156,6 +156,13 @@ int main() {
     CHECK(w.n[0].sent[1] == r10, "il secondo messaggio non usa R10");
     CHECK(a.peerHeard("IZ5FSN", w.now + 700) == 0, "dopo 10 minuti si dimentica");
   }
+  { // 3b. via nodo (27/12/2026): anche se il destinatario e' stato sentito solo a R5, la copia a R10 parte SEMPRE (il nodo a riposo ascolta a R10); prima il «piu' veloce» la saltava
+    World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][1] = false;
+    a.submit("IZ5FSN", T("uno"), 3, false, 0); run(w, a, b, 20);
+    CHECK(a.peerHeard("IZ5FSN", w.now) & mesh::kHeardR5, "ACK dice R5");
+    const int r10 = w.n[0].sent[1]; a.submit("IZ5FSN", T("due via nodo"), 3, false, w.now, "IU5HJU/N"); run(w, a, b, w.now + 6);
+    CHECK(w.n[0].sent[1] > r10, "via nodo: la copia a R10 parte anche se il destinatario ascolta solo R5 (%d -> %d)", r10, w.n[0].sent[1]);
+  }
   { // 4. nessuna risposta: 5 tentativi, poi Failed; R11 solo dal terzo
     World w; msg::Engine a("IU5HJU", &w.n[0]), b("IZ5FSN", &w.n[1]); w.deliver[1][0] = w.deliver[1][1] = w.deliver[1][2] = false;
     a.submit("IZ5FSN", T("nessuno"), 7, false, 0);

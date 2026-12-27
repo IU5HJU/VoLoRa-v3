@@ -217,7 +217,7 @@ class Engine {
     Out& o = q_[0];
     uint8_t r[3]; int nr = 0;
     if (o.relay || relay_) { r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR10; if (attempt_ >= 2) r[nr++] = mesh::kMsgRungR11; }                 // il nodo rovescia l'ordine: R5 (mobili in Voce), R10, R11 di riserva
-    else if (attempt_ == 0 && !o.cq && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5
+    else if (attempt_ == 0 && !o.cq && !o.hasVia && (peerHeard(o.to, now) & mesh::kHeardR5) && !(peerHeard(o.to, now) & mesh::kHeardR10)) { r[nr++] = mesh::kMsgRungR5; }   // «si puo' andare piu' veloci»: ha sentito solo R5 (NON per il via nodo, 27/12/2026: il nodo a riposo ascolta a R10, la copia a R10 serve sempre)
     else if (attempt_ < 2) { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; }                    // DECISO il 23/12/2026: prima R10 (mobile in Dati, NODO a riposo: vale anche per il via nodo), poi R5 (voce)
     else { r[nr++] = mesh::kMsgRungR10; r[nr++] = mesh::kMsgRungR5; r[nr++] = mesh::kMsgRungR11; }         // R11 di riserva (la mobile in Dati ci sta 1 blocco su 4)
     { int k = 0; for (int i = 0; i < nr; i++) if (air_->supports(r[i])) r[k++] = r[i]; nr = k; if (nr == 0) r[nr++] = mesh::kMsgRungR5; }       // solo i gradini che la radio puo' usare adesso
