@@ -49,6 +49,13 @@ L'autore (IU5HJU) è un **radiotecnico esperto**. Le prove sono fatte con le sch
 - **Prova automatica obbligatoria** per ogni nuova schermata: la prova di pagina blocca ogni richiesta di rete e fallisce se la pagina ne tenta una (`app-chat/tests/run_offline.js`).
 - Non proporre di «scaricare dal sito» cio' che serve all'app per lavorare.
 
+## Regola ferma: gradini, nodo e messaggi: si LEGGE prima di affermare (27/12/2026)
+**Errore commesso da un assistente (26-27/12/2026):** si e' detto che «la mobile in Voce usa solo R5» e che il nodo non sente perche' «e' a riposo a R10», senza aver letto `docs/messaggi-testo-v3.md` §10 e `docs/ascolto-gradini-turni-v3.md` ne' il codice. L'autore conosce la logica a memoria e l'ha dovuta ripetere: **non si afferma mai chi trasmette/ascolta a quale gradino, ne' cosa fa il nodo a riposo o in voce, a memoria.**
+- **Prima** di scrivere o ragionare su gradini (R5, R10, R11), nodo a riposo/sveglio, copie, ritentativi, via nodo, NODI: leggere `docs/messaggi-testo-v3.md` (§10 «Via nodo», con l'INVARIANTE), `docs/ascolto-gradini-turni-v3.md`, `docs/hello-r10-nodo-v3.md`, e `Engine::plan` in `firmware/v3/src/msg_engine.h`.
+- **Fatti fermi:** il nodo a riposo ascolta **solo a R10**; passa a R5 solo con l'HELLO R10 della voce (tenuta 40 s). I messaggi partono **sempre a R10 e R5 alternati** (R11 dal 3° tentativo); il nodo che ripete li manda **R5, R10 alternati**. **Il via nodo non ha scorciatoie sul gradino.**
+- **Si legge il diario, non lo si interpreta a occhio:** per ogni messaggio via nodo si controllano le righe «copia trasmessa a R10» e «copia trasmessa a R5»; un RSSI di -20 dBm fra due telefoni vicini e' la copia diretta. Se non si capisce un risultato, si guarda `Engine::plan` e si chiedono i log, prima di spiegare.
+- Chi corregge un comportamento del motore dei messaggi **aggiunge una prova** che fallisce senza la correzione (come `test_msg_engine.cpp` 3b).
+
 ## Regola ferma: app e versione (25/12/2026): NON dire mai «aggiorna» senza aver verificato il file pubblicato
 **Errore commesso piu' volte da un assistente:** si modifica l'app (`app-chat/`) senza alzare `app-chat/versione.txt`, la CI ricostruisce un APK con lo STESSO numero, «Aggiorna l'app» dice «scaricata la 44, installata la 44», e l'utente non puo' aggiornare; poi si dice «aggiorna» o «scarica» senza guardare che cosa c'e' davvero nel rilascio. L'utente prova su schede e telefoni veri: una versione sbagliata gli fa perdere la prova.
 **Ogni volta che si cambia qualcosa in `app-chat/` (pagine, Java, prove, immagini, qualunque file):**
