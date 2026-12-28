@@ -694,6 +694,8 @@ int main() {
     if (!r.pB.msgRx.empty()) {
       const auto& e = r.pB.msgRx[0];
       const size_t fl = e[6];
+      CHECK(e.size() == 7 + fl + 1 + 6 + 7 + 1 + 17, "E_MSG_RX: lunghezza esatta del frame (un campo mancante lo sposta: errore del 28/12/2026, un commento // aveva mangiato l'identificativo)");
+      CHECK((e[4] & 8) == 0 && ((e[4] >> 4) & 3) == 1, "E_MSG_RX: non e' un aggiornamento e il percorso e' «diretto» (flag %02x)", e[4]);
       CHECK(std::string(e.begin() + 7, e.begin() + 7 + fl) == "IU5HJU" && (e[4] & 1) == 0 && e[5] == r.pA.msgIds[0][1] && std::string(e.end() - 17, e.end()) == "Ciao dal telefono", "contenuto, mittente, flag, identificativo");
     }
     std::vector<std::vector<uint8_t>> noCopy; for (const auto& e : r.pA.msgStates) if (e[2] != 3) noCopy.push_back(e);

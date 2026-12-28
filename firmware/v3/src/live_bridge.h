@@ -254,8 +254,9 @@ class LiveBridge : public img::ObjectSource {
       if (!slot || !msg_->takeIncoming(&in)) break;
       uint8_t* o = slot->d; size_t p = 0;
       const size_t fl = strlen(in.frm), tl = strlen(in.to);
+      // flag: bit 0 CQ, bit 1 MeshCom, bit 2 copia ripetuta da un nodo, bit 3 aggiornamento del percorso di un messaggio gia' consegnato, bit 4-5 percorsi (1 diretto, 2 dal nodo)
       o[p++] = E_MSG_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.rssi)); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.snr)); o[p++] = in.rung;
-      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0) | (in.relayed ? 4 : 0) | (in.update ? 8 : 0) | ((in.route & 3) << 4));       // bit 3: aggiornamento del percorso di un messaggio gia' consegnato; bit 4-5: percorsi (1 diretto, 2 dal nodo) o[p++] = in.ident;
+      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0) | (in.relayed ? 4 : 0) | (in.update ? 8 : 0) | ((in.route & 3) << 4));  o[p++] = in.ident;
       o[p++] = static_cast<uint8_t>(fl); memcpy(o + p, in.frm, fl); p += fl;
       o[p++] = static_cast<uint8_t>(tl); memcpy(o + p, in.to, tl); p += tl;
       memcpy(o + p, in.pos, 7); p += 7;
