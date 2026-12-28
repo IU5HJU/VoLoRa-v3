@@ -190,7 +190,7 @@ class Engine {
   struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
   struct AwaitPhone { char via[9]; char to[9]; uint8_t ident; double t; bool used; bool final_ = false; };       // final_: dopo l'ACK del nodo si aspetta l'ACK del destinatario girato dal nodo
   struct Relayed { char frm[9], to[9], origin[9]; uint8_t ident; double t; bool used; double lastFwd; uint8_t srcRung; };       // srcRung: il gradino su cui ho sentito il mittente (li' ascolta: gli giro l'ACK su quello)
-  struct PendAck { char to[9]; char from[9]; uint8_t net; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; };       // from: vuoto = io; pieno = ACK del destinatario girato dal nodo
+  struct PendAck { char to[9]; char from[9]; uint8_t net; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; uint8_t sec = 0; };       // from: vuoto = io; pieno = ACK del destinatario girato dal nodo
 
   static void up(char* d, const char* s) { size_t i = 0; for (; s[i] && i < 8; i++) d[i] = static_cast<char>(toupper(static_cast<unsigned char>(s[i]))); d[i] = 0; }
   Peer* findPeer(const char* call) { char c[9]; up(c, call); for (auto& p : peers_) if (p.used && !strcmp(p.call, c)) return &p; return nullptr; }
@@ -338,7 +338,8 @@ class Engine {
       const size_t n = mesh::encMsgAck(b, sizeof b, p.from[0] ? p.from : me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr), p.phone, p.net);
       if (n && air_->send(b, n, p.rung)) {
         for (auto& e : seen_) if (e.used && e.ident == p.ident && !strcasecmp(e.frm, p.to)) e.lastAck = now;
-        if (p.phone && p.again) { p.again--; p.due = now + kPhoneAckRepeatS; } else { p.due = 0; p.phone = false; p.again = 0; }       // il secondo ACK si ripete: il mittente potrebbe non ascoltare in quel momento
+        if (p.from[0] && !p.sec) { p.sec = 1; p.rung = p.rung == mesh::kMsgRungR5 ? mesh::kMsgRungR10 : mesh::kMsgRungR5; p.due = now + kCopyGapS; }       // ACK del destinatario girato dal nodo: R5 e poi R10 (27/12/2026). Il nodo a riposo ha sentito il mittente a R10, ma un mittente in Voce ascolta solo R5
+        else if (p.phone && p.again) { p.again--; p.due = now + kPhoneAckRepeatS; } else { p.due = 0; p.phone = false; p.again = 0; p.sec = 0; }       // il secondo ACK si ripete: il mittente potrebbe non ascoltare in quel momento
       }
     }
   }
@@ -397,7 +398,7 @@ class Engine {
         if (k && net_) net_->forward(r.origin, b, k);
         return;
       }
-      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.from, sizeof p.from, "%s", a.frm); snprintf(p.to, sizeof p.to, "%s", a.to); p.ident = a.ident; p.heard = a.heard; p.net = 0; p.rung = r.srcRung; p.rssi = a.rssi; p.snr = a.snr; p.phone = a.phone; p.again = 0; p.due = now + kAckDelayS; return; }
+      for (auto& p : pend_) if (p.due <= 0) { snprintf(p.from, sizeof p.from, "%s", a.frm); snprintf(p.to, sizeof p.to, "%s", a.to); p.ident = a.ident; p.heard = a.heard; p.net = 0; p.sec = 0; p.rung = mesh::kMsgRungR5; p.rssi = a.rssi; p.snr = a.snr; p.phone = a.phone; p.again = 0; p.due = now + kAckDelayS; for (auto& q : pend_) if (&q != &p && q.due > 0 && !q.from[0] && q.ident == a.ident && !strcasecmp(q.to, a.to) && q.due + 2.0 > p.due) p.due = q.due + 2.0; return; }       // l'ACK finale parte DOPO il «preso in carico» al mittente: senza quello il mittente lo scarta
       return;
     }
   }

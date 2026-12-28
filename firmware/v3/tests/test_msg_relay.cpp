@@ -11,11 +11,11 @@
 using namespace v3;
 struct Radio;
 struct Node : msg::Air {
-  Radio* w; int id; msg::Engine* e = nullptr; int listenRung = 1; double busyUntil = 0; double now = 0;
+  Radio* w; int id; msg::Engine* e = nullptr; int listenRung = 1, restRung = 1; bool halfDuplex = false; double busyUntil = 0; double now = 0;
   Node(Radio* ww, int i) : w(ww), id(i) {}
   bool send(const uint8_t* f, size_t n, uint8_t rung) override;
   void listen(uint8_t rung) override { listenRung = msg::kRungId[rung] == 5 ? 0 : msg::kRungId[rung] == 10 ? 1 : 2; }
-  void rest() override { listenRung = 1; }
+  void rest() override { listenRung = restRung; }
 };
 struct Radio {
   std::vector<Node*> n; double t = 0; bool reach[3][4][4];      // reach[rung][da][a]
@@ -26,6 +26,8 @@ struct Radio {
   Radio() { memset(reach, 0, sizeof reach); }
 };
 bool Node::send(const uint8_t* f, size_t len, uint8_t rung) {
+  if (halfDuplex && w->t < busyUntil) return false;                       // una radio trasmette un frame alla volta (provato solo dove serve)
+  if (halfDuplex) busyUntil = w->t + frameAirtimeS(msg::kRungId[rung], static_cast<int>(len));
   w->log.push_back({id, rung}); w->frames.push_back(std::vector<uint8_t>(f, f + len));
   w->pend.push_back({w->t + frameAirtimeS(msg::kRungId[rung], static_cast<int>(len)), id, rung, std::vector<uint8_t>(f, f + len)});       // il frame arriva a FINE trasmissione (come in aria)
   return true;
@@ -126,6 +128,19 @@ int main() {
     run(r6, 6.0);
     msg::Status st2; int cls2 = -1; while (eS.takeStatus(&st2)) if (st2.kind == msg::StatusKind::NetInfo) cls2 = st2.heard;
     CHECK(cls2 == (caso == 0 ? mesh::kNetFresh : mesh::kNetNotFound));
+  }
+  { // ACK finale girato dal nodo a un mittente in VOCE (27/12/2026): il nodo ha sentito il mittente a R10 (a riposo ascolta solo R10), il mittente ascolta solo R5: l'ACK deve uscire anche a R5
+    Radio r7; Node M7(&r7, 0), N7(&r7, 1), D7(&r7, 2); r7.n = {&M7, &N7, &D7};
+    msg::Engine eM7("IU5HJU", &M7), eN7("IU5HJU/N", &N7), eD7("IZ5FSN", &D7); M7.e = &eM7; N7.e = &eN7; D7.e = &eD7; eN7.setRelay(true);
+    for (int g = 0; g < 3; g++) { r7.reach[g][0][1] = r7.reach[g][1][0] = true; r7.reach[g][1][2] = r7.reach[g][2][1] = true; }
+    r7.reach[0][0][1] = false;                                // il nodo a riposo NON sente il mittente a R5: solo a R10
+    M7.halfDuplex = N7.halfDuplex = D7.halfDuplex = true;
+    M7.restRung = 0; M7.listenRung = 0; D7.listenRung = 0;      // il mittente e il destinatario sono in Voce: ascoltano R5
+    CHECK(eM7.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("ack in voce"), 11, false, 0, "IU5HJU/N") >= 0);
+    run(r7, 40.0);
+    msg::Status s7; bool node7 = false, deliv7 = false; while (eM7.takeStatus(&s7)) { if (s7.kind == msg::StatusKind::Node) node7 = true; if (s7.kind == msg::StatusKind::Delivered) deliv7 = true; }
+    CHECK(node7);
+    CHECK(deliv7);                                             // senza la correzione il nodo girava l'ACK solo a R10 e il mittente in Voce non lo sentiva mai
   }
   TEST_MAIN_END();
 }
