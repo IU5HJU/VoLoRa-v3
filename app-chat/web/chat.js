@@ -733,6 +733,10 @@
   // si riavvia, circa 15 s), aspetta il ricollegamento e il modo Dati, poi manda l'immagine. Si ritorna in Voce SOLO a comando (barra in alto, o la domanda a invio finito).
   var passaggio = null, passatoIo = false;                      // passaggio: { id, t0 } mentre si aspetta il modo Dati; passatoIo: e' stata l'app a portare la scheda in Dati
   function datiOk() { try { return localStorage.getItem('vl_dati_ok') === '1'; } catch (e) { return false; } }
+  // PROVA A BANCO (27/12/2026): «solo via nodo» sulla scheda ricevente: ignora la copia DIRETTA dei messaggi via nodo. Lo stato sta nell'app (la scheda lo perde allo spegnimento): a ogni collegamento l'app lo rimanda.
+  function soloNodoOn() { try { return localStorage.getItem('vl_solo_nodo') === '1'; } catch (e) { return false; } }
+  function soloNodoSet(v) { try { localStorage.setItem('vl_solo_nodo', v ? '1' : '0'); } catch (e) { /* senza memoria */ } }
+  function soloNodoBanner() { var b = document.querySelector('.banner'); if (b) b.textContent = soloNodoOn() ? 'PROVA: ignoro i messaggi via nodo arrivati in diretto' : 'IN SVILUPPO: vocale e inoltro non ancora provati'; }
   function datiOkSet(v) { try { localStorage.setItem('vl_dati_ok', v ? '1' : '0'); } catch (e) { /* senza memoria */ } }
   function chiedi(titolo, testo, bottoni) {
     return new Promise(function (ok) {
@@ -922,6 +926,12 @@
     body.appendChild(item('La mia posizione', 'locatore e coordinate da dire a voce o copiare (senza rete)', miaPosizioneDlg));
     body.appendChild(item('Posizione', 'GPS del telefono e locatore di riserva', posizioneDlg));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(datiOk() ? 'Immagini: chiedi prima di passare ai Dati' : 'Immagini: passa ai Dati senza chiedere', datiOk() ? 'adesso passa da solo; tocca per tornare a chiedere' : 'adesso chiede conferma; tocca per passare da solo', function () { datiOkSet(!datiOk()); toast(datiOk() ? 'Le immagini portano la scheda in Dati senza chiedere' : 'Prima di passare ai Dati chiedero\' conferma'); }));
+    if (window.VLBle && window.VLBle.disponibile) body.appendChild(item(soloNodoOn() ? 'Prova: solo via nodo (ACCESO)' : 'Prova: solo via nodo (spento)', soloNodoOn() ? 'la scheda ignora i messaggi via nodo arrivati in diretto; tocca per spegnere' : 'per le prove a banco: la scheda ricevente ignora la copia diretta dei messaggi via nodo e accetta solo quella ripetuta dal nodo', function () {
+      soloNodoSet(!soloNodoOn()); soloNodoBanner();
+      var s = BT.ultimo();
+      if (s.stato === 'pronto') { soloNodoInviato = soloNodoOn(); BT.comando(soloNodoOn() ? 'SOLONODO ON' : 'SOLONODO OFF').catch(function (e) { toast('Comando non partito: ' + String(e && e.message || e)); }); toast(soloNodoOn() ? 'Solo via nodo: la scheda ignora i messaggi via nodo arrivati in diretto' : 'Solo via nodo spento: la scheda accetta anche i diretti'); }
+      else toast(soloNodoOn() ? 'Solo via nodo: si applica al collegamento con la scheda' : 'Solo via nodo spento');
+    }));
     body.appendChild(item('Reflector (mappa Internet)', 'indirizzo della mappa pubblica del reflector', reflDlg));
     body.appendChild(item('MeshCom', meshcomOn() ? 'messaggi compatibili: acceso (ASCII, 150); qui in futuro l\'escursione' : 'messaggi compatibili: spento; qui in futuro l\'escursione', meshcomDlg));
     if (window.VLBle && window.VLBle.disponibile) body.appendChild(item('Nodi vicini', 'chiedi al nodo la lista dei nodi (nominativo, frequenza, posizione)', nodiDlg));
@@ -935,8 +945,11 @@
   // ----- scheda Bluetooth (passo 3a): il collegamento lo tiene il servizio nativo; qui solo scelta, stato e diario
   var BT = window.VLBle;
   var STATI = { spento: 'non collegata', collego: 'collego...', servizi: 'collego...', saluto: 'collegata, saluto...', pronto: 'collegata', perso: 'collegamento perso' };
+  var soloNodoInviato = false;
   function aggiornaConn() {
-    var s = BT.ultimo(), t = $('conn-t'); t.textContent = ''; var i = el('i', '', '\u25cf');
+    var s = BT.ultimo(), t = $('conn-t'); t.textContent = '';
+    soloNodoBanner();
+    if (s.stato === 'pronto') { if (!soloNodoInviato && soloNodoOn()) { soloNodoInviato = true; BT.comando('SOLONODO ON').catch(function () { soloNodoInviato = false; }); } } else soloNodoInviato = false; var i = el('i', '', '\u25cf');
     i.style.color = s.stato === 'pronto' ? 'var(--ok, #1b9a46)' : s.stato === 'perso' ? 'var(--warn, #d98a0f)' : '';
     Array.prototype.forEach.call(document.querySelectorAll('.modobar'), function (b) { b.hidden = !(s.stato === 'pronto' && s.modo === 'dati'); });          // barra «scheda in Dati» (elenco e chat)
     var noPerm = s.stato === 'perso' && /permesso Bluetooth/.test(s.dettaglio || '');
@@ -1165,6 +1178,7 @@
   }
 
   (async function init() {
+    soloNodoBanner();                                  // l'avviso «PROVA» se «solo via nodo» e' acceso (salvato nell'app)
     try { S = await VLStore.open(); S.persist(); } catch (e) { $('list').textContent = ''; var x = el('div', 'empty'); x.appendChild(el('b', '', 'Memoria non disponibile')); x.appendChild(el('div', '', String(e && e.message || e))); $('list').appendChild(x); return; }
     if (window.VLBle && window.VLBle.disponibile) { try { var vv = await window.VLBle.versione(); $('ver').textContent = 'versione ' + vv.nome; } catch (e) { /* senza versione */ } } else $('ver').textContent = 'anteprima';
     // Arrivi dalla radio (3b2): il servizio nativo li riassembla e li mette nella cassetta; qui si scrivono nella memoria delle chat e si tolgono dalla cassetta

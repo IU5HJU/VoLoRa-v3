@@ -495,6 +495,13 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
     await p2.waitForFunction(() => document.getElementById('ver').textContent.length > 0, null, { timeout: 8000 }).catch(() => {});
     check((await p2.textContent('#ver')).length > 0 && (await p2.textContent('#mem')) !== 'memoria: -', 'avvio con la mappa «' + modo + '» gia\' scelta: l\'app parte (versione e memoria mostrate)');
   }
+  // «Prova: solo via nodo» (27/12/2026): AVVIO con l'impostazione gia' salvata (regola: ogni impostazione salvata ha la sua prova di avvio), banner di avviso e voce di menu
+  await p2.evaluate(() => { localStorage.setItem('vl_solo_nodo', '1'); localStorage.setItem('mapMode', 'zona'); });
+  await p2.reload(); await p2.waitForFunction(() => document.getElementById('ver').textContent.length > 0, null, { timeout: 8000 }).catch(() => {});
+  check((await p2.textContent('#ver')).length > 0 && (await p2.textContent('.banner')).includes('PROVA: ignoro i messaggi via nodo'), 'avvio con «solo via nodo» gia\' acceso: l\'app parte e il banner avverte «PROVA»');
+  await p2.click('#menu'); await p2.waitForTimeout(300); check((await p2.textContent('#modal')).includes('Prova: solo via nodo (ACCESO)'), 'il menu mostra «Prova: solo via nodo (ACCESO)»');
+  await p2.click('#modal .mi:has-text("solo via nodo")'); await p2.waitForTimeout(200);
+  check((await p2.textContent('.banner')).includes('IN SVILUPPO') && await p2.evaluate(() => localStorage.getItem('vl_solo_nodo')) === '0', 'toccando la voce lo si spegne e il banner torna normale');
   await p2.close();
 
   check(net.length === 0, 'NESSUNA richiesta di rete tentata' + (net.length ? ': ' + net.join(' | ') : ''));

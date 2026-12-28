@@ -160,6 +160,9 @@ class Engine {
   }
   // Diario (opzionale): una riga per ogni MSG/ACK sentito. Nel nodo serve a vedere se ha sentito il messaggio, e a che gradino (26/12/2026).
   void setLog(void (*fn)(const char*)) { log_ = fn; }
+  // Solo per le prove a banco: ignora i messaggi «via nodo» arrivati in DIRETTO (spento di base; il nodo non lo usa).
+  void setOnlyViaNode(bool v) { onlyViaNode_ = v; }
+  bool onlyViaNode() const { return onlyViaNode_; }
 
   // Primo identificativo dopo l'accensione (24/12/2026): un riavvio (ogni cambio di modo riavvia la scheda!) rimetteva il contatore a 0 e, nei 15 minuti di scarto delle copie, i primi messaggi
   // nuovi del mittente passavano per copie dei vecchi: ACK mandato, niente al telefono. Dalla main si passa un valore casuale.
@@ -184,6 +187,7 @@ class Engine {
 
  private:
   void (*log_)(const char*) = nullptr;
+  bool onlyViaNode_ = false;
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { uint8_t netCode; char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone, netEligible; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
@@ -303,6 +307,7 @@ class Engine {
       return;
     }
     const bool forMe = strcasecmp(m.to, me_) == 0, cq = mesh::isCqCall(m.to);
+    if (onlyViaNode_ && forMe && m.hasVia && !m.relayed) return;                 // PROVA A BANCO (27/12/2026): la copia diretta di un messaggio «via nodo» si ignora (niente ACK, niente telefono): passa solo se la ripete un nodo
     if (relay_ && !m.relayed && !forMe && m.hasVia && !strcasecmp(m.via, me_)) { onRelayRequest(m, rung, rssi, snr, now); return; }       // un messaggio che mi e' stato affidato (via nodo)
     if (relay_ && m.relayed) return;                                         // gia' ripetuto da un altro nodo: non si ripete mai due volte
     if (!forMe && !cq) return;                                              // per un altro (i nodi lo ripeteranno: non qui)

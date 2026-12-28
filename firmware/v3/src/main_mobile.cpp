@@ -182,6 +182,7 @@ static RamStore store;
 static BoardRadio radio;
 static bool radioOk = false;
 static Station* station = nullptr;
+static bool soloNodoProva = false;      // PROVA A BANCO (27/12/2026): ignora i messaggi via nodo arrivati in diretto; in RAM, spento a ogni accensione; lo accende e lo rimanda l'app (comando SOLONODO)
 static v3::msg::Engine* msgEngine = nullptr;      // messaggi di testo della chat (22/12/2026): solo modo Dati; mai provato su una scheda
 static ble::LiveBridge* bridge = nullptr;
 static Preferences prefs;
@@ -328,6 +329,7 @@ static void rebuild() {
   bridge->setObjectsEnabled(rxCap > 0);                                  // modo Voce: niente oggetti (ERR_MODE)
   msgEngine = new v3::msg::Engine(call, station->msgAir());
   if (msgEngine) msgEngine->setFirstIdent(static_cast<uint8_t>(esp_random() & 0xFF));
+  if (msgEngine) msgEngine->setOnlyViaNode(soloNodoProva);
   station->attachMsg(msgEngine);
   bridge->setMsgEngine(msgEngine);
   Serial.printf("[avvio] heap libero dopo il motore dei messaggi (%u byte): %u byte\n", static_cast<unsigned>(sizeof(v3::msg::Engine)), static_cast<unsigned>(ESP.getFreeHeap()));
@@ -1200,6 +1202,12 @@ static void handleLine(char* line) {
 #endif
     Serial.printf("CFG call=%s freq=%.3f power=%d pmin=%d pmax=%d mode=%d gps=%d gpsok=%d loc=%s beacon=%d tcxo=%d gap=%u %schip=%s fw=%s\n", call[0] ? call : "-", radio.frequencyKhz() / 1000.0, radio.basePowerDbm(), radio.boostState().minDbm(), boost::kNormalDbm,
                   curMode, gps.active() ? 1 : 0, gps.present() ? 1 : 0, fixedLoc[0] ? fixedLoc : "-", beaconOn ? 1 : 0, kTcxo ? 1 : 0, static_cast<unsigned>(gapMs), vf, VL3_CHIP, LCR_VERSION);
+  } else if (!strncasecmp(line, "SOLONODO", 8)) {                   // SOLONODO ON | OFF | STATO: prova a banco, la scheda ignora la copia DIRETTA dei messaggi via nodo (passa solo quella ripetuta da un nodo)
+    const char* a = line + 8; while (*a == ' ') a++;
+    if (!strcasecmp(a, "ON")) soloNodoProva = true;
+    else if (!strcasecmp(a, "OFF")) soloNodoProva = false;
+    if (msgEngine) msgEngine->setOnlyViaNode(soloNodoProva);
+    Serial.printf("SOLO VIA NODO %s (prova a banco: i messaggi via nodo arrivati in diretto %s)\n", soloNodoProva ? "ACCESO" : "spento", soloNodoProva ? "vengono IGNORATI" : "sono accettati");
   } else if (!strncasecmp(line, "SENDTEXT ", 9)) {                    // prova dalla seriale: manda un testo libero (i testi predeterminati stanno nell'app)
     const char* t = line + 9;
     if (!v3::mesh::isValidText(t, strlen(t))) Serial.println("ERR testo non valido (1-150 caratteri ASCII stampabili, senza { e })");

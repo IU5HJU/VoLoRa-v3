@@ -158,5 +158,21 @@ int main() {
     CHECK(agg);
     CHECK(n8 == 2);
   }
+  { // prova a banco: la ricevente scarta la copia DIRETTA di un messaggio via nodo e accetta solo quella ripetuta (27/12/2026)
+    Radio r9; Node M9(&r9, 0), N9(&r9, 1), D9(&r9, 2); r9.n = {&M9, &N9, &D9};
+    msg::Engine eM9("IU5HJU", &M9), eN9("IU5HJU/N", &N9), eD9("IZ5FSN", &D9); M9.e = &eM9; N9.e = &eN9; D9.e = &eD9; eN9.setRelay(true); eD9.setOnlyViaNode(true);
+    for (int g = 0; g < 3; g++) for (int a2 = 0; a2 < 3; a2++) for (int b2 = 0; b2 < 3; b2++) if (a2 != b2) r9.reach[g][a2][b2] = true;       // si sentono tutti
+    CHECK(eM9.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("solo dal nodo"), 13, false, 0, "IU5HJU/N") >= 0);
+    run(r9, 40.0);
+    msg::Incoming i9; int n9 = 0; bool soloNodo9 = true; while (eD9.takeIncoming(&i9)) { n9++; if (i9.route != 2 || !i9.relayed) soloNodo9 = false; }
+    CHECK(n9 == 1 && soloNodo9);                                 // arriva UNA volta, ed e' quella ripetuta dal nodo
+    // senza l'opzione la prima copia sentita e' quella diretta
+    Radio r10; Node M10(&r10, 0), N10(&r10, 1), D10(&r10, 2); r10.n = {&M10, &N10, &D10};
+    msg::Engine eM10("IU5HJU", &M10), eN10("IU5HJU/N", &N10), eD10("IZ5FSN", &D10); M10.e = &eM10; N10.e = &eN10; D10.e = &eD10; eN10.setRelay(true);
+    for (int g = 0; g < 3; g++) for (int a2 = 0; a2 < 3; a2++) for (int b2 = 0; b2 < 3; b2++) if (a2 != b2) r10.reach[g][a2][b2] = true;
+    CHECK(eM10.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("anche diretto"), 13, false, 0, "IU5HJU/N") >= 0);
+    run(r10, 3.0);
+    msg::Incoming i10; CHECK(eD10.takeIncoming(&i10) && i10.route == 1 && !i10.relayed);       // spenta: arriva subito la copia diretta
+  }
   TEST_MAIN_END();
 }
