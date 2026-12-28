@@ -164,7 +164,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
       diario: async () => ({ testo: '10:00:00 collego\n10:00:01 pronto\n' }),
       addListener: (n, f) => { if (n === 'stato') ls.push(f); if (n === 'aggiorna') ls2.push(f); if (n === 'invio') ls3.push(f); if (n === 'fase') ls4.push(f); }
     };
-    window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', a: '', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5, nodo: true }, { n: 8, tipo: 'text', da: 'IK5PWR', a: 'CQ', ts: Date.now() + 1, size: 14, crc: 100, rssi: -95, snr: 3, nodo: false }];
+    window.__arrivi = [{ n: 7, tipo: 'text', da: 'IZ5FSN', a: '', ts: Date.now(), size: 14, crc: 99, rssi: -90, snr: 5, route: 2 }, { n: 9, tipo: 'percorso', da: 'IZ5FSN', a: '', ts: Date.now() + 2, size: 14, crc: 99, route: 3 }, { n: 8, tipo: 'text', da: 'IK5PWR', a: 'CQ', ts: Date.now() + 1, size: 14, crc: 100, rssi: -95, snr: 3, route: 1 }];
     window.Capacitor = { isNativePlatform: () => true, nativePromise: (pl, m, o) => P[m](o), addListener: (pl, n, f) => P.addListener(n, f) };   // come il ponte nativo vero: SENZA registerPlugin
   });
   await p2.goto('file://' + path.join(root, 'web', 'index.html')); await p2.waitForSelector('#list .empty, #list .it');
@@ -173,7 +173,7 @@ for (const f of ['sql-wasm.js', 'sql-wasm.wasm']) check(fs.readFileSync(path.joi
   check((await p2.textContent('#list')).includes('Ciao dal mare!') && await p2.evaluate(() => (window.__tolti || []).includes(7)), 'un arrivo della cassetta entra nella chat del mittente e viene tolto dalla cassetta');
   // la bolla dice come e' arrivato il messaggio (27/12/2026): ripetuto da un nodo o diretto dalla scheda del mittente
   await p2.click('#list .it:has-text("IZ5FSN")'); await p2.waitForSelector('#msgs .meta');
-  check((await p2.textContent('#msgs')).includes('ripetuto da un nodo'), 'la bolla di un messaggio ripetuto da un nodo dice «ripetuto da un nodo»');
+  check((await p2.textContent('#msgs')).includes('dal nodo e diretto'), 'la bolla di un messaggio arrivato dal nodo E in diretta (aggiornamento del percorso) dice «dal nodo e diretto»');
   await p2.click('#back'); await p2.click('#list .it:has-text("CQ \u00b7 tutti")'); await p2.waitForSelector('#msgs .meta');
   { const t = await p2.textContent('#msgs'); check(t.includes('diretto') && !t.includes('ripetuto da un nodo'), 'la bolla di un messaggio diretto dice «diretto»'); }
   await p2.click('#back');

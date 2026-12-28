@@ -131,6 +131,7 @@
         });
       });
     };
+    S.findByDk = function (dk) { return txP(db, ['messages'], 'readonly', function (t) { return reqP(t.objectStore('messages').index('dk').getAll(dk)); }); };       // i messaggi con quella chiave di deduplica (mittente|crc|dimensione)
     S.getMessage = function (id) { return txP(db, ['messages'], 'readonly', function (t) { return reqP(t.objectStore('messages').get(id)); }); };
     S.getData = function (id) { return txP(db, ['blobs'], 'readonly', function (t) { return reqP(t.objectStore('blobs').get(id)); }); };
     // aggiorna il contenuto (per esempio un'immagine che si affina)

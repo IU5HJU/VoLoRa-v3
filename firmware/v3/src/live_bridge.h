@@ -255,13 +255,13 @@ class LiveBridge : public img::ObjectSource {
       uint8_t* o = slot->d; size_t p = 0;
       const size_t fl = strlen(in.frm), tl = strlen(in.to);
       o[p++] = E_MSG_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.rssi)); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.snr)); o[p++] = in.rung;
-      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0) | (in.relayed ? 4 : 0)); o[p++] = in.ident;
+      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0) | (in.relayed ? 4 : 0) | (in.update ? 8 : 0) | ((in.route & 3) << 4));       // bit 3: aggiornamento del percorso di un messaggio gia' consegnato; bit 4-5: percorsi (1 diretto, 2 dal nodo) o[p++] = in.ident;
       o[p++] = static_cast<uint8_t>(fl); memcpy(o + p, in.frm, fl); p += fl;
       o[p++] = static_cast<uint8_t>(tl); memcpy(o + p, in.to, tl); p += tl;
       memcpy(o + p, in.pos, 7); p += 7;
       o[p++] = static_cast<uint8_t>(in.len); memcpy(o + p, in.text, in.len); p += in.len;
       slot->n = static_cast<uint8_t>(p); slot->ident = in.ident; snprintf(slot->frm, sizeof slot->frm, "%s", in.frm); slot->rung = in.rung;
-      slot->born = now; slot->sentAt = 0; slot->tries = 0; slot->used = true;
+      slot->born = now; slot->sentAt = 0; slot->tries = 0; slot->upd = in.update; slot->used = true;
     }
     for (auto& m : pm_) {
       if (!m.used) continue;
@@ -269,6 +269,7 @@ class LiveBridge : public img::ObjectSource {
       if (!connected_ || !helloSeen_ || m.tries >= 8 || (m.tries > 0 && now - m.sentAt < 4.0)) continue;
       { char l[100]; snprintf(l, sizeof l, "messaggio da %.8s (identificativo %u, R%d) passato al telefono%s", m.frm, static_cast<unsigned>(m.ident), m.rung == 0 ? 5 : m.rung == 1 ? 10 : 11, m.tries ? " (di nuovo: manca la conferma)" : ""); sink_->log(l); }
       notify(m.d, m.n); m.sentAt = now; m.tries++;
+      if (m.upd) m.used = false;                                          // l'aggiornamento del percorso si manda una volta sola (e' solo un'informazione in piu')
     }
   }
   // un testo arrivato dalla radio: E_TEXT_RX [rssi, snr, lunghezza nominativo, nominativo, posizione (7), identificativo, lunghezza, testo]
@@ -712,7 +713,7 @@ class LiveBridge : public img::ObjectSource {
   bool radioOn_ = false, radioDirty_ = false;
   uint8_t rxs_[40]; size_t rxsN_ = 0; bool rxsDirty_ = false;
   uint8_t ptx_[11]; bool ptxDirty_ = false;
-  struct PendMsg { uint8_t d[210]; uint8_t n = 0, ident = 0, rung = 0, tries = 0; char frm[9] = ""; double born = 0, sentAt = 0; bool used = false; };
+  struct PendMsg { uint8_t d[210]; uint8_t n = 0, ident = 0, rung = 0, tries = 0; char frm[9] = ""; double born = 0, sentAt = 0; bool used = false, upd = false; };
   PendMsg pm_[6]; bool helloSeen_ = true;
   static constexpr uint32_t kHq = 8; uint8_t hq_[kHq][24]; uint8_t hqLen_[kHq]; uint32_t hqHead_ = 0, hqTail_ = 0;
   uint8_t radio_[3] = {0, 0, 0};

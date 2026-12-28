@@ -46,7 +46,7 @@ class Air {
   virtual double airtimeS(size_t n, uint8_t rung) const { return frameAirtimeS(kRungId[rung], static_cast<int>(n)); }
 };
 
-struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = false, meshcom = false, hasVia = false, relayed = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };       // relayed: la copia sentita (la prima) e' stata RIPETUTA da un nodo (27/12/2026: la bolla lo dice)
+struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = false, meshcom = false, hasVia = false, relayed = false, update = false; uint8_t route = 0, rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };       // relayed: la copia sentita (la prima) e' stata RIPETUTA da un nodo. route: da dove e' arrivato il messaggio, bit 0 = DIRETTO dalla scheda del mittente, bit 1 = RIPETUTO da un nodo (27/12/2026: la bolla lo dice). update: non e' un messaggio nuovo, e' lo stesso con un percorso in piu' (arrivata anche l'altra copia)
 // Copy (23/12/2026): una copia e' uscita a questo gradino (campo heard = codice del gradino 0 R5, 1 R10, 2 R11; attempts = numero del tentativo, da 1): l'app mostra a quale gradino e' stato trasmesso
 enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone, Node, NetInfo };       // NetInfo (25/12/2026): quello che il nodo ha saputo dal reflector sul destinatario (heard = fascia `net`, mesh_group.h)       // Node (25/12/2026): il NODO scelto a mano ha preso in carico il messaggio (ACK del nodo), poi lo gira lui       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
@@ -187,7 +187,7 @@ class Engine {
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { uint8_t netCode; char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone, netEligible; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
-  struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
+  struct Seen { char frm[9]; uint8_t ident; uint16_t h; double t, lastAck; uint8_t mask; uint8_t route; bool used; bool phone, ackReq; uint8_t rung; int rssi, snr; };
   struct AwaitPhone { char via[9]; char to[9]; uint8_t ident; double t; bool used; bool final_ = false; };       // final_: dopo l'ACK del nodo si aspetta l'ACK del destinatario girato dal nodo
   struct Relayed { char frm[9], to[9], origin[9]; uint8_t ident; double t; bool used; double lastFwd; uint8_t srcRung; };       // srcRung: il gradino su cui ho sentito il mittente (li' ascolta: gli giro l'ACK su quello)
   struct PendAck { char to[9]; char from[9]; uint8_t net; uint8_t ident, heard, rung; double due; int rssi, snr; bool phone; uint8_t again; uint8_t sec = 0; };       // from: vuoto = io; pieno = ACK del destinatario girato dal nodo
@@ -309,22 +309,29 @@ class Engine {
     if (strcasecmp(m.frm, me_) == 0) return;                                // il nostro stesso messaggio ripetuto da un nodo
     const uint8_t bit = static_cast<uint8_t>(1u << rung);
     // NON si ricorda il gradino su cui si e' sentita la sua copia: dice dove sentiamo LUI (e un mittente in Voce manda sempre anche la copia a R5), non dove ascolta lui. Solo gli ACK dicono dove ascolta (23/12/2026).
-    Seen* s = nullptr;
+    Seen* s = nullptr; const uint8_t rb = m.relayed ? 2 : 1;       // percorso di questa copia: 1 diretta, 2 ripetuta da un nodo
     uint16_t th = static_cast<uint16_t>(2166136261u); for (size_t i = 0; i < m.len; i++) th = static_cast<uint16_t>((th ^ static_cast<uint8_t>(m.text[i])) * 16777619u); th = static_cast<uint16_t>(th ^ m.len);
     for (auto& e : seen_) if (e.used && e.ident == m.ident && e.h == th && !strcasecmp(e.frm, m.frm) && now - e.t <= kDedupeS) { s = &e; break; }       // stesso mittente, identificativo E testo: una copia (stesso identificativo con testo diverso e' un messaggio nuovo)
     if (!s) {
       Seen* old = &seen_[0];
       for (auto& e : seen_) { if (!e.used || now - e.t > kDedupeS) { old = &e; break; } if (e.t < old->t) old = &e; }
-      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->h = th; s->t = now; s->lastAck = -1e9; s->mask = 0; s->phone = false; s->ackReq = forMe && m.ack;
+      s = old; s->used = true; snprintf(s->frm, sizeof s->frm, "%s", m.frm); s->ident = m.ident; s->h = th; s->t = now; s->lastAck = -1e9; s->mask = 0; s->route = 0; s->phone = false; s->ackReq = forMe && m.ack;
       if (nin_ >= kInbox) dropFull_++;
       if (nin_ < kInbox) {
         Incoming& in = in_[nin_++];
         in = Incoming();
-        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.hasVia = m.hasVia; in.relayed = m.relayed; if (m.hasVia) snprintf(in.via, sizeof in.via, "%s", m.via); in.rung = rung; in.rssi = rssi; in.snr = snr;
+        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.hasVia = m.hasVia; in.relayed = m.relayed; in.route = rb; if (m.hasVia) snprintf(in.via, sizeof in.via, "%s", m.via); in.rung = rung; in.rssi = rssi; in.snr = snr;
         memcpy(in.pos, m.pos, 7); memcpy(in.text, m.text, m.len); in.text[m.len] = 0; in.len = m.len;
       }
     }
     if (s && s->mask) dupN_++;
+    if (!(s->route & rb)) {                                                      // un percorso nuovo per un messaggio gia' visto: la bolla dice «dal nodo e diretto» (27/12/2026)
+      const bool nuovo = s->route == 0; s->route |= rb;
+      if (!nuovo && !cq) {
+        bool fatto = false; for (int i = 0; i < nin_; i++) if (in_[i].ident == m.ident && !in_[i].update && !strcasecmp(in_[i].frm, m.frm)) { in_[i].route = s->route; fatto = true; }       // ancora in coda verso il telefono: si aggiorna lì
+        if (!fatto && nin_ < kInbox) { Incoming& u = in_[nin_++]; u = Incoming(); snprintf(u.frm, sizeof u.frm, "%s", m.frm); snprintf(u.to, sizeof u.to, "%s", m.to); u.ident = m.ident; u.meshcom = m.meshcom; u.rung = rung; u.rssi = rssi; u.snr = snr; u.route = s->route; u.update = true; memcpy(u.pos, m.pos, 7); memcpy(u.text, m.text, m.len); u.text[m.len] = 0; u.len = m.len; }
+      }
+    }
     s->mask |= bit; s->rung = rung; s->rssi = rssi; s->snr = snr;
     if (forMe && m.ack && now - s->lastAck > kReAckGapS) {
       for (auto& p : pend_) if (p.due > 0 && p.ident == m.ident && !strcasecmp(p.to, m.frm)) { p.heard |= bit; if (s->phone) { p.phone = true; if (!p.again) p.again = 2; } return; }       // ACK gia' in programma: si aggiunge il gradino

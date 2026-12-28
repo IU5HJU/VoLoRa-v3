@@ -143,5 +143,20 @@ int main() {
     CHECK(node7);
     CHECK(deliv7);                                             // senza la correzione il nodo girava l'ACK solo a R10 e il mittente in Voce non lo sentiva mai
   }
+  { // percorso del messaggio (27/12/2026): D sente il mittente DIRETTO e anche la ripetizione del nodo: prima il messaggio con route 1 (diretto), poi un aggiornamento con route 3 (diretto + dal nodo)
+    Radio r8; Node M8(&r8, 0), N8(&r8, 1), D8(&r8, 2); r8.n = {&M8, &N8, &D8};
+    msg::Engine eM8("IU5HJU", &M8), eN8("IU5HJU/N", &N8), eD8("IZ5FSN", &D8); M8.e = &eM8; N8.e = &eN8; D8.e = &eD8; eN8.setRelay(true);
+    for (int g = 0; g < 3; g++) for (int a2 = 0; a2 < 3; a2++) for (int b2 = 0; b2 < 3; b2++) if (a2 != b2) r8.reach[g][a2][b2] = true;       // si sentono tutti, ma il nodo NON sente D (D2->N): il nodo non vede l'ACK e continua a ripetere (a R5, poi a R10)
+    for (int g = 0; g < 3; g++) r8.reach[g][2][1] = false;
+    CHECK(eM8.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("doppio percorso"), 15, false, 0, "IU5HJU/N") >= 0);
+    run(r8, 3.0);
+    msg::Incoming i8; bool primo = false, agg = false; int n8 = 0;
+    if (eD8.takeIncoming(&i8)) { n8++; primo = !i8.update && i8.route == 1; }           // il messaggio arriva per primo DIRETTO dalla scheda del mittente
+    run(r8, 37.0);
+    while (eD8.takeIncoming(&i8)) { n8++; if (i8.update) agg = i8.route == 3 && !strcmp((char*)i8.text, "doppio percorso"); }       // poi la ripetizione del nodo: aggiornamento «diretto + dal nodo»
+    CHECK(primo);
+    CHECK(agg);
+    CHECK(n8 == 2);
+  }
   TEST_MAIN_END();
 }

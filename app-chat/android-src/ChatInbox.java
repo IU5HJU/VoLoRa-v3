@@ -33,8 +33,8 @@ public class ChatInbox {
     // rung: gradino su cui e' stata sentita la prima copia di un messaggio (5, 10, 11), -1 se sconosciuto (23/12/2026)
     public static int aggiungi(Context c, String tipo, String da, String a, byte[] dati, long crc, int rssi, int snr, boolean haLivello, int rung) { return aggiungi(c, tipo, da, a, dati, crc, rssi, snr, haLivello, rung, -1); }
 
-    // viaNodo: 1 = la copia sentita e' stata ripetuta da un nodo, 0 = diretta dalla scheda del mittente, -1 = non si sa (27/12/2026)
-    public static int aggiungi(Context c, String tipo, String da, String a, byte[] dati, long crc, int rssi, int snr, boolean haLivello, int rung, int viaNodo) {
+    // percorso (27/12/2026): bit 0 = sentito DIRETTO dalla scheda del mittente, bit 1 = sentito RIPETUTO da un nodo; 0 = non si sa
+    public static int aggiungi(Context c, String tipo, String da, String a, byte[] dati, long crc, int rssi, int snr, boolean haLivello, int rung, int percorso) {
         int n;
         synchronized (L) {
             SharedPreferences sp = c.getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE);
@@ -45,12 +45,30 @@ public class ChatInbox {
                 j.put("n", n); j.put("tipo", tipo); j.put("da", da); j.put("a", a); j.put("ts", System.currentTimeMillis()); j.put("size", dati.length); j.put("crc", crc);
                 if (haLivello) { j.put("rssi", rssi); j.put("snr", snr); }
                 if (rung >= 0) j.put("rung", rung);
-                if (viaNodo >= 0) j.put("nodo", viaNodo == 1);
+                if (percorso > 0) j.put("route", percorso);
                 FileOutputStream b = new FileOutputStream(new File(dir(c), n + ".bin")); try { b.write(dati); } finally { b.close(); }
                 FileOutputStream m = new FileOutputStream(new File(dir(c), n + ".json")); try { m.write(j.toString().getBytes("UTF-8")); } finally { m.close(); }      // il .json per ultimo: segna l'arrivo completo
             } catch (Exception e) { ChatBleService.log("arrivo non salvato: " + e); return -1; }
         }
         avvisa(c, tipo, da, dati);
+        Runnable r = nuovo; if (r != null) { try { r.run(); } catch (RuntimeException e) { /* pagina non pronta */ } }
+        return n;
+    }
+
+    // Un messaggio gia' consegnato e' arrivato anche per un altro percorso (diretto + dal nodo): la pagina aggiorna la bolla. Voce della cassetta senza notifica.
+    public static int percorso(Context c, String da, long crc, int size, int percorso) {
+        int n;
+        synchronized (L) {
+            SharedPreferences sp = c.getSharedPreferences(ChatBleService.PREFS, Context.MODE_PRIVATE);
+            n = sp.getInt("inbox_n", 0) + 1;
+            sp.edit().putInt("inbox_n", n).commit();
+            try {
+                JSONObject j = new JSONObject();
+                j.put("n", n); j.put("tipo", "percorso"); j.put("da", da); j.put("a", ""); j.put("ts", System.currentTimeMillis()); j.put("size", size); j.put("crc", crc); j.put("route", percorso);
+                FileOutputStream b = new FileOutputStream(new File(dir(c), n + ".bin")); try { b.write(new byte[0]); } finally { b.close(); }
+                FileOutputStream m = new FileOutputStream(new File(dir(c), n + ".json")); try { m.write(j.toString().getBytes("UTF-8")); } finally { m.close(); }
+            } catch (Exception e) { ChatBleService.log("percorso non salvato: " + e); return -1; }
+        }
         Runnable r = nuovo; if (r != null) { try { r.run(); } catch (RuntimeException e) { /* pagina non pronta */ } }
         return n;
     }
