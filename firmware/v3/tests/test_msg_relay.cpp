@@ -41,7 +41,8 @@ int main() {
   CHECK(eM.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("ciao via nodo"), 13, false, 0, "IU5HJU/N") >= 0);
   run(r, 40.0);
   msg::Incoming in;
-  CHECK(eD.takeIncoming(&in) && !strcmp(in.frm, "IU5HJU") && !strcmp((char*)in.text, "ciao via nodo") && !in.hasVia);        // D riceve da M (frm originale), senza campo nodo
+  CHECK(eD.takeIncoming(&in) && !strcmp(in.frm, "IU5HJU") && !strcmp((char*)in.text, "ciao via nodo") && !in.hasVia);
+  CHECK(in.relayed);                                                                          // la bolla dira' «via nodo»: la copia arrivata e' quella ripetuta dal nodo (M e D non si sentono)        // D riceve da M (frm originale), senza campo nodo
   // ordine del nodo: i frame MSG del nodo (frm = IU5HJU, relayed) cominciano da R5
   int firstNodeRung = -1; for (size_t i = 0; i < r.log.size(); i++) if (r.log[i].first == 1) { mesh::Msg m; if (mesh::decodeMsg(r.frames[i].data(), r.frames[i].size(), &m) && m.relayed) { firstNodeRung = r.log[i].second; break; } }
   CHECK(firstNodeRung == mesh::kMsgRungR5);                                                   // il nodo ripete prima a R5

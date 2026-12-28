@@ -749,8 +749,9 @@ public class ChatBleService extends Service {
                 accoda(ackMsg); return;
             }
             if (!messaggioNuovo(da, ident, c.getValue())) { log("MESSAGGIO da " + da + " (identificativo " + ident + ") gia' ricevuto: rimandato dalla scheda, solo conferma"); accoda(ackMsg); return; }       // la scheda lo rimanda finche' non lo confermiamo (25/12/2026)
-            int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true, new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)]);
-            log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));
+            boolean viaNodo = (v[4] & 4) != 0;
+            int k = ChatInbox.aggiungi(this, "text", da, a, testo, c.getValue(), v[1], v[2], true, new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)], viaNodo ? 1 : 0);
+            log("MESSAGGIO da " + da + " per " + a + " (R" + new int[] { 5, 10, 11 }[Math.min(2, v[3] & 255)] + ", RSSI " + v[1] + ", SNR " + v[2] + (((v[4] & 2) != 0) ? ", MeshCom" : "") + (viaNodo ? ", RIPETUTO DA UN NODO" : ", diretto") + "): " + new String(testo, java.nio.charset.StandardCharsets.UTF_8) + (k < 0 ? " (NON salvato)" : ", arrivo n. " + k));
             if (k >= 0) accoda(ackMsg);                                              // C_MSG_RX_ACK: salvato, la scheda puo' liberarlo (se non e' stato salvato la scheda lo rimanda)
         } catch (RuntimeException e) { log("E_MSG_RX malformato (" + v.length + " byte)"); }
     }

@@ -168,7 +168,7 @@
     }
     var meta = el('div', 'meta'), left = el('span', ''), right = el('span', '');
     var bits = [];
-    if (m.dir === 'in' && m.meta) { if (m.meta.rung != null) bits.push('R' + m.meta.rung); if (m.meta.rssi != null) bits.push(m.meta.rssi + ' dBm'); if (m.meta.snr != null) bits.push('SNR ' + m.meta.snr); if (m.meta.distKm != null) bits.push(m.meta.distKm + ' km'); if (m.meta.levels) bits.push('livello ' + m.meta.levels.got + ' di ' + m.meta.levels.total); }
+    if (m.dir === 'in' && m.meta) { if (m.meta.viaNodo != null) bits.push(m.meta.viaNodo ? '\u21aa ripetuto da un nodo' : 'diretto'); if (m.meta.rung != null) bits.push('R' + m.meta.rung); if (m.meta.rssi != null) bits.push(m.meta.rssi + ' dBm'); if (m.meta.snr != null) bits.push('SNR ' + m.meta.snr); if (m.meta.distKm != null) bits.push(m.meta.distKm + ' km'); if (m.meta.levels) bits.push('livello ' + m.meta.levels.got + ' di ' + m.meta.levels.total); }
     if (m.kind !== 'text' && m.dir === 'out') bits.push(kb(m.size || 0) + (m.kind === 'voice' ? ' \u00b7 Codec2 1200' : ''));
     var st = stateText(m); if (st) bits.push(st);
     left.textContent = bits.join(' \u00b7 '); if (m.dir === 'out' && m.state === 'sending' && radio[m.id]) { left.className = 'sdur'; left.dataset.t0 = radio[m.id].t0; }
@@ -1178,6 +1178,7 @@
             var a = arr[i], ab = await window.VLBle.inboxDati(a.n), m = { dir: 'in', kind: a.tipo, from: a.da, to: a.a || me, chat: (R.norm(a.a) === 'CQ') ? 'CQ' : (R.norm(a.da) || 'CQ'), crc: a.crc, ts: a.ts, size: a.size, meta: {} };
             if (a.rssi != null) { m.meta.rssi = a.rssi; m.meta.snr = a.snr; }
             if (a.rung != null) m.meta.rung = a.rung;                  // messaggio corto: gradino della prima copia sentita
+            if (a.nodo != null) m.meta.viaNodo = !!a.nodo;             // la copia sentita era ripetuta da un nodo? (27/12/2026: feedback dell'instradamento)
             if (a.tipo === 'text') { m.text = new TextDecoder().decode(ab); await S.addMessage(m); }
             else { if (a.tipo === 'file') { m.name = 'ricevuto-' + a.n + '.bin'; m.mime = 'application/octet-stream'; } await S.addMessage(m, ab); }
             await window.VLBle.inboxTogli(a.n);

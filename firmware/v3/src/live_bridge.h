@@ -255,7 +255,7 @@ class LiveBridge : public img::ObjectSource {
       uint8_t* o = slot->d; size_t p = 0;
       const size_t fl = strlen(in.frm), tl = strlen(in.to);
       o[p++] = E_MSG_RX; o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.rssi)); o[p++] = static_cast<uint8_t>(static_cast<int8_t>(in.snr)); o[p++] = in.rung;
-      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0)); o[p++] = in.ident;
+      o[p++] = static_cast<uint8_t>((in.cq ? 1 : 0) | (in.meshcom ? 2 : 0) | (in.relayed ? 4 : 0)); o[p++] = in.ident;
       o[p++] = static_cast<uint8_t>(fl); memcpy(o + p, in.frm, fl); p += fl;
       o[p++] = static_cast<uint8_t>(tl); memcpy(o + p, in.to, tl); p += tl;
       memcpy(o + p, in.pos, 7); p += 7;

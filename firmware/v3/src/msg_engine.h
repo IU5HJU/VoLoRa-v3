@@ -46,7 +46,7 @@ class Air {
   virtual double airtimeS(size_t n, uint8_t rung) const { return frameAirtimeS(kRungId[rung], static_cast<int>(n)); }
 };
 
-struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = false, meshcom = false, hasVia = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };
+struct Incoming { char frm[9], to[9], via[9] = ""; uint8_t ident = 0; bool cq = false, meshcom = false, hasVia = false, relayed = false; uint8_t rung = 1; int rssi = 0, snr = 0; uint8_t pos[7]; uint8_t text[mesh::kTextMax + 1]; size_t len = 0; };       // relayed: la copia sentita (la prima) e' stata RIPETUTA da un nodo (27/12/2026: la bolla lo dice)
 // Copy (23/12/2026): una copia e' uscita a questo gradino (campo heard = codice del gradino 0 R5, 1 R10, 2 R11; attempts = numero del tentativo, da 1): l'app mostra a quale gradino e' stato trasmesso
 enum class StatusKind : uint8_t { Sent, Delivered, Failed, Copy, Phone, Node, NetInfo };       // NetInfo (25/12/2026): quello che il nodo ha saputo dal reflector sul destinatario (heard = fascia `net`, mesh_group.h)       // Node (25/12/2026): il NODO scelto a mano ha preso in carico il messaggio (ACK del nodo), poi lo gira lui       // Phone (25/12/2026): il telefono del destinatario ha confermato il messaggio (secondo ACK)
 struct Status { uint8_t ident = 0; StatusKind kind = StatusKind::Sent; uint8_t heard = 0; int rssi = 0, snr = 0; int attempts = 0; };
@@ -320,7 +320,7 @@ class Engine {
       if (nin_ < kInbox) {
         Incoming& in = in_[nin_++];
         in = Incoming();
-        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.hasVia = m.hasVia; if (m.hasVia) snprintf(in.via, sizeof in.via, "%s", m.via); in.rung = rung; in.rssi = rssi; in.snr = snr;
+        snprintf(in.frm, sizeof in.frm, "%s", m.frm); snprintf(in.to, sizeof in.to, "%s", m.to); in.ident = m.ident; in.cq = cq; in.meshcom = m.meshcom; in.hasVia = m.hasVia; in.relayed = m.relayed; if (m.hasVia) snprintf(in.via, sizeof in.via, "%s", m.via); in.rung = rung; in.rssi = rssi; in.snr = snr;
         memcpy(in.pos, m.pos, 7); memcpy(in.text, m.text, m.len); in.text[m.len] = 0; in.len = m.len;
       }
     }
