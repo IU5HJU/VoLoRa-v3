@@ -22,6 +22,7 @@
 namespace v3 {
 namespace msg {
 
+constexpr uint32_t kSendFailMax = 400;      // giri di tick con il send() che fallisce prima di saltare la copia (~10 s)
 constexpr double kCopyGapS = 1.0;            // pausa fra la fine della prima copia e la seconda
 constexpr double kAckGuardS = 0.8;           // margine, oltre l'aria dell'ACK, in cui si aspetta l'ACK
 constexpr double kAckDelayS = 0.4;           // il ricevente risponde dopo un attimo
@@ -43,6 +44,7 @@ class Air {
   virtual void listen(uint8_t rung) = 0;                              // il motore vuole sentire su questo gradino (finestra dell'ACK)
   virtual void rest() = 0;                                            // il motore non ha piu' bisogno della radio: torni al suo gradino di riposo
   virtual bool supports(uint8_t rung) const { (void)rung; return true; }       // la radio puo' usare questo gradino adesso? (il nodo in voce sta a R5 e non esce: 25/12/2026)
+  virtual const char* whyNot() const { return ""; }                    // perche' l'ultimo send() e' fallito (diagnosi, 28/12/2026)
   virtual double airtimeS(size_t n, uint8_t rung) const { return frameAirtimeS(kRungId[rung], static_cast<int>(n)); }
 };
 
@@ -137,6 +139,10 @@ class Engine {
       case Ph::WaitAttempt: if (now >= t_) { plan(now); ph_ = Ph::Send; } break;
       case Ph::Send:     // una copia alla volta, a gradini alternati (R10, R5, R10, R5: 23/12/2026). Dopo ogni copia di un diretto si ascolta SUBITO l'ACK (la radio e' a meta' duplex: una copia in partenza coprirebbe l'ACK)
         if (now >= t_ && sendCopy(o, now)) { if (o.ack) { t_ = now + airS_; ph_ = Ph::ListenStart; } else { t_ = now + airS_; ph_ = Ph::Gap; } }
+        else if (now >= t_ && sendFail_ >= kSendFailMax) {                  // la radio non parte da troppo tempo: si salta questa copia e si lascia la radio a riposo (28/12/2026: il nodo restava a R5 per minuti)
+          if (log_) log_("copia saltata: la radio non e' partita per troppo tempo; torno a riposo");
+          sendFail_ = 0; air_->rest(); nextStep(now);
+        }
         break;
       case Ph::ListenStart: if (now >= t_) { air_->listen(step_[si_]); t_ = now + ackWindowS(); ph_ = Ph::Listen; } break;
       case Ph::Listen: if (now >= t_) nextStep(now); break;
@@ -238,7 +244,7 @@ class Engine {
     const uint8_t rung = step_[si_];
     const size_t n = mesh::encMsg(buf, sizeof buf, o.relay ? o.frm : me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, o.hasVia ? o.via : nullptr, o.meshcom, o.relay);
     if (!n || !air_->send(buf, n, rung)) {
-      if (log_ && (sendFail_++ % 40) == 0) { char b[110]; snprintf(b, sizeof b, "TX R%d MSG %s>%s id %u NON partita (radio occupata o cambio di gradino): ci riprovo (%u volte)", rung == 0 ? 5 : rung == 1 ? 10 : 11, o.relay ? o.frm : me_, o.to, static_cast<unsigned>(o.ident), static_cast<unsigned>(sendFail_)); log_(b); }
+      if (log_ && (sendFail_++ % 40) == 0) { char b[110]; snprintf(b, sizeof b, "TX R%d MSG %s>%s id %u NON partita (%s): ci riprovo (%u volte)", rung == 0 ? 5 : rung == 1 ? 10 : 11, o.relay ? o.frm : me_, o.to, static_cast<unsigned>(o.ident), air_->whyNot(), static_cast<unsigned>(sendFail_)); log_(b); }
       return false;
     }
     sendFail_ = 0;
@@ -297,8 +303,10 @@ class Engine {
         return;
       }
     }
-    if (!a.phone) for (auto& e : aw_) if (e.used && e.final_ && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) {       // l'ACK del destinatario, girato dal nodo
-      pushStatus(e.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, 0); e.final_ = false; e.t = now; return;
+    for (auto& e : aw_) if (e.used && e.final_ && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) {       // l'ACK del destinatario (girato dal nodo, o sentito in diretto)
+      pushStatus(e.ident, StatusKind::Delivered, a.heard, a.rssi, a.snr, 0); e.final_ = false; e.t = now;
+      if (a.phone) { pushStatus(e.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0); e.used = false; }       // 28/12/2026: l'ACK fuso (consegna + telefono insieme) prima era scartato e il mittente non vedeva mai «consegnato»
+      return;
     }
     if (a.phone) for (auto& e : aw_) if (e.used && !e.final_ && e.ident == a.ident && !strcasecmp(e.to, a.frm) && now - e.t <= kAwaitPhoneS) { pushStatus(e.ident, StatusKind::Phone, a.heard, a.rssi, a.snr, 0); e.used = false; return; }       // ACK tardivo: il telefono ha il messaggio
   }

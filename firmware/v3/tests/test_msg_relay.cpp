@@ -174,5 +174,19 @@ int main() {
     run(r10, 3.0);
     msg::Incoming i10; CHECK(eD10.takeIncoming(&i10) && i10.route == 1 && !i10.relayed);       // spenta: arriva subito la copia diretta
   }
+  { // ACK FUSO (consegna + telefono insieme) per un messaggio via nodo (28/12/2026, log dell'autore: il mittente sentiva l'ACK «telefono» a -13 dBm e lo scartava)
+    Radio r11; Node M11(&r11, 0), N11(&r11, 1), D11(&r11, 2); r11.n = {&M11, &N11, &D11};
+    msg::Engine eM11("IU5HJU", &M11), eN11("IU5HJU/N", &N11), eD11("IZ5FSN", &D11); M11.e = &eM11; N11.e = &eN11; D11.e = &eD11; eN11.setRelay(true);
+    for (int g = 0; g < 3; g++) { r11.reach[g][0][1] = r11.reach[g][1][0] = true; r11.reach[g][1][2] = r11.reach[g][2][1] = true; r11.reach[g][2][0] = true; }       // D sente il nodo; M sente il nodo e anche D (l'ACK diretto)
+    r11.reach[0][0][2] = r11.reach[1][0][2] = r11.reach[2][0][2] = false;     // ma D non sente M
+    D11.listenRung = 0; D11.restRung = 0;
+    CHECK(eM11.submit("IZ5FSN", reinterpret_cast<const uint8_t*>("ack fuso"), 8, false, 0, "IU5HJU/N") >= 0);
+    msg::Incoming in11; bool got11 = false; for (int k = 0; k < 800 && !got11; k++) { run(r11, 0.05); got11 = eD11.takeIncoming(&in11); }
+    CHECK(got11);
+    if (got11) eD11.phoneHas("IU5HJU", in11.ident);                 // il telefono di D conferma subito: il primo ACK parte gia' con il flag «telefono»
+    run(r11, 40.0);
+    msg::Status s11; bool deliv11 = false, phone11 = false; while (eM11.takeStatus(&s11)) { if (s11.kind == msg::StatusKind::Delivered) deliv11 = true; if (s11.kind == msg::StatusKind::Phone) phone11 = true; }
+    CHECK(deliv11 && phone11);                                       // consegnato e telefono: prima l'ACK fuso si perdeva
+  }
   TEST_MAIN_END();
 }

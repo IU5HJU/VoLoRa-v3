@@ -360,6 +360,7 @@ class Station {
     bool send(const uint8_t* f, size_t n, uint8_t rung) override { return st->msgSend(f, n, rung); }
     void listen(uint8_t rung) override { st->msgListen(rung); }
     void rest() override { st->msgRest(); }
+    const char* whyNot() const override { return st->msgWhy_; }
   };
   bool msgFree() const { return !(txBusy_ || sending() || ppRole_ != Pp::None || su_ != Su::None || textLeft_ > 0 || reply_.pending || ex_.st != Exec::Idle || rx_.receiving()); }
   // Cambio di gradino del modem (misurato dai log dell'autore, 22/12/2026: ~25-30 ms bloccanti, la radio non ascolta): dopo ogni cambio si aspetta kMsgSwitchGuardS (tempo di sicurezza, ~3 volte la misura)
@@ -369,11 +370,15 @@ class Station {
     const int cur = msgRung_ >= 0 ? msg::kRungId[msgRung_] : link_.rung;
     if (cur != rungNo) { radio_->setRung(rungNo); msgReadyAt_ = lastNow_ + kMsgSwitchGuardS; }
   }
+  const char* msgWhy_ = "";                                                         // perche' l'ultimo msgSend() e' fallito (per il registro del motore)
+  const char* msgBusyWhy() const { return txBusy_ ? "trasmissione in corso" : sending() ? "sessione dati in invio" : ppRole_ != Pp::None ? "ping-pong" : su_ != Su::None ? "setup" : textLeft_ > 0 ? "testo in uscita" : reply_.pending ? "risposta in attesa" : ex_.st != Exec::Idle ? "scambio in corso" : rx_.receiving() ? "ricezione in corso" : "occupata"; }
   bool msgSend(const uint8_t* f, size_t n, uint8_t rung) {
-    if (!msgFree() || rung > mesh::kMsgRungR11) return false;
+    if (rung > mesh::kMsgRungR11) { msgWhy_ = "gradino non valido"; return false; }
+    if (!msgFree()) { msgWhy_ = msgBusyWhy(); return false; }
     msgSwitchTo(msg::kRungId[rung]); msgRung_ = rung;
-    if (lastNow_ < msgReadyAt_) return false;                                      // il modem si sta riconfigurando
+    if (lastNow_ < msgReadyAt_) { msgWhy_ = "cambio di gradino (0,1 s)"; return false; }                                      // il modem si sta riconfigurando
     startTx(f, n, Tx::Text);
+    if (!txBusy_) msgWhy_ = "la radio non ha accettato il frame";
     return txBusy_;
   }
   void msgListen(uint8_t rung) { if (rung > mesh::kMsgRungR11) return; msgSwitchTo(msg::kRungId[rung]); msgRung_ = rung; }
