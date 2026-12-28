@@ -330,6 +330,7 @@ static void rebuild() {
   msgEngine = new v3::msg::Engine(call, station->msgAir());
   if (msgEngine) msgEngine->setFirstIdent(static_cast<uint8_t>(esp_random() & 0xFF));
   if (msgEngine) msgEngine->setOnlyViaNode(soloNodoProva);
+  if (msgEngine) msgEngine->setLog([](const char* m) { Serial.printf("[msg] %s\n", m); });       // ogni MSG/ACK sentito o trasmesso (28/12/2026: prove a banco)
   station->attachMsg(msgEngine);
   bridge->setMsgEngine(msgEngine);
   Serial.printf("[avvio] heap libero dopo il motore dei messaggi (%u byte): %u byte\n", static_cast<unsigned>(sizeof(v3::msg::Engine)), static_cast<unsigned>(ESP.getFreeHeap()));

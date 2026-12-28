@@ -187,7 +187,7 @@ class Engine {
 
  private:
   void (*log_)(const char*) = nullptr;
-  bool onlyViaNode_ = false;
+  bool onlyViaNode_ = false; uint32_t sendFail_ = 0;
   enum class Ph : uint8_t { Idle, WaitAttempt, Send, ListenStart, Listen, Gap };
   struct Out { uint8_t netCode; char to[9]; char via[9]; char frm[9]; char origin[9]; bool hasVia, relay, net, netDone, netEligible; double holdUntil; uint8_t ident; bool cq, ack, meshcom; size_t len; uint8_t text[mesh::kTextMax + 1]; uint8_t pos[7]; };
   struct Peer { char call[9]; uint8_t heard = 0; double t = -1e9; int rssi = 0, snr = 0; bool used = false; };
@@ -237,7 +237,12 @@ class Engine {
     uint8_t buf[256];
     const uint8_t rung = step_[si_];
     const size_t n = mesh::encMsg(buf, sizeof buf, o.relay ? o.frm : me_, o.to, o.pos, o.ident, o.text, o.len, o.ack, rung, o.hasVia ? o.via : nullptr, o.meshcom, o.relay);
-    if (!n || !air_->send(buf, n, rung)) return false;
+    if (!n || !air_->send(buf, n, rung)) {
+      if (log_ && (sendFail_++ % 40) == 0) { char b[110]; snprintf(b, sizeof b, "TX R%d MSG %s>%s id %u NON partita (radio occupata o cambio di gradino): ci riprovo (%u volte)", rung == 0 ? 5 : rung == 1 ? 10 : 11, o.relay ? o.frm : me_, o.to, static_cast<unsigned>(o.ident), static_cast<unsigned>(sendFail_)); log_(b); }
+      return false;
+    }
+    sendFail_ = 0;
+    if (log_) { char b[110]; snprintf(b, sizeof b, "TX R%d MSG %s>%s id %u%s (tentativo %d)", rung == 0 ? 5 : rung == 1 ? 10 : 11, o.relay ? o.frm : me_, o.to, static_cast<unsigned>(o.ident), o.relay ? " RIPETUTO" : "", attempt_ + 1); log_(b); }
     airS_ = air_->airtimeS(n, rung);
     if (!sentEmitted_) { sentEmitted_ = true; pushStatus(o.ident, StatusKind::Sent, 0, 0, 0, 1); }
     if (!(copied_ & (1u << rung))) { copied_ = static_cast<uint8_t>(copied_ | (1u << rung)); pushStatus(o.ident, StatusKind::Copy, rung, 0, 0, attempt_ + 1); }          // una notizia per gradino e tentativo (non per ogni copia)
@@ -256,7 +261,7 @@ class Engine {
     if (attempt_ >= kAttempts) { pushStatus(o.ident, StatusKind::Failed, 0, 0, 0, attempt_); finish(now); return; }
     double at = t0_; for (int i = 0; i < attempt_; i++) at += kRetryDelayS[i];
     t_ = at > now ? at : now;
-    air_->rest();
+    air_->rest(); if (log_) log_("riposo: la radio torna al gradino di prima");
     ph_ = Ph::WaitAttempt;
   }
   void finish(double now) {
@@ -264,7 +269,7 @@ class Engine {
     for (int i = 1; i < nq_; i++) q_[i - 1] = q_[i];
     nq_--;
     ph_ = Ph::Idle;
-    air_->rest();
+    air_->rest(); if (log_) log_("riposo: la radio torna al gradino di prima");
   }
 
   // ---- ricezione
@@ -307,7 +312,7 @@ class Engine {
       return;
     }
     const bool forMe = strcasecmp(m.to, me_) == 0, cq = mesh::isCqCall(m.to);
-    if (onlyViaNode_ && forMe && m.hasVia && !m.relayed) return;                 // PROVA A BANCO (27/12/2026): la copia diretta di un messaggio «via nodo» si ignora (niente ACK, niente telefono): passa solo se la ripete un nodo
+    if (onlyViaNode_ && forMe && m.hasVia && !m.relayed) { if (log_) log_("copia DIRETTA di un messaggio via nodo scartata (prova «solo via nodo»)"); return; }                 // PROVA A BANCO (27/12/2026): la copia diretta di un messaggio «via nodo» si ignora (niente ACK, niente telefono): passa solo se la ripete un nodo
     if (relay_ && !m.relayed && !forMe && m.hasVia && !strcasecmp(m.via, me_)) { onRelayRequest(m, rung, rssi, snr, now); return; }       // un messaggio che mi e' stato affidato (via nodo)
     if (relay_ && m.relayed) return;                                         // gia' ripetuto da un altro nodo: non si ripete mai due volte
     if (!forMe && !cq) return;                                              // per un altro (i nodi lo ripeteranno: non qui)
@@ -349,6 +354,7 @@ class Engine {
       uint8_t b[32];
       const size_t n = mesh::encMsgAck(b, sizeof b, p.from[0] ? p.from : me_, p.to, p.ident, p.heard, static_cast<int8_t>(p.rssi < -128 ? -128 : p.rssi > 127 ? 127 : p.rssi), static_cast<int8_t>(p.snr < -128 ? -128 : p.snr > 127 ? 127 : p.snr), p.phone, p.net);
       if (n && air_->send(b, n, p.rung)) {
+        if (log_) { char lb[110]; snprintf(lb, sizeof lb, "TX R%d ACK %s>%s id %u%s", p.rung == 0 ? 5 : p.rung == 1 ? 10 : 11, p.from[0] ? p.from : me_, p.to, static_cast<unsigned>(p.ident), p.from[0] ? " (girato dal nodo)" : p.phone ? " telefono" : ""); log_(lb); }
         for (auto& e : seen_) if (e.used && e.ident == p.ident && !strcasecmp(e.frm, p.to)) e.lastAck = now;
         if (p.from[0] && !p.sec) { p.sec = 1; p.rung = p.rung == mesh::kMsgRungR5 ? mesh::kMsgRungR10 : mesh::kMsgRungR5; p.due = now + kCopyGapS; }       // ACK del destinatario girato dal nodo: R5 e poi R10 (27/12/2026). Il nodo a riposo ha sentito il mittente a R10, ma un mittente in Voce ascolta solo R5
         else if (p.phone && p.again) { p.again--; p.due = now + kPhoneAckRepeatS; } else { p.due = 0; p.phone = false; p.again = 0; p.sec = 0; }       // il secondo ACK si ripete: il mittente potrebbe non ascoltare in quel momento
