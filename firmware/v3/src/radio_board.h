@@ -344,7 +344,9 @@ class BoardRadio : public Radio {
     vl3Radio.setPacketReceivedAction(vl3OnIrq);
     txBusy_ = false;
     vl3Irq = false;
-    return vl3Radio.startReceive() == RADIOLIB_ERR_NONE;
+    const int sr = vl3Radio.startReceive();
+    if (sr != RADIOLIB_ERR_NONE) Serial.printf("[radio] startReceive errore %d dopo il cambio a R%d: la radio non trasmette finche' non si riconfigura\n", sr, rung);
+    return sr == RADIOLIB_ERR_NONE;
   }
   float freqMhz() const { return static_cast<float>(freqKhz_ / 1000.0); }
   double freqKhz_ = kFreqMhz * 1000.0;

@@ -85,6 +85,42 @@ int main() {
     msg::Incoming in; int got = 0; while (r.eng[0]->takeIncoming(&in)) { got++; CHECK(!strcmp((const char*)in.text, "pong"), "pong"); }
     CHECK(got == 1 && r.count(1, msg::StatusKind::Delivered) == 1, "risposta consegnata e confermata (%d)", got);
   }
+  {   // 6. NODO con Station vera: ripetizione di un messaggio via nodo il cui destinatario NON risponde mai (28/12/2026, log dell'autore: al secondo tentativo il nodo restava a R5 per minuti)
+    const char* calls3[3] = {"IU5HJU", "IK5NOD", "IZ5FSN"};
+    Rig r(11, 3, calls3);
+    r.eng[1]->setRelay(true);                                  // il nodo
+    r.w.link(0, 2, -200); r.w.link(1, 2, -200);                 // il destinatario (IZ5FSN) non e' raggiungibile da nessuno: non risponde mai
+    r.eng[0]->submit("IZ5FSN", T("nessuno risponde"), 16, false, 0.0, "IK5NOD");
+    double fermoMax = 0, dal = -1; int sampled = 0;
+    const int copieAttese = 0;
+    (void)copieAttese;
+    r.w.run(1500.0, [&]() {                                      // 25 minuti: tutti i ritentativi (10 s, 30 s, 2 min, 10 min)
+      const bool fuori = r.st[1]->msgRung() >= 0 && r.w.radio[1].rung != 10;       // il nodo sta su un gradino del messaggio (non su quello di riposo)
+      if (fuori) { if (dal < 0) dal = r.w.t; if (r.w.t - dal > fermoMax) fermoMax = r.w.t - dal; } else dal = -1;
+      sampled++; return false;
+    });
+    std::printf("  nodo con destinatario muto: il tempo piu' lungo passato fuori dal gradino di riposo e' %.1f s (giri %d)\n", fermoMax, sampled);
+    CHECK(fermoMax < 30.0, "il nodo non resta bloccato su un gradino del messaggio (%.1f s)", fermoMax);
+    CHECK(r.st[1]->msgRung() == -1 && r.w.radio[1].rung == 10, "a fine lavoro il nodo e' a riposo su R10 (msgRung %d, radio R%d)", r.st[1]->msgRung(), r.w.radio[1].rung);
+    CHECK(!r.eng[1]->busy(), "il nodo ha finito (coda libera dopo i ritentativi)");
+  }
+  {   // 7. la riconfigurazione del modem FALLISCE una volta al secondo tentativo (28/12/2026: ok_ resta falso e la TX non parte piu'): la Station deve riprovare a configurare il gradino
+    const char* calls3[3] = {"IU5HJU", "IK5NOD", "IZ5FSN"};
+    Rig r(12, 3, calls3);
+    r.eng[1]->setRelay(true);
+    r.w.link(0, 2, -200); r.w.link(1, 2, -200);
+    r.eng[0]->submit("IZ5FSN", T("riconfigura"), 11, false, 0.0, "IK5NOD");
+    bool armato = false; double dal = -1, fermoMax = 0;
+    r.w.run(300.0, [&]() {
+      if (!armato && r.w.t > 15.0) { r.w.radio[1].failNextSetRung = true; armato = true; }              // dopo il primo tentativo: il prossimo cambio di gradino del nodo fallisce
+      const bool fuori = r.st[1]->msgRung() >= 0 && r.w.radio[1].rung != 10;
+      if (fuori) { if (dal < 0) dal = r.w.t; if (r.w.t - dal > fermoMax) fermoMax = r.w.t - dal; } else dal = -1;
+      return false;
+    });
+    std::printf("  nodo con una riconfigurazione fallita: il tempo piu' lungo fuori dal riposo e' %.1f s\n", fermoMax);
+    CHECK(fermoMax < 30.0, "dopo una riconfigurazione fallita il nodo non resta bloccato (%.1f s)", fermoMax);
+    CHECK(r.w.radio[1].ok && r.st[1]->msgRung() == -1 && r.w.radio[1].rung == 10, "a fine lavoro il nodo e' a riposo e la radio e' a posto");
+  }
   std::printf("firmware/v3 messaggi nella Station (medium.h, mondo simulato): %d controlli, %d falliti\n", g_checks, g_fails);
   return g_fails ? 1 : 0;
 }

@@ -16,6 +16,7 @@ struct NRadio : Radio {
   WorldN* w = nullptr;
   int id = 0, rung = kRendezvous;
   double switchAt = -1, minSwitchToTx = 1e9;                            // istante dell'ultimo cambio di gradino e minimo fra un cambio e la trasmissione che lo segue
+  bool ok = true, failNextSetRung = false;                            // come RadioBoard::ok_: se la riconfigurazione fallisce la radio non trasmette finche' un setRung non riesce (28/12/2026)
   double deafUntil = -1;                                              // cambio di gradino non istantaneo (solo se WorldN::switchS > 0): fino ad allora non si sente nulla
   void setRung(int r) override;
   bool transmit(const uint8_t* f, size_t n) override;
@@ -78,8 +79,9 @@ struct WorldN {
     }
   }
 };
-void NRadio::setRung(int r) { if (r != rung) { deafUntil = w->t + w->switchS; switchAt = w->t; } rung = r; }
+void NRadio::setRung(int r) { if (r != rung) { deafUntil = w->t + w->switchS; switchAt = w->t; } rung = r; ok = !failNextSetRung; failNextSetRung = false; }
 bool NRadio::transmit(const uint8_t* f, size_t n) {
+  if (!ok) return false;
   if (switchAt >= 0) { minSwitchToTx = std::min(minSwitchToTx, w->t - switchAt); switchAt = -1; }
   const double air = n ? frameAirtimeS(rung, static_cast<int>(n)) : 0.0;
   w->txs.push_back({id, w->t, w->t + air, rung});

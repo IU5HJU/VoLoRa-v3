@@ -368,7 +368,7 @@ class Station {
   static constexpr double kMsgSwitchGuardS = 0.10;
   void msgSwitchTo(int rungNo) {
     const int cur = msgRung_ >= 0 ? msg::kRungId[msgRung_] : link_.rung;
-    if (cur != rungNo) { radio_->setRung(rungNo); msgReadyAt_ = lastNow_ + kMsgSwitchGuardS; }
+    if (cur != rungNo || msgReconf_) { radio_->setRung(rungNo); msgReadyAt_ = lastNow_ + kMsgSwitchGuardS; msgReconf_ = false; }       // msgReconf_: la TX e' stata rifiutata, forse la riconfigurazione del modem era fallita: si rifa' anche se il gradino «e' gia' quello»
   }
   const char* msgWhy_ = "";                                                         // perche' l'ultimo msgSend() e' fallito (per il registro del motore)
   const char* msgBusyWhy() const { return txBusy_ ? "trasmissione in corso" : sending() ? "sessione dati in invio" : ppRole_ != Pp::None ? "ping-pong" : su_ != Su::None ? "setup" : textLeft_ > 0 ? "testo in uscita" : reply_.pending ? "risposta in attesa" : ex_.st != Exec::Idle ? "scambio in corso" : rx_.receiving() ? "ricezione in corso" : "occupata"; }
@@ -378,11 +378,14 @@ class Station {
     msgSwitchTo(msg::kRungId[rung]); msgRung_ = rung;
     if (lastNow_ < msgReadyAt_) { msgWhy_ = "cambio di gradino (0,1 s)"; return false; }                                      // il modem si sta riconfigurando
     startTx(f, n, Tx::Text);
-    if (!txBusy_) msgWhy_ = "la radio non ha accettato il frame";
+    if (!txBusy_) {
+      msgWhy_ = "la radio non ha accettato il frame";
+      if (++msgRefuse_ % 20 == 0) msgReconf_ = true;             // 28/12/2026: dopo una riconfigurazione fallita la radio rifiutava per sempre (la Station credeva di essere gia' su quel gradino) e il nodo restava a R5 per minuti
+    } else msgRefuse_ = 0;
     return txBusy_;
   }
   void msgListen(uint8_t rung) { if (rung > mesh::kMsgRungR11) return; msgSwitchTo(msg::kRungId[rung]); msgRung_ = rung; }
-  void msgRest() { if (msgRung_ >= 0) { msgSwitchTo(link_.rung); msgRung_ = -1; } }
+  void msgRest() { if (msgRung_ >= 0 || msgReconf_) { msgSwitchTo(link_.rung); msgRung_ = -1; } }
   void onMsgFrame(const uint8_t* f, size_t n, double now, double rssi, double snr) {
     if (!msg_) return;
     const int cur = msgRung_ >= 0 ? msg::kRungId[msgRung_] : link_.rung;                  // il gradino su cui la radio sta ascoltando adesso
@@ -391,7 +394,7 @@ class Station {
     msg_->onFrame(f, n, static_cast<uint8_t>(code), static_cast<int>(rssi), static_cast<int>(snr), now);
   }
   msg::Engine* msg_ = nullptr;
-  int msgRung_ = -1;
+  int msgRung_ = -1; bool msgReconf_ = false; uint32_t msgRefuse_ = 0;
   double msgReadyAt_ = -1, lastNow_ = 0;
   MsgAir msgAir_{this};
   int forcedRung_ = -1;
